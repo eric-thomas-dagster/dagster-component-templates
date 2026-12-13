@@ -367,6 +367,17 @@
       "description": "Keep DECIMAL/NUMERIC/MONEY values exactly as the database returns them (10.50 stays 10.50) instead of converting them to float (10.5). CSV writes the exact text, JSON/JSON Lines the exact number literal, Parquet a decimal column. Default False: pandas' float conversion, as before. Not applied to BigQuery .get_client() sources (to_dataframe() already returns Decimal for NUMERIC).",
       "required": false,
       "default": false
+    },
+    "on_window_closed": {
+      "type": "string",
+      "default": "skip_downstream",
+      "enum": [
+        "skip_downstream",
+        "continue"
+      ],
+      "label": "On Window Closed",
+      "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
+      "required": false
     }
   }
 }

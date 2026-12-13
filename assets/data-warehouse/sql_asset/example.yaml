@@ -8,3 +8,8 @@ attributes:
   pre_sql:
     - "SET search_path TO analytics"
   group_name: data_warehouse
+  run_window: "00:00-24:00 UTC"
+  run_window_only_on: [month_end]
+  on_window_closed: continue     # other days: no SQL runs, the asset still materializes (skipped: true)
+  freshness_max_lag_minutes: 1440
+  # freshness_cron: "0 6 * * *"  # with freshness_cron, a cron deadline policy

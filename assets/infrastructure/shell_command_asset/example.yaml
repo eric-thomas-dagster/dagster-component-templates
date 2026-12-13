@@ -8,3 +8,10 @@ attributes:
   group_name: infra
   description: "Exports raw data snapshot via a shell script."
   deps: []
+  run_window: "01:00-05:00 UTC"
+  # Outside the window: still materialize (metadata skipped: true) so the assets after it run.
+  on_window_closed: continue
+  continue_on_failure: true
+  # An asset check `tolerated_failure` warns when a tolerated failure was recorded.
+  failure_check: warn
+  freshness_max_lag_minutes: 1440

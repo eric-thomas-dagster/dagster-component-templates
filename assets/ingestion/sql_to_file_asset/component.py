@@ -15,7 +15,7 @@ Three things combined from established sibling conventions in this repo, not inv
 import os
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -725,6 +725,23 @@ def _build_partitions_def(
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
 
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
 class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a SQL query and write the result set to a file -- local path or an fsspec URI (s3://,
     gs://, abfss://.../abfs://.../az://...). The reverse of a Copy activity whose sink is a file
@@ -923,6 +940,17 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     description: Optional[str] = Field(default=None, description="Asset description.")
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys for lineage.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-includes 'sql' if empty.")
 
@@ -1037,6 +1065,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         required_resource_keys = {component.resource_key} if (component.resource_key and not component.dry_run) else None
+        _has_run_window = bool(component.run_window or component.run_window_only_on)
 
         @dg.asset(
             key=dg.AssetKey(component.asset_key.split("/")),
@@ -1050,6 +1079,9 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             retry_policy=_retry_policy,
             pool=component.pool,
+            # Only with a window configured: lets on_window_closed='skip_downstream' skip (no
+            # materialization, downstream skips). Unset -> required output, as before.
+            output_required=not _has_run_window,
         )
         def _sql_to_file_asset(context: dg.AssetExecutionContext):
             if _run_window_closed(
@@ -1061,8 +1093,13 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"run_window={component.run_window!r} run_window_only_on={component.run_window_only_on!r}: outside the "
                     f"configured window -- skipping (not failing)."
                 )
-                return
+                if component.on_window_closed == "continue":
+                    context.log.info("on_window_closed='continue': materializing with no query run and no file written, so downstream assets run.")
+                    yield dg.MaterializeResult(metadata=_window_closed_metadata(component.run_window, component.run_window_only_on))
+                return  # skip_downstream: no output -> not materialized, downstream skips
+            yield _sql_to_file_write(context)
 
+        def _sql_to_file_write(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             raw_key = context.partition_key if context.has_partition_key else None
             sink_path = component.sink_path.replace("{partition_key}", raw_key) if raw_key is not None else component.sink_path
 

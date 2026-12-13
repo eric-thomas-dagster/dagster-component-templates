@@ -84,6 +84,22 @@ def _resolve_callable(callable_path: str):
     return getattr(mod, fn_name)
 
 
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+
 class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Hold this step open, polling a condition every `poll_seconds`, until it's true or
     `timeout_seconds` elapses (then `on_timeout` fails or skips). Airflow sensor-mode
@@ -169,6 +185,8 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     description: Optional[str] = Field(default=None, description="Asset description.")
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys for lineage.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog.")
 
@@ -229,6 +247,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             owners=component.owners or None,
             tags=component.asset_tags or None,
             kinds=set(component.kinds) if component.kinds else None,
+            freshness_policy=_freshness_policy_compat(component.freshness_max_lag_minutes, component.freshness_cron) if component.freshness_max_lag_minutes is not None else None,
         )
 
         op_name = "_wait_until_" + _sanitize_identifier("_".join(asset_key.path))

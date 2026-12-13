@@ -10,3 +10,6 @@ attributes:
 
   deps: [sap/nightly_close]
   group_name: notifications
+  run_window: "06:00-22:00 UTC"
+  on_window_closed: continue     # outside the window: nothing is sent, the asset still materializes (skipped: true)
+  freshness_max_lag_minutes: 1440

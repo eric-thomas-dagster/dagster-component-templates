@@ -9,12 +9,14 @@ A generic "Copy activity" stand-in: moves data from one cloud-storage (or local)
 
 ## Wildcard / recursive copies
 
-Set `wildcard` (e.g. `*.csv`) to copy every file under `source_path` (now treated as a directory) matching the pattern to the same relative path under `sink_path` -- the common "copy everything matching *.csv in this folder" same-format file copy, across blob/ADLS/S3/local. Set `recursive: true` to also match files in subdirectories. Requires `copy_mode: binary` and a `sink_path` (not `sink_table` -- a wildcard copy doesn't parse rows, so there's nothing to load into a table).
+Set `wildcard` (e.g. `*.csv`) to copy every file under `source_path` (now treated as a directory) matching the pattern to the same relative path under `sink_path` -- the common "copy everything matching *.csv in this folder" same-format file copy, across blob/ADLS/S3/local. Set `recursive: true` to also match files in subdirectories. With `copy_mode: binary` (the default) this needs a `sink_path`; for format conversion of many files, see [Wildcard in dataframe mode](#wildcard-in-dataframe-mode).
 
 More wildcard options (all optional; leaving them unset copies exactly as before):
 
 - `wildcard_folder` -- a glob for the folders under `source_path` whose files are copied (ADF's `wildcardFolderPath`), e.g. `2026-*` or `region=*/day=*`. Files inside matching folders are matched by `wildcard`, which defaults to `*` when only `wildcard_folder` is set.
-- `copy_behavior` -- `preserve` (default) keeps each file's relative path; `flatten` writes every file directly into `sink_path`'s root under its own name (fails if two matched files share a name); `merge` concatenates every matched file's bytes, in path order, into the one file `sink_path`. Merge is a plain byte concatenation, so CSVs with header rows keep each file's header -- set `merge_skip_header_rows: true` to keep only the first file's header (the first line of every later file is dropped, and a newline is inserted between files that don't end with one).
+- `copy_behavior` -- `preserve` (default) keeps each file's relative path; `flatten` writes every file directly into `sink_path`'s root under its own name (fails if two matched files share a name, unless `flatten_name_conflict: rename`); `merge` concatenates every matched file's bytes, in path order, into the one file `sink_path`. Merge is a plain byte concatenation, so CSVs with header rows keep each file's header -- set `merge_skip_header_rows: true` to keep only the first file's header (the first line of every later file is dropped, and a newline is inserted between files that don't end with one).
+- `flatten_name_conflict` -- `fail` (default) or `rename`. With `rename`, every flattened file whose name another matched file shares gets an ADF-style generated unique name, `<stem>_<8 hex chars>.<ext>` (e.g. `data_1a2b3c4d.csv`, `data_9f8e7d6c.csv.gz`). The hex part is a hash of the file's relative path, so reruns produce the same names. Files with a unique name keep it. (ADF itself generates a name for every flattened file; this keeps readable names where it can.)
+- `wildcard_question_mark` -- `?` in `wildcard` / `wildcard_folder` matches exactly one character (glob, the default). ADF's `?` matches zero or one, so `file?.csv` also matches `file.csv`; set `wildcard_question_mark: zero_or_one` to get ADF's meaning. `*`, `**` and `[...]` mean the same either way.
 - `modified_after` (inclusive) / `modified_before` (exclusive) -- copy only files last modified in that window (ADF's `modifiedDatetimeStart`/`modifiedDatetimeEnd`). ISO-8601 date or datetime; no timezone means UTC. Metadata reports `files_skipped_by_modified`.
 - `delete_source_after_copy` -- delete each copied source file once every file was copied (ADF's `deleteFilesAfterCompletion`). Files the filters left out are kept. Also works for a single-file copy, binary or dataframe.
 
@@ -28,9 +30,51 @@ delete_source_after_copy: true
 sink_path: s3://landing/exports
 ```
 
+## Wildcard in dataframe mode
+
+`wildcard` / `wildcard_folder` also work with `copy_mode: dataframe`: every matching file is read (format detected per file when `source_format: auto`) and written in `sink_format`.
+
+- `copy_behavior: preserve` (default) / `flatten` -- one output file per input, at its relative path or in `sink_path`'s root. `sink_file_naming` names each output: `sink_format_extension` (default) swaps the extension, so `orders.csv.gz` becomes `orders.parquet`; `source_name` keeps the source file's name unchanged, as ADF does when the sink dataset names no file.
+- `copy_behavior: merge` -- every file's rows are concatenated (in path order) and written once to the file `sink_path`, with one header.
+- `sink_table` -- every file's rows are loaded into the table in one write (`copy_behavior` must stay `preserve`).
+
+`modified_after` / `modified_before`, `delete_source_after_copy`, `flatten_name_conflict` and `wildcard_question_mark` work as in binary mode. Metadata adds `num_rows` and `outputs` (source -> sink per file, first 500).
+
+```yaml
+source_path: abfss://raw@acct.dfs.core.windows.net/exports
+wildcard: "*.csv"
+recursive: true
+copy_mode: dataframe
+sink_format: parquet
+sink_path: s3://landing/exports      # exports/a/x.csv -> s3://landing/exports/a/x.parquet
+```
+
 ## Reading CSV in dataframe mode
 
-For a `csv`/`tsv` source with `copy_mode: dataframe`: `csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `header_row` (0-indexed; `null` for no header row), `encoding`, `null_value` (cell text read as null, e.g. `\N`) and `read_as_text` (every column as text, so `001` keeps its leading zeros). `encoding` and `read_as_text` apply to `json`/`jsonl` sources too. They only affect reading; the sink is written with pandas' defaults. Same names as [`adls_to_database_asset`](../adls_to_database_asset).
+For a `csv`/`tsv` source with `copy_mode: dataframe`: `csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `header_row` (0-indexed; `null` for no header row), `encoding`, `null_value` (cell text read as null, e.g. `\N`) and `read_as_text` (every column as text, so `001` keeps its leading zeros). `encoding` and `read_as_text` apply to `json`/`jsonl` sources too. Same names as [`adls_to_database_asset`](../adls_to_database_asset).
+
+A file with no header row (`header_row: null`) gets columns named `0, 1, 2, ...`. ADF names them `Prop_0, Prop_1, ...`: set `headerless_column_prefix: Prop_` to get the same names.
+
+## Writing CSV and JSON in dataframe mode
+
+The sink is written with pandas' defaults unless these are set (all optional; unset writes exactly as before):
+
+- `sink_format: csv` -- `sink_csv_delimiter`, `sink_csv_quotechar`, `sink_csv_escapechar`, `sink_csv_quote_all` (quote every field, ADF's `quoteAllText`), `sink_csv_header` (default `true`; ADF's `firstRowAsHeader`), `sink_csv_line_terminator` (`lf`, `crlf` or `cr` -- names that survive YAML; unset is the OS default), `sink_null_value` (text written for null cells, ADF's `nullValue`) and `sink_encoding` (e.g. `utf-8-sig`, `latin-1`).
+- `sink_format: json` / `jsonl` -- `sink_json_date_format` (`epoch` milliseconds or `iso`), `sink_json_force_ascii` (default `true`: non-ASCII as `\u` escapes; `false` writes UTF-8 text as ADF does) and `sink_json_escape_slashes` (default `true`: pandas writes `/` as `\/`; `false` writes it as-is, as ADF does).
+
+```yaml
+copy_mode: dataframe
+source_path: abfss://raw@acct.dfs.core.windows.net/in/orders.txt
+source_format: csv
+header_row: null
+headerless_column_prefix: Prop_
+sink_path: abfss://curated@acct.dfs.core.windows.net/out/orders.csv
+sink_format: csv
+sink_csv_delimiter: "|"
+sink_csv_quote_all: true
+sink_csv_line_terminator: crlf
+sink_null_value: NULL
+```
 
 ## Avro and ORC sinks
 
@@ -129,10 +173,12 @@ Exactly one of `sink_path` / `sink_table` must be set.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `wildcard` | `str` | — | Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. Every matching file is binary-copied to the same relative path under sink_path -- the common 'copy everything matching *.csv in… _(full docs in schema.json + component README)_ |
+| `wildcard` | `str` | — | Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. copy_mode='binary': every matching file is binary-copied to the same relative path under sink_path -- the common 'copy everythi… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | wildcard only. Match files in subdirectories under source_path too (equivalent to a '**/' prefix on wildcard). |
 | `wildcard_folder` | `str` | — | Glob pattern for the FOLDERS under source_path whose files are copied (e.g. '2026-*' or 'region=*/day=*'), ADF's wildcardFolderPath. Files inside matching folders are matched by `wildcard` (default '*' when only wildcard… _(full docs in schema.json + component README)_ |
-| `copy_behavior` | `Literal['preserve', 'flatten', 'merge']` | `"preserve"` | wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails if two matched files share a na… _(full docs in schema.json + component README)_ |
+| `wildcard_question_mark` | `Literal['exactly_one', 'zero_or_one']` | `"exactly_one"` | wildcard / wildcard_folder only. What '?' matches: 'exactly_one' (default, glob's meaning) or 'zero_or_one' -- ADF's wildcard meaning, so 'file?.csv' matches file.csv as well as file1.csv. |
+| `copy_behavior` | `Literal['preserve', 'flatten', 'merge']` | `"preserve"` | wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (two matched files sharing a name fail… _(full docs in schema.json + component README)_ |
+| `flatten_name_conflict` | `Literal['fail', 'rename']` | `"fail"` | copy_behavior='flatten' only. 'fail' (default): fail when two matched files share a file name. 'rename': every file sharing a name gets an ADF-style generated unique name, '<stem>_<8 hex chars of a hash of its relative p… _(full docs in schema.json + component README)_ |
 | `merge_skip_header_rows` | `bool` | `false` | copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first file's header row, drop the first line of every later file, and insert a newline between files when a file doesn't end with o… _(full docs in schema.json + component README)_ |
 | `modified_after` | `str` | — | wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart. |
 | `modified_before` | `str` | — | wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd. |
@@ -141,10 +187,23 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | `sink_path` | `str` | — | File sink: fsspec URI ('{partition_key}' templated). Exactly one of sink_path / sink_table must be set. |
 | `sink_format` | `Literal['csv', 'jsonl', 'json', 'parquet', 'avro', 'orc']` | — | copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, every field nullable)… _(full docs in schema.json + component README)_ |
 | `sink_compression` | `str` | — | copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc). |
+| `sink_file_naming` | `Literal['sink_format_extension', 'source_name']` | `"sink_format_extension"` | copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_for… _(full docs in schema.json + component README)_ |
+| `sink_csv_delimiter` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Column delimiter written (default ','). |
+| `sink_csv_quotechar` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Quote character written (default '"'). |
+| `sink_csv_escapechar` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled). |
+| `sink_csv_quote_all` | `bool` | `false` | copy_mode='dataframe', sink_format='csv' only. Quote every field, not just the ones that need it (ADF's quoteAllText). |
+| `sink_csv_header` | `bool` | `true` | copy_mode='dataframe', sink_format='csv' only. Write the header row (ADF's firstRowAsHeader). Default true. |
+| `sink_csv_line_terminator` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Row separator: 'lf', 'crlf' or 'cr' (names that survive YAML), or the literal characters. Unset: the OS default, as before. |
+| `sink_null_value` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Text written for null cells (default: empty), ADF's nullValue. |
+| `sink_encoding` | `str` | — | copy_mode='dataframe', sink_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8). |
+| `sink_json_date_format` | `Literal['epoch', 'iso']` | — | copy_mode='dataframe', sink_format json/jsonl only. How datetimes are written: 'epoch' (milliseconds) or 'iso' (ISO-8601 strings). Unset: pandas' default, as before. |
+| `sink_json_force_ascii` | `bool` | `true` | copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): non-ASCII characters are written as \u escapes. False: written as UTF-8 text, as ADF does. |
+| `sink_json_escape_slashes` | `bool` | `true` | copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): '/' is written as '\/' (pandas' behaviour). False: '/' is written as-is, as ADF does. |
 | `csv_delimiter` | `str` | — | copy_mode='dataframe', csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv). |
 | `csv_quotechar` | `str` | — | copy_mode='dataframe', csv/tsv source only. Quote character (pandas default '"' when unset). |
 | `csv_escapechar` | `str` | — | copy_mode='dataframe', csv/tsv source only. Escape character for quote/delimiter characters inside a field. |
-| `header_row` | `int` | `0` | copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row. |
+| `header_row` | `int` | `0` | copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ..., or per headerless_column_prefix). Same name/semantics a… _(full docs in schema.json + component README)_ |
+| `headerless_column_prefix` | `str` | — | copy_mode='dataframe', csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ... instead of 0, 1, ...; 'Prop_' gives ADF's names for a headerless file (Prop_0, Prop_1, ...). |
 | `encoding` | `str` | — | copy_mode='dataframe', csv/tsv/json/jsonl source only. Text encoding of the source file, e.g. 'utf-8', 'latin-1', 'cp1252' (pandas default utf-8 when unset). |
 | `null_value` | `str` | — | copy_mode='dataframe', csv/tsv source only. Cell text read as null (e.g. '\N' or 'NULL'), ADF's nullValue. |
 | `sink_table` | `Dict[str, Any]` | — | Warehouse-table sink (requires copy_mode='dataframe'). Keys: resource_key (required), table (required), schema, if_exists: append\|replace (default append), mode: upsert_on_match (partition-rewrite idempotent DELETE-then… _(full docs in schema.json + component README)_ |

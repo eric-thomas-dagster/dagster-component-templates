@@ -17,16 +17,18 @@ attributes:
 ## Choosing the files
 
 - `path` is a file, and `wildcard` is unset: only that file is deleted.
-- `path` is a folder: the files in it matching `wildcard` are deleted (every file when `wildcard` is unset). With `recursive: true`, files in subfolders match too. Folders themselves are never removed.
+- `path` is a folder: the files in it matching `wildcard` are deleted (every file when `wildcard` is unset). With `recursive: true`, files in subfolders match too. Folders are kept unless `remove_empty_folders` is set (below).
 - `modified_after` (inclusive) and `modified_before` (exclusive) keep only files last modified in that window. ISO-8601 date or datetime; a value with no timezone is UTC. `modified_before` alone is a retention cutoff: "delete what is older than this".
 - `fail_if_missing: true` fails the asset when the path doesn't exist or nothing matched. By default it succeeds with `deleted_count` 0.
 - `dry_run: true` logs the files that would be deleted and records them as metadata. Nothing is deleted.
+- `remove_empty_folders: true` also removes the subfolders the delete left empty, deepest first, as ADF's Delete activity does on a recursive delete. Only folders that held a deleted file (and their parents) are considered; folders that were already empty are kept. `path` itself is kept unless `remove_root_folder_if_empty: true`. On object stores without real folders (S3, GCS, flat Blob), a "folder" usually disappears with its last file, so this changes nothing there. A dry run lists the folders it would remove.
 
-Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plus `would_delete_count` on a dry run and `skipped_by_modified` when a modified-time filter is set.
+Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plus `would_delete_count` on a dry run, `skipped_by_modified` when a modified-time filter is set, and `folders_removed` / `folders_removed_count` (plus `would_remove_folders_count` on a dry run) with `remove_empty_folders`.
 
 ## Credentials
 
 - **Azure** (`abfs://`, `abfss://`, `az://`): `azure_account_name_env_var` plus one of `azure_account_key_env_var`, `azure_connection_string_env_var`, `azure_sas_token_env_var`, or a service principal (`azure_tenant_id_env_var` + `azure_client_id_env_var` + `azure_client_secret_env_var`). With none of these set, adlfs uses its usual ambient credentials (for example `DefaultAzureCredential`).
+- **S3** (`s3://`): `s3_access_key_id_env_var` + `s3_secret_access_key_env_var`, plus `s3_session_token_env_var` for temporary credentials. With none set, s3fs uses its usual ambient credentials (env, profile, instance role). Endpoint and region still go in `storage_options` (`endpoint_url`, `region_name`).
 - **Everything else**: `storage_options` is passed to fsspec, for example `{key: ..., secret: ...}` for s3fs, `{username: ..., password: ..., port: 22}` for SFTP, or `{tls: true}` for FTPS. A bare `region_name` is moved into `client_kwargs.region_name`. Use Dagster env-var templating for secrets in YAML.
 
 ## Which fsspec driver do you need?
@@ -83,6 +85,8 @@ Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plu
 | `recursive` | `bool` | `false` | Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed. |
 | `modified_after` | `str` | — | Delete only files last modified at or after this ISO-8601 date/datetime (naive = UTC). |
 | `modified_before` | `str` | — | Delete only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive) -- e.g. files older than a retention cutoff. |
+| `remove_empty_folders` | `bool` | `false` | After deleting, also remove the subfolders of path that the delete left empty (deepest first) -- ADF's Delete activity removing folders on a recursive delete. Only folders that held a deleted file (and their parents) are… _(full docs in schema.json + component README)_ |
+| `remove_root_folder_if_empty` | `bool` | `false` | remove_empty_folders only. Also remove path itself when the delete left it empty. |
 | `fail_if_missing` | `bool` | `false` | Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0). |
 | `dry_run` | `bool` | `false` | List the files that would be deleted (as metadata and in the log) and delete nothing. |
 | `storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options (credentials, endpoint_url, client_kwargs, an SFTP password/key_filename/port, ftp tls: true for FTPS). A bare region_name is mapped into client_kwargs.region_name. |
@@ -93,6 +97,9 @@ Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plu
 | `azure_tenant_id_env_var` | `str` | — | Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var. |
 | `azure_client_id_env_var` | `str` | — | Service principal: env var holding the application (client) id. |
 | `azure_client_secret_env_var` | `str` | — | Service principal: env var holding the client secret. |
+| `s3_access_key_id_env_var` | `str` | — | Env var holding an AWS access key id, used for s3:// paths (ambient AWS credentials apply when unset). Overrides a 'key' in storage_options. |
+| `s3_secret_access_key_env_var` | `str` | — | Env var holding the AWS secret access key, used for s3:// paths. |
+| `s3_session_token_env_var` | `str` | — | Optional env var holding an AWS session token (temporary credentials), used for s3:// paths. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (slots configured at the deployment level). |
 
 [//]: # (FIELDS:END)

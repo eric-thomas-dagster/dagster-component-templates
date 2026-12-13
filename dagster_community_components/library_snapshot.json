@@ -2949,6 +2949,22 @@
           "title": "Sensor Name",
           "type": "string"
         },
+        "start_from": {
+          "anyOf": [
+            {
+              "enum": [
+                "beginning",
+                "now"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "beginning",
+          "title": "Start From"
+        },
         "storage_account_name": {
           "description": "Azure Storage account name (e.g., 'mydatalake')",
           "title": "Storage Account Name",
@@ -2993,7 +3009,8 @@
         "partition_key_template",
         "run_config_template",
         "ignore_empty_files",
-        "event_mode"
+        "event_mode",
+        "start_from"
       ],
       "x-app-managed": true
     },
@@ -91162,6 +91179,22 @@
           "default": null,
           "title": "Encoding"
         },
+        "flatten_name_conflict": {
+          "anyOf": [
+            {
+              "enum": [
+                "fail",
+                "rename"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "fail",
+          "title": "Flatten Name Conflict"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -91188,6 +91221,18 @@
           ],
           "default": 0,
           "title": "Header Row"
+        },
+        "headerless_column_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Headerless Column Prefix"
         },
         "kinds": {
           "anyOf": [
@@ -91499,6 +91544,106 @@
           "default": null,
           "title": "Sink Compression"
         },
+        "sink_csv_delimiter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Csv Delimiter"
+        },
+        "sink_csv_escapechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Csv Escapechar"
+        },
+        "sink_csv_header": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Sink Csv Header"
+        },
+        "sink_csv_line_terminator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Csv Line Terminator"
+        },
+        "sink_csv_quote_all": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Sink Csv Quote All"
+        },
+        "sink_csv_quotechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Csv Quotechar"
+        },
+        "sink_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Encoding"
+        },
+        "sink_file_naming": {
+          "anyOf": [
+            {
+              "enum": [
+                "sink_format_extension",
+                "source_name"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "sink_format_extension",
+          "title": "Sink File Naming"
+        },
         "sink_format": {
           "anyOf": [
             {
@@ -91521,6 +91666,61 @@
           ],
           "default": null,
           "title": "Sink Format"
+        },
+        "sink_json_date_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "epoch",
+                "iso"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Json Date Format"
+        },
+        "sink_json_escape_slashes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Sink Json Escape Slashes"
+        },
+        "sink_json_force_ascii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Sink Json Force Ascii"
+        },
+        "sink_null_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink Null Value"
         },
         "sink_path": {
           "anyOf": [
@@ -91618,6 +91818,22 @@
           ],
           "default": null,
           "title": "Wildcard Folder"
+        },
+        "wildcard_question_mark": {
+          "anyOf": [
+            {
+              "enum": [
+                "exactly_one",
+                "zero_or_one"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "exactly_one",
+          "title": "Wildcard Question Mark"
         }
       },
       "required": [
@@ -91632,7 +91848,9 @@
         "wildcard",
         "recursive",
         "wildcard_folder",
+        "wildcard_question_mark",
         "copy_behavior",
+        "flatten_name_conflict",
         "merge_skip_header_rows",
         "modified_after",
         "modified_before",
@@ -91642,10 +91860,23 @@
         "sink_path",
         "sink_format",
         "sink_compression",
+        "sink_file_naming",
+        "sink_csv_delimiter",
+        "sink_csv_quotechar",
+        "sink_csv_escapechar",
+        "sink_csv_quote_all",
+        "sink_csv_header",
+        "sink_csv_line_terminator",
+        "sink_null_value",
+        "sink_encoding",
+        "sink_json_date_format",
+        "sink_json_force_ascii",
+        "sink_json_escape_slashes",
         "csv_delimiter",
         "csv_quotechar",
         "csv_escapechar",
         "header_row",
+        "headerless_column_prefix",
         "encoding",
         "null_value",
         "read_as_text",
@@ -245619,6 +245850,30 @@
           "default": false,
           "title": "Recursive"
         },
+        "remove_empty_folders": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Remove Empty Folders"
+        },
+        "remove_root_folder_if_empty": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Remove Root Folder If Empty"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -245660,6 +245915,45 @@
           ],
           "default": null,
           "title": "Retry Policy Max Retries"
+        },
+        "s3_access_key_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "S3 Access Key Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "s3_secret_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "S3 Secret Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "s3_session_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "S3 Session Token Env Var",
+          "ui:widget": "env_var"
         },
         "storage_options": {
           "anyOf": [
@@ -245718,6 +246012,8 @@
         "recursive",
         "modified_after",
         "modified_before",
+        "remove_empty_folders",
+        "remove_root_folder_if_empty",
         "fail_if_missing",
         "dry_run",
         "storage_options",
@@ -245728,6 +246024,9 @@
         "azure_tenant_id_env_var",
         "azure_client_id_env_var",
         "azure_client_secret_env_var",
+        "s3_access_key_id_env_var",
+        "s3_secret_access_key_env_var",
+        "s3_session_token_env_var",
         "group_name",
         "description",
         "deps",

@@ -91,7 +91,8 @@ def _require_env(name: str) -> str:
 
 def _storage_options(component, url: str) -> Dict[str, Any]:
     """storage_options plus, for an abfs://, abfss:// or az:// URL, the Azure credentials named by the
-    *_env_var fields (none configured -> fsspec's ambient credential discovery). A bare region_name is moved
+    *_env_var fields, and for an s3:// URL the S3 key/secret/session token ones (none configured -> fsspec's
+    ambient credential discovery). A bare region_name is moved
     into client_kwargs.region_name (s3fs ignores a top-level one)."""
     opts: Dict[str, Any] = dict(component.storage_options or {})
     region_name = opts.pop("region_name", None)
@@ -112,6 +113,13 @@ def _storage_options(component, url: str) -> Dict[str, Any]:
             opts["tenant_id"] = _require_env(component.azure_tenant_id_env_var)
             opts["client_id"] = _require_env(component.azure_client_id_env_var)
             opts["client_secret"] = _require_env(component.azure_client_secret_env_var)
+    elif url.lower().startswith(("s3://", "s3a://")):
+        if component.s3_access_key_id_env_var:
+            opts["key"] = _require_env(component.s3_access_key_id_env_var)
+        if component.s3_secret_access_key_env_var:
+            opts["secret"] = _require_env(component.s3_secret_access_key_env_var)
+        if component.s3_session_token_env_var:
+            opts["token"] = _require_env(component.s3_session_token_env_var)
     return opts
 
 
@@ -172,6 +180,50 @@ def _select_files(fs, root: str, wildcard: Optional[str], recursive: bool, after
     return {"files": files, "skipped_by_modified": skipped}
 
 
+def _plan_folder_removal(fs, root: str, files: List[str], include_root: bool) -> List[str]:
+    """Folders left empty once `files` are deleted: every folder that held a deleted file, and its parents up to
+    `root` (root itself only when include_root), whose remaining entries are all deleted files or folders also
+    being removed. Deepest first, so they can be removed in order. Folders that held no deleted file are kept,
+    even when already empty."""
+    import posixpath
+    root = root.rstrip("/") or "/"
+    deleted = {f.rstrip("/") for f in files}
+    prefix = root.rstrip("/") + "/"
+    candidates = set()
+    for f in deleted:
+        d = posixpath.dirname(f)
+        while d and d != root and d.startswith(prefix):
+            candidates.add(d)
+            d = posixpath.dirname(d)
+    if include_root and root not in deleted and fs.isdir(root):
+        candidates.add(root)
+    removable: List[str] = []
+    gone = set(deleted)
+    for d in sorted(candidates, key=lambda p: (-p.count("/"), p)):
+        try:
+            entries = [e.rstrip("/") for e in fs.ls(d, detail=False)]
+        except FileNotFoundError:
+            continue
+        if all(e in gone or e == d for e in entries):
+            removable.append(d)
+            gone.add(d)
+    return removable
+
+
+def _remove_folder(fs, d: str) -> None:
+    """Remove one (now empty) folder. Object stores without real folders (S3, GCS, flat Blob) may already
+    have dropped it with its last file; then this is a no-op."""
+    try:
+        if not fs.exists(d):
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        fs.rmdir(d)
+    except (FileNotFoundError, NotImplementedError):
+        pass
+
+
 class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Delete files from any fsspec filesystem (ADLS/Blob, S3, GCS, SFTP, FTP, local, ...) as a Dagster asset.
 
@@ -199,6 +251,20 @@ class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     recursive: bool = Field(default=False, description="Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed.")
     modified_after: Optional[str] = Field(default=None, description="Delete only files last modified at or after this ISO-8601 date/datetime (naive = UTC).")
     modified_before: Optional[str] = Field(default=None, description="Delete only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive) -- e.g. files older than a retention cutoff.")
+    remove_empty_folders: bool = Field(
+        default=False,
+        description=(
+            "After deleting, also remove the subfolders of path that the delete left empty (deepest first) -- "
+            "ADF's Delete activity removing folders on a recursive delete. Only folders that held a deleted file "
+            "(and their parents) are considered; path itself is kept unless remove_root_folder_if_empty. Most "
+            "useful with recursive. Object stores without real folders (S3, GCS) usually drop such 'folders' on "
+            "their own; then this changes nothing. dry_run lists the folders that would be removed."
+        ),
+    )
+    remove_root_folder_if_empty: bool = Field(
+        default=False,
+        description="remove_empty_folders only. Also remove path itself when the delete left it empty.",
+    )
     fail_if_missing: bool = Field(default=False, description="Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0).")
     dry_run: bool = Field(default=False, description="List the files that would be deleted (as metadata and in the log) and delete nothing.")
 
@@ -213,6 +279,9 @@ class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     azure_tenant_id_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var.", json_schema_extra={"ui:widget": "env_var"})
     azure_client_id_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the application (client) id.", json_schema_extra={"ui:widget": "env_var"})
     azure_client_secret_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the client secret.", json_schema_extra={"ui:widget": "env_var"})
+    s3_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key id, used for s3:// paths (ambient AWS credentials apply when unset). Overrides a 'key' in storage_options.", json_schema_extra={"ui:widget": "env_var"})
+    s3_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS secret access key, used for s3:// paths.", json_schema_extra={"ui:widget": "env_var"})
+    s3_session_token_env_var: Optional[str] = Field(default=None, description="Optional env var holding an AWS session token (temporary credentials), used for s3:// paths.", json_schema_extra={"ui:widget": "env_var"})
 
     group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -246,6 +315,8 @@ class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         sp = [self.azure_tenant_id_env_var, self.azure_client_id_env_var, self.azure_client_secret_env_var]
         if any(sp) and not all(sp):
             raise ValueError("FsspecDeleteAssetComponent: a service principal needs all of azure_tenant_id_env_var, azure_client_id_env_var and azure_client_secret_env_var.")
+        if self.remove_root_folder_if_empty and not self.remove_empty_folders:
+            raise ValueError("FsspecDeleteAssetComponent: remove_root_folder_if_empty requires remove_empty_folders.")
         return self
 
     @classmethod
@@ -290,13 +361,23 @@ class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 files = selected["files"]
                 if not files and component.fail_if_missing:
                     raise dg.Failure(description=f"FsspecDeleteAssetComponent: nothing to delete under {component.path!r} (wildcard={component.wildcard!r}) and fail_if_missing is true.")
+                folders: List[str] = []
+                if component.remove_empty_folders and files:
+                    folders = _plan_folder_removal(fs, root, files, component.remove_root_folder_if_empty)
+                selected["folders"] = folders
                 if component.dry_run:
                     for f in files:
                         context.log.info(f"[dry_run] would delete {f}")
+                    for d in folders:
+                        context.log.info(f"[dry_run] would remove empty folder {d}")
                 else:
                     for f in files:
                         fs.rm_file(f) if hasattr(fs, "rm_file") else fs.rm(f)
                     context.log.info(f"Deleted {len(files)} file(s) under {component.path}")
+                    for d in folders:
+                        _remove_folder(fs, d)
+                    if folders:
+                        context.log.info(f"Removed {len(folders)} empty folder(s) under {component.path}")
                 return selected
 
             selected = _run_with_timeout(_do, component.timeout_seconds)
@@ -309,6 +390,11 @@ class FsspecDeleteAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             }
             if component.dry_run:
                 metadata["would_delete_count"] = dg.MetadataValue.int(len(files))
+            if component.remove_empty_folders:
+                metadata["folders_removed"] = dg.MetadataValue.json(selected["folders"][:500])
+                metadata["folders_removed_count"] = dg.MetadataValue.int(0 if component.dry_run else len(selected["folders"]))
+                if component.dry_run:
+                    metadata["would_remove_folders_count"] = dg.MetadataValue.int(len(selected["folders"]))
             if component.modified_after or component.modified_before:
                 metadata["skipped_by_modified"] = dg.MetadataValue.int(selected["skipped_by_modified"])
             return dg.MaterializeResult(metadata=metadata)

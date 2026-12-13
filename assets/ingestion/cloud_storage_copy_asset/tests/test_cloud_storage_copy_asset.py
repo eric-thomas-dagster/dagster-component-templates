@@ -183,8 +183,9 @@ def test_wildcard_recursive_includes_subdirectories(mod, tmp_path):
     assert (sink / "sub" / "c.csv").read_bytes() == b"c"
 
 
-def test_wildcard_requires_binary_mode_and_sink_path(mod):
-    with pytest.raises(ValueError, match="wildcard requires"):
-        _make_component(mod, source_path="x", wildcard="*.csv", copy_mode="dataframe", sink_path="y", sink_format="csv")
-    with pytest.raises(ValueError, match="wildcard requires"):
-        _make_component(mod, source_path="x", wildcard="*.csv", sink_table={"resource_key": "r", "table": "t"}, copy_mode="dataframe")
+def test_wildcard_binary_requires_sink_path_dataframe_accepts_both_sinks(mod):
+    # Since 0.10.228 a dataframe-mode wildcard is allowed (one output per input / merged / into a table).
+    _make_component(mod, source_path="x", wildcard="*.csv", copy_mode="dataframe", sink_path="y", sink_format="csv")
+    _make_component(mod, source_path="x", wildcard="*.csv", sink_table={"resource_key": "r", "table": "t"}, copy_mode="dataframe")
+    with pytest.raises(ValueError, match="flatten/merge needs sink_path"):
+        _make_component(mod, source_path="x", wildcard="*.csv", sink_table={"resource_key": "r", "table": "t"}, copy_mode="dataframe", copy_behavior="merge")

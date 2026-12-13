@@ -92,7 +92,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset name.")
     condition: Literal[
         "callable", "shell_exit_zero", "file_exists", "time_of_day", "delay",
-        "sftp_file_exists", "s3_key_exists", "gcs_object_exists", "http_ok",
+        "sftp_file_exists", "s3_key_exists", "gcs_object_exists", "http_ok", "adls_path_exists",
     ] = Field(
         description=(
             "'callable': callable_path() returns truthy. 'shell_exit_zero': command exits 0. "
@@ -101,7 +101,9 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "run's reference time (logical_date run tag if set, else this step's own start). "
             "'sftp_file_exists': sftp_path exists on the SFTP server. 's3_key_exists': "
             "s3_key exists in s3_bucket. 'gcs_object_exists': gcs_blob_name exists in "
-            "gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status."
+            "gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status. 'adls_path_exists': "
+            "azure_path exists in azure_container (Azure Blob Storage or ADLS Gen2 -- ADF's "
+            "Validation activity), optionally with minimum_size / child_items."
         ),
     )
     callable_path: Optional[str] = Field(default=None, description="condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy.")
@@ -142,6 +144,20 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     http_auth_password_env_var: Optional[str] = Field(default=None, description="condition='http_ok', http_auth_type='basic' only (required then): env var with the basic-auth password.", json_schema_extra={"ui:widget": "env_var"})
     http_auth_token_env_var: Optional[str] = Field(default=None, description="condition='http_ok', http_auth_type='bearer' only (required then): env var with the bearer token.", json_schema_extra={"ui:widget": "env_var"})
     http_timeout_seconds: float = Field(default=10, description="condition='http_ok': request timeout in seconds for each poll.")
+    azure_account_name: Optional[str] = Field(default=None, description="condition='adls_path_exists': storage account name (the blob endpoint https://<name>.blob.core.windows.net is used; works for ADLS Gen2 accounts too). Required unless azure_connection_string_env_var is set.")
+    azure_container: Optional[str] = Field(default=None, description="condition='adls_path_exists' only (required then): container (ADLS Gen2: file system) name.")
+    azure_path: Optional[str] = Field(default=None, description="condition='adls_path_exists' only (required then): path inside the container -- a file or a folder for azure_match_mode='exact'; a prefix or fnmatch glob (e.g. 'landing/2026/*.csv') for 'prefix'/'wildcard'.")
+    azure_match_mode: Literal["exact", "prefix", "wildcard"] = Field(default="exact", description="condition='adls_path_exists': 'exact' checks azure_path as a file, else as a folder (a directory blob or any blob under 'azure_path/'). 'prefix' succeeds if any file's name starts with azure_path. 'wildcard' lists under the part of azure_path before its first '*'/'?' and succeeds if any file matches azure_path via fnmatch.")
+    azure_account_key_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': env var holding the storage account key.", json_schema_extra={"ui:widget": "env_var"})
+    azure_connection_string_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': env var holding a storage connection string (takes precedence over every other credential field).", json_schema_extra={"ui:widget": "env_var"})
+    azure_sas_token_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': env var holding a SAS token (with or without the leading '?').", json_schema_extra={"ui:widget": "env_var"})
+    azure_tenant_id_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': service principal -- env var with the Entra tenant id (set all three of tenant/client id/client secret). With no key, SAS, connection string or service principal, DefaultAzureCredential is used (managed identity, az login, AZURE_* env vars).", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_id_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': service principal -- env var with the application (client) id.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_secret_env_var: Optional[str] = Field(default=None, description="condition='adls_path_exists': service principal -- env var with the client secret.", json_schema_extra={"ui:widget": "env_var"})
+    minimum_size: Optional[int] = Field(default=None, description="condition='adls_path_exists' or 'file_exists': a matching FILE only counts once it is at least this many bytes (ADF Validation activity's minimumSize) -- e.g. wait until a file being uploaded is non-empty. Ignored for folders. Unset: any size, including 0.")
+    child_items: Optional[bool] = Field(default=None, description="condition='adls_path_exists' with azure_match_mode='exact', when azure_path is a folder (ADF Validation activity's childItems): true -- the folder must exist AND contain at least one item; false -- the folder must exist and be EMPTY. Unset: the folder just has to exist. Ignored when azure_path is a file.")
+    dry_run: bool = Field(default=False, description="If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run.")
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
     poll_seconds: float = Field(default=30, description="Seconds between condition checks.")
     timeout_seconds: float = Field(default=3600, description="Give up after this many seconds total.")
     on_timeout: Literal["fail", "skip"] = Field(
@@ -171,12 +187,20 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "s3_key_exists": ("s3_bucket", "s3_key"),
             "gcs_object_exists": ("gcs_bucket", "gcs_blob_name"),
             "http_ok": ("http_url",),
+            "adls_path_exists": ("azure_container", "azure_path"),
         }[self.condition]
         for field_name in required:
             if not getattr(self, field_name):
                 raise ValueError(f"WaitUntilAssetComponent: condition={self.condition!r} requires `{field_name}`.")
         if self.condition == "sftp_file_exists" and not (self.sftp_password_env_var or self.sftp_private_key_env_var):
             raise ValueError("WaitUntilAssetComponent: condition='sftp_file_exists' requires `sftp_password_env_var` or `sftp_private_key_env_var`.")
+        if self.condition == "adls_path_exists" and not (self.azure_account_name or self.azure_connection_string_env_var):
+            raise ValueError("WaitUntilAssetComponent: condition='adls_path_exists' requires `azure_account_name` (or `azure_connection_string_env_var`).")
+        sp = [self.azure_tenant_id_env_var, self.azure_client_id_env_var, self.azure_client_secret_env_var]
+        if any(sp) and not all(sp):
+            raise ValueError("WaitUntilAssetComponent: set all three of azure_tenant_id_env_var, azure_client_id_env_var, azure_client_secret_env_var (or none).")
+        if self.minimum_size is not None and self.minimum_size < 0:
+            raise ValueError("WaitUntilAssetComponent: minimum_size must be >= 0.")
         if self.condition == "http_ok" and self.http_auth_type == "basic" and not (self.http_auth_username_env_var and self.http_auth_password_env_var):
             raise ValueError("WaitUntilAssetComponent: condition='http_ok' with http_auth_type='basic' requires `http_auth_username_env_var` and `http_auth_password_env_var`.")
         if self.condition == "http_ok" and self.http_auth_type == "bearer" and not self.http_auth_token_env_var:
@@ -214,8 +238,16 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             outs={"result": out},
             group_name=component.group_name,
             deps=deps_keys,
+            pool=component.pool,
         )
         def _wait_until(context: dg.AssetExecutionContext):
+            if component.dry_run:
+                context.log.info(f"[dry_run] wait_until: would poll condition={component.condition!r} every {component.poll_seconds}s for up to {component.timeout_seconds}s -- not checking.")
+                yield dg.Output(
+                    None, output_name="result",
+                    metadata={"dry_run": dg.MetadataValue.bool(True), "met": dg.MetadataValue.bool(False), "attempts": dg.MetadataValue.int(0)},
+                )
+                return
             deadline = time.monotonic() + component.timeout_seconds
             started_at = time.monotonic()
             reference_time = _resolve_reference_time(context)
@@ -232,6 +264,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             "met": dg.MetadataValue.bool(True),
                             "attempts": dg.MetadataValue.int(attempts),
                             "waited_seconds": dg.MetadataValue.float(time.monotonic() - started_at),
+                            "dry_run": dg.MetadataValue.bool(False),
                         },
                     )
                     return
@@ -285,7 +318,11 @@ def _check_condition(component, reference_time: datetime):
 
     if component.condition == "file_exists":
         import glob
-        return bool(glob.glob(component.file_pattern)), None
+        import os
+        matches = glob.glob(component.file_pattern)
+        if component.minimum_size is not None:
+            matches = [m for m in matches if os.path.isfile(m) and os.path.getsize(m) >= component.minimum_size]
+        return bool(matches), None
 
     if component.condition == "time_of_day":
         from zoneinfo import ZoneInfo
@@ -414,4 +451,103 @@ def _check_condition(component, reference_time: datetime):
         except requests.RequestException:
             return False, None
 
+    if component.condition == "adls_path_exists":
+        try:
+            container = _azure_container_client(component)
+            return _check_azure_path(component, container), None
+        except KeyError as exc:  # unset credential env var
+            return False, str(exc)
+        except Exception as exc:  # noqa: BLE001
+            if _is_azure_not_found(exc):
+                return False, None
+            return False, f"{type(exc).__name__}: {exc}"
     return False, f"unknown condition: {component.condition!r}"
+
+
+def _azure_container_client(component):
+    """azure-storage-blob ContainerClient for azure_container, from the configured credentials."""
+    from azure.storage.blob import BlobServiceClient
+
+    if component.azure_connection_string_env_var:
+        service = BlobServiceClient.from_connection_string(_require_env(component.azure_connection_string_env_var))
+    else:
+        account_url = f"https://{component.azure_account_name}.blob.core.windows.net"
+        if component.azure_account_key_env_var:
+            credential = _require_env(component.azure_account_key_env_var)
+        elif component.azure_sas_token_env_var:
+            credential = _require_env(component.azure_sas_token_env_var).lstrip("?")
+        elif component.azure_tenant_id_env_var:
+            from azure.identity import ClientSecretCredential
+            credential = ClientSecretCredential(
+                tenant_id=_require_env(component.azure_tenant_id_env_var),
+                client_id=_require_env(component.azure_client_id_env_var),
+                client_secret=_require_env(component.azure_client_secret_env_var),
+            )
+        else:
+            from azure.identity import DefaultAzureCredential
+            credential = DefaultAzureCredential()
+        service = BlobServiceClient(account_url=account_url, credential=credential)
+    return service.get_container_client(component.azure_container)
+
+
+def _is_azure_not_found(exc) -> bool:
+    return getattr(exc, "status_code", None) == 404 or "NotFound" in type(exc).__name__
+
+
+def _is_azure_folder_blob(props) -> bool:
+    """ADLS Gen2 (hierarchical namespace) directories show up on the blob API as zero-byte blobs
+    with metadata hdi_isfolder=true."""
+    metadata = (props.get("metadata") if isinstance(props, dict) else getattr(props, "metadata", None)) or {}
+    return str(metadata.get("hdi_isfolder", "")).lower() == "true"
+
+
+def _blob_attr(blob, name):
+    return blob.get(name) if isinstance(blob, dict) else getattr(blob, name, None)
+
+
+def _check_azure_path(component, container) -> bool:
+    import fnmatch
+    import re
+
+    min_size = component.minimum_size
+    path = component.azure_path.lstrip("/")
+
+    def _size_ok(blob) -> bool:
+        return min_size is None or (_blob_attr(blob, "size") or 0) >= min_size
+
+    if component.azure_match_mode in ("prefix", "wildcard"):
+        literal = path if component.azure_match_mode == "prefix" else re.split(r"[*?]", path, maxsplit=1)[0]
+        for blob in container.list_blobs(name_starts_with=literal, include=["metadata"]):
+            if _is_azure_folder_blob(blob):
+                continue
+            name = _blob_attr(blob, "name") or ""
+            if component.azure_match_mode == "wildcard" and not fnmatch.fnmatch(name, path):
+                continue
+            if _size_ok(blob):
+                return True
+        return False
+
+    # exact: a file, else a folder
+    is_dir_blob = False
+    if path and not path.endswith("/"):
+        try:
+            props = container.get_blob_client(path).get_blob_properties()
+        except Exception as exc:  # noqa: BLE001
+            if not _is_azure_not_found(exc):
+                raise
+            props = None
+        if props is not None:
+            if not _is_azure_folder_blob(props):
+                return _size_ok(props)
+            is_dir_blob = True
+    folder = path.rstrip("/") + "/" if path else ""
+    children = iter(container.list_blobs(name_starts_with=folder))
+    has_child = next(children, None) is not None
+    folder_exists = is_dir_blob or has_child
+    if not folder_exists:
+        return False
+    if component.child_items is True:
+        return has_child
+    if component.child_items is False:
+        return not has_child
+    return True

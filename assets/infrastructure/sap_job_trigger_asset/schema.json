@@ -243,6 +243,18 @@
       "label": "Job Class",
       "description": "Optional ABAP job class (BAPI_XBP_JOB_OPEN's JOBCLASS, e.g. 'A'/'B'/'C').",
       "required": false
+    },
+    "copy_job": {
+      "type": "boolean",
+      "label": "Copy Job",
+      "description": "Run a TEMPLATE job: copy the existing job job_name/job_count with BAPI_XBP_JOB_COPY (the copy gets a new job count, in status scheduled), start the copy with BAPI_XBP_JOB_START_IMMEDIATELY and poll the copy -- the template itself is never started, so it can be reused every run (RunMyJobs/Control-M 'run copy of job'). Requires job_count. Default False: job_count's job is started directly, as before.",
+      "required": false
+    },
+    "copy_target_job_name": {
+      "type": "string",
+      "label": "Copy Target Job Name",
+      "description": "copy_job only: name for the copied job (BAPI_XBP_JOB_COPY's TARGET_JOBNAME). Unset: the copy keeps job_name.",
+      "required": false
     }
   }
 }

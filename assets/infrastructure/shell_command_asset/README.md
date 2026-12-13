@@ -13,6 +13,36 @@ command: echo fallback                    # used only if the upstream value is f
 
 Mirrors Airflow's `@task.bash`, where the decorated Python callable's return value is the command to run. `command_asset_key` adds that asset as a dependency automatically; `command` becomes optional (but at least one of the two is required).
 
+## `interpreter` / `script` — other shells, script files, Windows
+
+`interpreter` picks what runs the command: `bash` (the default), `sh`, `zsh`, `ksh`, `csh`, `tcsh`,
+`pwsh`, `powershell`, `cmd`, `perl` or `python`, or a path to one of those executables. An inline
+`command` goes through the interpreter's own inline flag (`-c`, pwsh `-Command`, cmd `/c`, perl
+`-e`). `script` is a multi-line body written to a temp file with the usual extension (`.sh`, `.ps1`,
+`.cmd`, `.pl`, `.py`), run as a file, then deleted:
+
+```yaml
+attributes:
+  asset_name: legacy_report
+  interpreter: perl
+  script: |
+    use strict;
+    print "rows: 42\n";
+```
+
+With `interpreter` unset nothing changes on Linux/macOS (`/bin/bash -c`). On Windows, where there is
+no `/bin/bash`, the default is Git for Windows' bash when installed (System32's WSL `bash.exe` is
+skipped), otherwise `cmd`. `python` alone means the Python running Dagster. An interpreter that
+isn't installed fails the run with a clear message.
+
+## `fail_on_output_pattern` and `continue_on_failure`
+
+`fail_on_output_pattern` is a regular expression searched in stdout and stderr: a match fails the
+run even when the command exits 0 (legacy scripts that print `ERROR` and exit 0).
+`continue_on_failure: true` turns any failure (bad exit code, pattern match, timeout) into a
+successful materialization with `failed: true`, `exit_code` and `failure_reason` metadata, so
+downstream assets still run.
+
 ## `skip_on_exit_code` — a matching exit code succeeds instead of failing
 
 Airflow's `BashOperator` defaults `skip_exit_code` to `99` (a no-op task is marked skipped, not failed). This field is **not defaulted to 99** here — this component predates it, and existing YAML may rely on every nonzero exit code failing the run. Set it explicitly to opt in:
@@ -170,10 +200,14 @@ partition_start: "2024-01-01"
 |---|---|---|---|
 | `command` | `str` | — | Shell command (or multiline script) to execute, run via `bash -c`. Supports `{partition_key}` when `partition_type` is set. Required unless `command_asset_key` is set (in which case the upstream asset's value IS the comm… _(full docs in schema.json + component README)_ |
 | `command_asset_key` | `str` | — | Upstream asset key whose materialized value becomes the command string to run -- mirrors Airflow's `@task.bash`, where the decorated Python callable's return value IS the command. Adds that asset as a dependency automatically. |
+| `interpreter` | `str` | — | Interpreter that runs `command` (or `script`): one of bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, python -- or a path to one of those executables (e.g. '/usr/bin/ksh', 'C:/Program Files/Git/bin/bash.exe')… _(full docs in schema.json + component README)_ |
+| `script` | `str` | — | Script body (multi-line) written to a temporary file with the interpreter's usual extension (.sh, .ps1, .cmd, .pl, .py, ...), run as `<interpreter> <file>`, then deleted. Use instead of `command` for scripts that need a… _(full docs in schema.json + component README)_ |
 | `cwd` | `str` | — | Working directory for the command. |
 | `env_vars` | `Dict[str, str]` | — | Additional env vars to pass to the shell (merged with the parent process's own environment). |
 | `skip_on_exit_code` | `int` | — | Exit code treated as a no-op success instead of a failure (Airflow's BashOperator default is 99 -- not defaulted here since this component predates this field and existing YAML may rely on every nonzero exit code failing… _(full docs in schema.json + component README)_ |
 | `success_exit_codes` | `List[int]` | — | Additional exit codes treated as a normal, successful materialization -- unlike skip_on_exit_code, no 'skipped' metadata marker, just success. For legacy scripts that exit nonzero on 'nothing to do' and should count as s… _(full docs in schema.json + component README)_ |
+| `fail_on_output_pattern` | `str` | — | Regular expression searched (Python `re`, multiline) in the command's stdout and stderr. A match fails the run even when the exit code is 0 (or a success/skip code) -- for legacy scripts that print ERROR but exit 0. Unse… _(full docs in schema.json + component README)_ |
+| `continue_on_failure` | `bool` | `false` | If True, a failing command (nonzero exit not covered by success_exit_codes / skip_on_exit_code, a fail_on_output_pattern match, or a timeout) still materializes the asset successfully, with metadata `failed: true`, `exit… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | If True, log the fully-resolved command (after {partition_key} substitution) and skip actually running it -- no subprocess is spawned. Output metadata always includes dry_run so a materialization history shows which runs were real. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- the command does not run, and real downstream depend… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |

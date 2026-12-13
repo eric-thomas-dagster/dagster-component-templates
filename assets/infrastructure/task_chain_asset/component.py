@@ -1,13 +1,16 @@
 """TaskChainAssetComponent.
 
-Run an ORDERED list of heterogeneous steps (shell `command`, `sql`, or `python` callable) as a
+Run an ORDERED list of heterogeneous steps (shell `command`, `sql`, `python` callable, `email`, or
+`sap_job`) as a
 single Dagster asset -- what a job scheduler like RunMyJobs/AutoSys/Control-M calls "one job with
 multiple sequential steps." Each step runs in order; the first step to fail stops the chain (its
 own `success_exit_codes`/`skip_on_exit_code` can still count a nonzero shell exit as success,
-same contract as `shell_command_asset`'s own fields).
+same contract as `shell_command_asset`'s own fields). Per step, `timeout_seconds`, `retries` and
+`continue_on_failure` override that: a step can time out on its own, be retried on its own, or
+fail without stopping the chain.
 
 Step-dispatch pattern (keyed-dict-by-type) and `steps:` field mirror
-`context_engineering_pipeline`'s own `steps:`/`_FRAME_OPS`, scaled down to this component's three
+`context_engineering_pipeline`'s own `steps:`/`_FRAME_OPS`, scaled down to this component's own
 step types instead of that pipeline's dataframe-transform ops.
 
 No inline `schedule:` block -- this repo's own convention is "schedules are their own component
@@ -95,6 +98,147 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
     executor.shutdown(wait=False)
     return result
 # END generic timeout wrapper
+
+
+# BEGIN interpreter support (inlined per component; shell_command_asset and task_chain_asset carry the same copy)
+_INTERPRETER_FLAVORS = ("bash", "sh", "zsh", "ksh", "csh", "tcsh", "pwsh", "powershell", "cmd", "perl", "python")
+_POSIX_SHELL_FLAVORS = ("bash", "sh", "zsh", "ksh", "csh", "tcsh")
+_SCRIPT_SUFFIXES = {
+    "bash": ".sh", "sh": ".sh", "zsh": ".sh", "ksh": ".sh", "csh": ".csh", "tcsh": ".csh",
+    "pwsh": ".ps1", "powershell": ".ps1", "cmd": ".cmd", "perl": ".pl", "python": ".py",
+}
+
+
+class _InterpreterNotFound(Exception):
+    pass
+
+
+def _interpreter_flavor(interpreter: str) -> str:
+    """Map an interpreter name or executable path ('pwsh', '/usr/bin/ksh', 'C:/Git/bin/bash.exe',
+    'python3') to one of _INTERPRETER_FLAVORS. Raises ValueError for anything else."""
+    import os as _os
+
+    name = _os.path.basename(str(interpreter).strip().replace("\\", "/")).lower()
+    if name.endswith(".exe"):
+        name = name[:-4]
+    if name.startswith("python"):
+        name = "python"
+    if name not in _INTERPRETER_FLAVORS:
+        raise ValueError(
+            f"interpreter={interpreter!r} is not supported; use one of {list(_INTERPRETER_FLAVORS)} "
+            "(a name, or a path to one of those executables)."
+        )
+    return name
+
+
+def _find_windows_bash():
+    """Git for Windows' bash, skipping System32's WSL launcher (bash.exe there runs inside a
+    Linux distro, with a different filesystem and environment)."""
+    import os as _os
+    import shutil as _shutil
+
+    found = _shutil.which("bash")
+    system_root = (_os.environ.get("SystemRoot") or r"C:\Windows").lower()
+    if found and not _os.path.abspath(found).lower().startswith(_os.path.join(system_root, "system32").lower()):
+        return found
+    for base in (_os.environ.get("ProgramFiles"), _os.environ.get("ProgramW6432"), _os.environ.get("LOCALAPPDATA")):
+        if not base:
+            continue
+        for rel in (("Git", "bin", "bash.exe"), ("Programs", "Git", "bin", "bash.exe")):
+            candidate = _os.path.join(base, *rel)
+            if _os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _resolve_interpreter(interpreter):
+    """(flavor, executable path) for `interpreter`; None means the platform default: bash
+    (/bin/bash on POSIX; Git Bash on Windows, or cmd when no Git Bash is installed)."""
+    import os as _os
+    import shutil as _shutil
+    import sys as _sys
+
+    if not interpreter:
+        if _os.name != "nt":
+            return "bash", ("/bin/bash" if _os.path.exists("/bin/bash") else (_shutil.which("bash") or "/bin/bash"))
+        bash = _find_windows_bash()
+        if bash:
+            return "bash", bash
+        return "cmd", _os.environ.get("COMSPEC") or "cmd.exe"
+    flavor = _interpreter_flavor(interpreter)
+    raw = str(interpreter).strip()
+    if "/" in raw or "\\" in raw:
+        if not _os.path.isfile(raw):
+            raise _InterpreterNotFound(f"interpreter path {raw!r} does not exist")
+        return flavor, raw
+    if flavor == "python" and raw.lower() == "python":
+        return flavor, _sys.executable
+    if flavor == "cmd":
+        return flavor, _os.environ.get("COMSPEC") or _shutil.which("cmd") or "cmd.exe"
+    if flavor == "bash" and _os.name == "nt":
+        found = _find_windows_bash()
+    else:
+        found = _shutil.which(raw)
+    if not found:
+        raise _InterpreterNotFound(f"interpreter {raw!r} was not found on PATH")
+    return flavor, found
+
+
+def _build_interpreter_argv(flavor: str, executable: str, command=None, script_path=None):
+    """Popen args for running an inline `command` or a script file with this interpreter. cmd
+    returns a single string (cmd.exe's own quoting rules, the same form subprocess's shell=True
+    builds); every other flavor an argv list."""
+    import os as _os
+
+    if script_path is not None:
+        if flavor == "cmd":
+            return f'"{executable}" /d /c "{script_path}"'
+        if flavor in ("pwsh", "powershell"):
+            argv = [executable, "-NoProfile", "-NonInteractive"]
+            if _os.name == "nt":
+                argv += ["-ExecutionPolicy", "Bypass"]
+            return argv + ["-File", script_path]
+        if flavor in _POSIX_SHELL_FLAVORS and _os.name == "nt":
+            script_path = script_path.replace("\\", "/")  # Git Bash reads C:/... paths
+        return [executable, script_path]
+    if flavor == "cmd":
+        return f'"{executable}" /d /s /c "{command}"'
+    if flavor in ("pwsh", "powershell"):
+        return [executable, "-NoProfile", "-NonInteractive", "-Command", command]
+    if flavor == "perl":
+        return [executable, "-e", command]
+    return [executable, "-c", command]  # POSIX shells and python
+
+
+def _write_script_file(flavor: str, script: str) -> str:
+    """Write `script` to a temp file with the interpreter's usual extension; caller deletes it."""
+    import tempfile as _tempfile
+
+    newline = "\r\n" if flavor == "cmd" else "\n"
+    with _tempfile.NamedTemporaryFile(
+        "w", suffix=_SCRIPT_SUFFIXES.get(flavor, ".txt"), prefix="dagster_script_",
+        delete=False, encoding="utf-8", newline=newline,
+    ) as fh:
+        fh.write(script)
+        return fh.name
+
+
+def _kill_process_tree(proc) -> None:
+    """Kill a timed-out child. On Windows, also its children (taskkill /T): killing only the
+    shell would leave e.g. `sleep` holding the output pipe open until it finished on its own."""
+    import os as _os
+    import subprocess as _subprocess
+
+    if _os.name == "nt":
+        try:
+            _subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        except Exception:
+            pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+# END interpreter support
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
@@ -337,11 +481,11 @@ def _resolve_callable(callable_path: str):
     return getattr(mod, fn_name)
 
 
-_VALID_STEP_TYPES = ("command", "sql", "python")
+_VALID_STEP_TYPES = ("command", "sql", "python", "email", "sap_job")
 
 
 class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run an ordered list of `command`/`sql`/`python` steps as one Dagster asset -- what a job
+    """Run an ordered list of `command`/`sql`/`python`/`email`/`sap_job` steps as one Dagster asset -- what a job
     scheduler like RunMyJobs/AutoSys/Control-M calls "one job with multiple sequential steps."
     See module docstring."""
 
@@ -351,9 +495,19 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run "
             "in order; the FIRST step to fail stops the chain (a later step never runs) and "
             "fails the whole asset. `type`:\n"
-            "- `command`: `command` (required, run via `bash -c`, supports `{partition_key}`), "
+            "Every step also accepts `timeout_seconds` (fail the step past this many seconds; a "
+            "command step's process is killed), `retries` (re-run a failed step this many more "
+            "times before giving up; default 0), `retry_delay_seconds` (default 0) and "
+            "`continue_on_failure` (record the step as failed and carry on with the next step; "
+            "the asset still materializes, with the failure in `step_results`/`failed_steps`).\n"
+            "- `command`: `command` or `script` (one required; supports `{partition_key}`), "
+            "`interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, python, "
+            "or a path to one; default bash -- `/bin/bash -c` on Linux/macOS, Git Bash else cmd "
+            "on Windows; `script` is written to a temp file and run as a file), "
             "`cwd`, `env_vars`, `success_exit_codes` (List[int], additional codes treated as "
-            "success), `skip_on_exit_code` (int, treated as a no-op success).\n"
+            "success), `skip_on_exit_code` (int, treated as a no-op success), "
+            "`fail_on_output_pattern` (regex; a match in stdout/stderr fails the step even on "
+            "exit 0).\n"
             "- `sql`: exactly one of `resource_key` (a registered resource exposing "
             ".get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, connected "
             "directly -- no Dagster resource needed; the old key `connection_env` still works too, "
@@ -365,7 +519,24 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "deferred further; `connection_env_var` or the chain's `dry_run` avoid it entirely.\n"
             "- `python`: `callable_path` (required, 'module.path:function_name'), `args`, "
             "`kwargs` (same shape as `python_callable_asset`'s static-call mode -- no Airflow "
-            "execution-context injection here; use `python_callable_asset` directly for that)."
+            "execution-context injection here; use `python_callable_asset` directly for that).\n"
+            "- `email`: send one email over SMTP (smtplib, no resource needed): `to` (required; "
+            "list or comma-separated), `cc`, `bcc`, `subject` (required), `body`, `html_body`, "
+            "`from_addr` (default: the SMTP username), `smtp_host` or `smtp_host_env_var` "
+            "(required), `smtp_port` (default 587; 465 for smtp_security=ssl), `smtp_security` "
+            "(starttls default | ssl | none), `smtp_username_env_var`, `smtp_password_env_var`. "
+            "`{partition_key}` is substituted into subject/body.\n"
+            "- `sap_job`: start an SAP background job over XBP and wait for it (same calls as "
+            "`sap_job_trigger_asset`'s background_job mode): `resource_key` (a registered "
+            "sap_rfc_resource; not needed under the chain's dry_run), `job_name` (required), and "
+            "`job_count` (start that scheduled job) or `program_name` (+ `variant_name`; create a "
+            "one-step job). `copy_job: true` (needs `job_count`) copies that template job with "
+            "BAPI_XBP_JOB_COPY (to `target_job_name`, default job_name) and starts the copy, "
+            "leaving the template untouched. Optional `external_user_name` (default DAGSTER), "
+            "`target_server`, `job_class`, `poll_interval_seconds` (default 15), "
+            "`timeout_seconds` (wait limit, default 3600), `success_statuses` (default ['F']), "
+            "`failure_statuses` (default ['A']), `xmi_ext_company`/`xmi_ext_product`/"
+            "`xmi_interface`/`xmi_version`."
         ),
     )
 
@@ -465,9 +636,39 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             seen_ids.add(step_id)
             if step_type not in _VALID_STEP_TYPES:
                 raise ValueError(f"TaskChainAssetComponent: steps[{i!r}] (id={step_id!r}) has type={step_type!r}; must be one of {_VALID_STEP_TYPES}.")
+            _validate_common_step_options(step, step_id)
             if step_type == "command":
-                if not step.get("command"):
-                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=command) requires `command`.")
+                if not step.get("command") and not step.get("script"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=command) requires `command` (or `script`).")
+                if step.get("interpreter"):
+                    try:
+                        _interpreter_flavor(step["interpreter"])
+                    except ValueError as e:
+                        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: {e}") from e
+                if step.get("fail_on_output_pattern"):
+                    import re as _re
+                    try:
+                        _re.compile(step["fail_on_output_pattern"])
+                    except _re.error as e:
+                        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: fail_on_output_pattern is not a valid regular expression: {e}") from e
+            elif step_type == "email":
+                if not _as_address_list(step.get("to")):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=email) requires `to`.")
+                if not step.get("subject"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=email) requires `subject`.")
+                if not step.get("smtp_host") and not step.get("smtp_host_env_var"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=email) requires `smtp_host` or `smtp_host_env_var`.")
+                if (step.get("smtp_security") or "starttls") not in ("starttls", "ssl", "none"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=email): smtp_security must be starttls, ssl or none.")
+            elif step_type == "sap_job":
+                if not step.get("job_name"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sap_job) requires `job_name`.")
+                if not step.get("job_count") and not step.get("program_name"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sap_job) requires `job_count` or `program_name`.")
+                if step.get("copy_job") and not step.get("job_count"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sap_job): copy_job requires `job_count` (the template job to copy).")
+                if not self.dry_run and not step.get("resource_key"):
+                    raise ValueError(f"TaskChainAssetComponent: step {step_id!r} (type=sap_job) requires `resource_key` (unless the chain's own dry_run is True).")
             elif step_type == "sql":
                 has_resource_key = bool(step.get("resource_key"))
                 has_connection_env = bool(_step_connection_env_var(step))
@@ -505,7 +706,7 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # only ever run with dry_run=True -- same constraint, and same fix, as SqlAssetComponent's
         # own resource_key/connection_env_var/dry_run fields; see that component's README for why
         # this can't be deferred further for resource_key specifically.
-        sql_resource_keys = set() if dry_run else {s["resource_key"] for s in steps if s.get("type") == "sql" and s.get("resource_key")}
+        sql_resource_keys = set() if dry_run else {s["resource_key"] for s in steps if s.get("type") in ("sql", "sap_job") and s.get("resource_key")}
 
         partitions_def = _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
@@ -575,17 +776,30 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
 
             step_results = _run_with_timeout(_run_all_steps, timeout_seconds, steps, partition_key, context)
-            yield dg.Output(
-                None, output_name="result",
-                metadata={"dry_run": dg.MetadataValue.bool(False), "step_results": dg.MetadataValue.json(step_results)},
-            )
+            metadata = {"dry_run": dg.MetadataValue.bool(False), "step_results": dg.MetadataValue.json(step_results)}
+            failed_steps = [r["id"] for r in step_results if r.get("status") == "failed"]
+            if failed_steps:
+                metadata["failed_steps"] = dg.MetadataValue.json(failed_steps)
+            yield dg.Output(None, output_name="result", metadata=metadata)
 
         return dg.Definitions(assets=[_task_chain_asset])
 
 
 def _describe_step(step: dict, partition_key: Optional[str]) -> str:
     if step["type"] == "command":
+        if step.get("script"):
+            return f"script with interpreter={step.get('interpreter') or '(default)'}:\n{_substitute_partition_key(step['script'], partition_key)}"
         return f"$ {_substitute_partition_key(step['command'], partition_key)}"
+    if step["type"] == "email":
+        return f"email to={_as_address_list(step.get('to'))} subject={_substitute_partition_key(step.get('subject') or '', partition_key)!r}"
+    if step["type"] == "sap_job":
+        if step.get("copy_job"):
+            action = f"copy job {step['job_name']}/{step['job_count']} and start the copy"
+        elif step.get("job_count"):
+            action = f"start job {step['job_name']}/{step['job_count']}"
+        else:
+            action = f"create+start job {step['job_name']} program={step.get('program_name')} variant={step.get('variant_name') or '(default)'}"
+        return f"SAP XBP: {action}"
     if step["type"] == "sql":
         sql_text = step.get("sql") or (step.get("sql_statements") or [""])[0] or f"<{step.get('sql_file')}>"
         return sql_text
@@ -597,27 +811,99 @@ def _substitute_partition_key(text: str, partition_key: Optional[str]) -> str:
 
 
 def _run_all_steps(steps: List[dict], partition_key: Optional[str], context: dg.AssetExecutionContext) -> List[dict]:
-    """Runs every step in order; the FIRST to fail raises dg.Failure immediately (later steps
-    never run). Returns the per-step result list for every step that DID run (including the
-    failing one's own partial result, attached to the Failure's metadata)."""
+    """Runs every step in order; the FIRST to fail (after its own `retries`) raises dg.Failure
+    immediately (later steps never run) -- unless that step sets `continue_on_failure`, in which
+    case it is recorded as failed and the chain carries on. Returns the per-step result list for
+    every step that DID run (including the failing one's own partial result, attached to the
+    Failure's metadata)."""
     results: List[dict] = []
     for step in steps:
         t0 = _time_module.time()
-        try:
-            if step["type"] == "command":
-                detail = _run_command_step(step, partition_key, context)
-            elif step["type"] == "sql":
-                detail = _run_sql_step(step, context)
-            else:
-                detail = _run_python_step(step, context)
-        except _StepFailure as e:
-            results.append({"id": step["id"], "type": step["type"], "status": "failed", "duration_seconds": round(_time_module.time() - t0, 3), **e.detail})
+        attempts_allowed = 1 + int(step.get("retries") or 0)
+        retry_delay = float(step.get("retry_delay_seconds") or 0)
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                detail = _run_one_step(step, partition_key, context)
+                failure = None
+                break
+            except _StepFailure as e:
+                failure = e
+                if attempt < attempts_allowed:
+                    context.log.warning(f"task_chain step {step['id']!r} failed (attempt {attempt}/{attempts_allowed}): {e} -- retrying")
+                    if retry_delay:
+                        _time_module.sleep(retry_delay)
+                    continue
+                break
+        extra = {"attempts": attempt} if attempts_allowed > 1 else {}
+        if failure is not None:
+            results.append({"id": step["id"], "type": step["type"], "status": "failed", "duration_seconds": round(_time_module.time() - t0, 3), **extra, **failure.detail})
+            if step.get("continue_on_failure"):
+                results[-1]["continued"] = True
+                results[-1].setdefault("error", str(failure)[:2000])
+                context.log.warning(f"task_chain step {step['id']!r} (type={step['type']}) failed: {failure} -- continue_on_failure, carrying on")
+                continue
             raise dg.Failure(
-                description=f"task_chain step {step['id']!r} (type={step['type']}) failed: {e}",
+                description=f"task_chain step {step['id']!r} (type={step['type']}) failed: {failure}",
                 metadata={"step_results": dg.MetadataValue.json(results)},
-            ) from e
-        results.append({"id": step["id"], "type": step["type"], "status": "success", "duration_seconds": round(_time_module.time() - t0, 3), **detail})
+            ) from failure
+        results.append({"id": step["id"], "type": step["type"], "status": "success", "duration_seconds": round(_time_module.time() - t0, 3), **extra, **detail})
     return results
+
+
+def _run_one_step(step: dict, partition_key: Optional[str], context: dg.AssetExecutionContext) -> dict:
+    step_type = step["type"]
+    if step_type == "command":
+        return _run_command_step(step, partition_key, context)  # kills its own process on timeout
+    if step_type == "sap_job":
+        return _run_sap_job_step(step, context)  # timeout_seconds is its poll limit
+    if step_type == "sql":
+        fn, args = _run_sql_step, (step, context)
+    elif step_type == "email":
+        fn, args = _run_email_step, (step, partition_key, context)
+    else:
+        fn, args = _run_python_step, (step, context)
+    return _call_with_step_timeout(fn, step.get("timeout_seconds"), *args)
+
+
+def _call_with_step_timeout(fn, timeout_seconds, *args):
+    """Per-step version of _run_with_timeout: same background-thread trade-off (the call keeps
+    running past the deadline), but raises _StepFailure so retries/continue_on_failure apply."""
+    if not timeout_seconds:
+        return fn(*args)
+    import concurrent.futures
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(fn, *args)
+    try:
+        return future.result(timeout=float(timeout_seconds))
+    except concurrent.futures.TimeoutError:
+        raise _StepFailure(f"timed out after {timeout_seconds}s", {"timed_out": True}) from None
+    finally:
+        executor.shutdown(wait=False)
+
+
+def _validate_common_step_options(step: dict, step_id: str) -> None:
+    t = step.get("timeout_seconds")
+    if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float)) or t <= 0):
+        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: timeout_seconds must be a positive number.")
+    r = step.get("retries")
+    if r is not None and (isinstance(r, bool) or not isinstance(r, int) or r < 0):
+        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: retries must be a non-negative integer.")
+    d = step.get("retry_delay_seconds")
+    if d is not None and (isinstance(d, bool) or not isinstance(d, (int, float)) or d < 0):
+        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: retry_delay_seconds must be a non-negative number.")
+    c = step.get("continue_on_failure")
+    if c is not None and not isinstance(c, bool):
+        raise ValueError(f"TaskChainAssetComponent: step {step_id!r}: continue_on_failure must be true or false.")
+
+
+def _as_address_list(value) -> List[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        value = value.split(",")
+    return [str(v).strip() for v in value if str(v).strip()]
 
 
 class _StepFailure(Exception):
@@ -627,20 +913,69 @@ class _StepFailure(Exception):
 
 
 def _run_command_step(step: dict, partition_key: Optional[str], context: dg.AssetExecutionContext) -> dict:
-    cmd = _substitute_partition_key(step["command"], partition_key)
+    import re as _re
+    import threading
+
+    script_body = _substitute_partition_key(step["script"], partition_key) if step.get("script") else None
+    cmd = _substitute_partition_key(step["command"], partition_key) if step.get("command") else None
     cwd = _substitute_partition_key(step["cwd"], partition_key) if step.get("cwd") else None
     merged_env = {**os.environ, **(step.get("env_vars") or {})}
-    context.log.info(f"[{step['id']}] $ {cmd}")
-    proc = subprocess.Popen(
-        cmd, shell=True, cwd=cwd, env=merged_env, executable="/bin/bash",
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-    )
-    stdout_lines = []
-    for line in proc.stdout or []:
-        sys.stdout.write(line)
-        stdout_lines.append(line)
-    stderr_data = (proc.stderr.read() if proc.stderr else "") or ""
-    proc.wait()
+    interpreter = step.get("interpreter")
+    try:
+        flavor, executable = _resolve_interpreter(interpreter)
+    except _InterpreterNotFound as e:
+        raise _StepFailure(str(e)) from e
+    script_path = _write_script_file(flavor, script_body) if script_body else None
+    if script_path is None and not interpreter and os.name != "nt":
+        # unchanged default: bash -c (see shell_command_asset), not /bin/sh
+        context.log.info(f"[{step['id']}] $ {cmd}")
+        popen_args, popen_kwargs = cmd, {"shell": True, "executable": executable}
+    else:
+        context.log.info(f"[{step['id']}] $ {cmd}" if script_path is None else f"[{step['id']}] {interpreter or flavor} <script>")
+        popen_args, popen_kwargs = _build_interpreter_argv(flavor, executable, command=cmd, script_path=script_path), {}
+    timed_out = {"flag": False}
+    timer = None
+    try:
+        try:
+            proc = subprocess.Popen(
+                popen_args, cwd=cwd, env=merged_env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                encoding="utf-8", errors="replace", **popen_kwargs,
+            )
+        except OSError as e:
+            raise _StepFailure(f"could not start the command with {executable!r}: {e}") from e
+        step_timeout = step.get("timeout_seconds")
+        if step_timeout:
+            def _kill():
+                timed_out["flag"] = True
+                _kill_process_tree(proc)
+            timer = threading.Timer(float(step_timeout), _kill)
+            timer.start()
+        stdout_lines = []
+        for line in proc.stdout or []:
+            sys.stdout.write(line)
+            stdout_lines.append(line)
+        stderr_data = (proc.stderr.read() if proc.stderr else "") or ""
+        proc.wait()
+    finally:
+        if timer:
+            timer.cancel()
+        if script_path:
+            try:
+                os.unlink(script_path)
+            except OSError:
+                pass
+
+    if timed_out["flag"]:
+        raise _StepFailure(f"timed out after {step.get('timeout_seconds')}s (process killed)", {"exit_code": proc.returncode, "timed_out": True, "stderr": stderr_data[:2000]})
+    pattern = step.get("fail_on_output_pattern")
+    if pattern:
+        match = _re.search(pattern, "".join(stdout_lines) + "\n" + stderr_data, _re.MULTILINE)
+        if match:
+            raise _StepFailure(
+                f"output matched fail_on_output_pattern={pattern!r} ({match.group(0)[:200]!r})",
+                {"exit_code": proc.returncode, "stderr": stderr_data[:2000]},
+            )
 
     skip_on_exit_code = step.get("skip_on_exit_code")
     success_exit_codes = step.get("success_exit_codes") or []
@@ -651,6 +986,160 @@ def _run_command_step(step: dict, partition_key: Optional[str], context: dg.Asse
     if proc.returncode != 0 and proc.returncode not in success_exit_codes:
         raise _StepFailure(f"exit code {proc.returncode}", {"exit_code": proc.returncode, "stderr": stderr_data[:2000]})
     return detail
+
+
+def _run_email_step(step: dict, partition_key: Optional[str], context: dg.AssetExecutionContext) -> dict:
+    import smtplib
+    from email.message import EmailMessage
+
+    def _env(name_key):
+        name = step.get(name_key)
+        return os.environ.get(name) if name else None
+
+    host = step.get("smtp_host") or _env("smtp_host_env_var")
+    if not host:
+        raise _StepFailure(f"smtp_host_env_var={step.get('smtp_host_env_var')!r} is empty/unset")
+    security = step.get("smtp_security") or "starttls"
+    port = int(step.get("smtp_port") or (465 if security == "ssl" else 587))
+    username = _env("smtp_username_env_var")
+    password = _env("smtp_password_env_var")
+    to = _as_address_list(step.get("to"))
+    cc = _as_address_list(step.get("cc"))
+    bcc = _as_address_list(step.get("bcc"))
+    from_addr = step.get("from_addr") or username
+    if not from_addr:
+        raise _StepFailure("email step needs `from_addr` (or smtp_username_env_var to default it from)")
+
+    msg = EmailMessage()
+    msg["From"] = from_addr
+    msg["To"] = ", ".join(to)
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    msg["Subject"] = _substitute_partition_key(step["subject"], partition_key)
+    msg.set_content(_substitute_partition_key(step.get("body") or "", partition_key))
+    if step.get("html_body"):
+        msg.add_alternative(_substitute_partition_key(step["html_body"], partition_key), subtype="html")
+
+    try:
+        smtp_cls = smtplib.SMTP_SSL if security == "ssl" else smtplib.SMTP
+        with smtp_cls(host, port, timeout=60) as server:
+            if security == "starttls":
+                server.starttls()
+            if username and password:
+                server.login(username, password)
+            server.send_message(msg, from_addr=from_addr, to_addrs=to + cc + bcc)
+    except Exception as e:
+        raise _StepFailure(f"SMTP send failed: {e}") from e
+    context.log.info(f"[{step['id']}] email sent to {len(to + cc + bcc)} recipient(s): {msg['Subject']!r}")
+    return {"recipients": len(to + cc + bcc), "subject": str(msg["Subject"])}
+
+
+def _check_bapi_return(result, call_name: str) -> None:
+    """Raise _StepFailure if a BAPI's RETURN parameter has a TYPE E/A row (standard BAPI
+    convention; same check as sap_job_trigger_asset)."""
+    ret = result.get("RETURN") if isinstance(result, dict) else None
+    if not ret:
+        return
+    rows = ret if isinstance(ret, list) else [ret]
+    errors = [r for r in rows if isinstance(r, dict) and str(r.get("TYPE", "")).strip().upper() in ("E", "A")]
+    if errors:
+        raise _StepFailure(f"{call_name} failed: " + "; ".join(str(r.get("MESSAGE", r)) for r in errors))
+
+
+def _run_sap_job_step(step: dict, context: dg.AssetExecutionContext) -> dict:
+    """XBP background job: same call sequence as sap_job_trigger_asset's background_job mode
+    (plus copy_job -> BAPI_XBP_JOB_COPY). NOT verified against a live SAP system."""
+    resource = getattr(context.resources, step["resource_key"])
+    job_name = step["job_name"]
+    user = step.get("external_user_name") or "DAGSTER"
+    target_server = step.get("target_server")
+    interface = step.get("xmi_interface") or "XBP"
+    poll_interval = float(step.get("poll_interval_seconds") or 15)
+    wait_limit = float(step.get("timeout_seconds") or 3600)
+    success = {str(x).upper() for x in (step.get("success_statuses") or ["F"])}
+    failure = {str(x).upper() for x in (step.get("failure_statuses") or ["A"])}
+    try:
+        cm = resource.connection()
+    except Exception as e:
+        raise _StepFailure(f"could not open the SAP connection: {e}") from e
+    with cm as conn:
+        try:
+            _check_bapi_return(conn.call(
+                "BAPI_XMI_LOGON",
+                EXTCOMPANY=step.get("xmi_ext_company") or "Dagster",
+                EXTPRODUCT=step.get("xmi_ext_product") or "dagster-community-components",
+                INTERFACE=interface,
+                VERSION=step.get("xmi_version") or "3.0",
+            ), "BAPI_XMI_LOGON")
+            run_job_name = job_name
+            if step.get("copy_job"):
+                copy_params: Dict[str, Any] = {
+                    "SOURCE_JOBNAME": job_name, "SOURCE_JOBCOUNT": step["job_count"], "EXTERNAL_USER_NAME": user,
+                }
+                if step.get("target_job_name"):
+                    copy_params["TARGET_JOBNAME"] = step["target_job_name"]
+                    run_job_name = step["target_job_name"]
+                copy_result = conn.call("BAPI_XBP_JOB_COPY", **copy_params)
+                _check_bapi_return(copy_result, "BAPI_XBP_JOB_COPY")
+                jobcount = copy_result.get("TARGET_JOBCOUNT")
+                if not jobcount:
+                    raise _StepFailure("BAPI_XBP_JOB_COPY returned no TARGET_JOBCOUNT")
+            elif step.get("job_count"):
+                jobcount = step["job_count"]
+            else:
+                open_params: Dict[str, Any] = {"JOBNAME": job_name, "EXTERNAL_USER_NAME": user}
+                if step.get("job_class"):
+                    open_params["JOBCLASS"] = step["job_class"]
+                open_result = conn.call("BAPI_XBP_JOB_OPEN", **open_params)
+                _check_bapi_return(open_result, "BAPI_XBP_JOB_OPEN")
+                jobcount = open_result.get("JOBCOUNT")
+                add_params: Dict[str, Any] = {
+                    "JOBNAME": job_name, "JOBCOUNT": jobcount, "EXTERNAL_USER_NAME": user,
+                    "ABAP_PROGRAM_NAME": step["program_name"],
+                }
+                if step.get("variant_name"):
+                    add_params["ABAP_VARIANT_NAME"] = step["variant_name"]
+                _check_bapi_return(conn.call("BAPI_XBP_JOB_ADD_ABAP_STEP", **add_params), "BAPI_XBP_JOB_ADD_ABAP_STEP")
+                close_params: Dict[str, Any] = {"JOBNAME": job_name, "JOBCOUNT": jobcount, "EXTERNAL_USER_NAME": user}
+                if target_server:
+                    close_params["TARGET_SERVER"] = target_server
+                _check_bapi_return(conn.call("BAPI_XBP_JOB_CLOSE", **close_params), "BAPI_XBP_JOB_CLOSE")
+            start_params: Dict[str, Any] = {"JOBNAME": run_job_name, "JOBCOUNT": jobcount, "EXTERNAL_USER_NAME": user}
+            if target_server:
+                start_params["TARGET_SERVER"] = target_server
+            _check_bapi_return(conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **start_params), "BAPI_XBP_JOB_START_IMMEDIATELY")
+            context.log.info(f"[{step['id']}] SAP job started: {run_job_name}/{jobcount}")
+
+            elapsed = 0.0
+            while elapsed < wait_limit:
+                _time_module.sleep(poll_interval)
+                elapsed += poll_interval
+                try:
+                    status_data = conn.call("BAPI_XBP_JOB_STATUS_GET", JOBNAME=run_job_name, JOBCOUNT=jobcount, EXTERNAL_USER_NAME=user)
+                except Exception as e:
+                    context.log.warning(f"[{step['id']}] SAP poll error: {e}")
+                    continue
+                status = str(status_data.get("STATUS", "")).strip().upper()
+                if status in success:
+                    return {"sap_job_name": run_job_name, "sap_job_count": str(jobcount), "sap_status": status}
+                if status in failure:
+                    raise _StepFailure(
+                        f"SAP job {run_job_name}/{jobcount} status={status}",
+                        {"sap_job_name": run_job_name, "sap_job_count": str(jobcount), "sap_status": status},
+                    )
+            raise _StepFailure(
+                f"SAP job {run_job_name}/{jobcount} did not finish within {wait_limit:g}s",
+                {"sap_job_name": run_job_name, "sap_job_count": str(jobcount), "timed_out": True},
+            )
+        except _StepFailure:
+            raise
+        except Exception as e:
+            raise _StepFailure(str(e)) from e
+        finally:
+            try:
+                conn.call("BAPI_XMI_CLOSE", INTERFACE=interface)
+            except Exception as e:
+                context.log.warning(f"BAPI_XMI_CLOSE failed (non-fatal): {e}")
 
 
 def _step_connection_env_var(step: dict) -> Optional[str]:

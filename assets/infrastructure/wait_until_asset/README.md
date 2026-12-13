@@ -44,6 +44,35 @@ only here — no `oauth2_client_credentials`, since a poll check has no use for 
 token refresh loop). `sftp_file_exists` checks an exact path via SFTP `stat`, not a glob —
 SFTP has no native wildcard listing the way local `file_exists` does.
 
+## `adls_path_exists` — Azure Blob / ADLS Gen2 (ADF Validation activity)
+
+```yaml
+attributes:
+  asset_name: wait_for_landing
+  condition: adls_path_exists
+  azure_account_name: mystorageacct
+  azure_container: landing
+  azure_path: sales/2026-12-12/orders.csv
+  minimum_size: 1          # only once the file is non-empty
+  azure_sas_token_env_var: LANDING_SAS
+  poll_seconds: 60
+  timeout_seconds: 7200
+```
+
+Credentials, first match wins: `azure_connection_string_env_var`, `azure_account_key_env_var`,
+`azure_sas_token_env_var`, a service principal (`azure_tenant_id_env_var` +
+`azure_client_id_env_var` + `azure_client_secret_env_var`), else `DefaultAzureCredential` (managed
+identity, `az login`, `AZURE_*` env vars). `azure_match_mode` works like the S3/GCS ones (`exact`,
+`prefix`, `wildcard`). With `exact` and a folder path, `child_items: true` waits until the folder
+has at least one item and `child_items: false` waits until it exists and is empty, like ADF's
+`childItems`. `minimum_size` (bytes) applies to files, and also works with `file_exists`.
+
+## `dry_run` and `pool`
+
+`dry_run: true` logs the condition and returns at once: nothing is checked, no client is built,
+nothing is waited on (metadata `dry_run: true`). `pool` puts the waiting step in a Dagster
+concurrency pool, to cap how many waits hold run workers at once.
+
 ## `retry_exit_code` — a designated "not ready yet" exit code
 
 Airflow's `BashSensor` distinguishes "keep polling" from "fail now" by a specific exit code.
@@ -138,6 +167,20 @@ for a single-asset op, same convention as `shell_command_asset`'s `skip_on_exit_
 | `http_auth_password_env_var` | `str` | — | condition='http_ok', http_auth_type='basic' only (required then): env var with the basic-auth password. |
 | `http_auth_token_env_var` | `str` | — | condition='http_ok', http_auth_type='bearer' only (required then): env var with the bearer token. |
 | `http_timeout_seconds` | `float` | `10` | condition='http_ok': request timeout in seconds for each poll. |
+| `azure_account_name` | `str` | — | condition='adls_path_exists': storage account name (the blob endpoint https://<name>.blob.core.windows.net is used; works for ADLS Gen2 accounts too). Required unless azure_connection_string_env_var is set. |
+| `azure_container` | `str` | — | condition='adls_path_exists' only (required then): container (ADLS Gen2: file system) name. |
+| `azure_path` | `str` | — | condition='adls_path_exists' only (required then): path inside the container -- a file or a folder for azure_match_mode='exact'; a prefix or fnmatch glob (e.g. 'landing/2026/*.csv') for 'prefix'/'wildcard'. |
+| `azure_match_mode` | `Literal['exact', 'prefix', 'wildcard']` | `"exact"` | condition='adls_path_exists': 'exact' checks azure_path as a file, else as a folder (a directory blob or any blob under 'azure_path/'). 'prefix' succeeds if any file's name starts with azure_path. 'wildcard' lists under… _(full docs in schema.json + component README)_ |
+| `azure_account_key_env_var` | `str` | — | condition='adls_path_exists': env var holding the storage account key. |
+| `azure_connection_string_env_var` | `str` | — | condition='adls_path_exists': env var holding a storage connection string (takes precedence over every other credential field). |
+| `azure_sas_token_env_var` | `str` | — | condition='adls_path_exists': env var holding a SAS token (with or without the leading '?'). |
+| `azure_tenant_id_env_var` | `str` | — | condition='adls_path_exists': service principal -- env var with the Entra tenant id (set all three of tenant/client id/client secret). With no key, SAS, connection string or service principal, DefaultAzureCredential is u… _(full docs in schema.json + component README)_ |
+| `azure_client_id_env_var` | `str` | — | condition='adls_path_exists': service principal -- env var with the application (client) id. |
+| `azure_client_secret_env_var` | `str` | — | condition='adls_path_exists': service principal -- env var with the client secret. |
+| `minimum_size` | `int` | — | condition='adls_path_exists' or 'file_exists': a matching FILE only counts once it is at least this many bytes (ADF Validation activity's minimumSize) -- e.g. wait until a file being uploaded is non-empty. Ignored for fo… _(full docs in schema.json + component README)_ |
+| `child_items` | `bool` | — | condition='adls_path_exists' with azure_match_mode='exact', when azure_path is a folder (ADF Validation activity's childItems): true -- the folder must exist AND contain at least one item; false -- the folder must exist… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run. |
+| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot coun… _(full docs in schema.json + component README)_ |
 | `on_timeout` | `Literal['fail', 'skip']` | `"fail"` | 'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

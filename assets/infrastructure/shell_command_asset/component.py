@@ -7,7 +7,9 @@ that; the code has always used subprocess directly, and `dagster-shell`'s last r
 `dagster==1.9.13`, so it's not even installable alongside a current dagster). The command runs
 with `bash -c` specifically (not the OS default `/bin/sh`, which on many Linux distros is
 `dash` and rejects bashisms like `[[ ]]`/`${var:-default}`), matching Airflow's `BashOperator`
-default executable. Captured stdout/stderr in the run log, exit code -> asset success/failure,
+default executable. On Windows (no /bin/bash) the default is Git for Windows' bash, else cmd;
+`interpreter` picks another interpreter (sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl,
+python) and `script` runs a multi-line body from a temp file. Captured stdout/stderr in the run log, exit code -> asset success/failure,
 optional cwd + env vars (merged with the parent process's own environment, same as Airflow).
 """
 from datetime import datetime, timezone
@@ -308,9 +310,152 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN interpreter support (inlined per component; shell_command_asset and task_chain_asset carry the same copy)
+_INTERPRETER_FLAVORS = ("bash", "sh", "zsh", "ksh", "csh", "tcsh", "pwsh", "powershell", "cmd", "perl", "python")
+_POSIX_SHELL_FLAVORS = ("bash", "sh", "zsh", "ksh", "csh", "tcsh")
+_SCRIPT_SUFFIXES = {
+    "bash": ".sh", "sh": ".sh", "zsh": ".sh", "ksh": ".sh", "csh": ".csh", "tcsh": ".csh",
+    "pwsh": ".ps1", "powershell": ".ps1", "cmd": ".cmd", "perl": ".pl", "python": ".py",
+}
+
+
+class _InterpreterNotFound(Exception):
+    pass
+
+
+def _interpreter_flavor(interpreter: str) -> str:
+    """Map an interpreter name or executable path ('pwsh', '/usr/bin/ksh', 'C:/Git/bin/bash.exe',
+    'python3') to one of _INTERPRETER_FLAVORS. Raises ValueError for anything else."""
+    import os as _os
+
+    name = _os.path.basename(str(interpreter).strip().replace("\\", "/")).lower()
+    if name.endswith(".exe"):
+        name = name[:-4]
+    if name.startswith("python"):
+        name = "python"
+    if name not in _INTERPRETER_FLAVORS:
+        raise ValueError(
+            f"interpreter={interpreter!r} is not supported; use one of {list(_INTERPRETER_FLAVORS)} "
+            "(a name, or a path to one of those executables)."
+        )
+    return name
+
+
+def _find_windows_bash():
+    """Git for Windows' bash, skipping System32's WSL launcher (bash.exe there runs inside a
+    Linux distro, with a different filesystem and environment)."""
+    import os as _os
+    import shutil as _shutil
+
+    found = _shutil.which("bash")
+    system_root = (_os.environ.get("SystemRoot") or r"C:\Windows").lower()
+    if found and not _os.path.abspath(found).lower().startswith(_os.path.join(system_root, "system32").lower()):
+        return found
+    for base in (_os.environ.get("ProgramFiles"), _os.environ.get("ProgramW6432"), _os.environ.get("LOCALAPPDATA")):
+        if not base:
+            continue
+        for rel in (("Git", "bin", "bash.exe"), ("Programs", "Git", "bin", "bash.exe")):
+            candidate = _os.path.join(base, *rel)
+            if _os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _resolve_interpreter(interpreter):
+    """(flavor, executable path) for `interpreter`; None means the platform default: bash
+    (/bin/bash on POSIX; Git Bash on Windows, or cmd when no Git Bash is installed)."""
+    import os as _os
+    import shutil as _shutil
+    import sys as _sys
+
+    if not interpreter:
+        if _os.name != "nt":
+            return "bash", ("/bin/bash" if _os.path.exists("/bin/bash") else (_shutil.which("bash") or "/bin/bash"))
+        bash = _find_windows_bash()
+        if bash:
+            return "bash", bash
+        return "cmd", _os.environ.get("COMSPEC") or "cmd.exe"
+    flavor = _interpreter_flavor(interpreter)
+    raw = str(interpreter).strip()
+    if "/" in raw or "\\" in raw:
+        if not _os.path.isfile(raw):
+            raise _InterpreterNotFound(f"interpreter path {raw!r} does not exist")
+        return flavor, raw
+    if flavor == "python" and raw.lower() == "python":
+        return flavor, _sys.executable
+    if flavor == "cmd":
+        return flavor, _os.environ.get("COMSPEC") or _shutil.which("cmd") or "cmd.exe"
+    if flavor == "bash" and _os.name == "nt":
+        found = _find_windows_bash()
+    else:
+        found = _shutil.which(raw)
+    if not found:
+        raise _InterpreterNotFound(f"interpreter {raw!r} was not found on PATH")
+    return flavor, found
+
+
+def _build_interpreter_argv(flavor: str, executable: str, command=None, script_path=None):
+    """Popen args for running an inline `command` or a script file with this interpreter. cmd
+    returns a single string (cmd.exe's own quoting rules, the same form subprocess's shell=True
+    builds); every other flavor an argv list."""
+    import os as _os
+
+    if script_path is not None:
+        if flavor == "cmd":
+            return f'"{executable}" /d /c "{script_path}"'
+        if flavor in ("pwsh", "powershell"):
+            argv = [executable, "-NoProfile", "-NonInteractive"]
+            if _os.name == "nt":
+                argv += ["-ExecutionPolicy", "Bypass"]
+            return argv + ["-File", script_path]
+        if flavor in _POSIX_SHELL_FLAVORS and _os.name == "nt":
+            script_path = script_path.replace("\\", "/")  # Git Bash reads C:/... paths
+        return [executable, script_path]
+    if flavor == "cmd":
+        return f'"{executable}" /d /s /c "{command}"'
+    if flavor in ("pwsh", "powershell"):
+        return [executable, "-NoProfile", "-NonInteractive", "-Command", command]
+    if flavor == "perl":
+        return [executable, "-e", command]
+    return [executable, "-c", command]  # POSIX shells and python
+
+
+def _write_script_file(flavor: str, script: str) -> str:
+    """Write `script` to a temp file with the interpreter's usual extension; caller deletes it."""
+    import tempfile as _tempfile
+
+    newline = "\r\n" if flavor == "cmd" else "\n"
+    with _tempfile.NamedTemporaryFile(
+        "w", suffix=_SCRIPT_SUFFIXES.get(flavor, ".txt"), prefix="dagster_script_",
+        delete=False, encoding="utf-8", newline=newline,
+    ) as fh:
+        fh.write(script)
+        return fh.name
+
+
+def _kill_process_tree(proc) -> None:
+    """Kill a timed-out child. On Windows, also its children (taskkill /T): killing only the
+    shell would leave e.g. `sleep` holding the output pipe open until it finished on its own."""
+    import os as _os
+    import subprocess as _subprocess
+
+    if _os.name == "nt":
+        try:
+            _subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        except Exception:
+            pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+# END interpreter support
+
+
 class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a shell command as a Dagster asset via `subprocess.Popen(..., shell=True, executable="/bin/bash")`
-    -- the Airflow `BashOperator` / `@task.bash` equivalent."""
+    -- the Airflow `BashOperator` / `@task.bash` equivalent. `interpreter` / `script` run it
+    with another interpreter (sh, ksh, csh, pwsh, cmd, perl, python, ...) or as a script file,
+    on Linux, macOS and Windows."""
 
     asset_name: str = Field(description="Dagster asset name.")
     command: Optional[str] = Field(
@@ -329,6 +474,28 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Upstream asset key whose materialized value becomes the command string to run -- "
             "mirrors Airflow's `@task.bash`, where the decorated Python callable's return value "
             "IS the command. Adds that asset as a dependency automatically."
+        ),
+    )
+    interpreter: Optional[str] = Field(
+        default=None,
+        description=(
+            "Interpreter that runs `command` (or `script`): one of bash, sh, zsh, ksh, csh, tcsh, "
+            "pwsh, powershell, cmd, perl, python -- or a path to one of those executables (e.g. "
+            "'/usr/bin/ksh', 'C:/Program Files/Git/bin/bash.exe'). An inline `command` is passed "
+            "with the interpreter's own inline flag (`-c`; pwsh `-Command`; cmd `/c`; perl `-e`); "
+            "a `script` is written to a temp file and run as a file. 'python' alone means the "
+            "Python running Dagster. Unset (default): bash, exactly as before on Linux/macOS "
+            "(`/bin/bash -c`); on Windows, Git for Windows' bash when installed, else cmd."
+        ),
+    )
+    script: Optional[str] = Field(
+        default=None,
+        description=(
+            "Script body (multi-line) written to a temporary file with the interpreter's usual "
+            "extension (.sh, .ps1, .cmd, .pl, .py, ...), run as `<interpreter> <file>`, then "
+            "deleted. Use instead of `command` for scripts that need a real file (pwsh "
+            "param blocks, perl/csh scripts, cmd batch labels). Supports `{partition_key}`. "
+            "Takes precedence over `command`/`command_asset_key` when set."
         ),
     )
     cwd: Optional[str] = Field(default=None, description="Working directory for the command.")
@@ -355,6 +522,25 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "that exit nonzero on 'nothing to do' and should count as success, not a no-op. "
             "Checked before skip_on_exit_code and before the exit-code!=0 failure; 0 is always "
             "success and never needs to be listed here."
+        ),
+    )
+    fail_on_output_pattern: Optional[str] = Field(
+        default=None,
+        description=(
+            "Regular expression searched (Python `re`, multiline) in the command's stdout and "
+            "stderr. A match fails the run even when the exit code is 0 (or a success/skip "
+            "code) -- for legacy scripts that print ERROR but exit 0. Unset (default): only the "
+            "exit code decides."
+        ),
+    )
+    continue_on_failure: bool = Field(
+        default=False,
+        description=(
+            "If True, a failing command (nonzero exit not covered by success_exit_codes / "
+            "skip_on_exit_code, a fail_on_output_pattern match, or a timeout) still materializes "
+            "the asset successfully, with metadata `failed: true`, `exit_code` and "
+            "`failure_reason`, so downstream assets keep running. Off by default (a failure "
+            "fails the run)."
         ),
     )
     dry_run: bool = Field(
@@ -468,8 +654,21 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_command_source(self):
-        if not self.command and not self.command_asset_key:
-            raise ValueError("ShellCommandAssetComponent: set `command` or `command_asset_key` (or both).")
+        if not self.command and not self.command_asset_key and not self.script:
+            raise ValueError("ShellCommandAssetComponent: set `command`, `script` or `command_asset_key`.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_interpreter(self):
+        import re as _re
+
+        if self.interpreter:
+            _interpreter_flavor(self.interpreter)
+        if self.fail_on_output_pattern:
+            try:
+                _re.compile(self.fail_on_output_pattern)
+            except _re.error as e:
+                raise ValueError(f"fail_on_output_pattern is not a valid regular expression: {e}") from e
         return self
 
     @classmethod
@@ -489,6 +688,10 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         timeout_seconds = self.timeout_seconds
         return_last_stdout_line = self.return_last_stdout_line
         parse_json_output = self.parse_json_output
+        interpreter = self.interpreter
+        static_script = self.script
+        fail_on_output_pattern = self.fail_on_output_pattern
+        continue_on_failure = self.continue_on_failure
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (self.deps or [])]
 
         ins = None
@@ -533,7 +736,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         outs = {
             "result": dg.AssetOut(
                 key=dg.AssetKey.from_user_string(self.asset_name),
-                description=self.description or (f"Run shell: {static_cmd[:60]}..." if static_cmd else "Run shell command from upstream asset"),
+                description=self.description or (f"Run shell: {static_cmd[:60]}..." if static_cmd else ("Run script" if static_script else "Run shell command from upstream asset")),
                 is_required=False,
                 freshness_policy=_freshness_policy_obj,
                 owners=self.owners or None,
@@ -567,11 +770,15 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
 
             upstream_cmd = upstream_kwargs.get("_command_upstream")
+            script_body = static_script
             cmd = str(upstream_cmd) if upstream_cmd else static_cmd
-            if not cmd:
+            if not cmd and not script_body:
                 raise dg.Failure(description="command_asset_key's upstream value was empty/falsy and no fallback `command` was set.")
             if context.has_partition_key:
-                cmd = cmd.replace("{partition_key}", context.partition_key)
+                if cmd:
+                    cmd = cmd.replace("{partition_key}", context.partition_key)
+                if script_body:
+                    script_body = script_body.replace("{partition_key}", context.partition_key)
                 if cwd:
                     cwd_resolved = cwd.replace("{partition_key}", context.partition_key)
                 else:
@@ -580,7 +787,10 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 cwd_resolved = cwd
 
             if dry_run:
-                context.log.info(f"[dry_run] would run: $ {cmd}")
+                if script_body:
+                    context.log.info(f"[dry_run] would run script with interpreter={interpreter or '(default)'}:\n{script_body}")
+                else:
+                    context.log.info(f"[dry_run] would run: $ {cmd}")
                 metadata = {"dry_run": dg.MetadataValue.bool(True)}
                 if return_last_stdout_line:
                     yield dg.Output(None, metadata=metadata)
@@ -589,22 +799,40 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
 
             merged_env = {**os.environ, **env_vars}
-            print(f"$ {cmd}", flush=True)
-            # executable="/bin/bash" (not the shell=True default of /bin/sh, which on many Linux
-            # distros is dash and rejects bashisms like [[ ]] / ${var:-default}) -- matches
-            # Airflow's BashOperator default executable.
-            proc = subprocess.Popen(
-                cmd, shell=True, cwd=cwd_resolved, env=merged_env, executable="/bin/bash",
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, bufsize=1,
-            )
+            try:
+                flavor, executable = _resolve_interpreter(interpreter)
+            except _InterpreterNotFound as e:
+                raise dg.Failure(description=f"Cannot run the command: {e}.") from e
+            script_path = None
+            if script_body:
+                script_path = _write_script_file(flavor, script_body)
+                print(f"$ {interpreter or flavor} <script {script_path}>", flush=True)
+            else:
+                print(f"$ {cmd}", flush=True)
+            if script_path is None and not interpreter and os.name != "nt":
+                # Unchanged default: executable="/bin/bash" (not the shell=True default of
+                # /bin/sh, which on many Linux distros is dash and rejects bashisms like [[ ]] /
+                # ${var:-default}) -- matches Airflow's BashOperator default executable.
+                popen_args, popen_kwargs = cmd, {"shell": True, "executable": executable}
+            else:
+                popen_args, popen_kwargs = _build_interpreter_argv(flavor, executable, command=cmd, script_path=script_path), {}
+            try:
+                proc = subprocess.Popen(
+                    popen_args, cwd=cwd_resolved, env=merged_env,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, bufsize=1, encoding="utf-8", errors="replace", **popen_kwargs,
+                )
+            except OSError as e:
+                if script_path:
+                    os.unlink(script_path)
+                raise dg.Failure(description=f"Could not start the command with interpreter {executable!r}: {e}") from e
 
             timed_out = {"flag": False}
             timer = None
             if timeout_seconds:
                 def _kill():
                     timed_out["flag"] = True
-                    proc.kill()
+                    _kill_process_tree(proc)
                 timer = threading.Timer(timeout_seconds, _kill)
                 timer.start()
 
@@ -625,12 +853,12 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             finally:
                 if timer:
                     timer.cancel()
+                if script_path:
+                    try:
+                        os.unlink(script_path)
+                    except OSError:
+                        pass
 
-            if timed_out["flag"]:
-                raise dg.Failure(
-                    description=f"Shell command timed out after {timeout_seconds}s and was killed.",
-                    metadata={"stderr": dg.MetadataValue.text(stderr_data[:2000])},
-                )
             def _last_line_value():
                 last_line = next((l.rstrip("\n") for l in reversed(stdout_lines) if l.strip()), None)
                 if last_line is None:
@@ -641,6 +869,43 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     except (TypeError, ValueError):
                         pass
                 return last_line
+
+            def _failure_outcome(reason: str):
+                """Fail the run, or (continue_on_failure) materialize with the failure recorded."""
+                if not continue_on_failure:
+                    raise dg.Failure(
+                        description=reason,
+                        metadata={
+                            "exit_code": dg.MetadataValue.int(proc.returncode if proc.returncode is not None else -1),
+                            "stderr": dg.MetadataValue.text(stderr_data[:2000]),
+                        },
+                    )
+                context.log.warning(f"{reason} -- continue_on_failure=True, materializing anyway.")
+                metadata = {
+                    "exit_code": dg.MetadataValue.int(proc.returncode if proc.returncode is not None else -1),
+                    "failed": dg.MetadataValue.bool(True),
+                    "failure_reason": dg.MetadataValue.text(reason),
+                    "dry_run": dg.MetadataValue.bool(False),
+                    "stdout_preview": dg.MetadataValue.text("".join(stdout_lines)[:2000]),
+                    "stderr": dg.MetadataValue.text(stderr_data[:2000]),
+                }
+                if return_last_stdout_line:
+                    return dg.Output(_last_line_value(), metadata=metadata)
+                return dg.MaterializeResult(metadata=metadata)
+
+            if timed_out["flag"]:
+                yield _failure_outcome(f"Shell command timed out after {timeout_seconds}s and was killed.")
+                return
+            if fail_on_output_pattern:
+                import re as _re
+
+                match = _re.search(fail_on_output_pattern, "".join(stdout_lines) + "\n" + stderr_data, _re.MULTILINE)
+                if match:
+                    yield _failure_outcome(
+                        f"Output matched fail_on_output_pattern={fail_on_output_pattern!r} "
+                        f"({match.group(0)[:200]!r}); exit code was {proc.returncode}."
+                    )
+                    return
 
             if skip_on_exit_code is not None and proc.returncode == skip_on_exit_code:
                 metadata = {
@@ -655,10 +920,8 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     yield dg.MaterializeResult(metadata=metadata)
                 return
             if proc.returncode != 0 and not (success_exit_codes and proc.returncode in success_exit_codes):
-                raise dg.Failure(
-                    description=f"Shell command exited {proc.returncode}",
-                    metadata={"stderr": dg.MetadataValue.text(stderr_data[:2000])},
-                )
+                yield _failure_outcome(f"Shell command exited {proc.returncode}")
+                return
             metadata = {
                 "exit_code": dg.MetadataValue.int(proc.returncode),
                 "dry_run": dg.MetadataValue.bool(False),

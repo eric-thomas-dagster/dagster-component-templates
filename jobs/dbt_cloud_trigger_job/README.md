@@ -79,6 +79,9 @@ The chain: Snowpipe load → sensor tick → sensor emits `RunRequest(job_name="
 | `asset_name` | `str` | — | If set, this component emits a real materializable `@dg.asset` (with `deps`) instead of a plain op-job — so the triggered dbt Cloud run can sit in the asset graph with upstream dependencies, be targeted by automation con… _(full docs in schema.json + component README)_ |
 | `deps` | `List[str]` | — | Upstream asset keys (slash-separated form, e.g. 'raw/snowpipe_landing'). Only used when `asset_name` is set. |
 | `group_name` | `str` | — | Asset group name. Only used when `asset_name` is set. |
+| `description` | `str` | — | Description shown in the Dagster UI -- on the asset (asset shape) or on the job and its op (job shape). Unset: 'Triggers dbt Cloud job <id> and waits for completion.' on the asset, no description on the job (as before). |
+| `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. Only used when `asset_name` is set (op-jobs have no owners). |
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Key-value tags on the asset in the Dagster catalog. Only used when `asset_name` is set; for the job shape use `tags` (run tags). |
 
 ### Retry policy
 
@@ -132,6 +135,12 @@ Use the **same slash-form asset keys** the corresponding assets are declared wit
 - `dbt_cloud/status` — human-readable run status
 
 Downstream automation conditions (`AutomationCondition.on_upstream_asset_materialized()`) will trip when these materialization events land.
+
+## `description`, `owners`, `asset_tags`
+
+`description` is shown on the asset (asset shape) or on the job and its op (job shape).
+`owners` and `asset_tags` go on the asset in the catalog and apply only when `asset_name` is set;
+for the job shape use `tags` (run tags).
 
 ## Per-run overrides
 

@@ -22,7 +22,7 @@
         "type": "object"
       },
       "label": "Steps",
-      "description": "Ordered list of step dicts, each {id, type, ...type-specific fields}. type is 'command', 'sql', or 'python'. See the component README for the full per-type field list.",
+      "description": "Ordered list of step dicts, each {id, type, ...type-specific fields}. type is 'command', 'sql', 'python', 'email' or 'sap_job'. Every step also takes timeout_seconds, retries, retry_delay_seconds and continue_on_failure; command steps take interpreter, script and fail_on_output_pattern. See the component README for the full per-type field list.",
       "required": true
     },
     "run_window": {

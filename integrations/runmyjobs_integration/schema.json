@@ -29,7 +29,7 @@
       "type": "array",
       "label": "Jobs",
       "required": false,
-      "description": "RunMyJobs JobDefinitions to wrap as daily-partitioned Dagster assets. Each item: {job_definition, asset_name, description?, application?, partition_type?, sub_partition_type?, queue?, run_as?}."
+      "description": "RunMyJobs JobDefinitions to wrap as daily-partitioned Dagster assets. Each item: {job_definition, asset_name, description?, application?, partition_type?, sub_partition_type?, queue?, run_as?, parameters? (dict sent as the submit payload's parameters; {partition_key} substituted in string values), deps? (extra upstream asset keys for this job), timeout_seconds? (overrides poll_timeout_seconds)}. Note: an item's partition_type is a business tag; the component-level partition_type sets the partitioning."
     },
     "source_tables": {
       "type": "array",
@@ -136,6 +136,38 @@
       "type": "string",
       "label": "Partition Timezone",
       "description": "IANA timezone for the daily partitions definition (defaults to UTC, matching Dagster's own default).",
+      "required": false
+    },
+    "partition_type": {
+      "default": "daily",
+      "description": "Partitioning of the `jobs:` assets: daily (default, as before), hourly, weekly or monthly, starting partition_start_date; null for unpartitioned assets (scheduledTime is then the run's date). observed_chains stay daily-partitioned unless this is null, in which case they are unpartitioned too.",
+      "enum": [
+        "daily",
+        "hourly",
+        "weekly",
+        "monthly"
+      ],
+      "label": "Partition Type",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool for every `jobs:` asset (e.g. a cap on concurrent RunMyJobs submissions). The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI).",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the submit payload each `jobs:` asset would send and materialize without any HTTP call (and without the demo simulator). Output metadata includes dry_run.",
+      "required": false
+    },
+    "verify_ssl": {
+      "type": "boolean",
+      "label": "Verify Ssl",
+      "description": "Verify the RunMyJobs server's TLS certificate on every REST call. Default False keeps the earlier behaviour (verify=False, warnings suppressed) for self-signed on-prem endpoints; set True for any endpoint with a trusted certificate.",
       "required": false
     }
   },

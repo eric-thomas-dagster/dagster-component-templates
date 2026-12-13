@@ -253,3 +253,28 @@ def test_run_window_named_rule_weekend_skips(fake_azure_identity, monkeypatch):
     monkeypatch.setattr(mod.time, "time", lambda: 1772240400.0)  # 2026-02-28 01:00:00 UTC, a Saturday
     result = dg.materialize([_asset_def(component)], raise_on_error=True)
     assert result.success
+
+
+# ── run_window calendar rules (run_window_only_on etc.) ─────────────────────────────────────────
+
+def test_run_window_only_on_skips_on_a_non_matching_day(fake_azure_identity, monkeypatch):
+    import requests
+    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not trigger outside run_window_only_on")))
+
+    # run_window unset: only_on alone implies a whole-day UTC window
+    component = _component(run_window_only_on=["last_business_day"])
+    monkeypatch.setattr(mod.time, "time", lambda: 1735707600.0)  # 2025-01-01 01:00:00 UTC (a Wednesday, not month end)
+    result = dg.materialize([_asset_def(component)], raise_on_error=True)
+    assert result.success
+
+
+def test_run_window_holidays_make_last_business_day_skip(fake_azure_identity, monkeypatch):
+    import requests
+    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not trigger on a holiday")))
+
+    component = _component(
+        run_window="00:00-24:00 UTC", run_window_only_on=["last_business_day"], run_window_holidays=["2026-12-31"],
+    )
+    monkeypatch.setattr(mod.time, "time", lambda: 1798718400.0)  # 2026-12-31 12:00:00 UTC
+    result = dg.materialize([_asset_def(component)], raise_on_error=True)
+    assert result.success

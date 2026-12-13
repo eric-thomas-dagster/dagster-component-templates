@@ -1,1 +1,4 @@
 dagster
+
+# Optional — only when run_window_holiday_calendar is set (public-holiday calendars, imported lazily):
+# holidays>=0.40

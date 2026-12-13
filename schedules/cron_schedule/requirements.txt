@@ -1,0 +1,2 @@
+# Optional — only when holiday_calendar is set (public-holiday calendars, imported lazily):
+# holidays>=0.40

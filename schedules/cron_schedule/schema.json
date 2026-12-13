@@ -162,7 +162,7 @@
     "calendar_condition": {
       "type": "string",
       "label": "Calendar Condition",
-      "description": "'last_day_of_month' \\| 'last_business_day_of_month' \\| 'first_business_day_of_month'. When set, each tick is ADDITIONALLY gated by this calendar check (on the tick's own scheduled_execution_time date, in execution_timezone) on top of cron_expression -- cron alone can't express 'the actual last day of the month' (28-31, varies) or a business-day boundary. Typical use: set cron_expression to fire on every CANDIDATE day near the boundary (e.g. '0 23 28-31 * *' for last_day_of_month, '0 9 1-3 * *' for first_business_day_of_month) and this filters every other candidate tick down to a SkipReason, leaving exactly the one true match. 'business day' means Mon-Fri only -- no holiday calendar (holidays vary by locale/company; a real holiday list needs a hand-written sensor instead). Only valid with cadence='scheduled'; requires cron_expression explicitly in the partitioned path (see end_date).",
+      "description": "'last_day_of_month' \\| 'last_business_day_of_month' \\| 'first_business_day_of_month', or the run_window calendar vocabulary: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend', 'holiday', a weekday 'mon'..'sun', or 'day_of_month:N' (1..31, or -1..-31 from the month end). When set, each tick is ADDITIONALLY gated by this calendar check (on the tick's own scheduled_execution_time date, in execution_timezone) on top of cron_expression -- cron alone can't express 'the actual last day of the month' (28-31, varies) or a business-day boundary. Typical use: set cron_expression to fire on every CANDIDATE day near the boundary (e.g. '0 23 28-31 * *' for last_day_of_month, '0 9 1-3 * *' for first_business_day_of_month) and this filters every other candidate tick down to a SkipReason, leaving exactly the one true match. 'business day' means Mon-Fri, minus any dates in holidays / holiday_calendar when set (then widen the candidate cron, e.g. 26-31 or 1-5). Only valid with cadence='scheduled'; requires cron_expression explicitly in the partitioned path (see end_date).",
       "required": false
     },
     "existing_job_name": {
@@ -175,6 +175,27 @@
       "type": "string",
       "label": "Description",
       "description": "Schedule description, for someone browsing the catalog (mirrors a DAG's own description). Distinct from `tags`, which are RUN tags applied to runs this schedule creates, not catalog metadata on the schedule itself.",
+      "required": false
+    },
+    "holidays": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Holidays",
+      "description": "Holiday dates (ISO 'YYYY-MM-DD'). Together with holiday_calendar's dates they make calendar_condition's business-day rules (last_business_day_of_month, first_business_day_of_month, business_day) skip holidays, and are what calendar_condition 'holiday' matches. Requires calendar_condition. With holidays the candidate cron must be WIDER, since the true business day can move further from the month boundary: e.g. '0 23 26-31 * *' for last_business_day_of_month, '0 9 1-5 * *' for first_business_day_of_month. Unset (and no holiday_calendar) -> business day = Mon-Fri, as before.",
+      "required": false
+    },
+    "holiday_calendar": {
+      "type": "string",
+      "label": "Holiday Calendar",
+      "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to `holidays`. Requires calendar_condition. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at tick time, only `holidays` is used.",
+      "required": false
+    },
+    "run_config": {
+      "type": "object",
+      "label": "Run Config",
+      "description": "Dagster run config passed with every run this schedule (or the cadence='once' sensor) requests, e.g. {ops: {my_asset: {config: {mode: full}}}} or {resources: {...}}. In the partitioned path, setting this requires cron_expression (the run config rides on a per-tick execution function, like end_date).",
       "required": false
     }
   },

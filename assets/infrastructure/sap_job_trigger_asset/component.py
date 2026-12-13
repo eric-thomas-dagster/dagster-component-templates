@@ -87,11 +87,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 # BEGIN run_window (inlined per component; keep copies identical — ported verbatim from
 # sensors/event_automation's own business_hours_only parser/checker, same format and same
-# fail-open-on-malformed-input behavior, just renamed for this field's own name)
+# fail-open-on-malformed-input behavior, just renamed for this field's own name; extended with
+# calendar rules: run_window_only_on, holiday-aware business days, day_of_month:N, weekday names)
 _WEEKDAY_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_WEEKDAY_FULL_NAMES = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+    "friday": "fri", "saturday": "sat", "sunday": "sun",
+}
 _NAMED_EXCLUDE_RULES = frozenset(
     {"last_business_day", "first_business_day", "month_end", "month_start", "weekend"}
 )
+# Full calendar-rule vocabulary accepted by both run_window_only_on and run_window_exclude_dates
+# (plus 'day_of_month:N' and literal ISO 'YYYY-MM-DD' dates).
+_RUN_WINDOW_NAMED_RULES = frozenset(
+    _NAMED_EXCLUDE_RULES | {"business_day", "holiday"} | set(_WEEKDAY_MAP)
+)
+_RUN_WINDOW_VOCABULARY = (
+    "month_start, month_end, first_business_day, last_business_day, business_day, weekend, "
+    "holiday, mon..sun (or monday..sunday), day_of_month:N (1..31, or -1..-31 counted from the "
+    "month end: -1 = last day), or a literal ISO 'YYYY-MM-DD' date"
+)
+# run_window_only_on with no run_window: the whole day, every day, in UTC (only the date rules apply).
+_RUN_WINDOW_IMPLIED_SPEC = "00:00-24:00 UTC"
 
 
 def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
@@ -116,38 +133,131 @@ def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
     return start_min, end_min, tz_name, weekdays
 
 
-def _date_matches_named_exclude_rule(local: datetime, rule: str) -> bool:
-    """True if local's resolved-tz calendar date matches a recurring named exclusion rule
-    (evaluated fresh every call against local's own year/month -- never a one-off date)."""
+def _normalize_run_window_rule(entry: str) -> str:
+    """Lower-case a named rule (and map monday..sunday to mon..sun); ISO dates pass through."""
+    key = entry.strip().lower()
+    key = _WEEKDAY_FULL_NAMES.get(key, key)
+    if key.startswith("day_of_month:"):
+        key = "day_of_month:" + key.split(":", 1)[1].strip()
+    return key
+
+
+def _load_run_window_holiday_calendar(name: str, years):
+    """Build the holiday calendar named by run_window_holiday_calendar via the optional
+    `holidays` package (imported lazily): an ISO country code with an optional subdivision
+    ('US', 'DE-BY', 'GB-ENG'; subdivision matched case-insensitively) or a financial market
+    ('NYSE'). Raises ImportError if the package is missing, ValueError for an unknown code."""
+    import holidays as _holidays_pkg
+
+    code, _, subdiv = name.strip().partition("-")
+    code, subdiv = code.strip().upper(), (subdiv.strip() or None)
+    if code in _holidays_pkg.list_supported_financial():
+        if subdiv:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: financial market calendars take no subdivision."
+            )
+        return _holidays_pkg.financial_holidays(code, years=years)
+    countries = _holidays_pkg.list_supported_countries()
+    if code not in countries:
+        raise ValueError(
+            f"run_window_holiday_calendar={name!r}: unknown country/market code {code!r} -- use "
+            f"an ISO country code with an optional subdivision (e.g. 'US', 'DE-BY', 'GB-ENG') "
+            f"or a financial market (e.g. 'NYSE')."
+        )
+    if subdiv:
+        by_upper = {s.upper(): s for s in countries[code]}
+        if subdiv.upper() not in by_upper:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: unknown subdivision {subdiv!r} for "
+                f"{code}; known: {', '.join(countries[code])}."
+            )
+        subdiv = by_upper[subdiv.upper()]
+    return _holidays_pkg.country_holidays(code, subdiv=subdiv, years=years)
+
+
+def _run_window_holiday_set(local_date, holidays=None, holiday_calendar=None) -> set:
+    """ISO date strings that count as holidays for local_date's year: run_window_holidays plus
+    the named holiday calendar (via the optional `holidays` package, imported lazily). A
+    calendar that fails at run time (package missing, unknown code) is skipped -- fail open --
+    and only the explicit dates are used."""
+    result = set(holidays or [])
+    if holiday_calendar:
+        try:
+            cal = _load_run_window_holiday_calendar(holiday_calendar, [local_date.year])
+            result.update(d.isoformat() for d in cal.keys())
+        except Exception:
+            pass
+    return result
+
+
+def _run_window_is_business_day(d, holiday_set) -> bool:
+    return d.weekday() < 5 and d.isoformat() not in holiday_set
+
+
+def _date_matches_named_exclude_rule(local: datetime, rule: str, holiday_set=None) -> bool:
+    """True if local's resolved-tz calendar date matches a recurring named rule (evaluated fresh
+    every call against local's own year/month -- never a one-off date). With a non-empty
+    holiday_set, business_day / first_business_day / last_business_day skip those holidays."""
     import calendar
 
+    holiday_set = holiday_set or set()
+    d = local.date() if isinstance(local, datetime) else local
+    rule = _normalize_run_window_rule(rule)
     if rule == "weekend":
-        return local.weekday() >= 5  # Sat=5, Sun=6
-    last_day = calendar.monthrange(local.year, local.month)[1]
+        return d.weekday() >= 5  # Sat=5, Sun=6
+    if rule in _WEEKDAY_MAP:
+        return d.weekday() == _WEEKDAY_MAP[rule]
+    if rule == "holiday":
+        return d.isoformat() in holiday_set
+    if rule == "business_day":
+        return _run_window_is_business_day(d, holiday_set)
+    last_day = calendar.monthrange(d.year, d.month)[1]
     if rule == "month_start":
-        return local.day == 1
+        return d.day == 1
     if rule == "month_end":
-        return local.day == last_day
+        return d.day == last_day
+    if rule.startswith("day_of_month:"):
+        n = int(rule.split(":", 1)[1])
+        target = n if n > 0 else last_day + 1 + n
+        return d.day == target
     if rule == "first_business_day":
-        day = 1
-        while local.replace(day=day).weekday() >= 5:
-            day += 1
-        return local.day == day
+        for day in range(1, last_day + 1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
     if rule == "last_business_day":
-        day = last_day
-        while local.replace(day=day).weekday() >= 5:
-            day -= 1
-        return local.day == day
+        for day in range(last_day, 0, -1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
     return False
 
 
-def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str]] = None) -> bool:
+def _run_window_rule_matches(local: datetime, entry: str, holiday_set) -> bool:
+    """One run_window_only_on / run_window_exclude_dates entry against local's date."""
+    key = _normalize_run_window_rule(entry)
+    if key in _RUN_WINDOW_NAMED_RULES or key.startswith("day_of_month:"):
+        return _date_matches_named_exclude_rule(local, key, holiday_set)
+    return entry.strip() == local.strftime("%Y-%m-%d")
+
+
+def _is_in_run_window(
+    now_ts: float,
+    spec: str,
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
     """True if now_ts falls in the daily window (and optional day-of-week list), and its
-    resolved-tz calendar date is not excluded by exclude_dates -- each entry is either a
-    literal ISO 'YYYY-MM-DD' date (e.g. a one-off holiday) or one of the named recurring
-    rules in _NAMED_EXCLUDE_RULES (e.g. 'month_end', 'last_business_day', 'weekend'), each
-    re-evaluated against the current month/week rather than a fixed date. Fails open (returns
-    True -- never blocks) on a malformed spec or any unexpected error."""
+    resolved-tz calendar date passes the calendar rules. Order, all on the date in run_window's
+    own timezone: (1) only_on set -> the date must match at least one entry; (2) the date must
+    not match any exclude_dates entry (exclude wins over only_on); (3) the existing day-of-week
+    and HH:MM window. Each rule entry is a literal ISO 'YYYY-MM-DD' date or a named recurring
+    rule (_RUN_WINDOW_VOCABULARY), re-evaluated against the current month/week. The holiday set
+    is holidays plus holiday_calendar's dates; when it's empty everything behaves exactly as
+    before (business day = Mon-Fri). Fails open (returns True -- never blocks) on a malformed
+    spec or any unexpected error."""
     try:
         start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
     except Exception:
@@ -159,13 +269,15 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
         except Exception:
             tz = timezone.utc
         local = datetime.fromtimestamp(now_ts, tz=tz)
-        if exclude_dates:
-            today = local.strftime("%Y-%m-%d")
-            for entry in exclude_dates:
-                if entry in _NAMED_EXCLUDE_RULES:
-                    if _date_matches_named_exclude_rule(local, entry):
-                        return False
-                elif entry == today:
+        if only_on or exclude_dates:
+            holiday_set = (
+                _run_window_holiday_set(local.date(), holidays, holiday_calendar)
+                if (holidays or holiday_calendar) else set()
+            )
+            if only_on and not any(_run_window_rule_matches(local, e, holiday_set) for e in only_on):
+                return False
+            for entry in exclude_dates or []:
+                if _run_window_rule_matches(local, entry, holiday_set):
                     return False
         cur_min = local.hour * 60 + local.minute
         if weekdays is not None and local.weekday() not in weekdays:
@@ -177,29 +289,95 @@ def _is_in_run_window(now_ts: float, spec: str, exclude_dates: Optional[List[str
         return True
 
 
+def _run_window_closed(
+    now_ts: float,
+    spec: Optional[str],
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
+    """True when the asset should skip (not fail) right now. run_window unset and only_on unset
+    -> never closed (the other calendar fields are ignored, as before). run_window unset but
+    only_on set -> run_window is implied as '00:00-24:00 UTC' (whole day; set run_window
+    explicitly, e.g. '00:00-24:00 Europe/Berlin', to judge dates in another timezone)."""
+    if not spec:
+        if not only_on:
+            return False
+        spec = _RUN_WINDOW_IMPLIED_SPEC
+    return not _is_in_run_window(
+        now_ts, spec, exclude_dates=exclude_dates, only_on=only_on,
+        holidays=holidays, holiday_calendar=holiday_calendar,
+    )
+
+
+def _assert_valid_run_window_rules(entries, field_name: str):
+    for d in entries or []:
+        if not isinstance(d, str):
+            raise ValueError(
+                f"{field_name} entries must be strings: one of {_RUN_WINDOW_VOCABULARY}; got {d!r}"
+            )
+        key = _normalize_run_window_rule(d)
+        if key in _RUN_WINDOW_NAMED_RULES:
+            continue
+        if key.startswith("day_of_month:"):
+            raw = key.split(":", 1)[1]
+            try:
+                n = int(raw)
+            except ValueError:
+                n = 0
+            if n == 0 or not -31 <= n <= 31:
+                raise ValueError(
+                    f"{field_name}: {d!r} -- day_of_month:N needs N in 1..31 or -1..-31 "
+                    f"(-1 = last day of the month)."
+                )
+            continue
+        try:
+            datetime.strptime(d.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(
+                f"{field_name}: {d!r} is not a supported rule. Use one of: {_RUN_WINDOW_VOCABULARY}."
+            )
+
+
 def _assert_valid_run_window_exclude_dates(exclude_dates):
     """Rejects a run_window_exclude_dates entry that isn't a real, parseable 'YYYY-MM-DD'
     date or one of the supported named recurring rules (e.g. a typo'd rule name) -- confirmed
     real-world gap: an unrecognized value was silently ACCEPTED at config time and then
     matched nothing in _is_in_run_window's checks, so it silently excluded nothing at runtime
-    -- no error, no warning. Named/relative calendar rules (last_business_day,
-    first_business_day, month_end, month_start, weekend) ARE supported -- each is resolved
-    fresh every run against the asset's current month/week, recurring, not a one-off date."""
-    for d in exclude_dates or []:
-        if not isinstance(d, str):
-            raise ValueError(
-                f"run_window_exclude_dates entries must be ISO 'YYYY-MM-DD' date strings or "
-                f"one of {sorted(_NAMED_EXCLUDE_RULES)}, got {d!r}"
-            )
-        if d in _NAMED_EXCLUDE_RULES:
-            continue
+    -- no error, no warning. Named/relative calendar rules (see _RUN_WINDOW_VOCABULARY) ARE
+    supported -- each is resolved fresh every run against the asset's current month/week,
+    recurring, not a one-off date."""
+    _assert_valid_run_window_rules(exclude_dates, "run_window_exclude_dates")
+
+
+def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None, holiday_calendar=None):
+    """Model-validation check for all the run_window calendar fields: rule names, holiday ISO
+    dates, and the holiday calendar code (which needs the optional `holidays` package)."""
+    _assert_valid_run_window_exclude_dates(exclude_dates)
+    _assert_valid_run_window_rules(only_on, "run_window_only_on")
+    for h in holidays or []:
         try:
-            datetime.strptime(d, "%Y-%m-%d")
+            datetime.strptime(str(h).strip(), "%Y-%m-%d")
         except ValueError:
+            raise ValueError(f"run_window_holidays: {h!r} is not an ISO 'YYYY-MM-DD' date.")
+    if holiday_calendar:
+        try:
+            _load_run_window_holiday_calendar(holiday_calendar, [datetime.now().year])
+        except ImportError:
             raise ValueError(
-                f"run_window_exclude_dates: {d!r} is not a valid 'YYYY-MM-DD' date or one of "
-                f"the supported named rules {sorted(_NAMED_EXCLUDE_RULES)}."
+                f"run_window_holiday_calendar={holiday_calendar!r} needs the optional `holidays` "
+                f"package: pip install holidays (or list the dates in run_window_holidays instead)."
             )
+    uses_holiday = any(
+        isinstance(e, str) and _normalize_run_window_rule(e) == "holiday"
+        for e in list(only_on or []) + list(exclude_dates or [])
+    )
+    if uses_holiday and not (holidays or holiday_calendar):
+        raise ValueError(
+            "the 'holiday' rule needs run_window_holidays and/or run_window_holiday_calendar -- "
+            "with neither set it would match no date."
+        )
 # END run_window
 
 
@@ -411,8 +589,46 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Dates excluded from run_window even if the time-of-day/day-of-week otherwise "
             "matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a "
             "named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', "
-            "'month_start', 'weekend' -- re-evaluated every run against the current month/"
-            "week. Matched against run_window's own timezone. Ignored if run_window is unset."
+            "'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or "
+            "'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- "
+            "re-evaluated every run against the current month/week. Matched against "
+            "run_window's own timezone; wins over run_window_only_on. Ignored if run_window and "
+            "run_window_only_on are both unset."
+        ),
+    )
+    run_window_only_on: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Calendar days the asset may run on at all: the date (in run_window's timezone) "
+            "must match at least one entry, else the run skips (not fails). Same vocabulary as "
+            "run_window_exclude_dates: 'month_start', 'month_end', 'first_business_day', "
+            "'last_business_day', 'business_day', 'weekend', 'holiday', 'mon'..'sun', "
+            "'day_of_month:N', or a literal ISO date (only that date). Checked first, then "
+            "run_window_exclude_dates (exclude wins), then run_window's days/hours. With "
+            "run_window unset, this alone implies run_window '00:00-24:00 UTC' (the whole day, "
+            "dates judged in UTC) -- set run_window (e.g. '00:00-24:00 Europe/Berlin') to judge "
+            "dates in another timezone. E.g. ['last_business_day'] for a month-end close job."
+        ),
+    )
+    run_window_holidays: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with "
+            "run_window_holiday_calendar's dates they make 'business_day', "
+            "'first_business_day' and 'last_business_day' skip holidays, and are what the "
+            "'holiday' rule matches. Unset (and no calendar) -> business day = Mon-Fri, as "
+            "before. Ignored if run_window and run_window_only_on are both unset."
+        ),
+    )
+    run_window_holiday_calendar: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public-holiday calendar by name, from the optional `holidays` package (pip install "
+            "holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', "
+            "'GB-ENG') or a financial market ('NYSE'). Its dates are added to "
+            "run_window_holidays. Checked when the component loads (clear error if the package "
+            "is missing or the code is unknown); if it fails at run time, only "
+            "run_window_holidays is used."
         ),
     )
     pool: Optional[str] = Field(
@@ -463,7 +679,10 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_run_window_exclude_dates(self):
-        _assert_valid_run_window_exclude_dates(self.run_window_exclude_dates)
+        _assert_valid_run_window_calendar(
+            self.run_window_exclude_dates, self.run_window_only_on,
+            self.run_window_holidays, self.run_window_holiday_calendar,
+        )
         return self
 
     @model_validator(mode="after")
@@ -545,8 +764,15 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
         )
         def _sap_job_trigger_asset(context: dg.AssetExecutionContext):
-            if run_window and not _is_in_run_window(time.time(), run_window, exclude_dates=self.run_window_exclude_dates):
-                context.log.info(f"run_window={run_window!r}: outside the configured window -- skipping (not failing).")
+            if _run_window_closed(
+                time.time(), run_window, exclude_dates=self.run_window_exclude_dates,
+                only_on=self.run_window_only_on, holidays=self.run_window_holidays,
+                holiday_calendar=self.run_window_holiday_calendar,
+            ):
+                context.log.info(
+                    f"run_window={run_window!r} run_window_only_on={self.run_window_only_on!r}: outside the "
+                    f"configured window -- skipping (not failing)."
+                )
                 return
             if dry_run:
                 yield _dry_run_preview(context)

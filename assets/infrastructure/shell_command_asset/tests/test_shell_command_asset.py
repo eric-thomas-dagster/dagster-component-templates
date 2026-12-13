@@ -431,3 +431,34 @@ def test_cron_schedule_explicit_job_name_still_used_with_slash_asset_name(mod):
     defs = component.build_defs(context=None)
     assert defs.jobs[0].name == "my_job"
     assert defs.schedules[0].name == "my_job_schedule"
+
+
+# --- run_window calendar rules (run_window_only_on etc.) ---------------------------------------
+
+def test_run_window_only_on_other_date_skips_cleanly(tmp_path, mod):
+    # run_window unset: only_on alone implies a whole-day UTC window
+    marker = tmp_path / "never.txt"
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command=f"touch {marker}", run_window_only_on=["2000-01-01"],
+    )
+    result = materialize(component)
+    assert result.success  # skip, not fail
+    assert not marker.exists()
+    assert result.asset_materializations_for_node("t") == []
+
+
+def test_run_window_only_on_today_runs(tmp_path, mod):
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    marker = tmp_path / "ran.txt"
+    component = mod.ShellCommandAssetComponent(
+        asset_name="t", command=f"touch {marker}", run_window_only_on=[today],
+    )
+    result = materialize(component)
+    assert result.success
+    assert marker.exists()
+
+
+def test_run_window_only_on_rejects_unknown_rule(mod):
+    with pytest.raises(Exception, match="not a supported rule"):
+        mod.ShellCommandAssetComponent(asset_name="t", command="true", run_window_only_on=["month_ending"])

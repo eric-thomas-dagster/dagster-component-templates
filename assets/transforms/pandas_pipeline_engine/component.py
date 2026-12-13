@@ -301,6 +301,28 @@ def _shift_dt(v, delta: timedelta, fmt=None) -> str:
     return _net_format(_parse_dt(v) + delta, fmt)
 
 
+def _add_months(d: datetime, n: int) -> datetime:
+    import calendar
+    m0 = d.month - 1 + n
+    y, m = d.year + m0 // 12, m0 % 12 + 1
+    return d.replace(year=y, month=m, day=min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def _shift_unit(d: datetime, n, unit) -> datetime:
+    u = str(unit).lower().rstrip("s")
+    if u in ("second", "minute", "hour", "day", "week"):
+        return d + timedelta(**{u + "s": n})
+    if u in ("month", "year"):
+        return _add_months(d, int(n) * (12 if u == "year" else 1))
+    raise PipelineExprError(f"time unit {unit!r} is not supported")
+
+
+def _ticks(v) -> int:
+    d = _parse_dt(v).astimezone(timezone.utc).replace(tzinfo=None)
+    delta = d - datetime(1, 1, 1)
+    return (delta.days * 86400 + delta.seconds) * 10_000_000 + delta.microseconds * 10
+
+
 def _px_union(*a):
     if all(isinstance(x, dict) for x in a):
         out: dict = {}
@@ -353,12 +375,22 @@ _PX_FUNCS = {
     "addminutes": lambda v, n, fmt=None: _shift_dt(v, timedelta(minutes=n), fmt),
     "addseconds": lambda v, n, fmt=None: _shift_dt(v, timedelta(seconds=n), fmt),
     "startofday": lambda v, fmt=None: _net_format(_parse_dt(v).replace(hour=0, minute=0, second=0, microsecond=0), fmt),
+    "addtotime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(_parse_dt(v), n, unit), fmt),
+    "subtractfromtime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(_parse_dt(v), -n, unit), fmt),
+    "getfuturetime": lambda n, unit, fmt=None: _net_format(_shift_unit(datetime.now(timezone.utc), n, unit), fmt),
+    "getpasttime": lambda n, unit, fmt=None: _net_format(_shift_unit(datetime.now(timezone.utc), -n, unit), fmt),
+    "startofhour": lambda v, fmt=None: _net_format(_parse_dt(v).replace(minute=0, second=0, microsecond=0), fmt),
+    "startofmonth": lambda v, fmt=None: _net_format(_parse_dt(v).replace(day=1, hour=0, minute=0, second=0, microsecond=0), fmt),
+    "dayofyear": lambda v: _parse_dt(v).timetuple().tm_yday, "ticks": _ticks,
+    "rand": lambda lo, hi: __import__("random").randrange(int(lo), int(hi)),
+    "datauri": lambda s: "data:text/plain;charset=utf-8;base64," + _b64.b64encode(str(s).encode()).decode(),
+    "datauritostring": lambda s: _b64.b64decode(str(s).split(",", 1)[1]).decode(),
     "dayofmonth": lambda v: _parse_dt(v).day, "dayofweek": lambda v: (_parse_dt(v).weekday() + 1) % 7,
     "guid": lambda fmt="D": uuid.uuid4().hex if str(fmt).upper() == "N" else str(uuid.uuid4()),
     "base64": lambda s: _b64.b64encode(str(s).encode()).decode(), "base64tostring": lambda s: _b64.b64decode(s).decode(),
     "uricomponent": lambda s: urllib.parse.quote(str(s), safe=""), "uricomponenttostring": lambda s: urllib.parse.unquote(str(s)),
 }
-_PX_STATEFUL = {"pipeline", "activity", "variables", "item", "env", "if"}
+_PX_STATEFUL = {"pipeline", "trigger", "activity", "variables", "item", "env", "if"}
 
 
 def _px_eval(node, run, scope):
@@ -375,6 +407,8 @@ def _px_eval(node, run, scope):
     vals = [_px_eval(a, run, scope) for a in args]
     if name == "pipeline":
         return run.pipeline_object()
+    if name == "trigger":                                 # a Dagster run is the trigger: its start time, no trigger outputs
+        return {"startTime": run.trigger_time, "scheduledTime": run.trigger_time, "name": "Manual", "outputs": {}}
     if name == "activity":
         return scope.activity(vals[0])
     if name == "variables":
@@ -668,15 +702,18 @@ def _sort_keys(by) -> list:
 # ---- steps ------------------------------------------------------------------------------------------------------
 
 CONDITIONS = {"succeeded": "Succeeded", "failed": "Failed", "completed": "Completed", "skipped": "Skipped"}
-CONTROL_OPS = {"filter", "foreach", "if", "switch", "until", "set_variable", "append_variable", "fail", "wait"}
-DATA_OPS = {"read", "filter_rows", "derive", "select", "sort", "join", "aggregate", "union", "pivot", "distinct", "limit", "write", "lookup"}
+CONTROL_OPS = {"filter", "foreach", "if", "switch", "until", "set_variable", "append_variable", "fail", "wait", "execute_pipeline"}
+DATA_OPS = {"read", "filter_rows", "derive", "select", "sort", "join", "aggregate", "union", "pivot", "distinct", "limit", "write", "lookup",
+            "invoke_component", "call_resource", "call_python"}
+MARKS = {"succeeded": "Succeeded", "failed": "Failed", "skipped": "Skipped"}
 _REQUIRED = {
     "filter": ("items", "condition"), "foreach": ("items", "steps"), "if": ("condition",), "switch": ("expression",),
     "until": ("condition", "steps"), "set_variable": ("variable", "value"), "append_variable": ("variable", "value"),
     "fail": ("message",), "wait": ("seconds",), "read": (), "filter_rows": ("input", "where"), "derive": ("input", "columns"),
     "select": ("input",), "sort": ("input", "by"), "join": ("input", "right"), "aggregate": ("input", "aggregations"),
     "union": ("inputs",), "pivot": ("input", "columns", "values"), "distinct": ("input",), "limit": ("input", "n"),
-    "write": ("input",), "lookup": (),
+    "write": ("input",), "lookup": (), "execute_pipeline": ("pipeline",), "invoke_component": ("component_type",),
+    "call_resource": ("resource_key", "method"), "call_python": ("function",),
 }
 _NESTED = {"foreach": ("steps",), "until": ("steps",), "if": ("if_true", "if_false"), "switch": ("default",)}
 _ROW_EXPR_FIELDS = {"filter_rows": "where", "derive": "columns", "aggregate": "aggregations"}
@@ -739,6 +776,13 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
             raise ValueError(f"{where}: op {op} needs {', '.join(missing)}")
         st["op"] = op
         st["_deps"] = _norm_deps(st.get("depends_on"), where)
+        state = str(st.get("state") or ("inactive" if _truthy(st.get("inactive", False)) else "active")).lower()
+        if state not in ("active", "inactive"):
+            raise ValueError(f"{where}: state must be active or inactive, got {st.get('state')!r}")
+        mark = str(st.get("on_inactive_mark_as") or "Succeeded").lower()
+        if mark not in MARKS:
+            raise ValueError(f"{where}: on_inactive_mark_as must be Succeeded, Failed or Skipped")
+        st["_inactive"] = MARKS[mark] if state == "inactive" else None
         for dep, _ in st["_deps"]:
             if dep.lower() not in earlier:
                 raise ValueError(f"{where}: depends_on {dep!r} is not an earlier step in the same step list")
@@ -758,7 +802,7 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
             st[f] = normalize_steps(sub or [], variables, seen, f"{where}.{f}")
         row_field = _ROW_EXPR_FIELDS.get(op)
         for f, v in st.items():
-            if f in nested or f in ("cases", "_deps", "name", "op", "depends_on") or f == row_field:
+            if f in nested or f.startswith("_") or f in ("cases", "name", "op", "depends_on") or f == row_field:
                 continue
             _check_px(v, f"{where}.{f}")
         if row_field:
@@ -868,10 +912,23 @@ class Run:
         self.lock = threading.RLock()
         self.records: List[dict] = []
         self.writes: List[dict] = []
+        self.pipelines: Dict[str, dict] = {}                # name -> normalized child pipeline, for execute_pipeline
+        self.global_params: Dict[str, Any] = {}
+        self.parent: Optional[tuple] = None                 # (pipeline name, run id) of the execute_pipeline caller
+        self.depth = 0
 
     def pipeline_object(self):
         return {"parameters": self.params, "RunId": self.run_id, "Pipeline": self.name, "TriggerTime": self.trigger_time,
-                "TriggerType": "Manual", "TriggerName": "Manual", "DataFactory": "dagster", "GroupId": self.run_id}
+                "TriggerType": "PipelineActivity" if self.parent else "Manual", "TriggerName": "Manual", "DataFactory": "dagster",
+                "GroupId": self.run_id, "globalParameters": self.global_params,
+                "TriggeredByPipelineName": self.parent[0] if self.parent else None,
+                "TriggeredByPipelineRunId": self.parent[1] if self.parent else None}
+
+    def child(self, name: str, params: dict, variables: dict) -> "Run":
+        c = Run(name, params, variables, self.engine, self.log, str(uuid.uuid4()), resources=self.resources)
+        c.lock, c.records, c.writes = self.lock, self.records, self.writes        # one step log and write list per Dagster run
+        c.pipelines, c.global_params, c.parent, c.depth = self.pipelines, self.global_params, (self.name, self.run_id), self.depth + 1
+        return c
 
     def var(self, name):
         k = _ci_key(self.vars, name)
@@ -894,6 +951,23 @@ class Run:
             self.records.append(row)
 
 
+def _with_timeout(fn, seconds, *args):
+    """ADF's activity policy timeout. The step fails at the deadline; Python cannot kill the thread, so the work
+    itself may finish in the background."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    fut = pool.submit(fn, *args)
+    try:
+        return fut.result(timeout=seconds)
+    except TimeoutError:
+        raise PipelineFail(f"step timed out after {seconds:g}s", "ActivityTimeout") from None
+    except Exception as e:                                  # concurrent.futures.TimeoutError is TimeoutError on 3.11+
+        if type(e).__name__ == "TimeoutError":
+            raise PipelineFail(f"step timed out after {seconds:g}s", "ActivityTimeout") from None
+        raise
+    finally:
+        pool.shutdown(wait=False)
+
+
 def run_steps(run: Run, scope: Scope, steps: list) -> None:
     """Run a step list in order, honouring depends_on conditions and per-step retry, then decide by ADF's leaf rule
     whether the list failed (raising the deciding step's error)."""
@@ -901,6 +975,16 @@ def run_steps(run: Run, scope: Scope, steps: list) -> None:
     for st in steps:
         name, op = st["name"], st["op"]
         label = scope.path + name
+        if st.get("_inactive"):                             # ADF "state": "Inactive": not run, marked as onInactiveMarkAs
+            mark = st["_inactive"]
+            scope.statuses[name] = mark
+            scope.outputs[name] = {}
+            if mark == "Failed":
+                scope.errors[name] = f"inactive step {name} is marked Failed"
+                failures[name] = PipelineFail(scope.errors[name], "InactiveMarkedFailed")
+            run.record(step=label, op=op, status=f"{mark} (inactive)", ms=0, rows=None, error="")
+            run.log(f"{label}: inactive, marked {mark}")
+            continue
         if not _met(scope.statuses, st["_deps"]):
             scope.statuses[name] = "Skipped"
             run.record(step=label, op=op, status="Skipped", ms=0, rows=None, error="")
@@ -911,7 +995,8 @@ def run_steps(run: Run, scope: Scope, steps: list) -> None:
         for attempt in range(retries + 1):
             t0 = time.monotonic()
             try:
-                out = OPS[op](run, scope, st)
+                timeout = st.get("timeout_seconds") if op != "until" else None
+                out = _with_timeout(OPS[op], float(_resolve(timeout, run, scope)), run, scope, st) if timeout else OPS[op](run, scope, st)
                 out = out if out is not None else {}
                 scope.outputs[name] = out
                 scope.statuses[name] = "Succeeded"
@@ -1143,7 +1228,166 @@ def _op_lookup(run, scope, st):
     return {"count": len(rows), "value": rows}
 
 
+def _op_execute_pipeline(run, scope, st):
+    """ADF ExecutePipeline: run a pipeline from `pipelines:` with its own parameters, variables and step scope. It
+    always waits (wait_on_completion: false runs it inline too). Output: {pipelineName, pipelineRunId, pipelineReturnValue}."""
+    name = _px_string(_resolve(st["pipeline"], run, scope))
+    key = _ci_key(run.pipelines, name)
+    if key not in run.pipelines:
+        raise PipelineExprError(f"no pipeline named {name!r} under pipelines:")
+    if run.depth >= 20:
+        raise PipelineFail("execute_pipeline nested more than 20 deep", "PipelineDepthExceeded")
+    spec = run.pipelines[key]
+    given = _resolve(st.get("parameters") or {}, run, scope)
+    unknown = [g for g in given if _ci_key(spec["parameters"], g) not in spec["parameters"]]
+    if unknown:
+        raise PipelineExprError(f"pipeline {key!r} has no parameter(s) {unknown}")
+    params = {}
+    for p, d in spec["parameters"].items():
+        g = _ci_key(given, p)
+        if g in given:
+            params[p] = coerce_param(given[g], d["type"])
+        elif d["default"] is not None or not d["required"]:
+            params[p] = d["default"]
+        else:
+            raise PipelineExprError(f"pipeline {key!r}: parameter {p!r} is required")
+    child = run.child(key, params, {v: d["default"] for v, d in spec["variables"].items()})
+    top = Scope(path=f"{scope.path}{st['name']}>")
+    try:
+        run_steps(child, top, spec["steps"])
+        ret = {k: _resolve(v, child, top) for k, v in (spec.get("outputs") or {}).items()}
+    except Exception as e:                                  # noqa: BLE001
+        raise PipelineFail(f"pipeline {key} failed: {e}", getattr(e, "error_code", "") or "ChildPipelineFailed") from e
+    return {"pipelineName": key, "pipelineRunId": child.run_id, "pipelineReturnValue": ret}
+
+
+def _jsonable(v):
+    try:
+        return _json.loads(_json.dumps(v, default=str))
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _op_call_resource(run, scope, st):
+    """Call a method of a Dagster resource (a registry *_resource component, a warehouse client...). A DataFrame result
+    becomes a dataset; anything else is the output's `value`."""
+    res = getattr(run.resources, st["resource_key"], None)
+    if res is None:
+        raise PipelineExprError(f"resource {st['resource_key']!r} is not available to this asset")
+    fn = getattr(res, st["method"], None)
+    if not callable(fn):
+        raise PipelineExprError(f"resource {st['resource_key']!r} has no method {st['method']!r}")
+    v = fn(*(_resolve(st.get("args") or [], run, scope)), **(_resolve(st.get("kwargs") or {}, run, scope)))
+    if run.engine.is_frame(v):
+        return _frame_out(run, scope, st, v)
+    return {"value": _jsonable(v)}
+
+
+def _op_call_python(run, scope, st):
+    """Call a Python function in the user's project (`function: pkg.module:name` or `pkg.module.name`) with resolved `args`
+    / `kwargs`, plus `context` ({parameters, variables, run_id, pipeline, log, resources}) when `pass_context: true`.
+    For activities with no step of their own (a converter's generated helper): a DataFrame result becomes a dataset,
+    anything else is output.value, and a dict result is also merged into the output (so activity('x').output.<k> works)."""
+    import importlib
+    ref = _px_string(_resolve(st["function"], run, scope))
+    mod_name, _, fn_name = ref.partition(":") if ":" in ref else ref.rpartition(".")
+    if not mod_name or not fn_name:
+        raise PipelineExprError(f"function must be 'module:name' or 'module.name', got {ref!r}")
+    fn = getattr(importlib.import_module(mod_name), fn_name, None)
+    if not callable(fn):
+        raise PipelineExprError(f"{ref!r} is not a callable")
+    kwargs = dict(_resolve(st.get("kwargs") or {}, run, scope))
+    if _truthy(st.get("pass_context", False)):
+        kwargs["context"] = {"parameters": run.params, "variables": dict(run.vars), "run_id": run.run_id, "pipeline": run.name,
+                             "log": run.log, "resources": run.resources}
+    v = fn(*(_resolve(st.get("args") or [], run, scope)), **kwargs)
+    if run.engine.is_frame(v):
+        return _frame_out(run, scope, st, v)
+    out = {"value": _jsonable(v)}
+    if isinstance(v, dict):
+        out.update({k: x for k, x in out["value"].items() if k != "value"})
+    return out
+
+
+def _resolve_component_class(component_type: str):
+    """dagster_community_components.<Class> via the installed package's registry (as agentic_pipeline's
+    invoke_component does), or any importable module.Class."""
+    import importlib
+    import importlib.util
+    from pathlib import Path
+    if component_type.startswith("dagster_community_components."):
+        class_name = component_type.rsplit(".", 1)[1]
+        import dagster_community_components as dcc
+        rel = dcc._CLASS_PATHS.get(class_name)
+        if not rel:
+            raise PipelineExprError(f"{class_name!r} is not a registered dagster_community_components component")
+        pkg = Path(dcc.__file__).resolve().parent
+        for root in (pkg, pkg.parent):
+            if (root / rel).exists():
+                spec = importlib.util.spec_from_file_location(f"_pe_{class_name}", root / rel)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return getattr(mod, class_name)
+        raise PipelineExprError(f"cannot find {class_name}'s component.py under {pkg}")
+    module_path, _, class_name = component_type.rpartition(".")
+    if not module_path:
+        raise PipelineExprError(f"component_type must be a dotted path, got {component_type!r}")
+    cls = getattr(importlib.import_module(module_path), class_name, None)
+    if cls is None:
+        raise PipelineExprError(f"{class_name!r} not found in {module_path!r}")
+    return cls
+
+
+def _op_invoke_component(run, scope, st):
+    """Run an existing registry component's asset function in-process on this pipeline's datasets (no asset is
+    registered): component_type, attributes (its own YAML attributes, @expressions allowed), input (one dataset) or
+    inputs ({asset input name: dataset}), resources ({its resource key: this asset's resource key}), asset_name
+    (when it builds several assets). A DataFrame result becomes this step's dataset."""
+    ctype = _px_string(_resolve(st["component_type"], run, scope))
+    cls = _resolve_component_class(ctype)
+    attrs = dict(_resolve(st.get("attributes") or {}, run, scope))
+    fields = getattr(cls, "model_fields", None) or {}
+    if "asset_name" in fields:
+        attrs.setdefault("asset_name", f"pipeline_step_{st['name']}")
+    if "upstream_asset_key" in fields and "upstream_asset_key" not in attrs and not attrs.get("source"):
+        attrs["upstream_asset_key"] = "pipeline_engine/unused_upstream"
+    assets = [a for a in (cls(**attrs).build_defs(None).assets or []) if hasattr(a, "op")]
+    pick = st.get("asset_name")
+    if pick:
+        assets = [a for a in assets if pick in [k.to_user_string() for k in a.keys]]
+    if len(assets) != 1:
+        raise PipelineExprError(f"{ctype} built {len(assets)} matching assets; set asset_name to pick one")
+    asset = assets[0]
+    ins = list(asset.op.ins.keys())
+    if st.get("inputs"):
+        kwargs = {k: run.engine.to_pandas(scope.dataset(v)) for k, v in _resolve(st["inputs"], run, scope).items()}
+    elif st.get("input"):
+        if len(ins) != 1:
+            raise PipelineExprError(f"{ctype}'s asset takes inputs {ins}: use inputs: {{name: dataset}}")
+        kwargs = {ins[0]: run.engine.to_pandas(scope.dataset(_resolve(st["input"], run, scope)))}
+    else:
+        kwargs = {}
+    resources = {k: getattr(run.resources, v) for k, v in (st.get("resources") or {}).items()}
+    result = asset(dg.build_asset_context(resources=resources or None), **kwargs)
+    metadata = {}
+    if hasattr(result, "metadata") and (hasattr(result, "value") or type(result).__name__ == "MaterializeResult"):
+        metadata = {k: getattr(v, "value", v) for k, v in (result.metadata or {}).items()}
+        result = getattr(result, "value", None)
+    if result is not None and hasattr(result, "to_pandas") and not run.engine.is_frame(result):
+        result = result.to_pandas()
+    if result is not None and type(result).__name__ == "DataFrame":
+        out = {**_frame_out(run, scope, st, run.engine.from_pandas(result)), "metadata": _jsonable(metadata)}
+    else:
+        out = {"value": _jsonable(result), "metadata": _jsonable(metadata)}
+    if st.get("asset_key"):                               # like write: the invoked component's result is its own asset
+        run.writes.append({"step": scope.path + st["name"], "asset_key": st["asset_key"], "component_type": ctype,
+                           "rowsWritten": out.get("rowCount", 0)})
+    return out
+
+
 OPS = {
+    "execute_pipeline": _op_execute_pipeline, "call_resource": _op_call_resource, "invoke_component": _op_invoke_component,
+    "call_python": _op_call_python,
     "filter": _op_filter, "foreach": _op_foreach, "if": _op_if, "switch": _op_switch, "until": _op_until,
     "set_variable": _op_set_variable, "append_variable": _op_append_variable, "fail": _op_fail, "wait": _op_wait,
     "read": _op_read, "filter_rows": _op_filter_rows, "derive": _op_derive, "select": _op_select, "sort": _op_sort,
@@ -1396,6 +1640,15 @@ def _sql_engine(spec, run):
 class _PandasEngine:
     name = "pandas"
 
+    def is_frame(self, v):
+        return isinstance(v, _pd().DataFrame)
+
+    def to_pandas(self, f):
+        return f
+
+    def from_pandas(self, df):
+        return df
+
     def count(self, f):
         return int(len(f))
 
@@ -1642,6 +1895,15 @@ class PandasPipelineEngineComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Name of a dataset (a top-level data step's name or 'as:') to return as the pipeline asset's value, so downstream "
                     "DataFrame components can take it as their upstream asset. Unset: the asset returns None (its writes are the result).",
     )
+    pipelines: Optional[Dict[str, Dict[str, Any]]] = Field(
+        default=None,
+        description="Child pipelines for execute_pipeline (ADF ExecutePipeline): name -> {parameters, variables, steps, outputs}, "
+                    "each with its own step names, variables and scope. Their outputs are the caller's activity('x').output.pipelineReturnValue.",
+    )
+    global_parameters: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="ADF global parameters, read as @pipeline().globalParameters.<name> (by every pipeline, children included).",
+    )
     group_name: str = Field(default="pipelines", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys the pipeline depends on (lineage and ordering only).")
@@ -1661,26 +1923,58 @@ class PandasPipelineEngineComponent(dg.Component, dg.Model, dg.Resolvable):
         data = coerce_field_shapes(data, lists=("deps", "owners", "kinds"), tags=("asset_tags",))
         if isinstance(data, dict) and isinstance(data.get("steps"), list):
             data = {**data, "steps": _yaml_on_keys(data["steps"])}
+        if isinstance(data, dict) and isinstance(data.get("pipelines"), dict):
+            data = {**data, "pipelines": {k: ({**v, "steps": _yaml_on_keys(v["steps"])} if isinstance(v, dict) and isinstance(v.get("steps"), list) else v)
+                                          for k, v in data["pipelines"].items()}}
         return data
 
     @model_validator(mode="after")
     def _validate(self):
-        params = normalize_decls(self.parameters, "parameter")
-        variables = normalize_decls(self.variables, "variable")
         if not self.steps:
             raise ValueError("PandasPipelineEngineComponent: steps is empty")
-        steps = normalize_steps(self.steps, {k: v["default"] for k, v in variables.items()})
+        params, variables, steps, children = self._compile()
         for k, v in (self.outputs or {}).items():
             _check_px(v, f"outputs.{k}")
         if self.output_dataset and not any((st.get("as") or st["name"]) == self.output_dataset for st in steps if st["op"] in DATA_OPS):
             raise ValueError(f"PandasPipelineEngineComponent: output_dataset {self.output_dataset!r} is not a top-level data step's name or 'as:'")
-        if self.asset_name in [st["asset_key"] for st in _collect(steps, "asset_key") if st["op"] == "write"]:
+        every = steps + [s for c in children.values() for s in c["steps"]]
+        if self.asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")]:
             raise ValueError("PandasPipelineEngineComponent: a write step's asset_key must differ from asset_name")
+        # execute_pipeline targets must exist, and the call graph must not loop
+        calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
+        graph = {}
+        for caller, sts in calls.items():
+            graph[caller] = set()
+            for st in _collect(sts, "pipeline"):
+                if st["op"] != "execute_pipeline" or not isinstance(st["pipeline"], str) or st["pipeline"].startswith("@"):
+                    continue
+                target = _ci_key(children, st["pipeline"])
+                if target not in children:
+                    raise ValueError(f"PandasPipelineEngineComponent: step {st['name']!r} executes pipeline {st['pipeline']!r}, which is not under pipelines:")
+                graph[caller].add(target)
+
+        def visit(n, stack):
+            for m in graph.get(n, ()):
+                if m in stack:
+                    raise ValueError(f"PandasPipelineEngineComponent: execute_pipeline cycle {' -> '.join([*stack, m])}")
+                visit(m, [*stack, m])
+        visit("<main>", ["<main>"])
         return self
 
     def _compile(self):
         variables = normalize_decls(self.variables, "variable")
-        return normalize_decls(self.parameters, "parameter"), variables, normalize_steps(self.steps, {k: v["default"] for k, v in variables.items()})
+        steps = normalize_steps(self.steps, {k: v["default"] for k, v in variables.items()})
+        children = {}
+        for name, spec in (self.pipelines or {}).items():
+            if not isinstance(spec, dict) or not spec.get("steps"):
+                raise ValueError(f"pipelines.{name}: a child pipeline needs steps")
+            cvars = normalize_decls(spec.get("variables"), f"pipelines.{name} variable")
+            for k, v in (spec.get("outputs") or {}).items():
+                _check_px(v, f"pipelines.{name}.outputs.{k}")
+            children[str(name)] = {"parameters": normalize_decls(spec.get("parameters"), f"pipelines.{name} parameter"), "variables": cvars,
+                                   "steps": normalize_steps(spec["steps"], {k: v["default"] for k, v in cvars.items()}, path=f"pipelines.{name}.steps"),
+                                   "outputs": spec.get("outputs") or {}}
+        return normalize_decls(self.parameters, "parameter"), variables, steps, children
 
     @classmethod
     def get_form_config(cls):
@@ -1689,10 +1983,12 @@ class PandasPipelineEngineComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
-        params, variables, steps = self._compile()
-        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(steps, "asset_key") if st["op"] == "write"))
-        read_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(steps, "asset_key") if st["op"] in ("read", "lookup")))
-        resource_keys = {st["resource_key"] for st in _collect(steps, "resource_key")}
+        params, variables, steps, children = self._compile()
+        every = steps + [s for c in children.values() for s in c["steps"]]
+        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")))
+        read_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("read", "lookup")))
+        resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
+        resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         deps = [dg.AssetKey.from_user_string(k) for k in list(dict.fromkeys([*(component.deps or []), *read_keys]))]
 
         retry_policy = None
@@ -1729,6 +2025,7 @@ class PandasPipelineEngineComponent(dg.Component, dg.Model, dg.Resolvable):
             run_params = {name: coerce_param(cfg.get(name, d["default"]), d["type"]) for name, d in params.items()}
             run = Run(component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, _PandasEngine(),
                       context.log.info, context.run_id, resources=context.resources)
+            run.pipelines, run.global_params = children, dict(component.global_parameters or {})
             top = Scope()
             error = None
             t0 = time.monotonic()
@@ -1737,7 +2034,7 @@ class PandasPipelineEngineComponent(dg.Component, dg.Model, dg.Resolvable):
                 outputs = {k: _resolve(v, run, top) for k, v in (component.outputs or {}).items()}
             except Exception as e:                          # noqa: BLE001 - reported with the step log below
                 error, outputs = e, {}
-            counts = {s: sum(1 for r in run.records if r["status"] == s) for s in ("Succeeded", "Failed", "Skipped")}
+            counts = {s: sum(1 for r in run.records if r["status"].split(" ")[0] == s) for s in ("Succeeded", "Failed", "Skipped")}
             metadata = {
                 "engine": dg.MetadataValue.text("pandas"),
                 "duration_ms": dg.MetadataValue.int(int((time.monotonic() - t0) * 1000)),

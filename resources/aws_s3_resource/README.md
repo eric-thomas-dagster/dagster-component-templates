@@ -30,6 +30,7 @@ Register a dagster-aws S3Resource for use by other components
 | `role_external_id` | `str` | — | ExternalId for the assumed-role call, if the role's trust policy requires one. Only used when role_arn is set. |
 | `role_duration_seconds` | `int` | `3600` | Requested STS session duration in seconds for role_arn (default 3600/1h; up to 43200/12h if the role's maximum session duration allows it). |
 | `endpoint_url` | `str` | — | Custom endpoint URL for MinIO or LocalStack, e.g. 'http://localhost:9000' |
+| `addressing_style` | `Literal['auto', 'path', 'virtual']` | `"auto"` | S3 addressing: 'path' (https://host/bucket/key) for MinIO, Ceph, LocalStack and other S3-compatible stores that don't do virtual-hosted buckets, or buckets with dots in their names; 'virtual' (https://bucket.host/key); '… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

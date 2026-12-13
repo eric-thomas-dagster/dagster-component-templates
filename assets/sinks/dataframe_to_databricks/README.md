@@ -82,7 +82,7 @@ upsert_key_columns: [id]
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -96,7 +96,7 @@ upsert_key_columns: [id]
 |---|---|---|---|
 | `upsert_key_columns` | `List[str]` | — | Key columns identifying a row for mode='upsert' (ADF's SQL sink writeBehavior='upsert' + upsertSettings.keys). Writes to a staging table then MERGEs into the target by these keys (Databricks SQL/Delta's native upsert mec… _(full docs in schema.json + component README)_ |
 | `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by upsert_key_columns, instead of upsert -- true CDC apply (insert + update + delete), not just… _(full docs in schema.json + component README)_ |
-| `merge_schema` | `bool` | `true` | Allow schema evolution when appending |
+| `merge_schema` | `bool` | `true` | Schema evolution for append and upsert into an existing table: DataFrame columns the table lacks are added (ALTER TABLE ADD COLUMNS). False raises instead. Rows are always inserted by column name, so column order doesn't matter. |
 | `cluster_id` | `str` | — | SQL warehouse or cluster ID (None = auto) |
 | `drop_timezone` | `bool` | `true` | Drop tz from tz-aware datetime columns before INSERT. Default True because the parameterized INSERT path doesn't bind tz cleanly. Set False if your tables use TIMESTAMP and you've handled tz upstream. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |

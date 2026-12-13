@@ -336,7 +336,9 @@ class DataframeToDatabricksComponent(Component, Model, Resolvable):
             "target table like any other column (a CDC audit trail), not stripped."
         ),
     )
-    merge_schema: bool = Field(default=True, description="Allow schema evolution when appending")
+    merge_schema: bool = Field(default=True, description="Schema evolution for append and upsert into an existing table: "
+                               "DataFrame columns the table lacks are added (ALTER TABLE ADD COLUMNS). False raises instead. "
+                               "Rows are always inserted by column name, so column order doesn't matter.")
     cluster_id: Optional[str] = Field(default=None, description="SQL warehouse or cluster ID (None = auto)")
     drop_timezone: bool = Field(
         default=True,
@@ -750,6 +752,43 @@ group_name=group_name,
                     return "FLOAT"
                 return "STRING"
 
+            def _table_exists(cursor) -> bool:
+                cursor.execute(
+                    f"SELECT COUNT(*) FROM information_schema.tables "
+                    f"WHERE table_catalog='{catalog}' AND table_schema='{schema}' AND table_name='{table}'"
+                )
+                return cursor.fetchone()[0] > 0
+
+            def _evolve_schema(cursor, df) -> List[str]:
+                """Columns the DataFrame has and the existing table lacks: added when merge_schema, else an error.
+                Databricks column names are case-insensitive, so compare them that way."""
+                cursor.execute(
+                    f"SELECT column_name FROM information_schema.columns WHERE table_catalog='{catalog}' "
+                    f"AND table_schema='{schema}' AND table_name='{table}'"
+                )
+                have = {str(r[0]).lower() for r in cursor.fetchall()}
+                missing = [c for c in df.columns if str(c).lower() not in have]
+                if missing and have:
+                    if not merge_schema:
+                        raise ValueError(f"{full_table} has no column(s) {missing}; set merge_schema: true to add them, "
+                                         f"or drop them from the DataFrame.")
+                    adds = ", ".join(f"`{c}` {_databricks_type(df[c].dtype)}" for c in missing)
+                    cursor.execute(f"ALTER TABLE {full_table} ADD COLUMNS ({adds})")
+                    context.log.info(f"merge_schema: added column(s) {missing} to {full_table}")
+                return missing if have else []
+
+            def _insert(cursor, target, df) -> int:
+                """INSERT by column name, so a table whose columns are in another order (or has extra ones) still lines up."""
+                names = ", ".join(f"`{c}`" for c in df.columns)
+                n = 0
+                for i in range(0, len(df), 1000):
+                    batch = df.iloc[i : i + 1000]
+                    placeholders = ", ".join(["?" for _ in range(len(batch.columns))])
+                    cursor.executemany(f"INSERT INTO {target} ({names}) VALUES ({placeholders})",
+                                       [tuple(row) for row in batch.itertuples(index=False)])
+                    n += len(batch)
+                return n
+
             if resource_key:
                 # Hostname / http_path / token come from the registered DatabricksSqlResource.
                 _conn_cm = getattr(context.resources, resource_key).get_connection()
@@ -788,16 +827,12 @@ group_name=group_name,
                             for c in stage_df.columns
                         )
                         cursor.execute(f"CREATE OR REPLACE TABLE {full_stage} ({cols})")
-                        batch_size = 1000
-                        for i in range(0, len(stage_df), batch_size):
-                            batch = stage_df.iloc[i : i + batch_size]
-                            placeholders = ", ".join(["?" for _ in range(len(batch.columns))])
-                            values = [tuple(row) for row in batch.itertuples(index=False)]
-                            cursor.executemany(f"INSERT INTO {full_stage} VALUES ({placeholders})", values)
+                        _insert(cursor, full_stage, stage_df)
 
                         if not target_exists:
                             cursor.execute(f"ALTER TABLE {full_stage} RENAME TO {full_table}")
                         else:
+                            _evolve_schema(cursor, stage_df[[c for c in stage_df.columns if c != delete_column]] if delete_column else stage_df)
                             if delete_column:
                                 # True CDC apply: delete matched target rows flagged for
                                 # delete, then drop those rows from staging so the merge
@@ -833,27 +868,19 @@ group_name=group_name,
                             for c in upstream.columns
                         )
                         cursor.execute(f"CREATE OR REPLACE TABLE {full_table} ({cols})")
-                    elif mode == "error":
-                        cursor.execute(
-                            f"SELECT COUNT(*) FROM information_schema.tables "
-                            f"WHERE table_catalog='{catalog}' AND table_schema='{schema}' AND table_name='{table}'"
-                        )
-                        if cursor.fetchone()[0] > 0:
+                    elif mode in ("append", "error"):
+                        exists = _table_exists(cursor)
+                        if exists and mode == "error":
                             raise RuntimeError(
                                 f"Table {full_table} already exists and mode='error'"
                             )
+                        if not exists:  # first write: create it with the DataFrame's types
+                            cols = ", ".join(f"`{c}` {_databricks_type(upstream[c].dtype)}" for c in upstream.columns)
+                            cursor.execute(f"CREATE TABLE IF NOT EXISTS {full_table} ({cols})")
+                        else:
+                            _evolve_schema(cursor, upstream)
 
-                    # Insert rows in batches of 1000
-                    batch_size = 1000
-                    total_rows = 0
-                    for i in range(0, len(upstream), batch_size):
-                        batch = upstream.iloc[i : i + batch_size]
-                        placeholders = ", ".join(["?" for _ in range(len(batch.columns))])
-                        values = [tuple(row) for row in batch.itertuples(index=False)]
-                        cursor.executemany(
-                            f"INSERT INTO {full_table} VALUES ({placeholders})", values
-                        )
-                        total_rows += len(batch)
+                    total_rows = _insert(cursor, full_table, upstream)
 
             context.log.info(f"Wrote {total_rows} rows to Databricks table {full_table}")
             return MaterializeResult(

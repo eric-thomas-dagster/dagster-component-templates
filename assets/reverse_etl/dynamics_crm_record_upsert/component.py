@@ -43,6 +43,31 @@ from typing import List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+
+def _web_api_value(v):
+    """A value as the Dataverse Web API takes it in JSON: datetimes, dates and times as ISO 8601
+    (pandas Timestamp included), Decimal as a number, UUID as text, bytes as base64. Anything else
+    is returned unchanged. Applied recursively to dicts and lists."""
+    import base64
+    import datetime as _dt
+    import decimal
+    import uuid
+
+    if isinstance(v, dict):
+        return {k: _web_api_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_web_api_value(x) for x in v]
+    if isinstance(v, (_dt.datetime, _dt.date, _dt.time)):
+        return v.isoformat()
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    if isinstance(v, uuid.UUID):
+        return str(v)
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(v)).decode("ascii")
+    return v
+
+
 def normalize_upstream_keys(single, plural=None) -> List[str]:
     """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
 
@@ -611,8 +636,10 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 except (TypeError, ValueError):
                     pass
                 if hasattr(v, "item") and type(v).__module__ == "numpy":
-                    return v.item()  # numpy scalar -> plain Python (JSON-serializable, OData literal)
-                return v
+                    v = v.item()  # numpy scalar -> plain Python (JSON-serializable, OData literal)
+                # Timestamp / date -> ISO 8601, Decimal -> number, UUID -> text, bytes -> base64,
+                # as the Web API takes them (requests' json= can't serialize these).
+                return _web_api_value(v)
 
             created = 0
             updated = 0

@@ -114,6 +114,9 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 - `fail_on_row_error: true` -- fail at the first rejected row, or the first row with a null
   alternate key, as ADF fails the copy (default: log, count, skip; null-key rows go to
   `rows_skipped_no_key`). Also applies in `dry_run`.
+- Row values are sent as the Web API takes them, with no setting: datetimes (pandas `Timestamp`
+  included), dates and times as ISO 8601 (`2024-01-02T03:04:05`), `Decimal` as a JSON number, `UUID`
+  as text, bytes as base64. Before, such a value failed the run as "not JSON serializable".
 - `send_nulls: true` -- send nulls as JSON null (default: leave them out, keeping the stored value).
 - `dry_run: true` -- build every request, report counts and a sample, send nothing. Fully offline:
   the Dynamics resource isn't required, and nothing is looked up. An entity set or key columns that

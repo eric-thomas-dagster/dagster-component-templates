@@ -247,6 +247,30 @@ attributes:
       format: jsonl
 ```
 
+A `kind: file` sink on an fsspec URL takes the target's own credentials instead of the
+process-wide ones (`AZURE_STORAGE_*`, `AWS_*`):
+
+```yaml
+  sinks:
+    - kind: file
+      path: abfss://landing@acct.dfs.core.windows.net/orders.json
+      storage_options: {account_name: acct}            # passed to fsspec as-is (no secrets here)
+      azure_client_id_env_var: LANDING_CLIENT_ID      # or azure_account_key_env_var,
+      azure_client_secret_env_var: LANDING_SECRET     #    azure_connection_string_env_var,
+      azure_tenant_id_env_var: LANDING_TENANT         #    azure_sas_token_env_var
+    - kind: file
+      path: s3://landing/orders.jsonl
+      storage_options: {region_name: eu-west-1}       # moved into client_kwargs for s3fs
+      s3_access_key_id_env_var: LANDING_AWS_KEY
+      s3_secret_access_key_env_var: LANDING_AWS_SECRET
+      s3_session_token_env_var: LANDING_AWS_TOKEN     # optional
+```
+
+The `azure_*_env_var` fields apply to `abfs://`, `abfss://` and `az://` paths and the `s3_*_env_var`
+fields to `s3://`; a field that doesn't fit the path, or that names an unset env var, fails the run.
+An env var wins over the same key in `storage_options`. None set: fsspec's ambient credentials, as
+before. A dry run reads no env var.
+
 ### ADF-style pagination rules
 
 `pagination.rules` takes Azure Data Factory's REST `paginationRules` as written, so a

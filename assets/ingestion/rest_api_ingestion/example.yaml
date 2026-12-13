@@ -10,3 +10,21 @@ attributes:
   output_format: dataframe
   description: Fetch data from external API
   group_name: ingestion
+---
+# Paged REST API landed as JSON Lines on ADLS Gen2 with the storage account's own service principal
+type: dagster_community_components.RestApiIngestionComponent
+attributes:
+  asset_name: orders_landing
+  api_url: https://api.example.com/orders
+  json_path: data
+  pagination:
+    next_url_path: next
+  output_format: json
+  sinks:
+    - kind: file
+      path: abfss://landing@acct.dfs.core.windows.net/orders/orders.jsonl
+      as_received: true
+      storage_options: {account_name: acct}
+      azure_tenant_id_env_var: LANDING_TENANT_ID
+      azure_client_id_env_var: LANDING_CLIENT_ID
+      azure_client_secret_env_var: LANDING_CLIENT_SECRET

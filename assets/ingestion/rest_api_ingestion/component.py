@@ -423,6 +423,13 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
             "the extension, else jsonl), `if_exists: replace|append` (default "
             "`replace`; append for jsonl/csv), `header` (csv, default true). "
             "With output_format=json only `kind: file` sinks run."
+            " A `kind: file` sink with an fsspec URL also takes `storage_options` (a mapping passed to "
+            "fsspec, e.g. account_name, endpoint_url, client_kwargs) and credentials from env vars: "
+            "`azure_account_name_env_var`, `azure_account_key_env_var`, `azure_connection_string_env_var`, "
+            "`azure_sas_token_env_var`, `azure_tenant_id_env_var`, `azure_client_id_env_var`, "
+            "`azure_client_secret_env_var` (abfs/abfss/az paths) and `s3_access_key_id_env_var`, "
+            "`s3_secret_access_key_env_var`, `s3_session_token_env_var` (s3 paths). Unset: fsspec's "
+            "ambient credentials, as before."
             " `as_received: true` (or `records`) on a `kind: file` sink writes the records exactly as the API returned them, without a DataFrame: missing keys stay missing and integers stay integers (taken after json_path / response_path / column_map, every page). `as_received: responses` writes each whole response body instead. as_received writes jsonl (one object per line, the default) or json (one array)."
         ),
     )
@@ -1507,7 +1514,7 @@ def _write_file_sink(sink, df, partition_key=""):
         df.to_parquet(buf, index=False)
         data = buf.getvalue()
 
-    opener, exists = _file_sink_target(path)
+    opener, exists = _file_sink_target(path, sink)
     mode = "ab" if if_exists == "append" else "wb"
     if fmt == "csv":
         header = sink.get("header", True) and not (if_exists == "append" and exists)
@@ -1772,14 +1779,73 @@ def _adf_substitute(obj, variables):
     return obj
 
 
-def _file_sink_target(path):
-    """(opener(mode), exists) for a local path, file:// URL or fsspec URL."""
+_FILE_SINK_AZURE_ENV_KEYS = (
+    ("azure_account_name_env_var", "account_name"),
+    ("azure_account_key_env_var", "account_key"),
+    ("azure_connection_string_env_var", "connection_string"),
+    ("azure_sas_token_env_var", "sas_token"),
+    ("azure_tenant_id_env_var", "tenant_id"),
+    ("azure_client_id_env_var", "client_id"),
+    ("azure_client_secret_env_var", "client_secret"),
+)
+_FILE_SINK_S3_ENV_KEYS = (
+    ("s3_access_key_id_env_var", "key"),
+    ("s3_secret_access_key_env_var", "secret"),
+    ("s3_session_token_env_var", "token"),
+)
+
+
+def _file_sink_storage_options(sink, path):
+    """fsspec storage_options for a `kind: file` sink: its literal `storage_options` dict (non-secret
+    settings such as account_name, endpoint_url, client_kwargs; a bare region_name goes into
+    client_kwargs.region_name for s3), plus credentials read from the env vars the sink names:
+    azure_account_name_env_var / azure_account_key_env_var / azure_connection_string_env_var /
+    azure_sas_token_env_var / azure_tenant_id_env_var / azure_client_id_env_var /
+    azure_client_secret_env_var for abfs://, abfss:// and az:// paths, s3_access_key_id_env_var /
+    s3_secret_access_key_env_var / s3_session_token_env_var for s3:// paths. An env var override wins
+    over the same key in storage_options; a named env var that is unset fails the run. Nothing set:
+    {} (fsspec's ambient credentials apply, as before)."""
+    raw = sink.get("storage_options") or {}
+    if not isinstance(raw, dict):
+        raise ValueError("sink kind=file: storage_options must be a mapping of fsspec options")
+    opts = dict(raw)
+    lower = path.lower()
+    groups = []
+    if lower.startswith(("abfs://", "abfss://", "az://")):
+        groups.append(_FILE_SINK_AZURE_ENV_KEYS)
+    if lower.startswith(("s3://", "s3a://")):
+        groups.append(_FILE_SINK_S3_ENV_KEYS)
+        if "region_name" in opts:
+            client_kwargs = dict(opts.get("client_kwargs") or {})
+            client_kwargs.setdefault("region_name", opts.pop("region_name"))
+            opts["client_kwargs"] = client_kwargs
+    for field, opt in (k for g in groups for k in g):
+        env = sink.get(field)
+        if not env:
+            continue
+        value = os.environ.get(env)
+        if not value:
+            raise ValueError(f"sink kind=file: {field} names env var {env!r}, which is unset")
+        opts[opt] = value.lstrip("?") if opt == "sas_token" else value
+    if "connection_string" in opts:
+        opts.pop("account_key", None)
+    named = [f for f, _ in _FILE_SINK_AZURE_ENV_KEYS + _FILE_SINK_S3_ENV_KEYS if sink.get(f)]
+    unused = [f for f in named if not any(f == g for grp in groups for g, _ in grp)]
+    if unused:
+        raise ValueError(f"sink kind=file: {', '.join(unused)} does not apply to path {path!r}")
+    return opts
+
+
+def _file_sink_target(path, sink=None):
+    """(opener(mode), exists) for a local path, file:// URL or fsspec URL. For an fsspec URL the sink's
+    storage_options and *_env_var credentials (see _file_sink_storage_options) reach the filesystem."""
     if "://" in path and not path.startswith("file://"):
         try:
             import fsspec
         except ImportError as e:
             raise ImportError(f"sink kind=file path {path!r} needs fsspec: pip install fsspec") from e
-        return (lambda mode: fsspec.open(path, mode)), fsspec.core.url_to_fs(path)[0].exists(path)
+        opts = _file_sink_storage_options(sink or {}, path)
+        return (lambda mode: fsspec.open(path, mode, **opts)), fsspec.core.url_to_fs(path, **opts)[0].exists(path)
     local = path[len("file://"):] if path.startswith("file://") else path
     parent = os.path.dirname(local)
     if parent:
@@ -1811,7 +1877,7 @@ def _write_file_sink_as_received(sink, objects, partition_key=""):
         text = "".join(json.dumps(o, ensure_ascii=False, default=str) + "\n" for o in objects)
     else:
         text = json.dumps(list(objects), ensure_ascii=False, default=str)
-    opener, _exists = _file_sink_target(path)
+    opener, _exists = _file_sink_target(path, sink)
     with opener("ab" if if_exists == "append" else "wb") as f:
         f.write(text.encode("utf-8"))
     return path, fmt

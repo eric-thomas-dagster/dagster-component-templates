@@ -78,6 +78,30 @@ _AUTH_TYPES = ("client_secret", "certificate", "managed_identity", "default_cred
 _BYPASS_VALUES = {"CustomSync", "CustomAsync"}
 
 
+
+def _web_api_value(v):
+    """A value as the Dataverse Web API takes it in JSON: datetimes, dates and times as ISO 8601
+    (pandas Timestamp included), Decimal as a number, UUID as text, bytes as base64. Anything else
+    is returned unchanged. Applied recursively to dicts and lists."""
+    import base64
+    import datetime as _dt
+    import decimal
+    import uuid
+
+    if isinstance(v, dict):
+        return {k: _web_api_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_web_api_value(x) for x in v]
+    if isinstance(v, (_dt.datetime, _dt.date, _dt.time)):
+        return v.isoformat()
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    if isinstance(v, uuid.UUID):
+        return str(v)
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(v)).decode("ascii")
+    return v
+
 def _assert_valid_auth(auth_type, tenant_id, certificate_path_env_var, bypass_business_logic):
     if auth_type not in _AUTH_TYPES:
         raise ValueError(f"auth_type must be one of {list(_AUTH_TYPES)}, got {auth_type!r}")
@@ -308,7 +332,7 @@ class DynamicsCrmResource(dg.ConfigurableResource):
                     self._url(path),
                     headers=self._headers(extra_headers),
                     params=params or {},
-                    json=json_body,
+                    json=_web_api_value(json_body) if json_body is not None else None,
                     timeout=self.request_timeout_seconds,
                 )
             except requests.RequestException as e:
@@ -434,6 +458,12 @@ class DynamicsCrmResource(dg.ConfigurableResource):
             return "true" if value else "false"
         if isinstance(value, (int, float)):
             return str(value)
+        import decimal
+        import uuid
+        if isinstance(value, decimal.Decimal):
+            return str(value)
+        if isinstance(value, uuid.UUID):
+            return str(value)  # OData guid literal: unquoted
         # String (and anything else): quote + escape embedded single quotes
         # by doubling them, per OData literal syntax.
         return "'" + str(value).replace("'", "''") + "'"

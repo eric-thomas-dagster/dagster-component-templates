@@ -558,9 +558,35 @@ def _write_json_records(df, uri: str, *, lines: bool, date_format: Optional[str]
         f.write(text)
 
 
+def _datetimes_as_text(df, fmt: str):
+    """csv_datetime_format: write each datetime value on its own. 'str' -> Python's str(value)
+    ('2024-01-02 03:04:05' next to '2024-01-02 03:04:05.500000'); any other value is a strftime
+    pattern applied per value. pandas otherwise formats a datetime column as a whole, padding every
+    value to the column's finest precision ('03:04:05.000'). NULLs stay NULL (csv_null_value applies)."""
+    import datetime as _dt
+    import pandas as pd
+
+    def _fmt(v):
+        if v is None or v is pd.NaT:
+            return None
+        if isinstance(v, pd.Timestamp):
+            v = v.to_pydatetime(warn=False)
+        if isinstance(v, (_dt.datetime, _dt.date, _dt.time)):
+            return str(v) if fmt == "str" else v.strftime(fmt)
+        return v
+
+    out = df.copy()
+    for col in out.columns:
+        series = out[col]
+        if pd.api.types.is_datetime64_any_dtype(series.dtype) or series.dtype == object:
+            out[col] = pd.Series([_fmt(v) for v in series.astype(object)], index=series.index, dtype=object)
+    return out
+
+
 def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None,
                      csv_options: Optional[Dict[str, Any]] = None, json_date_format: Optional[str] = None,
-                     preserve_decimals: bool = False, json_force_ascii: bool = True, json_escape_slashes: bool = True):
+                     preserve_decimals: bool = False, json_force_ascii: bool = True, json_escape_slashes: bool = True,
+                     csv_datetime_format: Optional[str] = None):
     kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     json_kwargs: Dict[str, Any] = {"date_format": json_date_format} if json_date_format else {}
     if fmt in ("json", "jsonl") and (preserve_decimals or not json_force_ascii or not json_escape_slashes):
@@ -569,6 +595,8 @@ def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = Non
             escape_slashes=json_escape_slashes, storage_options=storage_options,
         )
     elif fmt == "csv":
+        if csv_datetime_format:
+            df = _datetimes_as_text(df, csv_datetime_format)
         df.to_csv(uri, index=False, compression=compression, **(csv_options or {}), **kwargs)
     elif fmt == "jsonl":
         df.to_json(uri, orient="records", lines=True, **json_kwargs, **kwargs)
@@ -782,6 +810,16 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     csv_null_value: Optional[str] = Field(default=None, description="sink_format 'csv' only: text written for nulls, e.g. '\\N' (default empty string).")
+    csv_datetime_format: Optional[str] = Field(
+        default=None,
+        description=(
+            "sink_format 'csv' only: how each datetime value is written. 'str': Python's str(value), each "
+            "value on its own ('2024-01-02 03:04:05' next to '2024-01-02 03:04:05.500000'), as a Python "
+            "csv.writer copy writes it. Any other text: a strftime pattern applied per value (e.g. "
+            "'%Y-%m-%dT%H:%M:%S'). Unset (default, as before): pandas formats a datetime column as a whole, "
+            "so '03:04:05' becomes '03:04:05.000' next to a value with fractional seconds."
+        ),
+    )
     json_date_format: Optional[str] = Field(
         default=None,
         description=(
@@ -1060,6 +1098,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 csv_options=component._csv_options(), json_date_format=component.json_date_format,
                 preserve_decimals=component.preserve_decimals, json_force_ascii=component.json_force_ascii,
                 json_escape_slashes=component.json_escape_slashes,
+                csv_datetime_format=component.csv_datetime_format,
             )
             context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
             return dg.MaterializeResult(metadata={

@@ -55,6 +55,11 @@ PATCH {org_url}/api/data/{api_version}/{entity_set}({key}='{value}')
 - **Without** `Prefer: return=representation`: Dataverse always returns `204 No Content`, for *both* create and update — the two are indistinguishable from the status code, and the `OData-EntityId` response header echoes back the same alternate-key reference you sent, not the row's real GUID.
 - **With** `Prefer: return=representation` (this resource's default): `201 Created` (new row) or `200 OK` (existing row updated), with the full row — including its GUID primary-key attribute — in the response body. This is the only reliable way to learn created-vs-updated *and* recover the real GUID in one round trip.
 
+Every JSON body this resource sends (`post`, `patch`, `upsert_by_key`) converts values the Web API
+takes but `json` can't serialize: datetimes, dates and times (pandas `Timestamp` included) to ISO 8601,
+`Decimal` to a number, `UUID` to text, bytes to base64. In an alternate key, a `Decimal` or `UUID` value
+is written unquoted (`(id=12345678-...)`, `(amount=2.50)`).
+
 `upsert_by_key()` wraps this and returns `{"action": "created" | "updated" | "unknown", "id": <guid-or-None>}` (mirroring `salesforce_resource.upsert_record()`'s return shape). `"unknown"` only happens if you explicitly pass `prefer_representation=False`.
 
 ## No native bulk upsert — `$batch` exists but isn't implemented here

@@ -310,6 +310,12 @@
       "description": "sink_format 'csv' only: text written for nulls, e.g. '\\N' (default empty string).",
       "required": false
     },
+    "csv_datetime_format": {
+      "type": "string",
+      "label": "Csv Datetime Format",
+      "description": "sink_format 'csv' only: how each datetime value is written. 'str': Python's str(value), each value on its own ('2024-01-02 03:04:05' next to '2024-01-02 03:04:05.500000'), as a Python csv.writer copy writes it. Any other text: a strftime pattern applied per value (e.g. '%Y-%m-%dT%H:%M:%S'). Unset (default, as before): pandas formats a datetime column as a whole, so '03:04:05' becomes '03:04:05.000' next to a value with fractional seconds.",
+      "required": false
+    },
     "json_date_format": {
       "type": "string",
       "label": "Json Date Format",

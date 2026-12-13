@@ -16,5 +16,6 @@ attributes:
   query: "SELECT customer_id, name, email FROM customers"
   sink_path: abfss://exports@acct.dfs.core.windows.net/customers.csv
   sink_format: csv
+  csv_datetime_format: str      # each datetime as Python str(), no column-wide padding
   azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
   azure_connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING

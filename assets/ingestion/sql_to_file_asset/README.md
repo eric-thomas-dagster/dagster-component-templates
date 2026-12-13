@@ -90,6 +90,12 @@ Default `false` keeps `pandas.read_sql`'s float64.
 `10.50` stays `10.50` in CSV, is written as the number literal `10.50` in JSON/JSON Lines, and becomes
 a decimal column in Parquet. Default `false` keeps pandas' float conversion (`10.5`).
 
+`csv_datetime_format: str` writes each datetime value on its own, as Python's `str(value)`:
+`2024-01-02 03:04:05` stays `2024-01-02 03:04:05` next to `2024-01-02 03:04:05.500000`, as a
+`csv.writer` copy writes them. Unset, pandas formats the whole column at its finest precision
+(`03:04:05.000`, `03:04:05.500`). Any other value is a strftime pattern applied per value. NULLs
+still get `csv_null_value`.
+
 `json_force_ascii: false` writes non-ASCII characters as UTF-8 text, not `\u` escapes, and
 `json_escape_slashes: false` writes `/` as-is, not `\/`. ADF writes JSON both ways. Both default to
 `true`, which keeps pandas' output.
@@ -179,6 +185,7 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 | `csv_encoding` | `str` | — | sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8). |
 | `csv_line_terminator` | `str` | — | sink_format 'csv' only: line terminator. In defs.yaml use 'lf' (\n), 'crlf' (\r\n) or 'cr' (\r): a double-quoted "\n" in YAML is whitespace, which Dagster drops before the component sees it. The escape text '\n' / '\r\n'… _(full docs in schema.json + component README)_ |
 | `csv_null_value` | `str` | — | sink_format 'csv' only: text written for nulls, e.g. '\N' (default empty string). |
+| `csv_datetime_format` | `str` | — | sink_format 'csv' only: 'str' writes each datetime value as Python's str(value) ('03:04:05' stays '03:04:05' next to '03:04:05.500000'); any other text is a strftime pattern applied per value. Unset: pandas' column-wide format. |
 | `json_date_format` | `str` | — | sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's arrayOfObjects pattern, 'jsonl' its setOfObjects. |
 | `json_force_ascii` | `bool` | `true` | sink_format 'json'/'jsonl' only. True (default, as before): non-ASCII characters are written as \u escapes. False: written as UTF-8 text, as ADF does. |
 | `json_escape_slashes` | `bool` | `true` | sink_format 'json'/'jsonl' only. True (default, as before): '/' is written as '\/' (pandas' behaviour). False: '/' is written as-is, as ADF does. |

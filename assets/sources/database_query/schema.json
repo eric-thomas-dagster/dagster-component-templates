@@ -290,6 +290,18 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "offset_column": {
+      "type": "string",
+      "label": "Offset Column",
+      "description": "Incremental high-water mark: a result column (e.g. id, updated_at). When set, every ${OFFSET} in query is replaced by the last stored offset (bound as a query parameter, never pasted into the SQL text), e.g. 'SELECT * FROM t WHERE id > ${OFFSET} ORDER BY id'. After a run, max(offset_column) of the returned rows is stored as this materialization's own metadata (key 'dagster_community_components/last_offset') and read back next run -- no state file. A run that returns no rows keeps the previous offset. Requires initial_offset; mutually exclusive with partitioning (the stored offset isn't scoped per partition). Unset (default): query runs unchanged.",
+      "required": false
+    },
+    "initial_offset": {
+      "type": "string",
+      "label": "Initial Offset",
+      "description": "Offset used for ${OFFSET} on the first run (no stored offset yet). Integer- or decimal-looking values (and stored offsets) are bound as numbers, anything else as text (e.g. '1970-01-01 00:00:00'). A plain YAML number (0) is accepted. Only used with offset_column.",
+      "required": false
     }
   },
   "tags": [

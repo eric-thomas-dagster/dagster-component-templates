@@ -40,19 +40,43 @@ _TERMINAL_LIFE_CYCLE_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
 class DatabricksJobsResource(dg.ConfigurableResource):
     """Trigger, submit, or repair a Databricks job run and wait for completion."""
 
-    workspace_host: str = Field(description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'.")
-    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).", json_schema_extra={"ui:widget": "env_var"})
+    workspace_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth resolves it (DATABRICKS_HOST, or the config profile).")
+    workspace_token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks personal access token (or workspace-scoped token). Unset: databricks-sdk unified auth picks the credentials (DATABRICKS_* env vars, ~/.databrickscfg profile, Azure CLI / managed identity, OAuth M2M, ...).", json_schema_extra={"ui:widget": "env_var"})
+    auth_profile: Optional[str] = Field(default=None, description="databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when workspace_token_env_var is set.")
+    client_id_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when workspace_token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client secret. Ignored when workspace_token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
+
+    @staticmethod
+    def _env(name: str, field: str) -> str:
+        value = dg.EnvVar(name).get_value()
+        if value is None:
+            raise KeyError(
+                f"Environment variable {name!r} is not set. Set it in the "
+                f"environment of the Dagster code location (or point {field} at one that is)."
+            )
+        return value
+
+    def _client_kwargs(self) -> Dict[str, Any]:
+        """WorkspaceClient kwargs. With workspace_token_env_var: host + token (exactly as before).
+        Without it: only what is configured -- databricks-sdk unified auth resolves the rest."""
+        kwargs: Dict[str, Any] = {}
+        if self.workspace_host:
+            kwargs["host"] = self.workspace_host
+        if self.workspace_token_env_var:
+            kwargs["token"] = self._env(self.workspace_token_env_var, "workspace_token_env_var")
+            return kwargs
+        if self.auth_profile:
+            kwargs["profile"] = self.auth_profile
+        if self.client_id_env_var:
+            kwargs["client_id"] = self._env(self.client_id_env_var, "client_id_env_var")
+        if self.client_secret_env_var:
+            kwargs["client_secret"] = self._env(self.client_secret_env_var, "client_secret_env_var")
+        return kwargs
 
     def _client(self):
         from databricks.sdk import WorkspaceClient
 
-        token = dg.EnvVar(self.workspace_token_env_var).get_value()
-        if token is None:
-            raise KeyError(
-                f"Environment variable {self.workspace_token_env_var!r} is not set. Set it in the "
-                "environment of the Dagster code location (or point workspace_token_env_var at one that is)."
-            )
-        return WorkspaceClient(host=self.workspace_host, token=token)
+        return WorkspaceClient(**self._client_kwargs())
 
     def _resolve_job_id(self, client, job_id: Optional[int], job_name: Optional[str]) -> int:
         if job_id is not None and job_name is not None:
@@ -71,9 +95,53 @@ class DatabricksJobsResource(dg.ConfigurableResource):
             )
         return matches[0].job_id
 
+    @staticmethod
+    def _attr(obj, name):
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get(name)
+        return getattr(obj, name, None)
+
+    def _output_of(self, client, run_id) -> Dict[str, Any]:
+        """One run's output via jobs.get_run_output: notebook_output.result (dbutils.notebook.exit
+        value), plus error / error_trace / logs when present."""
+        out = client.jobs.get_run_output(run_id=run_id)
+        nb = self._attr(out, "notebook_output")
+        return {
+            "notebook_output": self._attr(nb, "result"),
+            "notebook_output_truncated": self._attr(nb, "truncated"),
+            "error": self._attr(out, "error"),
+            "error_trace": self._attr(out, "error_trace"),
+            "logs": self._attr(out, "logs"),
+        }
+
+    def _collect_outputs(self, client, final_run, run_id) -> Dict[str, Any]:
+        """{notebook_output, task_outputs}. A multi-task run's output lives on each task run
+        (get_run_output on the parent run fails), so each task's run_id is asked separately;
+        notebook_output is the single task's result when the run has exactly one task."""
+        tasks = self._attr(final_run, "tasks") or []
+        task_outputs: Dict[str, Any] = {}
+        notebook_output = None
+        try:
+            if tasks:
+                for t in tasks:
+                    key = self._attr(t, "task_key") or str(self._attr(t, "run_id"))
+                    try:
+                        task_outputs[key] = self._output_of(client, self._attr(t, "run_id"))
+                    except Exception as e:  # one task's output missing shouldn't hide the others
+                        task_outputs[key] = {"notebook_output": None, "output_error": str(e)}
+                if len(task_outputs) == 1:
+                    notebook_output = next(iter(task_outputs.values())).get("notebook_output")
+            else:
+                notebook_output = self._output_of(client, run_id)["notebook_output"]
+        except Exception as e:
+            return {"notebook_output": None, "task_outputs": task_outputs, "output_error": str(e)}
+        return {"notebook_output": notebook_output, "task_outputs": task_outputs}
+
     def _wait_and_summarize(
         self, client, waiter, poll_timeout_seconds: int, fail_on_non_success: bool, label: str,
-        poll_interval_seconds: float = 5.0,
+        poll_interval_seconds: float = 5.0, fetch_output: bool = True,
     ) -> Dict[str, Any]:
         """Polls `jobs.get_run` ourselves (not the SDK's own
         `wait_get_run_job_terminated_or_skipped`, which hard-codes its own poll cadence
@@ -104,6 +172,8 @@ class DatabricksJobsResource(dg.ConfigurableResource):
             "result_state": result_state,
             "state_message": state_message,
         }
+        if fetch_output:
+            result.update(self._collect_outputs(client, final_run, run_id))
 
         if fail_on_non_success and result_state not in (None, "RunResultState.SUCCESS", "SUCCESS"):
             raise dg.Failure(
@@ -131,10 +201,16 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         poll_timeout_seconds: int = 3600,
         poll_interval_seconds: float = 5.0,
         fail_on_non_success: bool = True,
+        fetch_output: bool = True,
     ) -> Dict[str, Any]:
         """Trigger a job (by `job_id`, or by `job_name` looked up via `jobs.list`) via
         `run_now`, wait for a terminal state, return
-        {run_id, run_page_url, life_cycle_state, result_state, state_message}.
+        {run_id, run_page_url, life_cycle_state, result_state, state_message,
+        notebook_output, task_outputs}. notebook_output is the dbutils.notebook.exit()
+        value of a single-task run; task_outputs maps each task_key to its own
+        {notebook_output, error, error_trace, logs} (from jobs.get_run_output). Output
+        fetching never fails the call (an error lands in output_error);
+        fetch_output=False skips it.
         Raises `dagster.Failure` on a non-SUCCESS `result_state` unless
         fail_on_non_success=False."""
         client = self._client()
@@ -166,6 +242,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         return self._wait_and_summarize(
             client, waiter, poll_timeout_seconds, fail_on_non_success,
             label=f"job {resolved_job_id}", poll_interval_seconds=poll_interval_seconds,
+            fetch_output=fetch_output,
         )
 
     def submit_run_and_wait(
@@ -175,6 +252,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         poll_timeout_seconds: int = 3600,
         poll_interval_seconds: float = 5.0,
         fail_on_non_success: bool = True,
+        fetch_output: bool = True,
     ) -> Dict[str, Any]:
         """Submit a one-time, ad-hoc run from a JSON body (the Airflow
         `DatabricksSubmitRunOperator` equivalent -- no pre-existing job required),
@@ -203,7 +281,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         return self._wait_and_summarize(
             client, waiter, poll_timeout_seconds, fail_on_non_success,
             label=f"submitted run {run_json.get('run_name', '')!r}".strip(),
-            poll_interval_seconds=poll_interval_seconds,
+            poll_interval_seconds=poll_interval_seconds, fetch_output=fetch_output,
         )
 
     def repair_run_and_wait(
@@ -215,6 +293,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         poll_timeout_seconds: int = 3600,
         poll_interval_seconds: float = 5.0,
         fail_on_non_success: bool = True,
+        fetch_output: bool = True,
     ) -> Dict[str, Any]:
         """Repair a prior run -- re-run only `rerun_tasks` (or all failed tasks, via
         `rerun_all_failed_tasks=True`) -- wait for a terminal state, return the same
@@ -236,6 +315,7 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         return self._wait_and_summarize(
             client, waiter, poll_timeout_seconds, fail_on_non_success,
             label=f"repair of run {run_id}", poll_interval_seconds=poll_interval_seconds,
+            fetch_output=fetch_output,
         )
 
 
@@ -253,8 +333,11 @@ class DatabricksJobsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="databricks_jobs_resource", description="Key used to register this resource. Other components/assets reference it via resource_key.")
-    workspace_host: str = Field(description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'.")
-    workspace_token_env_var: str = Field(description="Env var holding a Databricks personal access token (or workspace-scoped token).", json_schema_extra={"ui:widget": "env_var"})
+    workspace_host: Optional[str] = Field(default=None, description="Databricks workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth resolves it (DATABRICKS_HOST, or the config profile).")
+    workspace_token_env_var: Optional[str] = Field(default=None, description="Env var holding a Databricks personal access token (or workspace-scoped token). Unset: databricks-sdk unified auth picks the credentials (DATABRICKS_* env vars, ~/.databrickscfg profile, Azure CLI / managed identity, OAuth M2M, ...).", json_schema_extra={"ui:widget": "env_var"})
+    auth_profile: Optional[str] = Field(default=None, description="databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when workspace_token_env_var is set.")
+    client_id_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when workspace_token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client secret. Ignored when workspace_token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
 
     @classmethod
     def get_form_config(cls):
@@ -265,5 +348,8 @@ class DatabricksJobsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         resource = DatabricksJobsResource(
             workspace_host=self.workspace_host,
             workspace_token_env_var=self.workspace_token_env_var,
+            auth_profile=self.auth_profile,
+            client_id_env_var=self.client_id_env_var,
+            client_secret_env_var=self.client_secret_env_var,
         )
         return dg.Definitions(resources={self.resource_key: resource})

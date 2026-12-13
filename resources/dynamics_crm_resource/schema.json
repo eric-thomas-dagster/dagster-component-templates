@@ -25,8 +25,8 @@
     "tenant_id": {
       "type": "string",
       "label": "Tenant Id",
-      "required": true,
-      "description": "Azure AD (Entra ID) tenant ID."
+      "required": false,
+      "description": "Azure AD (Entra ID) tenant ID. Required for auth_type 'client_secret' and 'certificate'."
     },
     "client_id_env_var": {
       "type": "string",
@@ -34,7 +34,7 @@
       "required": false,
       "default": "DYNAMICS_CLIENT_ID",
       "ui:widget": "env_var",
-      "description": "Env var holding the Azure AD app registration's client ID."
+      "description": "Env var holding the Azure AD app registration's client ID. For auth_type 'managed_identity', optionally a user-assigned identity's client ID (an unset env var means the system-assigned identity)."
     },
     "client_secret_env_var": {
       "type": "string",
@@ -42,7 +42,7 @@
       "required": false,
       "default": "DYNAMICS_CLIENT_SECRET",
       "ui:widget": "env_var",
-      "description": "Env var holding the Azure AD app registration's client secret."
+      "description": "Env var holding the Azure AD app registration's client secret (auth_type 'client_secret')."
     },
     "api_version": {
       "type": "string",
@@ -64,6 +64,41 @@
       "required": false,
       "default": 3,
       "description": "Retry attempts on 429 / 5xx + one on 401 (token refresh)."
+    },
+    "auth_type": {
+      "type": "string",
+      "label": "Auth Type",
+      "description": "'client_secret' (default: OAuth2 client_credentials with client_id_env_var + client_secret_env_var), 'certificate' (service principal with a certificate: client_id_env_var + certificate_path_env_var [+ certificate_password_env_var]), 'managed_identity' (Azure managed identity; client_id_env_var optionally selects a user-assigned identity) or 'default_credential' (azure-identity DefaultAzureCredential: env vars, workload identity, managed identity, Azure CLI, ...). Everything except 'client_secret' needs the azure-identity package.",
+      "required": false,
+      "default": "client_secret",
+      "enum": ["client_secret", "certificate", "managed_identity", "default_credential"]
+    },
+    "certificate_path_env_var": {
+      "type": "string",
+      "label": "Certificate Path Env Var",
+      "description": "auth_type 'certificate': env var holding the path to the PEM or PFX certificate file (with its private key).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "certificate_password_env_var": {
+      "type": "string",
+      "label": "Certificate Password Env Var",
+      "description": "auth_type 'certificate': env var holding the certificate's password, if it has one.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "bypass_business_logic": {
+      "type": "string",
+      "label": "Bypass Business Logic",
+      "description": "Sends the MSCRM.BypassBusinessLogicExecution header on every request: 'CustomSync', 'CustomAsync' or 'CustomSync,CustomAsync' (skips custom plug-ins / workflows). The calling user needs the prvBypassCustomBusinessLogic privilege. Unset (default): not sent.",
+      "required": false
+    },
+    "bypass_power_automate_flows": {
+      "type": "boolean",
+      "label": "Bypass Power Automate Flows",
+      "description": "Sends 'MSCRM.SuppressCallbackRegistrationExpanderJob: true' on every request, so Dataverse doesn't trigger Power Automate flows for these writes (BypassPowerAutomateFlows). Default False: not sent.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

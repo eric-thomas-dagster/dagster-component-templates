@@ -216,6 +216,96 @@
       "label": "Dynamic Partition Name",
       "description": "Name for DynamicPartitionsDefinition when partition_type='dynamic'.",
       "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "Env var holding an Azure Storage SAS token (with or without the leading '?'). Only used when sink_path is an abfs://.../abfss://.../az://... URI.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "Service-principal auth: env var holding the Azure AD tenant id. Use with azure_client_id_env_var + azure_client_secret_env_var. Only used for abfs://.../abfss://.../az://... URIs.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "Service-principal auth: env var holding the app (client) id. Only used for abfs://.../abfss://.../az://... URIs.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "azure_client_secret_env_var": {
+      "type": "string",
+      "label": "Azure Client Secret Env Var",
+      "description": "Service-principal auth: env var holding the client secret. Only used for abfs://.../abfss://.../az://... URIs.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "query_params": {
+      "type": "object",
+      "label": "Query Params",
+      "description": "Bind parameters for the query, e.g. {d: '2026-01-01'} with 'WHERE created >= :d'. With database_url_env_var or a .get_engine() resource the query runs through SQLAlchemy text(), so ':name' placeholders work on every driver. With a .get_connection() (raw DBAPI) resource the params go to the driver as-is, in its own paramstyle. Not supported for .get_client() resources. Unset (default): the query runs unparameterized, exactly as before.",
+      "required": false
+    },
+    "column_mapping": {
+      "type": "object",
+      "label": "Column Mapping",
+      "description": "ADF-style column mapping {source_column: sink_column}. Only mapped columns are written, in this order, renamed. A mapped source column missing from the result fails the run. Unset (default): every column written as-is.",
+      "required": false
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "Csv Delimiter",
+      "description": "sink_format 'csv' only: field delimiter (default ',').",
+      "required": false
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "Csv Quotechar",
+      "description": "sink_format 'csv' only: quote character (default '\"').",
+      "required": false
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "Csv Escapechar",
+      "description": "sink_format 'csv' only: escape character (default none).",
+      "required": false
+    },
+    "csv_header": {
+      "type": "boolean",
+      "label": "Csv Header",
+      "description": "sink_format 'csv' only: write the header row (default True).",
+      "required": false,
+      "default": true
+    },
+    "csv_encoding": {
+      "type": "string",
+      "label": "Csv Encoding",
+      "description": "sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8).",
+      "required": false
+    },
+    "csv_line_terminator": {
+      "type": "string",
+      "label": "Csv Line Terminator",
+      "description": "sink_format 'csv' only: line terminator, e.g. '\\n' or '\\r\\n' (default: the OS line separator, pandas' default).",
+      "required": false
+    },
+    "csv_null_value": {
+      "type": "string",
+      "label": "Csv Null Value",
+      "description": "sink_format 'csv' only: text written for nulls, e.g. '\\N' (default empty string).",
+      "required": false
+    },
+    "json_date_format": {
+      "type": "string",
+      "label": "Json Date Format",
+      "description": "sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's arrayOfObjects pattern, 'jsonl' its setOfObjects.",
+      "required": false,
+      "enum": ["iso", "epoch"]
     }
   }
 }

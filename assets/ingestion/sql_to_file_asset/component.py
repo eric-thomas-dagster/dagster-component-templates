@@ -209,21 +209,52 @@ def _azure_storage_options(uri: str, *, account_name_env_var=None, account_key_e
 # END azure storage options
 
 
-def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None):
+def _azure_extra_storage_options(uri: str, base: Optional[Dict[str, str]], *, sas_token_env_var=None, tenant_id_env_var=None, client_id_env_var=None, client_secret_env_var=None) -> Optional[Dict[str, str]]:
+    """Adds SAS-token / service-principal credentials to the fsspec storage_options for an Azure URI
+    (adlfs accepts sas_token, and tenant_id + client_id + client_secret). Returns `base` unchanged when
+    none of these env vars is configured or the URI isn't Azure."""
+    if not uri.lower().startswith(("abfs://", "abfss://", "az://")):
+        return base
+    opts: Dict[str, str] = dict(base or {})
+    if sas_token_env_var:
+        opts["sas_token"] = _require_env(sas_token_env_var).lstrip("?")
+    if tenant_id_env_var:
+        opts["tenant_id"] = _require_env(tenant_id_env_var)
+    if client_id_env_var:
+        opts["client_id"] = _require_env(client_id_env_var)
+    if client_secret_env_var:
+        opts["client_secret"] = _require_env(client_secret_env_var)
+    return opts or None
+
+
+def _apply_column_mapping(df, column_mapping: Optional[Dict[str, str]]):
+    """ADF-style column mapping: {source_column: sink_column}. Only mapped columns are written, in
+    the mapping's order. A source column missing from the result set is an error (not silently dropped)."""
+    if not column_mapping:
+        return df
+    missing = [c for c in column_mapping if c not in df.columns]
+    if missing:
+        raise ValueError(f"column_mapping: source column(s) {missing} not in the query result (columns: {list(df.columns)})")
+    return df[list(column_mapping)].rename(columns=column_mapping)
+
+
+def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None,
+                     csv_options: Optional[Dict[str, Any]] = None, json_date_format: Optional[str] = None):
     kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
+    json_kwargs: Dict[str, Any] = {"date_format": json_date_format} if json_date_format else {}
     if fmt == "csv":
-        df.to_csv(uri, index=False, compression=compression, **kwargs)
+        df.to_csv(uri, index=False, compression=compression, **(csv_options or {}), **kwargs)
     elif fmt == "jsonl":
-        df.to_json(uri, orient="records", lines=True, **kwargs)
+        df.to_json(uri, orient="records", lines=True, **json_kwargs, **kwargs)
     elif fmt == "json":
-        df.to_json(uri, orient="records", **kwargs)
+        df.to_json(uri, orient="records", **json_kwargs, **kwargs)
     elif fmt == "parquet":
         df.to_parquet(uri, compression=compression, **kwargs)
     else:
         raise ValueError(f"Unsupported sink_format: {fmt!r} (supported: csv, jsonl, json, parquet)")
 
 
-def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var: Optional[str], context):
+def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var: Optional[str], context, query_params: Optional[Dict[str, Any]] = None):
     """Same dispatch shape as data_masking's own `_ingest_warehouse_query`: a registered resource
     exposing .get_engine() (SQLAlchemy), .get_connection() (DBAPI), or .get_client() (vendor
     client -- BigQuery's .query(sql).to_dataframe(), Redshift's .execute_query(sql,
@@ -231,14 +262,30 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
     database_url_env_var when no Dagster resource is registered."""
     import pandas as pd
 
+    def _sa_read(engine):
+        # query_params -> SQLAlchemy text() with :name binds, regardless of the driver's paramstyle.
+        if query_params:
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                return pd.read_sql(text(query), conn, params=dict(query_params))
+        return pd.read_sql(query, engine)
+
     if resource_key:
         resource = getattr(context.resources, resource_key)
         if hasattr(resource, "get_engine"):
-            return pd.read_sql(query, resource.get_engine())
+            return _sa_read(resource.get_engine())
         if hasattr(resource, "get_connection"):
             with resource.get_connection() as conn:
+                # A raw DBAPI connection: params go to the driver as-is (its own paramstyle).
+                if query_params:
+                    return pd.read_sql(query, conn, params=dict(query_params))
                 return pd.read_sql(query, conn)
         if hasattr(resource, "get_client"):
+            if query_params:
+                raise ValueError(
+                    f"query_params isn't supported for resource {resource_key!r} (a .get_client() vendor "
+                    "client); use a resource exposing .get_engine()/.get_connection() or database_url_env_var."
+                )
             client = resource.get_client()
             if hasattr(client, "query"):
                 job = client.query(query)
@@ -265,7 +312,7 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
         url = os.environ.get(database_url_env_var, "")
         if not url:
             raise ValueError(f"database_url_env_var {database_url_env_var!r} is unset")
-        return pd.read_sql(query, create_engine(url))
+        return _sa_read(create_engine(url))
     raise ValueError("SqlToFileAssetComponent requires 'resource_key' OR 'database_url_env_var' (unless dry_run)")
 
 
@@ -349,6 +396,46 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).", json_schema_extra={"ui:widget": "env_var"})
     azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.", json_schema_extra={"ui:widget": "env_var"})
 
+    azure_sas_token_env_var: Optional[str] = Field(default=None, description="Env var holding an Azure Storage SAS token (with or without the leading '?'). Only used when sink_path is an abfs://.../abfss://.../az://... URI.", json_schema_extra={"ui:widget": "env_var"})
+    azure_tenant_id_env_var: Optional[str] = Field(default=None, description="Service-principal auth: env var holding the Azure AD tenant id. Use with azure_client_id_env_var + azure_client_secret_env_var. Only used for abfs://.../abfss://.../az://... URIs.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_id_env_var: Optional[str] = Field(default=None, description="Service-principal auth: env var holding the app (client) id. Only used for abfs://.../abfss://.../az://... URIs.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_secret_env_var: Optional[str] = Field(default=None, description="Service-principal auth: env var holding the client secret. Only used for abfs://.../abfss://.../az://... URIs.", json_schema_extra={"ui:widget": "env_var"})
+
+    query_params: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Bind parameters for the query, e.g. {d: '2026-01-01'} with 'WHERE created >= :d'. With "
+            "database_url_env_var or a .get_engine() resource the query runs through SQLAlchemy text(), "
+            "so ':name' placeholders work on every driver. With a .get_connection() (raw DBAPI) resource "
+            "the params go to the driver as-is, in its own paramstyle. Not supported for .get_client() "
+            "resources. Unset (default): the query runs unparameterized, exactly as before."
+        ),
+    )
+    column_mapping: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "ADF-style column mapping {source_column: sink_column}. Only mapped columns are written, "
+            "in this order, renamed. A mapped source column missing from the result fails the run. "
+            "Unset (default): every column written as-is."
+        ),
+    )
+
+    csv_delimiter: Optional[str] = Field(default=None, description="sink_format 'csv' only: field delimiter (default ',').")
+    csv_quotechar: Optional[str] = Field(default=None, description="sink_format 'csv' only: quote character (default '\"').")
+    csv_escapechar: Optional[str] = Field(default=None, description="sink_format 'csv' only: escape character (default none).")
+    csv_header: bool = Field(default=True, description="sink_format 'csv' only: write the header row (default True).")
+    csv_encoding: Optional[str] = Field(default=None, description="sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8).")
+    csv_line_terminator: Optional[str] = Field(default=None, description="sink_format 'csv' only: line terminator, e.g. '\\n' or '\\r\\n' (default: the OS line separator, pandas' default).")
+    csv_null_value: Optional[str] = Field(default=None, description="sink_format 'csv' only: text written for nulls, e.g. '\\N' (default empty string).")
+    json_date_format: Optional[str] = Field(
+        default=None,
+        description=(
+            "sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' "
+            "as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's "
+            "arrayOfObjects pattern, 'jsonl' its setOfObjects."
+        ),
+    )
+
     dry_run: bool = Field(
         default=False,
         description="Log the query and resolved sink_path and skip actually running it -- no resource is looked up, no connection opened, nothing written.",
@@ -426,6 +513,34 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return self
 
     @model_validator(mode="after")
+    def _validate_file_options(self):
+        if self.json_date_format is not None and self.json_date_format not in ("iso", "epoch"):
+            raise ValueError(f"SqlToFileAssetComponent: json_date_format must be 'iso' or 'epoch', got {self.json_date_format!r}.")
+        for name in ("csv_delimiter", "csv_quotechar", "csv_escapechar"):
+            v = getattr(self, name)
+            if v is not None and len(v) != 1:
+                raise ValueError(f"SqlToFileAssetComponent: {name} must be a single character, got {v!r}.")
+        return self
+
+    def _csv_options(self) -> Dict[str, Any]:
+        opts: Dict[str, Any] = {}
+        if self.csv_delimiter is not None:
+            opts["sep"] = self.csv_delimiter
+        if self.csv_quotechar is not None:
+            opts["quotechar"] = self.csv_quotechar
+        if self.csv_escapechar is not None:
+            opts["escapechar"] = self.csv_escapechar
+        if not self.csv_header:
+            opts["header"] = False
+        if self.csv_encoding is not None:
+            opts["encoding"] = self.csv_encoding
+        if self.csv_line_terminator is not None:
+            opts["lineterminator"] = self.csv_line_terminator
+        if self.csv_null_value is not None:
+            opts["na_rep"] = self.csv_null_value
+        return opts
+
+    @model_validator(mode="after")
     def _validate_sink_format(self):
         if self.sink_format not in ("csv", "jsonl", "json", "parquet"):
             raise ValueError(f"SqlToFileAssetComponent: sink_format must be one of csv/jsonl/json/parquet, got {self.sink_format!r}.")
@@ -499,13 +614,24 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             df = _run_query(
                 component.query, resource_key=component.resource_key,
                 database_url_env_var=component.database_url_env_var, context=context,
+                query_params=component.query_params,
             )
+            df = _apply_column_mapping(df, component.column_mapping)
             sink_opts = _azure_storage_options(
                 sink_path, account_name_env_var=component.azure_account_name_env_var,
                 account_key_env_var=component.azure_account_key_env_var,
                 connection_string_env_var=component.azure_connection_string_env_var,
             )
-            _write_dataframe(df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts)
+            sink_opts = _azure_extra_storage_options(
+                sink_path, sink_opts, sas_token_env_var=component.azure_sas_token_env_var,
+                tenant_id_env_var=component.azure_tenant_id_env_var,
+                client_id_env_var=component.azure_client_id_env_var,
+                client_secret_env_var=component.azure_client_secret_env_var,
+            )
+            _write_dataframe(
+                df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts,
+                csv_options=component._csv_options(), json_date_format=component.json_date_format,
+            )
             context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
             return dg.MaterializeResult(metadata={
                 "sink_path": dg.MetadataValue.text(sink_path),

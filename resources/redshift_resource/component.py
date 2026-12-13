@@ -53,6 +53,8 @@ class _LazyRedshiftClientResource(dg.ConfigurableResource):
         query: str,
         params: Optional[Union[tuple, dict]] = None,
         fetch_results: bool = False,
+        fetch_dicts: bool = False,
+        cursor_factory: Any = None,
     ):
         """Parameterized query execution. The real `RedshiftClient.execute_query(query, ...)`
         (confirmed via its installed signature) takes a plain string with no bind-parameter
@@ -60,11 +62,25 @@ class _LazyRedshiftClientResource(dg.ConfigurableResource):
         injection-risk-prone pattern. This wraps the SAME underlying psycopg2 cursor (via the
         client's own `_get_conn`/`_get_cursor`, the identical connection machinery
         `execute_query` itself uses) with psycopg2's native parameterized-query support
-        (`cursor.execute(query, params)`, confirmed real against the installed psycopg2)."""
+        (`cursor.execute(query, params)`, confirmed real against the installed psycopg2).
+
+        `fetch_dicts=True` (with fetch_results=True) returns each row as a {column: value} dict
+        built from cursor.description, and `[]` -- not None -- when there are no rows.
+        Default False: tuples / None, exactly as before. `cursor_factory` (e.g. psycopg2's
+        RealDictCursor) is passed through to the client's cursor."""
         client = self.get_client()
         with client._get_conn() as conn:
-            with client._get_cursor(conn) as cursor:
+            cursor_cm = client._get_cursor(conn, cursor_factory=cursor_factory) if cursor_factory is not None else client._get_cursor(conn)
+            with cursor_cm as cursor:
                 cursor.execute(query, params)
+                if fetch_results and fetch_dicts:
+                    if cursor.description is None or cursor.rowcount == 0:
+                        return []
+                    columns = [d[0] for d in cursor.description]
+                    return [
+                        dict(r) if isinstance(r, dict) else dict(zip(columns, r))
+                        for r in (cursor.fetchall() or [])
+                    ]
                 if fetch_results and cursor.rowcount > 0:
                     return cursor.fetchall()
                 return None

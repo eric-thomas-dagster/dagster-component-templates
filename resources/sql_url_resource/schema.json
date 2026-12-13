@@ -36,6 +36,13 @@
       "description": "Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so this is a plain alias, not a separate parsing path. Set this OR connection_url OR connection_url_env_var.",
       "required": false,
       "ui:widget": "env_var"
+    },
+    "no_parameters": {
+      "type": "boolean",
+      "label": "No Parameters",
+      "description": "When True, a statement run with no params is sent as cursor.execute(sql) with no parameter collection (SQLAlchemy no_parameters=True), so a literal '%' (LIKE 'a%') needs no '%%' escaping on pyformat/format drivers (psycopg2, pymysql). Default False: unchanged.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

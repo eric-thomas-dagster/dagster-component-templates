@@ -282,6 +282,23 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     parameters: Optional[Union[Dict[str, Any], List[Any]]] = Field(default=None, description="Bind parameters applied to every statement -- a dict for named placeholders, or a list/tuple for positional ones. Placeholder style is whatever the underlying driver's DBAPI paramstyle is (e.g. pyformat %(name)s for psycopg2/mysql-connector, qmark ? or named :name for pyodbc/oracledb, positional %s for psycopg2) -- passed through as-is, not translated.")
+    named_parameters: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: write placeholders as SQLAlchemy-style ':name' whatever the driver, with "
+            "`parameters` as a dict. Each statement goes through SQLAlchemy text() and is compiled "
+            "to the driver's own DBAPI paramstyle (detected from the connection's driver module, or "
+            "set `paramstyle`) before cursor.execute(). Write a literal colon as '\\:'. Default "
+            "False: placeholders and parameters go to the driver as-is, exactly as before."
+        ),
+    )
+    paramstyle: Optional[str] = Field(
+        default=None,
+        description=(
+            "With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', "
+            "'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected."
+        ),
+    )
     pre_sql: Optional[List[str]] = Field(default=None, description="Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you.")
     commit_per_statement: bool = Field(
         default=False,
@@ -384,6 +401,14 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("SqlAssetComponent: set exactly one of `sql`, `sql_file`, `sql_statements`.")
         if self.split_statements and self.sql_statements:
             raise ValueError("SqlAssetComponent: `split_statements` only applies to `sql`/`sql_file` -- `sql_statements` is already a list of statements.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_named_parameters(self):
+        if self.paramstyle is not None and self.paramstyle not in _PARAMSTYLES:
+            raise ValueError(f"SqlAssetComponent: paramstyle must be one of {list(_PARAMSTYLES)}, got {self.paramstyle!r}.")
+        if self.named_parameters and self.parameters is not None and not isinstance(self.parameters, dict):
+            raise ValueError("SqlAssetComponent: named_parameters needs `parameters` as a dict ({name: value}).")
         return self
 
     @model_validator(mode="after")
@@ -568,9 +593,23 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                     statements = _resolve_main_statements()
                     results: List[Dict[str, Any]] = []
+                    style = None
+                    if component.named_parameters and component.parameters:
+                        style = component.paramstyle or _detect_paramstyle(conn)
+                        if style is None:
+                            raise ValueError(
+                                "SqlAssetComponent: named_parameters couldn't detect the driver's DBAPI "
+                                f"paramstyle from {type(conn).__module__}.{type(conn).__name__} -- set `paramstyle`."
+                            )
                     for i, stmt in enumerate(statements):
                         context.log.info(stmt)
-                        cursor.execute(stmt, component.parameters) if component.parameters else cursor.execute(stmt)
+                        if style is not None:
+                            bound_sql, bound_params = _bind_named(stmt, dict(component.parameters), style)
+                            cursor.execute(bound_sql, bound_params)
+                        elif component.parameters:
+                            cursor.execute(stmt, component.parameters)
+                        else:
+                            cursor.execute(stmt)
                         results.append({"statement": stmt, "rowcount": getattr(cursor, "rowcount", None)})
                         is_last = i == len(statements) - 1
                         if is_last and component.fetch_last_statement_rows and cursor.description is not None:
@@ -608,3 +647,50 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return dg.MaterializeResult(metadata=metadata)
 
         return dg.Definitions(assets=[_sql_asset])
+
+
+# named_parameters helpers (resolved at run time; kept below the class, away from the shared blocks)
+_PARAMSTYLES = ("qmark", "numeric", "named", "format", "pyformat")
+
+
+def _detect_paramstyle(conn) -> Optional[str]:
+    """The DBAPI paramstyle of a connection's driver module, walking up its module path
+    (psycopg2.extensions -> psycopg2, trino.dbapi, sqlite3, duckdb, ...). A SQLAlchemy pooled
+    raw_connection() is unwrapped to its driver connection first."""
+    import importlib
+    import sys
+
+    target = getattr(conn, "driver_connection", None) or getattr(conn, "dbapi_connection", None) or conn
+    parts = (type(target).__module__ or "").split(".")
+    while parts:
+        name = ".".join(parts)
+        module = sys.modules.get(name)
+        if module is None:
+            try:
+                module = importlib.import_module(name)
+            except Exception:
+                module = None
+        style = getattr(module, "paramstyle", None) if module is not None else None
+        if style in _PARAMSTYLES:
+            return style
+        parts.pop()
+    return None
+
+
+def _bind_named(stmt: str, params: Dict[str, Any], paramstyle: str):
+    """Compile `:name` placeholders through SQLAlchemy text() into the driver's own paramstyle.
+    Returns (sql, params) -- a dict for named/pyformat, a list for qmark/format/numeric. A literal
+    colon that isn't a placeholder is written '\\:' (text()'s own escape); with format/pyformat
+    a literal '%' is doubled for the driver automatically."""
+    from sqlalchemy import text
+    from sqlalchemy.engine.default import DefaultDialect
+
+    dialect = DefaultDialect(paramstyle=paramstyle)
+    compiled = text(stmt).compile(dialect=dialect)
+    missing = [k for k in compiled.binds if k not in params]
+    if missing:
+        raise ValueError(f"named_parameters: statement uses :{', :'.join(missing)} but parameters has no such key(s)")
+    bound = compiled.construct_params(params)
+    if dialect.positional:
+        return compiled.string, [bound[k] for k in compiled.positiontup]
+    return compiled.string, bound

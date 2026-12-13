@@ -45,9 +45,6 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name. |
-| `entity_set_name` | `str` | Target Dataverse entity SET name -- plural, lowercase logical name (e.g. 'accounts', 'contacts', 'leads', 'opportunities', or a custom table's plural logical name like 'new_customthings'). NOT the singular display name s… _(full docs in schema.json + component README)_ |
-| `alternate_key_field` | `str` | Dataverse field logical name used as the upsert match key -- MUST be a pre-defined Alternate Key on the table (maker portal -> table -> Keys). MUST be present in fields_map values. |
-| `fields_map` | `Dict[str, str]` | Upstream column -> Dataverse field logical name. |
 
 ### Connection
 
@@ -59,7 +56,7 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `batch_size` | `int` | `5000` | Max upstream rows per run (safety cap). One PATCH per row. |
+| `batch_size` | `int` | `5000` | Max upstream rows per run (safety cap; extra rows are dropped with a warning). One PATCH per row. With page_batches: the page size instead -- every row is sent. |
 
 ### Catalog metadata
 
@@ -78,6 +75,8 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -89,11 +88,35 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream Dagster asset providing the DataFrame. Mutually exclusive with `source:`. |
-| `source` | `Dict[str, Any]` | — | Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query}, {kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. |
+| `source` | `Dict[str, Any]` | — | Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query}, {kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an fsspec URI… _(full docs in schema.json + component README)_ |
+| `entity_set_name` | `str` | — | Target Dataverse entity SET name -- plural, lowercase logical name (e.g. 'accounts', 'contacts', 'leads', 'opportunities', or a custom table's plural logical name like 'new_customthings'). NOT the singular display name s… _(full docs in schema.json + component README)_ |
+| `entity_logical_name` | `str` | — | Table logical name (singular, e.g. 'account'). When entity_set_name is unset, the entity set name is looked up from Dataverse metadata at run time (EntityDefinitions(LogicalName=...)). Also required by alternate_key_name. |
+| `alternate_key_field` | `str` | — | Dataverse field logical name used as the upsert match key -- MUST be a pre-defined Alternate Key on the table (maker portal -> table -> Keys). MUST be present in fields_map values. Set exactly one of alternate_key_field… _(full docs in schema.json + component README)_ |
+| `alternate_key_fields` | `List[str]` | — | Composite alternate key: the key's column logical names, e.g. [a, b] -> PATCH entity(a='1',b='2'). Each must be a fields_map value (or an upstream column when fields_map is unset). |
+| `alternate_key_name` | `str` | — | Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name. |
+| `fields_map` | `Dict[str, str]` | — | Upstream column -> Dataverse field logical name. Unset: identity mapping -- every upstream column is sent under its own name. |
+| `page_batches` | `bool` | `false` | Send every upstream row, in pages of batch_size (12,000 rows with batch_size 5000 = 3 batches), instead of capping the run at batch_size rows. Default False (cap, as before). |
+| `fail_on_row_error` | `bool` | `false` | Fail the run at the first row the Dataverse API rejects (rows before it stay written; no further rows are sent). Default False: row errors are logged, counted in rows_errored metadata and skipped. |
+| `send_nulls` | `bool` | `false` | Send null/NaN values as JSON null (clearing the Dataverse field). Default False: null values are left out of the body, so the existing field value is kept (ignore_null_values). |
+| `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without sending any write to Dataverse. Metadata lookups (entity_logical_name / alternate_key_name) still read from Dataverse. |
 | `prefer_representation` | `bool` | `true` | Send `Prefer: return=representation` on every PATCH so the response status code (201/200) distinguishes created vs. updated and the row's GUID comes back in the same round trip. Set false to skip the extra server-side re… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 
 [//]: # (FIELDS:END)
+
+## Options beyond the basic upsert
+
+- `alternate_key_fields: [a, b]` -- composite alternate key, `PATCH entity(a='1',b='2')`.
+- `entity_logical_name` + `alternate_key_name` -- look the entity set name and the key's columns
+  up from Dataverse metadata instead of spelling them out.
+- `fields_map` unset -- identity mapping (every upstream column under its own name).
+- `page_batches: true` -- send every row in pages of `batch_size` (default: cap at `batch_size`).
+- `fail_on_row_error: true` -- fail at the first rejected row (default: log, count, skip).
+- `send_nulls: true` -- send nulls as JSON null (default: leave them out, keeping the stored value).
+- `dry_run: true` -- build every request, report counts and a sample, send no writes.
+- A `source: {kind: csv, path: abfss://...}` takes `azure_account_name_env_var`,
+  `azure_account_key_env_var`, `azure_connection_string_env_var`, `azure_sas_token_env_var`, or
+  `azure_tenant_id_env_var` + `azure_client_id_env_var` + `azure_client_secret_env_var`.
 
 ## Example
 

@@ -54,7 +54,7 @@ This asset component makes HTTP requests to REST API endpoints and materializes 
 |---|---|---|---|
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None. The partition key is exposed to api_url and params via {partition_key} (always), plus {partition_date} / {partition_date_next… _(full docs in schema.json + component README)_ |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
-| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitioning. Accepts a YAML list (`[1, 2, 3]` or `[us, eu, asia]`) or a single comma-separated string (`'1,2,3'`). |
+| `partition_values` | `_StrScalarOrList` | — | Values for static or multi partitioning. Accepts a YAML list (`[1, 2, 3]` or `[us, eu, asia]`) or a single comma-separated string (`'1,2,3'`). |
 | `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
@@ -79,7 +79,7 @@ This asset component makes HTTP requests to REST API endpoints and materializes 
 |---|---|---|---|
 | `method` | `str` | `"GET"` | HTTP method (GET, POST, PUT, DELETE, etc.) |
 | `headers` | `Union[str, Dict[str, str]]` | — | HTTP headers — either a YAML dict ({Authorization: 'Bearer t'}) or a JSON string ('{"Authorization": "Bearer t"}'). Dict form is recommended (avoids YAML-loader template-resolution gotchas with single-brace strings). |
-| `body` | `str` | — | JSON string of request body for POST/PUT requests |
+| `body` | `Union[str, Dict[str, Any], List[Any]]` | — | Request body for POST/PUT: a YAML dict/list (recommended; e.g. {query: '...'} for GraphQL) or a JSON string. Dagster's YAML loader can turn a JSON-looking string into a dict, so both forms are accepted. |
 | `auth_type` | `str` | — | Authentication type: 'basic', 'bearer', or None |
 | `auth_username` | `str` | — | Username for basic authentication (use ${USERNAME} for env var) |
 | `auth_password` | `str` | — | Password for basic authentication (use ${PASSWORD} for env var) |
@@ -96,6 +96,7 @@ This asset component makes HTTP requests to REST API endpoints and materializes 
 | `column_map` | `Dict[str, str]` | — | Dict of `{output_column: jmespath_expression}` evaluated against each element of the array selected by `response_path`. Produces one row per array element with named columns extracted from arbitrary JSON shapes. Example… _(full docs in schema.json + component README)_ |
 | `endpoints` | `Dict[str, Dict[str, Any]]` | — | Per-partition-value endpoint dispatch — dict keyed by the value of `partition_static_dim` (multi-partition mode) or by the partition key itself (single-dim static mode). When set, the top-level `api_url` / `method` / `he… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional list of sinks that write the fetched DataFrame to a warehouse table (in addition to returning it as the asset value for the IO manager). Each sink is a dict — supported keys: `kind: table`, `resource_key: <name>… _(full docs in schema.json + component README)_ |
+| `pagination` | `Dict[str, Any]` | — | Follow a paginated API and combine every page's records into one batch. Unset (default) = one request, as before. Pick ONE way to find the next page: `next_url_path` (dotted path in the JSON body to the next page's URL… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -205,6 +206,42 @@ attributes:
   api_url: https://api.example.com/response
   json_path: data.results  # Extract data.results from response
   output_format: dataframe
+```
+
+### Pagination and a file sink
+
+`pagination` follows every page and combines the records (taken after
+`json_path` / `response_path`). Choose one way to find the next page:
+
+| Key | Meaning |
+|---|---|
+| `next_url_path` | Dotted path in the JSON body to the next page's URL (`next`, `links.next`). Relative URLs resolve against the current one. Missing/empty ends it. |
+| `next_url_header` | Response header with the next URL. `Link` is parsed for `rel="next"`. |
+| `cursor_path` + `cursor_param` | Token in the body, sent back as a query parameter. Empty ends it. |
+| `offset_param` (+ `start_offset`, default 0) | Query-param offset, advanced by the number of records received. |
+| `page_param` (+ `start_page`, default 1) | Page number query parameter. |
+
+Optional: `limit_param` + `page_size` (sends the page size; a short page ends offset/page
+pagination), `has_more_path` (boolean in the body; falsy ends it), `stop_on_empty`
+(default true), `max_pages` (default 1000). Pages after the first come from the next URL
+as given (the first page's `params` are not re-sent in the next-URL modes).
+
+A `kind: file` sink writes the combined batch to a local path or fsspec URL
+(`{partition_key}` is substituted). `format` is jsonl, json, csv or parquet (default from
+the extension, else jsonl); `if_exists: replace` (default) or `append` (jsonl/csv).
+
+```yaml
+type: dagster_community_components.RestApiIngestionComponent
+attributes:
+  asset_name: all_orders
+  api_url: https://api.example.com/orders
+  json_path: data
+  pagination:
+    next_url_path: next          # or: offset_param: offset, limit_param: limit, page_size: 100
+  sinks:
+    - kind: file
+      path: s3://landing/orders/{partition_key}.jsonl
+      format: jsonl
 ```
 
 ### With Caching

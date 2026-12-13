@@ -298,6 +298,27 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "insert",
+        "update",
+        "delete",
+        "upsert"
+      ],
+      "label": "Operation",
+      "description": "Row operation. 'insert' (default) writes rows per if_exists, as always. 'update' updates the existing row matching key_columns (rows with no match are skipped), 'delete' deletes the row(s) matching key_columns, 'upsert' updates the matching row or inserts it when there is none. update/delete/upsert need key_columns, run in one transaction, and ignore if_exists (the table is created on the first upsert).",
+      "required": false
+    },
+    "key_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Key Columns",
+      "description": "Columns identifying a row for operation update/delete/upsert (e.g. [id]). Non-key DataFrame columns are the ones updated.",
+      "required": false
     }
   },
   "tags": [

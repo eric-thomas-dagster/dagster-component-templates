@@ -60,6 +60,37 @@ def _coerce_delete_column(df, delete_column):
 # END CDC delete-flag coercion
 
 
+_DEFAULT_OPERATION_CODES = {
+    "1": "insert", "2": "delete", "3": "update", "4": "upsert",
+    "insert": "insert", "delete": "delete", "update": "update", "upsert": "upsert",
+    "i": "insert", "d": "delete", "u": "update",
+}
+
+
+def _row_operations(codes, operation_codes=None):
+    """Map a column of CDC operation codes (StreamSets sdc.operation.type 1..4, names, I/D/U) to
+    'insert' | 'delete' | 'update' | 'upsert'. operation_codes is merged over the defaults;
+    an unmapped code raises ValueError."""
+    mapping = dict(_DEFAULT_OPERATION_CODES)
+    for k, v in (operation_codes or {}).items():
+        op = str(v).strip().lower()
+        if op not in ("insert", "delete", "update", "upsert"):
+            raise ValueError(f"operation_codes: {k!r} maps to {v!r}; use insert, delete, update or upsert.")
+        mapping[str(k).strip().lower()] = op
+
+    def _one(value):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        key = str(value).strip().lower()
+        if key not in mapping:
+            raise ValueError(f"operation_column: no operation for code {value!r}; add it to operation_codes "
+                             f"(known: {sorted(mapping)}).")
+        return mapping[key]
+
+    import pandas as _pd
+    return _pd.Series([_one(v) for v in codes], index=codes.index)
+
+
 def _databricks_merge_sql(full_table, full_staging, columns, key_columns):
     """Delta MERGE INTO statement moving staged rows into `full_table`, updating matched
     rows by `key_columns` and inserting the rest -- Databricks SQL/Delta's native upsert
@@ -336,6 +367,30 @@ class DataframeToDatabricksComponent(Component, Model, Resolvable):
             "target table like any other column (a CDC audit trail), not stripped."
         ),
     )
+    strip_delete_column: bool = Field(
+        default=False,
+        description=(
+            "Don't write delete_column (or operation_column) into the target table: the flag only "
+            "drives the CDC apply. Default false keeps it as a column of the table (audit trail)."
+        ),
+    )
+    operation_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for "
+            "mode='upsert': delete rows are deleted by upsert_key_columns, update rows update a matching "
+            "row only (never inserted), insert and upsert rows are merged (updated on a match, else "
+            "inserted). Codes are mapped by operation_codes. Use this OR delete_column."
+        ),
+    )
+    operation_codes: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the "
+            "defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the "
+            "names themselves and I/D/U (case-insensitive). An unmapped code fails the run."
+        ),
+    )
     merge_schema: bool = Field(default=True, description="Schema evolution for append and upsert into an existing table: "
                                "DataFrame columns the table lacks are added (ALTER TABLE ADD COLUMNS). False raises instead. "
                                "Rows are always inserted by column name, so column order doesn't matter.")
@@ -505,6 +560,14 @@ class DataframeToDatabricksComponent(Component, Model, Resolvable):
 
     @model_validator(mode="before")
     @classmethod
+    def _stringify_operation_codes(cls, data):
+        # YAML reads `1: insert` with an int key; operation_codes is keyed by string.
+        if isinstance(data, dict) and isinstance(data.get("operation_codes"), dict):
+            data = {**data, "operation_codes": {str(k): v for k, v in data["operation_codes"].items()}}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
@@ -558,6 +621,9 @@ class DataframeToDatabricksComponent(Component, Model, Resolvable):
         merge_schema = self.merge_schema
         upsert_key_columns = self.upsert_key_columns
         delete_column = self.delete_column
+        strip_delete_column = self.strip_delete_column
+        operation_column = self.operation_column
+        operation_codes = self.operation_codes
         cluster_id = self.cluster_id
         drop_timezone = self.drop_timezone
         group_name = self.group_name
@@ -803,10 +869,25 @@ group_name=group_name,
                     if mode == "upsert":
                         if not upsert_key_columns:
                             raise ValueError("dataframe_to_databricks: mode='upsert' requires upsert_key_columns.")
+                        if delete_column and operation_column:
+                            raise ValueError("dataframe_to_databricks: set delete_column OR operation_column, not both.")
+                        _dcol, _ucol = delete_column, None
                         if delete_column:
                             if delete_column not in upstream.columns:
                                 raise ValueError(f"delete_column={delete_column!r} is not a column in the upstream DataFrame.")
                             upstream = _coerce_delete_column(upstream, delete_column)
+                        if operation_column:
+                            if operation_column not in upstream.columns:
+                                raise ValueError(f"operation_column={operation_column!r} is not a column in the upstream DataFrame.")
+                            _ops = _row_operations(upstream[operation_column], operation_codes)
+                            upstream = upstream.copy()
+                            upstream["__dagster_delete"] = (_ops == "delete").astype(int).to_numpy()
+                            upstream["__dagster_update"] = (_ops == "update").astype(int).to_numpy()
+                            _dcol, _ucol = "__dagster_delete", "__dagster_update"
+                        # Columns staged for the CDC apply but never written to the target.
+                        _strip = [c for c in ("__dagster_delete", "__dagster_update") if c in upstream.columns]
+                        if strip_delete_column:
+                            _strip += [c for c in (delete_column, operation_column) if c]
                         stage_table = f"{table}_stage_{context.run.run_id.replace('-', '')[:12]}"
                         full_stage = f"{catalog}.{schema}.{stage_table}"
 
@@ -820,7 +901,13 @@ group_name=group_name,
                         # row has nothing to delete and must never be inserted -- strip
                         # it before it ever reaches the table that becomes the target
                         # via rename below.
-                        stage_df = upstream[upstream[delete_column] == 0] if (delete_column and not target_exists) else upstream
+                        stage_df = upstream
+                        if not target_exists:
+                            if _dcol:
+                                stage_df = stage_df[stage_df[_dcol] == 0]
+                            if _ucol:  # an update-only row has nothing to update yet
+                                stage_df = stage_df[stage_df[_ucol] == 0]
+                            stage_df = stage_df[[c for c in stage_df.columns if c not in _strip]]
 
                         cols = ", ".join(
                             f"`{c}` {_databricks_type(upstream[c].dtype)}"
@@ -832,8 +919,15 @@ group_name=group_name,
                         if not target_exists:
                             cursor.execute(f"ALTER TABLE {full_stage} RENAME TO {full_table}")
                         else:
-                            _evolve_schema(cursor, stage_df[[c for c in stage_df.columns if c != delete_column]] if delete_column else stage_df)
-                            if delete_column:
+                            _evolve_schema(cursor, stage_df[[c for c in stage_df.columns if c != delete_column and c not in _strip]])
+                            if _ucol:
+                                # Update-only rows whose key isn't in the target: drop them so the merge never inserts them.
+                                _on = " AND ".join(f"{full_table}.`{c}` = {full_stage}.`{c}`" for c in upsert_key_columns)
+                                cursor.execute(
+                                    f"DELETE FROM {full_stage} WHERE `{_ucol}` = 1 AND NOT EXISTS "
+                                    f"(SELECT 1 FROM {full_table} WHERE {_on})"
+                                )
+                            if _dcol:
                                 # True CDC apply: delete matched target rows flagged for
                                 # delete, then drop those rows from staging so the merge
                                 # below never re-inserts them (also covers a delete for a
@@ -844,10 +938,11 @@ group_name=group_name,
                                 )
                                 cursor.execute(
                                     f"DELETE FROM {full_table} WHERE EXISTS (SELECT 1 FROM {full_stage} "
-                                    f"WHERE {on_clause} AND {full_stage}.`{delete_column}` = 1)"
+                                    f"WHERE {on_clause} AND {full_stage}.`{_dcol}` = 1)"
                                 )
-                                cursor.execute(f"DELETE FROM {full_stage} WHERE `{delete_column}` = 1")
-                            merge_sql = _databricks_merge_sql(full_table, full_stage, list(stage_df.columns), upsert_key_columns)
+                                cursor.execute(f"DELETE FROM {full_stage} WHERE `{_dcol}` = 1")
+                            merge_sql = _databricks_merge_sql(
+                                full_table, full_stage, [c for c in stage_df.columns if c not in _strip], upsert_key_columns)
                             cursor.execute(merge_sql)
                             cursor.execute(f"DROP TABLE IF EXISTS {full_stage}")
                         total_rows = len(upstream)

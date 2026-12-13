@@ -340,6 +340,24 @@
       "label": "Delete Column",
       "description": "Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by upsert_key_columns, instead of upsert -- true CDC apply (insert + update + delete), not just insert+update. Only used with mode='upsert'. A delete-flagged row is removed from the target if matched, and never inserted if unmatched (e.g. a delete arriving for a key the target never had, or for a table that doesn't exist yet -- auto-create then skips it entirely). The column is written into the target table like any other column (a CDC audit trail), not stripped.",
       "required": false
+    },
+    "strip_delete_column": {
+      "type": "boolean",
+      "label": "Strip Delete Column",
+      "description": "Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table (audit trail).",
+      "required": false
+    },
+    "operation_column": {
+      "type": "string",
+      "label": "Operation Column",
+      "description": "Column holding a per-row CDC operation code (e.g. StreamSets sdc.operation.type) for mode='upsert': delete rows are deleted by upsert_key_columns, update rows update a matching row only (never inserted), insert and upsert rows are merged (updated on a match, else inserted). Codes are mapped by operation_codes. Use this OR delete_column.",
+      "required": false
+    },
+    "operation_codes": {
+      "type": "object",
+      "label": "Operation Codes",
+      "description": "Code -> operation (insert, delete, update, upsert) for operation_column, merged over the defaults 1=insert, 2=delete, 3=update, 4=upsert (StreamSets sdc.operation.type), plus the names themselves and I/D/U (case-insensitive). An unmapped code fails the run.",
+      "required": false
     }
   },
   "tags": [

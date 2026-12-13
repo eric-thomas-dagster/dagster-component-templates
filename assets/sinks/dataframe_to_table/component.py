@@ -284,6 +284,23 @@ class DataframeToTableComponent(Component, Model, Resolvable):
             "partition_static_column set to a column present in the upstream DataFrame)."
         ),
     )
+    operation: Literal["insert", "update", "delete", "upsert"] = Field(
+        default="insert",
+        description=(
+            "Row operation. 'insert' (default) writes rows per if_exists, as always. 'update' "
+            "updates the existing row matching key_columns (rows with no match are skipped), "
+            "'delete' deletes the row(s) matching key_columns, 'upsert' updates the matching row "
+            "or inserts it when there is none. update/delete/upsert need key_columns, run in one "
+            "transaction, and ignore if_exists (the table is created on the first upsert)."
+        ),
+    )
+    key_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Columns identifying a row for operation update/delete/upsert (e.g. [id]). "
+            "Non-key DataFrame columns are the ones updated."
+        ),
+    )
     schema_name: Optional[str] = Field(
         alias="schema",
         default=None, description="Database schema")
@@ -463,6 +480,12 @@ class DataframeToTableComponent(Component, Model, Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="after")
+    def _check_operation_keys(self):
+        if self.operation != "insert" and not self.key_columns:
+            raise ValueError(f"dataframe_to_table: operation={self.operation!r} requires key_columns (e.g. [id]).")
+        return self
+
     @classmethod
     def get_description(cls) -> str:
         return "Write a DataFrame to a database table (terminal sink)."
@@ -509,6 +532,8 @@ class DataframeToTableComponent(Component, Model, Resolvable):
         schema = self.schema_name
         chunksize = self.chunksize
         match_table_columns = self.match_table_columns
+        operation = self.operation
+        key_columns = list(self.key_columns or [])
         drop_timezone = self.drop_timezone
         group_name = self.group_name
 
@@ -746,6 +771,16 @@ group_name=group_name,
             if _to_sql_dtype:
                 _to_sql_kwargs["dtype"] = _to_sql_dtype
 
+            if operation != "insert":
+                _counts = _apply_row_operation(engine, upstream, table_name, schema, operation, key_columns, _to_sql_kwargs)
+                context.log.info(f"operation={operation} on {table_name}: {_counts}")
+                return MaterializeResult(metadata={
+                    "row_count": row_count,
+                    "dagster/row_count": MetadataValue.int(row_count),
+                    "operation": operation,
+                    **{f"rows_{k}": v for k, v in _counts.items()},
+                })
+
             if if_exists == "replace_partition":
                 # Delete exactly the rows this run is about to replace, then insert the new
                 # ones, in ONE transaction -- a daily pipeline's own "replace just today" need:
@@ -797,6 +832,45 @@ group_name=group_name,
             })
 
         return Definitions(assets=[_asset])
+
+
+def _apply_row_operation(engine, df, table_name, schema, operation, key_columns, to_sql_kwargs):
+    """UPDATE / DELETE / UPSERT each DataFrame row by key_columns, in one transaction.
+
+    Portable across SQLAlchemy dialects (no MERGE / ON CONFLICT): upsert runs an UPDATE and
+    INSERTs the row when it matched nothing. Returns {"updated": n, "inserted": n, "deleted": n}."""
+    import sqlalchemy
+
+    missing = [k for k in key_columns if k not in df.columns]
+    if missing:
+        raise ValueError(f"dataframe_to_table: key_columns {missing} are not columns of the upstream DataFrame.")
+    counts = {"updated": 0, "inserted": 0, "deleted": 0}
+    records = df.astype(object).where(pd.notna(df), None).to_dict(orient="records")
+    with engine.begin() as conn:
+        if not sqlalchemy.inspect(conn).has_table(table_name, schema=schema):
+            if operation != "upsert":
+                return counts  # nothing to update or delete yet
+            create_kwargs = dict(to_sql_kwargs)
+            create_kwargs["if_exists"] = "append"
+            df.head(0).to_sql(table_name, conn, **create_kwargs)
+        table = sqlalchemy.Table(table_name, sqlalchemy.MetaData(), autoload_with=conn, schema=schema)
+        value_cols = [c for c in df.columns if c not in key_columns]
+        for rec in records:
+            where = sqlalchemy.and_(*[table.c[k] == rec[k] for k in key_columns])
+            if operation == "delete":
+                counts["deleted"] += conn.execute(table.delete().where(where)).rowcount or 0
+                continue
+            n = 0
+            if value_cols:
+                n = conn.execute(table.update().where(where).values({c: rec[c] for c in value_cols})).rowcount or 0
+            else:  # key-only frame: "updated" means "exists"
+                n = conn.execute(sqlalchemy.select(sqlalchemy.func.count()).select_from(table).where(where)).scalar() or 0
+            if n:
+                counts["updated"] += n
+            elif operation == "upsert":
+                conn.execute(table.insert().values(rec))
+                counts["inserted"] += 1
+    return counts
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

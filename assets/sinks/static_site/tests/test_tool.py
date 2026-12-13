@@ -192,3 +192,53 @@ def test_page_is_not_tied_to_one_job(mod, tmp_path):
     assert "rep.checks" in html and "rep.summary" in html and "status_tones" in html
     note = html.split('class="toolnote">', 2)[-1]
     assert "Credentials" not in note.split("</div>", 1)[0]          # no secret field, no credentials line
+
+
+OPTION_FIELDS = TOOL["fields"] + [
+    {"name": "mapping", "type": "select", "required": True, "default": "graph", "options": ["graph", "partitions"],
+     "show_when": {"tool": ["airflow"]}, "group": "Options"},
+    {"name": "expand", "type": "checkbox", "default": "true", "show_when": {"tool": ["airflow"]}, "group": "Options"},
+    {"name": "start", "type": "text", "show_when": {"tool": ["airflow"], "expand": ["false"]}, "group": "Options"},
+    {"name": "note", "type": "text"},
+]
+
+
+def test_option_fields_go_in_a_collapsed_group_and_show_per_choice(mod, tmp_path):
+    _, site = _write(mod, tmp_path, fields=OPTION_FIELDS)
+    html = (site / "index.html").read_text(encoding="utf-8")
+    form = html.split('id="toolform"', 1)[1].split("</form>", 1)[0]
+    assert form.count('<details class="tfgroup">') == 1 and "<summary>Options</summary>" in form
+    group = form.split('<details class="tfgroup">', 1)[1].split("</details>", 1)[0]
+    assert all(f'id="tf_{n}"' in group for n in ("mapping", "expand", "start")) and 'id="tf_note"' not in group
+    assert form.index('id="tf_github_token"') < form.index("tfgroup") < form.index('id="tf_note"')   # where its first field was
+    cfg = json.loads(html.split('id="toolcfg">', 1)[1].split("</script>", 1)[0])
+    assert {f["name"]: f["show_when"] for f in cfg["fields"]}["start"] == {"tool": ["airflow"], "expand": ["false"]}
+    assert "function shown(f)" in html and "!shown(f)) return" in html
+
+
+def test_show_when_must_name_a_select_or_checkbox_value(mod, tmp_path):
+    for bad, msg in (({"nope": ["x"]}, "must be another select"), ({"project_name": ["x"]}, "must be another select"),
+                     ({"tool": ["adf"]}, "not among")):
+        with pytest.raises(ValueError, match=msg):
+            _write(mod, tmp_path, fields=TOOL["fields"] + [{"name": "o", "type": "text", "show_when": bad}])
+
+
+@needs_node
+def test_hidden_fields_are_dropped_by_the_function(mod, tmp_path):
+    _, site = _write(mod, tmp_path, fields=OPTION_FIELDS)
+    script = FAKES.replace(
+        'out.launchBody = calls.find((c) => c.body.query.includes("launchRun"));',
+        'out.auto = await call({ method: "POST", body: { input, fields: { tool: "auto", mapping: "partitions", start: "2024", note: "n" } } });\n'
+        '  out.noMapping = await call({ method: "POST", body: { input, fields: { tool: "airflow", mapping: "" } } });\n'
+        '  out.launches = calls.filter((c) => c.body.query.includes("launchRun")).map((c) => JSON.parse(c.body.variables.p.runConfigData.ops.pipeline_migration.config.fields));\n'
+        '  out.launchBody = calls.find((c) => c.body.query.includes("launchRun"));')
+    script = script.replace('fields: { tool: "airflow", project_name: "acme", github_token: "ghp_secret" }',
+                            'fields: { tool: "airflow", project_name: "acme", mapping: "partitions", expand: "false", start: "2024-06-01" }')
+    r = subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["launch"][0] == 200 and out["auto"][0] == 200
+    assert out["noMapping"][0] == 400 and "mapping" in out["noMapping"][1]["error"]   # required while shown
+    airflow, auto = out["launches"]
+    assert airflow["mapping"] == "partitions" and airflow["start"] == "2024-06-01"
+    assert auto == {"repo_url": "", "tool": "auto", "project_name": "", "note": "n"}  # hidden values never reach the run

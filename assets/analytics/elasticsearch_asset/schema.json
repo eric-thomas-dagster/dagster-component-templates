@@ -342,6 +342,37 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "index_column": {
+      "type": "string",
+      "label": "Index Column",
+      "description": "Column holding each row's target index (``index`` mode). Rows where it is empty go to index_name. Unset: every row goes to index_name.",
+      "required": false
+    },
+    "op_type_column": {
+      "type": "string",
+      "label": "Op Type Column",
+      "description": "Column holding each row's bulk operation (``index`` mode): index, create, update, delete or upsert (update with doc_as_upsert), case-insensitive; StreamSets sdc.operation.type codes work too (1 insert -> create, 2 delete, 3 update, 4 upsert). update/delete/upsert need id_field. Empty values use default_op_type.",
+      "required": false
+    },
+    "default_op_type": {
+      "type": "string",
+      "enum": [
+        "index",
+        "create",
+        "update",
+        "delete",
+        "upsert"
+      ],
+      "label": "Default Op Type",
+      "description": "Bulk operation for rows with no op_type_column value (``index`` mode). Default index.",
+      "required": false
+    },
+    "drop_routing_columns": {
+      "type": "boolean",
+      "label": "Drop Routing Columns",
+      "description": "Leave index_column and op_type_column out of the indexed document. Default true.",
+      "required": false
     }
   },
   "tags": [

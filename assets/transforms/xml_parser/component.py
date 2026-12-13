@@ -259,6 +259,23 @@ class XmlParser(Component, Model, Resolvable):
             "together with or instead of `xpath_expressions`."
         ),
     )
+    streamsets_flatten: bool = Field(
+        default=False,
+        description=(
+            "Flatten the whole document into one column per leaf, named the way StreamSets' flattened XML "
+            "parser names fields: each element below the root is `<tag>(<n>)` (n counts same-tag siblings "
+            "from 0), path segments are joined with flatten_field_delimiter, and an attribute is "
+            "`<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. "
+            "<order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. "
+            "Off by default; can be combined with xpath_expressions / streamsets_tree_column."
+        ),
+    )
+    flatten_field_delimiter: str = Field(default=".", description="Path separator for streamsets_flatten names. Default '.'.")
+    flatten_attribute_delimiter: str = Field(default="#", description="Attribute separator for streamsets_flatten names. Default '#'.")
+    flatten_prefix: Optional[str] = Field(
+        default=None,
+        description="Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
+    )
     namespace: Optional[Dict[str, str]] = Field(default=None, description="XML namespace mapping e.g. {ns: 'http://...'}")
     mode: str = Field(
         default="first",
@@ -443,8 +460,12 @@ class XmlParser(Component, Model, Resolvable):
         return ComponentFormConfig(label='Xml Parser', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
-        if not self.xpath_expressions and not self.streamsets_tree_column:
-            raise ValueError("XmlParser: set `xpath_expressions`, `streamsets_tree_column`, or both.")
+        if not self.xpath_expressions and not self.streamsets_tree_column and not self.streamsets_flatten:
+            raise ValueError("XmlParser: set `xpath_expressions`, `streamsets_tree_column` and/or `streamsets_flatten`.")
+        _flatten = self.streamsets_flatten
+        _fdelim = self.flatten_field_delimiter
+        _adelim = self.flatten_attribute_delimiter
+        _fprefix = self.flatten_prefix or ""
         # Standard catalog fields — phase 2 wiring
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -638,6 +659,44 @@ group_name=group_name,
 
             if streamsets_tree_column:
                 df[streamsets_tree_column] = df[xml_column].apply(parse_streamsets_tree)
+
+            if _flatten:
+                def _flatten_xml(xml_str):
+                    try:
+                        root = ET.fromstring(xml_str)
+                    except Exception:
+                        return {}
+                    flat: Dict[str, Any] = {}
+
+                    def _walk(elem, path):
+                        for a_name, a_val in elem.attrib.items():
+                            flat[f"{_fprefix}{path}{_adelim}{a_name}"] = a_val
+                        text = (elem.text or "").strip()
+                        if text and path:
+                            flat[f"{_fprefix}{path}"] = text
+                        counts: Dict[str, int] = {}
+                        for child in elem:
+                            if not isinstance(child.tag, str):  # comments / processing instructions
+                                continue
+                            n = counts.get(child.tag, 0)
+                            counts[child.tag] = n + 1
+                            seg = f"{child.tag}({n})"
+                            _walk(child, f"{path}{_fdelim}{seg}" if path else seg)
+
+                    _walk(root, "")
+                    root_text = (root.text or "").strip()
+                    if root_text:
+                        flat[f"{_fprefix}value"] = root_text
+                    return flat
+
+                _flat_rows = [_flatten_xml(x) for x in df[xml_column]]
+                _flat_cols: List[str] = []
+                for _r in _flat_rows:
+                    for _k in _r:
+                        if _k not in _flat_cols:
+                            _flat_cols.append(_k)
+                for _k in _flat_cols:
+                    df[_k] = [_r.get(_k) for _r in _flat_rows]
 
             # Build column schema metadata
             from dagster import TableSchema, TableColumn, TableColumnLineage, TableColumnDep

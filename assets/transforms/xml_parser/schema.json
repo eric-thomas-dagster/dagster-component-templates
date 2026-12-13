@@ -292,6 +292,30 @@
       "label": "Streamsets Tree Column",
       "description": "When set, parses the ENTIRE xml_column value into one new column holding a nested dict matching StreamSets' XML Parser output convention exactly (verified against a real StreamSets engine): each attribute becomes a key `attr\\|<name>`, an element's own text becomes a `value` key, and child elements are grouped by tag name into LISTS of these same dicts -- even a single child becomes a one-item list, for a consistently shaped structure regardless of cardinality. This is a different operation from `xpath_expressions` (targeted field extraction) -- it reproduces StreamSets' whole-document parse shape for pipelines migrating off a stage that assumed it downstream. Can be used together with or instead of `xpath_expressions`.",
       "required": false
+    },
+    "streamsets_flatten": {
+      "type": "boolean",
+      "label": "Streamsets Flatten",
+      "description": "Flatten the whole document into one column per leaf, named the way StreamSets' flattened XML parser names fields: each element below the root is `<tag>(<n>)` (n counts same-tag siblings from 0), path segments are joined with flatten_field_delimiter, and an attribute is `<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. <order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. Off by default; can be combined with xpath_expressions / streamsets_tree_column.",
+      "required": false
+    },
+    "flatten_field_delimiter": {
+      "type": "string",
+      "label": "Flatten Field Delimiter",
+      "description": "Path separator for streamsets_flatten names. Default '.'.",
+      "required": false
+    },
+    "flatten_attribute_delimiter": {
+      "type": "string",
+      "label": "Flatten Attribute Delimiter",
+      "description": "Attribute separator for streamsets_flatten names. Default '#'.",
+      "required": false
+    },
+    "flatten_prefix": {
+      "type": "string",
+      "label": "Flatten Prefix",
+      "description": "Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
+      "required": false
     }
   },
   "tags": [

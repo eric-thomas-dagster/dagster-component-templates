@@ -43,9 +43,9 @@
     },
     "mode": {
       "type": "string",
-      "enum": ["record", "batch"],
+      "enum": ["record", "batch", "script_hook"],
       "label": "Mode",
-      "description": "record: script runs once per row, sees `record`. batch: script runs once, sees `records` (a list of all rows this materialization is processing).",
+      "description": "record: script runs once per row, sees `record`. batch: script runs once, sees `records` (a list of all rows this materialization is processing). script_hook: a SnapLogic Script Snap script run unchanged (assigns `hook`, uses input/output/error/log); jython or javascript only.",
       "required": false,
       "default": "record"
     },

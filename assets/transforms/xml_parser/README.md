@@ -13,7 +13,6 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `xml_column` | `Union[str, int]` | Column containing XML strings |
-| `xpath_expressions` | `Dict[str, str]` | Mapping of {output_column_name: xpath_expression} |
 
 ### Catalog metadata
 
@@ -42,6 +41,8 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -55,18 +56,24 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `streamsets_tree_column` | `str` | — | When set, parses the ENTIRE xml_column value into one new column holding a nested dict matching StreamSets' XML Parser output convention exactly (verified against a real StreamSets engine): each attribute becomes a key `… _(full docs in schema.json + component README)_ |
+| `streamsets_flatten` | `bool` | `false` | Flatten the whole document into one column per leaf, named the way StreamSets' flattened XML parser names fields: each element below the root is `<tag>(<n>)` (n counts same-tag siblings from 0), path segments are joined… _(full docs in schema.json + component README)_ |
 | `mode` | `str` | `"first"` | How to handle multi-match xpaths: 'first' returns the first match's text (scalar); 'findall' returns a list of all matches' text (cell becomes a list — pair with array_exploder to get one row per match). |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `xpath_expressions` | `Dict[str, str]` | — | Mapping of {output_column_name: xpath_expression}. Required unless `streamsets_tree_column` is set. |
+| `flatten_field_delimiter` | `str` | `"."` | Path separator for streamsets_flatten names. Default '.'. |
+| `flatten_attribute_delimiter` | `str` | `"#"` | Attribute separator for streamsets_flatten names. Default '#'. |
+| `flatten_prefix` | `str` | — | Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none. |
 | `namespace` | `Dict[str, str]` | — | XML namespace mapping e.g. {ns: 'http://...'} |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

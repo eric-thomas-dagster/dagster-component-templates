@@ -104,6 +104,8 @@ For Elastic Cloud, set `api_key_env_var` in addition to `elasticsearch_url_env_v
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -117,7 +119,7 @@ For Elastic Cloud, set `api_key_env_var` in addition to `elasticsearch_url_env_v
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -134,6 +136,10 @@ For Elastic Cloud, set `api_key_env_var` in addition to `elasticsearch_url_env_v
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Asset key of the upstream asset providing a pandas DataFrame. In ``index`` mode the DataFrame rows are indexed as ES documents. In ``query`` mode this field is optional (lineage only; the upstream value is not used). Mut… _(full docs in schema.json + component README)_ |
 | `id_field` | `str` | — | Column/field to use as the Elasticsearch document ``_id``. If omitted, Elasticsearch auto-generates IDs. |
+| `index_column` | `str` | — | Column holding each row's target index (``index`` mode). Rows where it is empty go to index_name. Unset: every row goes to index_name. |
+| `op_type_column` | `str` | — | Column holding each row's bulk operation (``index`` mode): index, create, update, delete or upsert (update with doc_as_upsert), case-insensitive; StreamSets sdc.operation.type codes work too (1 insert -> create, 2 delete… _(full docs in schema.json + component README)_ |
+| `default_op_type` | `Literal['index', 'create', 'update', 'delete', 'upsert']` | `"index"` | Bulk operation for rows with no op_type_column value (``index`` mode). Default index. |
+| `drop_routing_columns` | `bool` | `true` | Leave index_column and op_type_column out of the indexed document. Default true. |
 | `query` | `str` | `"{}"` | JSON string representing the Elasticsearch query DSL body sent in ``query`` mode. Defaults to ``{}`` which Elasticsearch treats as ``match_all``. In a partitioned asset, {partition_key}, {partition_date}, {partition_star… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the data being written / produced in metadata, so builder UIs can show output shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

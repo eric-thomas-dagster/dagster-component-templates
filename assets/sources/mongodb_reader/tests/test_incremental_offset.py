@@ -115,3 +115,43 @@ def test_offset_field_and_partition_type_mutually_exclusive(mod, fake):
     )
     with pytest.raises(ValueError, match="mutually exclusive"):
         comp.build_defs(None)
+
+
+def test_numeric_initial_offset_from_yaml_is_accepted(mod, fake):
+    """YAML reads `initial_offset: 0` as an int; it used to fail validation."""
+    docs = [{"id": i, "updated_at": i} for i in range(1, 4)]
+    fake.preseed = {("shop", "orders"): docs}
+    c = _component(mod, offset_field="updated_at", initial_offset=1)
+    assert c.initial_offset == "1"
+    result = dg.materialize([c.build_defs(None).assets[0]])
+    assert result.asset_materializations_for_node("from_mongo")[0].metadata["dagster/row_count"].value == 2
+
+
+def test_offset_type_date_compares_bson_dates_and_resumes(mod, fake):
+    import datetime as dt
+    d = lambda day: dt.datetime(2026, 1, day, tzinfo=dt.timezone.utc)
+    fake.preseed = {("shop", "orders"): [{"id": i, "ts": d(i)} for i in range(1, 6)]}
+    src = _component(mod, offset_field="ts", offset_type="date", initial_offset="2026-01-02T00:00:00Z", page_size=2).build_defs(None).assets[0]
+    instance = dg.DagsterInstance.ephemeral()
+    m = dg.materialize([src], instance=instance).asset_materializations_for_node("from_mongo")[0].metadata
+    assert m["dagster/row_count"].value == 3  # days 3, 4, 5
+    assert m["dagster_community_components/last_offset"].value == "2026-01-05T00:00:00+00:00"
+    fake.preseed[("shop", "orders")].append({"id": 6, "ts": d(6)})
+    m2 = dg.materialize([src], instance=instance).asset_materializations_for_node("from_mongo")[0].metadata
+    assert m2["dagster/row_count"].value == 1
+
+
+def test_offset_type_objectid(mod, fake):
+    bson = pytest.importorskip("bson")
+    ids = [bson.ObjectId("65a00000000000000000000%d" % i) for i in range(1, 5)]
+    fake.preseed = {("shop", "orders"): [{"_id": oid, "n": i} for i, oid in enumerate(ids)]}
+    src = _component(mod, offset_field="_id", offset_type="objectid", initial_offset=str(ids[1])).build_defs(None).assets[0]
+    m = dg.materialize([src]).asset_materializations_for_node("from_mongo")[0].metadata
+    assert m["dagster/row_count"].value == 2
+    assert m["dagster_community_components/last_offset"].value == str(ids[3])
+
+
+def test_offset_type_number_rejects_text(mod):
+    with pytest.raises(ValueError, match="not a number"):
+        mod._typed_offset("abc", "number")
+    assert mod._typed_offset(" 7", "number") == 7 and mod._typed_offset("7", "string") == "7"

@@ -1,7 +1,32 @@
 """AWS S3 Resource component."""
-from typing import Optional
+from typing import Literal, Optional
 import dagster as dg
 from pydantic import Field
+
+
+def _addressed_s3_resource_class():
+    """dagster-aws's S3Resource with an S3 addressing style (path-style for MinIO, Ceph, older S3-compatible stores)."""
+    import boto3
+    from botocore.config import Config
+    from dagster_aws.s3 import S3Resource
+    from dagster_aws.s3.utils import disable_signing
+
+    class AddressedS3Resource(S3Resource):
+        addressing_style: str = "auto"
+
+        def get_client(self):
+            session = boto3.session.Session(profile_name=self.profile_name)
+            config = Config(retries={"max_attempts": self.max_attempts, "mode": "standard"},
+                            s3={"addressing_style": self.addressing_style})
+            client = session.resource("s3", region_name=self.region_name, use_ssl=self.use_ssl, verify=self.verify,
+                                      endpoint_url=self.endpoint_url, aws_access_key_id=self.aws_access_key_id,
+                                      aws_secret_access_key=self.aws_secret_access_key,
+                                      aws_session_token=self.aws_session_token, config=config).meta.client
+            if self.use_unsigned_session:
+                client.meta.events.register("choose-signer.s3.*", disable_signing)
+            return client
+
+    return AddressedS3Resource
 
 
 class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -30,6 +55,11 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     role_external_id: Optional[str] = Field(default=None, description="ExternalId for the assumed-role call, if the role's trust policy requires one. Only used when role_arn is set.")
     role_duration_seconds: int = Field(default=3600, description="Requested STS session duration in seconds for role_arn (default 3600/1h; up to 43200/12h if the role's maximum session duration allows it).")
     endpoint_url: Optional[str] = Field(default=None, description="Custom endpoint URL for MinIO or LocalStack, e.g. 'http://localhost:9000'")
+    addressing_style: Literal["auto", "path", "virtual"] = Field(
+        default="auto",
+        description="S3 addressing: 'path' (https://host/bucket/key) for MinIO, Ceph, LocalStack and other S3-compatible "
+                    "stores that don't do virtual-hosted buckets, or buckets with dots in their names; 'virtual' "
+                    "(https://bucket.host/key); 'auto' lets boto3 choose (virtual on AWS).")
 
     @classmethod
     def get_form_config(cls):
@@ -66,5 +96,8 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 kwargs["aws_session_token"] = dg.EnvVar(self.aws_session_token_env_var)
         if self.endpoint_url:
             kwargs["endpoint_url"] = self.endpoint_url
-        resource = S3Resource(**kwargs)
+        if self.addressing_style != "auto":
+            resource = _addressed_s3_resource_class()(addressing_style=self.addressing_style, **kwargs)
+        else:
+            resource = S3Resource(**kwargs)
         return dg.Definitions(resources={self.resource_key: resource})

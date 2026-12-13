@@ -136,3 +136,10 @@ def test_offset_field_and_partition_type_mutually_exclusive(mod, fake_env, monke
     )
     with pytest.raises(ValueError, match="mutually exclusive"):
         comp.build_defs(None)
+
+
+def test_numeric_initial_offset_from_yaml_is_accepted(mod):
+    """YAML reads `initial_offset: 0` as a number; it is stored as the field's text instead of failing."""
+    c = _component(mod, offset_field="seq", initial_offset=0)
+    assert c.initial_offset == "0"
+    assert _component(mod, offset_field="seq", initial_offset=1.5).initial_offset == "1.5"

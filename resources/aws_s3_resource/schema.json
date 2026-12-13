@@ -81,6 +81,17 @@
       "label": "Role Duration Seconds",
       "description": "Requested STS session duration in seconds for role_arn (default 3600/1h; up to 43200/12h if the role's maximum session duration allows it).",
       "required": false
+    },
+    "addressing_style": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "path",
+        "virtual"
+      ],
+      "label": "Addressing Style",
+      "description": "S3 addressing: 'path' (https://host/bucket/key) for MinIO, Ceph, LocalStack and other S3-compatible stores that don't do virtual-hosted buckets, or buckets with dots in their names; 'virtual' (https://bucket.host/key); 'auto' lets boto3 choose (virtual on AWS).",
+      "required": false
     }
   },
   "tags": [

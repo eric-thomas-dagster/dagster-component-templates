@@ -45,6 +45,37 @@ def _coerce_offset_value(value):
 # END offset-value coercion
 
 
+def _typed_offset(value, offset_type):
+    """The offset as the BSON type offset_field holds, so $gt compares like with like."""
+    if value is None or value == "":
+        return None
+    if offset_type == "auto":
+        return _coerce_offset_value(value)
+    if offset_type == "number":
+        v = _coerce_offset_value(str(value).strip())
+        if isinstance(v, str):
+            raise ValueError(f"offset {value!r} is not a number (offset_type: number)")
+        return v
+    if offset_type == "string":
+        return str(value)
+    if offset_type == "objectid":
+        from bson import ObjectId
+        return value if isinstance(value, ObjectId) else ObjectId(str(value).strip())
+    if offset_type == "date":
+        import datetime as _dt
+        if isinstance(value, _dt.datetime):
+            return value
+        return _dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    raise ValueError(f"unknown offset_type {offset_type!r}")
+
+
+def _offset_text(value):
+    """How the high-water-mark is stored in metadata: ISO 8601 for dates, the hex string for ObjectIds."""
+    if value is None:
+        return ""
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -365,9 +396,17 @@ class MongodbReaderComponent(Component, Model, Resolvable):
             "native type before being compared against offset_field with $gt -- "
             "MongoDB's comparison is BSON-type-sensitive, so a numeric field compared "
             "against a string filter value will not behave like a numeric comparison. "
-            "Works correctly for numeric/epoch-timestamp offset fields. For an ObjectId "
-            "or a proper BSON date field, this coercion does not apply (neither is "
-            "reliably detectable from a plain string) -- not yet supported."
+            "Works for numeric/epoch-timestamp offset fields as is; for an ObjectId, BSON "
+            "date or text field set offset_type. A plain YAML number (0) is accepted."
+        ),
+    )
+    offset_type: Literal["auto", "number", "string", "objectid", "date"] = Field(
+        default="auto",
+        description=(
+            "BSON type of offset_field, so the stored offset is compared like with like: "
+            "auto (numbers if they look numeric, otherwise text), number, string, objectid "
+            "(e.g. _id; initial_offset as 24 hex characters) or date (a BSON date; "
+            "initial_offset as ISO 8601, e.g. 2026-01-01T00:00:00Z)."
         ),
     )
     page_size: int = Field(
@@ -547,6 +586,14 @@ class MongodbReaderComponent(Component, Model, Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _numeric_initial_offset(cls, data):
+        # YAML reads `initial_offset: 0` as a number; keep it as the text the field stores.
+        if isinstance(data, dict) and isinstance(data.get("initial_offset"), (int, float)) and not isinstance(data.get("initial_offset"), bool):
+            data = {**data, "initial_offset": str(data["initial_offset"])}
+        return data
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -568,6 +615,7 @@ class MongodbReaderComponent(Component, Model, Resolvable):
         sort_direction = self.sort_direction
         offset_field = self.offset_field
         initial_offset = self.initial_offset
+        offset_type = self.offset_type
         page_size = self.page_size
         deps = self.deps
         group_name = self.group_name
@@ -718,8 +766,8 @@ group_name=group_name,
                         "dagster_community_components/last_offset"
                     )
                     prev_offset = getattr(md, "value", None) if md is not None else None
-                current_offset = _coerce_offset_value(
-                    prev_offset if prev_offset is not None else initial_offset
+                current_offset = _typed_offset(
+                    prev_offset if prev_offset is not None else initial_offset, offset_type
                 )
 
                 context.log.info(
@@ -780,7 +828,7 @@ group_name=group_name,
             }
             if offset_field:
                 _metadata["dagster_community_components/last_offset"] = MetadataValue.text(
-                    str(new_offset) if new_offset is not None else ""
+                    _offset_text(new_offset)
                 )
             # Use explicit lineage, or auto-infer passthrough columns at runtime
             _effective_lineage = column_lineage

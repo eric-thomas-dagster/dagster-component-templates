@@ -46,6 +46,9 @@ class FakeCursor:
         self.conn.statements.append(sql)
         self.conn.rows.extend(rows)
 
+    def fetchall(self):
+        return []
+
     def fetchone(self):
         return (0,)
 
@@ -238,3 +241,50 @@ def test_range_filter_actually_runs_on_a_partition_agnostic_upstream(mod, dbx):
         "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
     assert _written_ids(dbx) == [31, 32, 41, 42]
+
+
+class SchemaCursor(FakeCursor):
+    """A target table that exists with columns (v, id): the other order, and no 'extra'."""
+    def fetchone(self):
+        return (1,)
+
+    def fetchall(self):
+        return [("v",), ("id",)]
+
+
+def _schema_dbx(dbx, monkeypatch):
+    monkeypatch.setattr(FakeConn, "cursor", lambda self: SchemaCursor(self))
+    return dbx
+
+
+def _extra_upstream():
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return pd.DataFrame({"id": [1, 2], "v": ["a", "b"], "Extra": [1.5, 2.5]})
+    return orders_flat
+
+
+def test_append_inserts_by_name_and_merge_schema_adds_columns(mod, dbx, monkeypatch):
+    _schema_dbx(dbx, monkeypatch)
+    sink = _comp(mod, cluster_id="wh", mode="append").build_defs(None).assets[0]
+    assert dg.materialize([_extra_upstream(), sink]).success
+    sql = dbx.conns[0].statements
+    assert f"ALTER TABLE {TABLE} ADD COLUMNS (`Extra` DOUBLE)" in sql
+    assert f"INSERT INTO {TABLE} (`id`, `v`, `Extra`) VALUES (?, ?, ?)" in sql
+    assert not any(s.startswith(f"CREATE") for s in sql)
+
+
+def test_append_without_merge_schema_refuses_new_columns(mod, dbx, monkeypatch):
+    _schema_dbx(dbx, monkeypatch)
+    sink = _comp(mod, cluster_id="wh", mode="append", merge_schema=False).build_defs(None).assets[0]
+    res = dg.materialize([_extra_upstream(), sink], raise_on_error=False)
+    assert not res.success
+    assert not any("ADD COLUMNS" in s for s in dbx.conns[0].statements)
+
+
+def test_append_creates_the_table_on_first_write(mod, dbx):
+    sink = _comp(mod, cluster_id="wh", mode="append").build_defs(None).assets[0]
+    assert dg.materialize([_flat_upstream(), sink]).success
+    sql = dbx.conns[0].statements
+    assert f"CREATE TABLE IF NOT EXISTS {TABLE} (`id` BIGINT, `v` STRING)" in sql
+    assert f"INSERT INTO {TABLE} (`id`, `v`) VALUES (?, ?)" in sql

@@ -74,7 +74,7 @@
     "merge_schema": {
       "type": "boolean",
       "label": "Merge Schema",
-      "description": "Allow schema evolution when appending",
+      "description": "Schema evolution for append and upsert into an existing table: DataFrame columns the table lacks are added (ALTER TABLE ADD COLUMNS). False raises instead. Rows are always inserted by column name, so column order doesn't matter.",
       "required": false,
       "default": true,
       "ui:widget": "checkbox"

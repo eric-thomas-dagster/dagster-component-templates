@@ -71,3 +71,17 @@ def test_default_resource_key(mod):
     component = mod.S3ResourceComponent()
     defs = component.build_defs(context=None)
     assert "s3_resource" in defs.resources
+
+
+def test_path_style_addressing_builds_path_urls(mod, monkeypatch):
+    """addressing_style: path puts the bucket in the URL path (MinIO, Ceph); the default leaves boto3's choice."""
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    path = _resource(mod, region_name="us-east-1", endpoint_url="http://minio.local:9000", addressing_style="path").get_client()
+    assert path.meta.config.s3["addressing_style"] == "path"
+    url = path.generate_presigned_url("get_object", Params={"Bucket": "my-bucket", "Key": "a/b.csv"})
+    assert url.startswith("http://minio.local:9000/my-bucket/a/b.csv")
+    virt = _resource(mod, region_name="us-east-1", addressing_style="virtual").get_client()
+    assert virt.generate_presigned_url("get_object", Params={"Bucket": "my-bucket", "Key": "k"}).startswith("https://my-bucket.s3.")
+    plain = _resource(mod, region_name="us-east-1")
+    assert type(plain).__name__ == "S3Resource"

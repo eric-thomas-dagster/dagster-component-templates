@@ -304,7 +304,7 @@
     "initial_offset": {
       "type": "string",
       "label": "Initial Offset",
-      "description": "Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The stored high-water-mark round-trips through Dagster metadata as text, so int/float-looking values (this field included) are coerced back to their native type before being compared against offset_field with $gt -- MongoDB's comparison is BSON-type-sensitive, so a numeric field compared against a string filter value will not behave like a numeric comparison. Works correctly for numeric/epoch-timestamp offset fields. For an ObjectId or a proper BSON date field, this coercion does not apply (neither is reliably detectable from a plain string) -- not yet supported.",
+      "description": "Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The stored high-water-mark round-trips through Dagster metadata as text, so int/float-looking values (this field included) are coerced back to their native type before being compared against offset_field with $gt -- MongoDB's comparison is BSON-type-sensitive, so a numeric field compared against a string filter value will not behave like a numeric comparison. Works correctly for numeric/epoch-timestamp offset fields. For an ObjectId, BSON date or text field set offset_type. A plain YAML number (0) is accepted.",
       "required": false
     },
     "page_size": {
@@ -327,6 +327,19 @@
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false
+    },
+    "offset_type": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "number",
+        "string",
+        "objectid",
+        "date"
+      ],
+      "label": "Offset Type",
+      "description": "BSON type of offset_field, so the stored offset is compared like with like: auto (numbers if they look numeric, otherwise text), number, string, objectid (e.g. _id; initial_offset as 24 hex characters) or date (a BSON date; initial_offset as ISO 8601, e.g. 2026-01-01T00:00:00Z).",
       "required": false
     }
   },

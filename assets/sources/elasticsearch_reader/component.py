@@ -552,6 +552,14 @@ class ElasticsearchReaderComponent(Component, Model, Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _numeric_initial_offset(cls, data):
+        # YAML reads `initial_offset: 0` as a number; keep it as the text the field stores.
+        if isinstance(data, dict) and isinstance(data.get("initial_offset"), (int, float)) and not isinstance(data.get("initial_offset"), bool):
+            data = {**data, "initial_offset": str(data["initial_offset"])}
+        return data
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig

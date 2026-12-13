@@ -36,6 +36,9 @@ class FakeCursor:
         self.conn.statements.append(sql)
         self.conn.rows.extend(rows)
 
+    def fetchall(self):
+        return []
+
     def fetchone(self):
         return (1 if self.conn.target_exists else 0,)
 

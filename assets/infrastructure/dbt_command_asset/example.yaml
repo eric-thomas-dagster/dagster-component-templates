@@ -1,0 +1,14 @@
+type: dagster_community_components.DbtCommandAssetComponent
+attributes:
+  asset_name: dbt_daily_marts
+  command: build
+  project_dir: /opt/dbt/analytics
+  profiles_dir: /opt/dbt/profiles
+  target: prod
+  select: "tag:daily"
+  exclude: "tag:slow"
+  vars:
+    run_date: "2026-12-12"
+  full_refresh: false
+  group_name: dbt
+  description: "dbt build of the daily marts (was a BashOperator running dbt build)."

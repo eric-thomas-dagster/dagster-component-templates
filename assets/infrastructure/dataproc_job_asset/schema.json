@@ -1,0 +1,318 @@
+{
+  "component_type": "dagster_community_components.DataprocJobAssetComponent",
+  "description": "Submit a Dataproc job (PySpark, Spark, Spark SQL, Hive, Pig) to an existing or ephemeral cluster, or run a Dataproc Serverless batch, and wait, as a Dagster asset; uses the DataprocResource at resource_key.",
+  "category": "infrastructure",
+  "icon": "si:googlecloud",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "mode, job_type, job_id / batch_id, job_status / state, driver_output_uri, cluster_action, console_url."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key of the DataprocResource (resources/dataproc_resource) that makes the Google calls.",
+      "required": false,
+      "default": "dataproc_resource"
+    },
+    "project_id": {
+      "type": "string",
+      "label": "Project Id",
+      "description": "GCP project id.",
+      "required": true
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "Dataproc region, e.g. 'us-central1'.",
+      "required": true
+    },
+    "mode": {
+      "type": "string",
+      "label": "Mode",
+      "description": "'cluster' (submit a job to a Dataproc cluster) or 'serverless' (a Dataproc Serverless batch).",
+      "required": false,
+      "default": "cluster",
+      "enum": [
+        "cluster",
+        "serverless"
+      ]
+    },
+    "cluster_name": {
+      "type": "string",
+      "label": "Cluster Name",
+      "description": "mode cluster: the cluster to run on. Required unless ephemeral_cluster is true (then it defaults to the asset name plus the run id).",
+      "required": false
+    },
+    "job_type": {
+      "type": "string",
+      "label": "Job Type",
+      "description": "pyspark, spark, spark_sql, hive or pig (serverless: pyspark, spark or spark_sql).",
+      "required": false,
+      "default": "pyspark",
+      "enum": [
+        "pyspark",
+        "spark",
+        "spark_sql",
+        "hive",
+        "pig"
+      ]
+    },
+    "main_python_file_uri": {
+      "type": "string",
+      "label": "Main Python File Uri",
+      "description": "pyspark: the driver .py file, e.g. gs://bucket/job.py.",
+      "required": false
+    },
+    "main_jar_file_uri": {
+      "type": "string",
+      "label": "Main Jar File Uri",
+      "description": "spark: jar containing the main class.",
+      "required": false
+    },
+    "main_class": {
+      "type": "string",
+      "label": "Main Class",
+      "description": "spark: main class (in main_jar_file_uri or jar_file_uris).",
+      "required": false
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Args",
+      "description": "pyspark/spark: arguments passed to the driver.",
+      "required": false
+    },
+    "python_file_uris": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Python File Uris",
+      "description": "pyspark: extra .py/.zip/.egg files for the PYTHONPATH.",
+      "required": false
+    },
+    "jar_file_uris": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Jar File Uris",
+      "description": "Jars for the driver and executor classpaths (all job types).",
+      "required": false
+    },
+    "file_uris": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "File Uris",
+      "description": "pyspark/spark: files copied into each executor's working directory.",
+      "required": false
+    },
+    "archive_uris": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Archive Uris",
+      "description": "pyspark/spark: archives extracted into each executor's working directory.",
+      "required": false
+    },
+    "query_file_uri": {
+      "type": "string",
+      "label": "Query File Uri",
+      "description": "spark_sql/hive/pig: a script in Cloud Storage. Serverless spark_sql needs this.",
+      "required": false
+    },
+    "query_list": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Query List",
+      "description": "spark_sql/hive/pig (cluster mode): inline queries, run in order, instead of query_file_uri.",
+      "required": false
+    },
+    "script_variables": {
+      "type": "object",
+      "label": "Script Variables",
+      "description": "spark_sql/hive/pig: script variables (SET name=\"value\"); serverless spark_sql query_variables.",
+      "required": false
+    },
+    "continue_on_failure": {
+      "type": "boolean",
+      "label": "Continue On Failure",
+      "description": "hive/pig: keep running later queries after one fails.",
+      "required": false,
+      "default": false
+    },
+    "properties": {
+      "type": "object",
+      "label": "Properties",
+      "description": "Job properties (e.g. spark.executor.memory); serverless: runtime_config.properties.",
+      "required": false
+    },
+    "labels": {
+      "type": "object",
+      "label": "Labels",
+      "description": "Labels on the job or batch.",
+      "required": false
+    },
+    "ephemeral_cluster": {
+      "type": "boolean",
+      "label": "Ephemeral Cluster",
+      "description": "mode cluster: create the cluster before the job and always delete it afterwards (a cluster that already existed is left in place unless keep_preexisting_cluster is false).",
+      "required": false,
+      "default": false
+    },
+    "cluster_config": {
+      "type": "object",
+      "label": "Cluster Config",
+      "description": "ephemeral_cluster: the resource's convenience cluster settings (master_machine_type, worker_machine_type, num_workers, image_version, zone, service_account, idle_delete_ttl_seconds, ...).",
+      "required": false
+    },
+    "cluster_config_overrides": {
+      "type": "object",
+      "label": "Cluster Config Overrides",
+      "description": "ephemeral_cluster: real Dataproc ClusterConfig fields deep-merged over cluster_config (autoscaling_config, initialization_actions, ...).",
+      "required": false
+    },
+    "keep_preexisting_cluster": {
+      "type": "boolean",
+      "label": "Keep Preexisting Cluster",
+      "description": "ephemeral_cluster: leave a cluster that already existed before the run in place (never delete someone else's cluster).",
+      "required": false,
+      "default": true
+    },
+    "batch_id": {
+      "type": "string",
+      "label": "Batch Id",
+      "description": "mode serverless: batch id prefix; the run id is appended so every run is unique (default: the asset name).",
+      "required": false
+    },
+    "runtime_version": {
+      "type": "string",
+      "label": "Runtime Version",
+      "description": "mode serverless: Dataproc Serverless runtime version, e.g. '2.2'.",
+      "required": false
+    },
+    "batch_overrides": {
+      "type": "object",
+      "label": "Batch Overrides",
+      "description": "mode serverless: real Batch fields deep-merged over the generated batch (environment_config.execution_config.subnetwork_uri / service_account, ...).",
+      "required": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "mode cluster: seconds between job status polls.",
+      "required": false,
+      "default": 10.0
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout Seconds",
+      "description": "Fail the asset if the job or batch hasn't finished after this many seconds.",
+      "required": false,
+      "default": 3600
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Record the job request (job_config or batch) as metadata without calling Dataproc.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "dataproc"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    }
+  }
+}

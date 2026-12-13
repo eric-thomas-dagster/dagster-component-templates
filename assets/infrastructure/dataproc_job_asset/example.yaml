@@ -1,0 +1,20 @@
+type: dagster_community_components.DataprocJobAssetComponent
+attributes:
+  asset_name: sessions_pyspark
+  resource_key: dataproc_resource
+  project_id: my-gcp-project
+  region: us-central1
+  mode: cluster
+  cluster_name: etl-cluster
+  job_type: pyspark
+  main_python_file_uri: gs://my-bucket/jobs/sessions.py
+  args: ["--date", "2026-12-12"]
+  properties:
+    spark.executor.memory: 4g
+  group_name: dataproc
+  description: "Sessionizes events on the ETL cluster (was a DataprocSubmitJobOperator)."
+---
+type: dagster_community_components.DataprocResourceComponent
+attributes:
+  resource_key: dataproc_resource
+  gcp_credentials_env_var: GCP_SERVICE_ACCOUNT_JSON

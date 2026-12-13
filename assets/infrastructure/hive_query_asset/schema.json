@@ -1,0 +1,229 @@
+{
+  "component_type": "dagster_community_components.HiveQueryAssetComponent",
+  "description": "Run HiveQL (inline or file, ${param} substitution, hiveconf) on HiveServer2 via PyHive or impyla as a Dagster asset, optionally returning the last statement's rows as a DataFrame. Airflow HiveOperator.",
+  "category": "infrastructure",
+  "icon": "si:apachehive",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "DataFrame or MaterializeResult",
+      "description": "MaterializeResult with statements run; with fetch_results a pandas DataFrame of the last statement plus row_count, columns, preview."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "HiveServer2 host name.",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "HiveServer2 Thrift port.",
+      "required": false,
+      "default": 10000
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "description": "Database (schema) the session starts in.",
+      "required": false,
+      "default": "default"
+    },
+    "auth": {
+      "type": "string",
+      "label": "Auth",
+      "description": "HiveServer2 authentication: NONE (SASL plain, the default), NOSASL, LDAP, KERBEROS or CUSTOM.",
+      "required": false,
+      "default": "NONE",
+      "enum": [
+        "NONE",
+        "NOSASL",
+        "LDAP",
+        "KERBEROS",
+        "CUSTOM"
+      ]
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "User name (LDAP/CUSTOM login, or the user the session runs as).",
+      "required": false
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the password (LDAP/CUSTOM auth).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "kerberos_service_name": {
+      "type": "string",
+      "label": "Kerberos Service Name",
+      "description": "Kerberos service name of HiveServer2 (auth KERBEROS; needs a valid ticket in the environment).",
+      "required": false,
+      "default": "hive"
+    },
+    "driver": {
+      "type": "string",
+      "label": "Driver",
+      "description": "Client library: 'pyhive' (pip install 'pyhive[hive]') or 'impyla' (pip install impyla).",
+      "required": false,
+      "default": "pyhive",
+      "enum": [
+        "pyhive",
+        "impyla"
+      ]
+    },
+    "use_ssl": {
+      "type": "boolean",
+      "label": "Use Ssl",
+      "description": "Connect over TLS (impyla driver).",
+      "required": false,
+      "default": false
+    },
+    "hql": {
+      "type": "string",
+      "label": "Hql",
+      "description": "HiveQL to run; several statements separated by ';' run in order.",
+      "required": false
+    },
+    "hql_file": {
+      "type": "string",
+      "label": "Hql File",
+      "description": "Path to a .hql/.sql file to run instead of hql.",
+      "required": false
+    },
+    "params": {
+      "type": "object",
+      "label": "Params",
+      "description": "Values for ${name} and ${hivevar:name} placeholders in the HiveQL.",
+      "required": false
+    },
+    "hiveconf": {
+      "type": "object",
+      "label": "Hiveconf",
+      "description": "Hive properties set for the session (SET key=value before the statements); also fill ${hiveconf:name} placeholders.",
+      "required": false
+    },
+    "fetch_results": {
+      "type": "boolean",
+      "label": "Fetch Results",
+      "description": "Return the last statement's rows as a pandas DataFrame (stored by the IO manager) instead of only metadata.",
+      "required": false,
+      "default": false
+    },
+    "max_rows": {
+      "type": "integer",
+      "label": "Max Rows",
+      "description": "With fetch_results: fetch at most this many rows.",
+      "required": false
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "With fetch_results: rows shown in the preview metadata (0 for none).",
+      "required": false,
+      "default": 10
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log and record the statements without connecting to Hive.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "hive"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Fail the step if the statements haven't finished after this many seconds (bounds the step's wait; the query may keep running on the server).",
+      "required": false
+    }
+  }
+}

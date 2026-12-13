@@ -1,0 +1,19 @@
+type: dagster_community_components.SparkSubmitAssetComponent
+attributes:
+  asset_name: daily_sessions_spark
+  application: /opt/jobs/sessions.py
+  master: yarn
+  deploy_mode: cluster
+  name: daily-sessions
+  conf:
+    spark.executor.memory: 4g
+    spark.dynamicAllocation.enabled: "true"
+  packages:
+    - org.apache.spark:spark-avro_2.12:3.5.1
+  py_files:
+    - /opt/jobs/libs.zip
+  application_args: ["--date", "2026-12-12"]
+  env:
+    HADOOP_CONF_DIR: /etc/hadoop/conf
+  group_name: spark
+  description: "Sessionizes yesterday's events (was a SparkSubmitOperator)."

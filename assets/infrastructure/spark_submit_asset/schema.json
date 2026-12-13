@@ -1,0 +1,361 @@
+{
+  "component_type": "dagster_community_components.SparkSubmitAssetComponent",
+  "description": "Run spark-submit (application, class, master, deploy mode, conf, packages, jars, py files, application args) as a Dagster asset; non-zero exit fails it. Airflow SparkSubmitOperator.",
+  "category": "infrastructure",
+  "icon": "si:apachespark",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "spark_submit_command, master, exit_code, duration_seconds, spark_log_tail."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "application": {
+      "type": "string",
+      "label": "Application",
+      "description": "Application to submit: a .py file, a .jar, or an hdfs:// / s3a:// / gs:// URL to one.",
+      "required": true
+    },
+    "class_name": {
+      "type": "string",
+      "label": "Class Name",
+      "description": "--class: main class of a Java/Scala application.",
+      "required": false
+    },
+    "master": {
+      "type": "string",
+      "label": "Master",
+      "description": "--master URL: yarn, spark://host:7077, k8s://https://host:443, local[*].",
+      "required": false
+    },
+    "master_env_var": {
+      "type": "string",
+      "label": "Master Env Var",
+      "description": "Env var holding the master URL (used when master is unset).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "deploy_mode": {
+      "type": "string",
+      "label": "Deploy Mode",
+      "description": "--deploy-mode: 'client' or 'cluster'.",
+      "required": false,
+      "enum": [
+        "client",
+        "cluster"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "label": "Name",
+      "description": "--name: Spark application name (default: Spark's own).",
+      "required": false
+    },
+    "conf": {
+      "type": "object",
+      "label": "Conf",
+      "description": "Spark configuration; each entry becomes --conf key=value.",
+      "required": false
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Packages",
+      "description": "--packages: Maven coordinates (groupId:artifactId:version).",
+      "required": false
+    },
+    "exclude_packages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Packages",
+      "description": "--exclude-packages: groupId:artifactId entries to exclude while resolving packages.",
+      "required": false
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Repositories",
+      "description": "--repositories: extra Maven repository URLs.",
+      "required": false
+    },
+    "jars": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Jars",
+      "description": "--jars: jars for the driver and executor classpaths.",
+      "required": false
+    },
+    "py_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Py Files",
+      "description": "--py-files: .py/.zip/.egg files for the PYTHONPATH.",
+      "required": false
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Files",
+      "description": "--files: files placed in each executor's working directory.",
+      "required": false
+    },
+    "archives": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Archives",
+      "description": "--archives: archives extracted into each executor's working directory.",
+      "required": false
+    },
+    "driver_memory": {
+      "type": "string",
+      "label": "Driver Memory",
+      "description": "--driver-memory, e.g. '2g'.",
+      "required": false
+    },
+    "executor_memory": {
+      "type": "string",
+      "label": "Executor Memory",
+      "description": "--executor-memory, e.g. '4g'.",
+      "required": false
+    },
+    "driver_cores": {
+      "type": "integer",
+      "label": "Driver Cores",
+      "description": "--driver-cores (cluster deploy mode).",
+      "required": false
+    },
+    "executor_cores": {
+      "type": "integer",
+      "label": "Executor Cores",
+      "description": "--executor-cores.",
+      "required": false
+    },
+    "num_executors": {
+      "type": "integer",
+      "label": "Num Executors",
+      "description": "--num-executors (YARN, Kubernetes).",
+      "required": false
+    },
+    "total_executor_cores": {
+      "type": "integer",
+      "label": "Total Executor Cores",
+      "description": "--total-executor-cores (standalone, Mesos).",
+      "required": false
+    },
+    "queue": {
+      "type": "string",
+      "label": "Queue",
+      "description": "--queue: YARN queue.",
+      "required": false
+    },
+    "driver_class_path": {
+      "type": "string",
+      "label": "Driver Class Path",
+      "description": "--driver-class-path.",
+      "required": false
+    },
+    "properties_file": {
+      "type": "string",
+      "label": "Properties File",
+      "description": "--properties-file: a Spark properties file (default conf/spark-defaults.conf).",
+      "required": false
+    },
+    "principal": {
+      "type": "string",
+      "label": "Principal",
+      "description": "--principal: Kerberos principal (with keytab).",
+      "required": false
+    },
+    "keytab": {
+      "type": "string",
+      "label": "Keytab",
+      "description": "--keytab: path to the Kerberos keytab for principal.",
+      "required": false
+    },
+    "proxy_user": {
+      "type": "string",
+      "label": "Proxy User",
+      "description": "--proxy-user: user to impersonate (not combinable with principal/keytab).",
+      "required": false
+    },
+    "verbose": {
+      "type": "boolean",
+      "label": "Verbose",
+      "description": "Add --verbose.",
+      "required": false,
+      "default": false
+    },
+    "application_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Application Args",
+      "description": "Arguments passed to the application after its path.",
+      "required": false
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Extra Args",
+      "description": "Extra spark-submit options placed before the application, as-is.",
+      "required": false
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "description": "Extra environment variables for spark-submit (e.g. HADOOP_CONF_DIR, PYSPARK_PYTHON, JAVA_HOME).",
+      "required": false
+    },
+    "spark_home": {
+      "type": "string",
+      "label": "Spark Home",
+      "description": "SPARK_HOME; when set (and spark_submit_binary is the default), $SPARK_HOME/bin/spark-submit is run and SPARK_HOME is exported.",
+      "required": false
+    },
+    "spark_submit_binary": {
+      "type": "string",
+      "label": "Spark Submit Binary",
+      "description": "spark-submit executable (name on PATH or full path).",
+      "required": false,
+      "default": "spark-submit"
+    },
+    "working_dir": {
+      "type": "string",
+      "label": "Working Dir",
+      "description": "Working directory for spark-submit (default: the code location's).",
+      "required": false
+    },
+    "log_tail_lines": {
+      "type": "integer",
+      "label": "Log Tail Lines",
+      "description": "How many trailing output lines to keep in the spark_log_tail metadata.",
+      "required": false,
+      "default": 200
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log and record the spark-submit command without running it.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "spark"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "fixed",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Kill spark-submit and fail the asset after this many seconds.",
+      "required": false
+    },
+    "success_exit_codes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "label": "Success Exit Codes",
+      "description": "Exit codes treated as success besides 0.",
+      "required": false
+    }
+  }
+}

@@ -1,0 +1,5 @@
+dagster
+
+# the dbt CLI and your adapter, in the code location's environment, e.g.:
+#   pip install dbt-core dbt-snowflake
+# (use_dbt_runner: true imports dbt-core in-process; subprocess mode only needs `dbt` on PATH)

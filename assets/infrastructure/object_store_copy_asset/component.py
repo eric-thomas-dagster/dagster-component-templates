@@ -14,12 +14,18 @@ Streams in `chunk_size_bytes`-sized chunks between two fsspec file-like objects 
 those assume source and destination are on the SAME filesystem; a cross-scheme copy has no single
 filesystem to call a native copy on. This never buffers the whole object in memory regardless of size.
 
+File transfer (SFTP/FTP/FTPS): fsspec ships `sftp://` (needs paramiko) and `ftp://` filesystems, so
+`sftp://user@host/path` and `ftp://host/path` work as source or destination; credentials go in
+source_storage_options/dest_storage_options (`password`, `key_filename`, `port`, and `tls: true` for FTPS
+on ftp://). `wildcard` turns the copy into an mget/mput of every matching file; `after_transfer` deletes,
+renames or archives each source file once every file was transferred; `dry_run` lists without touching.
+
 `source_storage_options`/`dest_storage_options` each go through the same bare-`region_name` ->
 `client_kwargs.region_name` normalization `checkpoint`'s `_fsspec_storage_options` already fixed (s3fs
 has no top-level `region_name` constructor kwarg; it silently discards one passed directly) -- inlined
 fresh here per this repo's no-shared-helper-files convention.
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -119,6 +125,29 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts.",
     )
 
+    wildcard: Optional[str] = Field(
+        default=None,
+        description=(
+            "Glob pattern (e.g. '*.csv'). When set, source_url and dest_url are DIRECTORIES: every file under "
+            "source_url matching the pattern is copied to the same relative path under dest_url (an mget/mput). "
+            "Leave unset for the default single-object copy."
+        ),
+    )
+    recursive: bool = Field(default=False, description="wildcard only. Match files in subdirectories of source_url too (a '**/' prefix on wildcard).")
+    after_transfer: Literal["none", "delete", "rename", "archive"] = Field(
+        default="none",
+        description=(
+            "What to do with each source file once EVERY file was copied: 'none' (default) leaves it, 'delete' "
+            "removes it, 'rename' renames it in place by appending after_transfer_suffix, 'archive' moves it under "
+            "archive_url (same relative path, same source filesystem and storage options)."
+        ),
+    )
+    after_transfer_suffix: str = Field(default=".done", description="after_transfer='rename' only. Suffix appended to each source file name.")
+    archive_url: Optional[str] = Field(
+        default=None,
+        description="after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'.",
+    )
+    dry_run: bool = Field(default=False, description="List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything.")
     overwrite: bool = Field(default=True, description="If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source).")
     chunk_size_bytes: int = Field(default=8 * 1024 * 1024, description="Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size.")
 
@@ -155,6 +184,10 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("ObjectStoreCopyAssetComponent: source_url is required.")
         if not self.dest_url:
             raise ValueError("ObjectStoreCopyAssetComponent: dest_url is required.")
+        if self.after_transfer == "archive" and not self.archive_url:
+            raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='archive' requires archive_url.")
+        if self.after_transfer == "rename" and not self.after_transfer_suffix:
+            raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='rename' requires a non-empty after_transfer_suffix.")
         return self
 
     @classmethod
@@ -189,6 +222,17 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
         )
         def _object_store_copy(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            if component.wildcard:
+                return _run_with_timeout(_transfer_matching, component.timeout_seconds, component, context)
+
+            if component.dry_run:
+                context.log.info(f"[dry_run] would copy {component.source_url} -> {component.dest_url}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+                return dg.MaterializeResult(metadata={
+                    "source": dg.MetadataValue.text(component.source_url),
+                    "destination": dg.MetadataValue.text(component.dest_url),
+                    "dry_run": dg.MetadataValue.bool(True),
+                })
+
             def _do_copy():
                 import fsspec
 
@@ -203,27 +247,107 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 # directory to exist before open(..., "wb") will succeed (unlike a cloud PUT,
                 # which has no such precondition) -- without this, writing to a path whose parent
                 # doesn't exist yet raises FileNotFoundError.
-                import posixpath
-                parent = posixpath.dirname(dst_path)
-                if parent:
-                    try:
-                        dst_fs.makedirs(parent, exist_ok=True)
-                    except NotImplementedError:
-                        pass  # some fsspec filesystems (e.g. memory://) don't implement makedirs at all
+                _ensure_parent(dst_fs, dst_path)
 
                 with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
                     bytes_copied = _copy_stream(sf, df, component.chunk_size_bytes)
                 context.log.info(f"Copied {component.source_url} -> {component.dest_url} ({bytes_copied} bytes)")
+                if component.after_transfer != "none":
+                    import posixpath
+                    _after_transfer(component, src_fs, src_path, posixpath.basename(src_path))
                 return bytes_copied
 
             bytes_copied = _run_with_timeout(_do_copy, component.timeout_seconds)
-            return dg.MaterializeResult(metadata={
+            metadata = {
                 "source": dg.MetadataValue.text(component.source_url),
                 "destination": dg.MetadataValue.text(component.dest_url),
                 "bytes_copied": dg.MetadataValue.int(bytes_copied),
-            })
+            }
+            if component.after_transfer != "none":
+                metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
+            return dg.MaterializeResult(metadata=metadata)
 
         return dg.Definitions(assets=[_object_store_copy])
+
+
+def _ensure_parent(fs, path: str) -> None:
+    import posixpath
+    parent = posixpath.dirname(path)
+    if parent:
+        try:
+            fs.makedirs(parent, exist_ok=True)
+        except NotImplementedError:
+            pass  # some fsspec filesystems (e.g. memory://) don't implement makedirs at all
+
+
+def _after_transfer(component, src_fs, src_path: str, rel: str) -> None:
+    """Apply after_transfer to one source file (on the SOURCE filesystem)."""
+    if component.after_transfer == "delete":
+        src_fs.rm(src_path)
+    elif component.after_transfer == "rename":
+        src_fs.mv(src_path, src_path + component.after_transfer_suffix)
+    elif component.after_transfer == "archive":
+        import fsspec
+        _afs, archive_root = fsspec.core.url_to_fs(component.archive_url, **_fsspec_storage_options(component.source_storage_options))
+        target = archive_root.rstrip("/") + "/" + rel
+        _ensure_parent(src_fs, target)
+        src_fs.mv(src_path, target)
+
+
+def _transfer_matching(component, context) -> "dg.MaterializeResult":
+    """wildcard mode: copy every file under source_url matching wildcard to the same relative path under
+    dest_url, then apply after_transfer to each source file once ALL were copied (a failed copy leaves every
+    source file in place)."""
+    import fsspec
+
+    src_fs, src_root = fsspec.core.url_to_fs(component.source_url, **_fsspec_storage_options(component.source_storage_options))
+    dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_fsspec_storage_options(component.dest_storage_options))
+    src_root = src_root.rstrip("/")
+    dst_root = dst_root.rstrip("/")
+    pattern = f"{src_root}/" + ("**/" if component.recursive else "") + component.wildcard
+    matches = [m for m in sorted(src_fs.glob(pattern)) if not src_fs.isdir(m)]
+    plan = [(m, m[len(src_root):].lstrip("/")) for m in matches]
+
+    if component.dry_run:
+        for _m, rel in plan:
+            context.log.info(f"[dry_run] would copy {rel} -> {component.dest_url.rstrip('/')}/{rel}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+        return dg.MaterializeResult(metadata={
+            "source": dg.MetadataValue.text(component.source_url),
+            "destination": dg.MetadataValue.text(component.dest_url),
+            "wildcard": dg.MetadataValue.text(component.wildcard),
+            "files_matched": dg.MetadataValue.int(len(plan)),
+            "files": dg.MetadataValue.json([rel for _m, rel in plan]),
+            "dry_run": dg.MetadataValue.bool(True),
+        })
+
+    if not component.overwrite:
+        existing = [rel for _m, rel in plan if dst_fs.exists(f"{dst_root}/{rel}")]
+        if existing:
+            raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and these already exist under {component.dest_url!r}: {existing}")
+
+    total = 0
+    for src_path, rel in plan:
+        dst_path = f"{dst_root}/{rel}"
+        _ensure_parent(dst_fs, dst_path)
+        with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
+            total += _copy_stream(sf, df, component.chunk_size_bytes)
+    context.log.info(f"Copied {len(plan)} file(s) matching {component.wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
+
+    if component.after_transfer != "none":
+        for src_path, rel in plan:
+            _after_transfer(component, src_fs, src_path, rel)
+
+    metadata = {
+        "source": dg.MetadataValue.text(component.source_url),
+        "destination": dg.MetadataValue.text(component.dest_url),
+        "wildcard": dg.MetadataValue.text(component.wildcard),
+        "files_copied": dg.MetadataValue.int(len(plan)),
+        "files": dg.MetadataValue.json([rel for _m, rel in plan]),
+        "bytes_copied": dg.MetadataValue.int(total),
+    }
+    if component.after_transfer != "none":
+        metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
+    return dg.MaterializeResult(metadata=metadata)
 
 
 def _copy_stream(src_file, dst_file, chunk_size_bytes: int) -> int:

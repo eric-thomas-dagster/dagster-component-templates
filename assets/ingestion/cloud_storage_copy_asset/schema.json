@@ -71,16 +71,18 @@
         "csv",
         "jsonl",
         "json",
-        "parquet"
+        "parquet",
+        "avro",
+        "orc"
       ],
       "label": "Sink Format",
-      "description": "copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization.",
+      "description": "copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, every field nullable); 'orc' needs pyarrow.",
       "required": false
     },
     "sink_compression": {
       "type": "string",
       "label": "Sink Compression",
-      "description": "copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet).",
+      "description": "copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc).",
       "required": false
     },
     "sink_table": {
@@ -257,6 +259,125 @@
       "type": "string",
       "label": "Pool",
       "description": "Dagster's native named concurrency pool -- a cap on concurrent copies sharing the same pool name.",
+      "required": false
+    },
+    "wildcard_folder": {
+      "type": "string",
+      "label": "Wildcard Folder",
+      "description": "Glob pattern for the FOLDERS under source_path whose files are copied (e.g. '2026-*' or 'region=*/day=*'), ADF's wildcardFolderPath. Files inside matching folders are matched by `wildcard` (default '*' when only wildcard_folder is set). Same requirements as wildcard.",
+      "required": false
+    },
+    "copy_behavior": {
+      "type": "string",
+      "enum": [
+        "preserve",
+        "flatten",
+        "merge"
+      ],
+      "label": "Copy Behavior",
+      "description": "wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails if two matched files share a name). 'merge': every matched file's bytes are concatenated, in path order, into the ONE file sink_path (a plain byte concatenation -- CSVs with header rows keep each file's header).",
+      "required": false
+    },
+    "modified_after": {
+      "type": "string",
+      "label": "Modified After",
+      "description": "wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart.",
+      "required": false
+    },
+    "modified_before": {
+      "type": "string",
+      "label": "Modified Before",
+      "description": "wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd.",
+      "required": false
+    },
+    "delete_source_after_copy": {
+      "type": "boolean",
+      "label": "Delete Source After Copy",
+      "description": "Delete the source file(s) once the copy succeeded (ADF's deleteFilesAfterCompletion). In wildcard mode every copied file is deleted after ALL of them were copied; files filtered out are kept.",
+      "required": false
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "Csv Delimiter",
+      "description": "copy_mode='dataframe', csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv).",
+      "required": false
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "Csv Quotechar",
+      "description": "copy_mode='dataframe', csv/tsv source only. Quote character (pandas default '\"' when unset).",
+      "required": false
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "Csv Escapechar",
+      "description": "copy_mode='dataframe', csv/tsv source only. Escape character for quote/delimiter characters inside a field.",
+      "required": false
+    },
+    "header_row": {
+      "type": "integer",
+      "label": "Header Row",
+      "description": "copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row.",
+      "required": false
+    },
+    "encoding": {
+      "type": "string",
+      "label": "Encoding",
+      "description": "copy_mode='dataframe', csv/tsv/json/jsonl source only. Text encoding of the source file, e.g. 'utf-8', 'latin-1', 'cp1252' (pandas default utf-8 when unset).",
+      "required": false
+    },
+    "null_value": {
+      "type": "string",
+      "label": "Null Value",
+      "description": "copy_mode='dataframe', csv/tsv source only. Cell text read as null (e.g. '\\N' or 'NULL'), ADF's nullValue.",
+      "required": false
+    },
+    "read_as_text": {
+      "type": "boolean",
+      "label": "Read As Text",
+      "description": "copy_mode='dataframe', csv/tsv/json/jsonl source only. Read every column as text (no type inference), so values like '001' keep their leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
+      "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "Env var holding an Azure SAS token (with or without the leading '?'). Only used for abfs://.../abfss://.../az://... URIs; pair with azure_account_name_env_var.",
+      "required": false
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var; only used for abfs://.../abfss://.../az://... URIs.",
+      "required": false
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "Service principal: env var holding the application (client) id. Set together with azure_tenant_id_env_var and azure_client_secret_env_var.",
+      "required": false
+    },
+    "azure_client_secret_env_var": {
+      "type": "string",
+      "label": "Azure Client Secret Env Var",
+      "description": "Service principal: env var holding the client secret. Set together with azure_tenant_id_env_var and azure_client_id_env_var.",
+      "required": false
+    },
+    "s3_access_key_id_env_var": {
+      "type": "string",
+      "label": "S3 Access Key Id Env Var",
+      "description": "Env var holding an AWS access key id, used for s3:// URIs (ambient AWS credentials apply when unset).",
+      "required": false
+    },
+    "s3_secret_access_key_env_var": {
+      "type": "string",
+      "label": "S3 Secret Access Key Env Var",
+      "description": "Env var holding the AWS secret access key, used for s3:// URIs.",
+      "required": false
+    },
+    "s3_session_token_env_var": {
+      "type": "string",
+      "label": "S3 Session Token Env Var",
+      "description": "Optional env var holding an AWS session token (temporary credentials), used for s3:// URIs.",
       "required": false
     }
   }

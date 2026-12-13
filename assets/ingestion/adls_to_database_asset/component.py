@@ -363,7 +363,15 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     table_name: str = Field(description="Destination table name")
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
     if_exists: str = Field(default="append", description="fail, replace, or append")
-    file_format: str = Field(default="auto", description="csv, json, parquet, or auto")
+    file_format: str = Field(default="auto", description="csv, json, parquet, excel, or auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv)")
+    json_lines: bool = Field(
+        default=False,
+        description="JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
+    )
+    sheet_name: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet).",
+    )
     csv_delimiter: str = Field(default=",", description="CSV delimiter")
     header_row: Optional[int] = Field(
         default=0,
@@ -854,7 +862,7 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 fmt = _self.file_format
                 if fmt == "auto":
                     name = blob_name.lower()
-                    fmt = "parquet" if name.endswith(".parquet") else "json" if name.endswith(".json") else "csv"
+                    fmt = "parquet" if name.endswith(".parquet") else "json" if name.endswith(".json") else "excel" if name.endswith((".xlsx", ".xls")) else "csv"
 
                 # compression='infer' can't be resolved by pandas itself here -- the blob is downloaded into
                 # an in-memory buffer with no filename, and pandas' own 'infer' only detects compression from
@@ -870,11 +878,22 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     df = pd.read_parquet(BytesIO(content))
                 elif fmt == "json":
                     json_kwargs = {"orient": "records", "dtype": str if _self.read_as_text else dtype_mapping}
+                    if _self.json_lines:
+                        json_kwargs["lines"] = True
                     if _self.encoding is not None:
                         json_kwargs["encoding"] = _self.encoding
                     if _compression is not None:
                         json_kwargs["compression"] = _compression
                     df = pd.read_json(BytesIO(content), **json_kwargs)
+                elif fmt == "excel":
+                    excel_kwargs = {"sheet_name": 0 if _self.sheet_name is None else _self.sheet_name, "header": _self.header_row}
+                    if _self.read_as_text:
+                        excel_kwargs["dtype"] = str
+                    elif dtype_mapping:
+                        excel_kwargs["dtype"] = dtype_mapping
+                    if _self.null_value is not None:
+                        excel_kwargs["na_values"] = [_self.null_value]
+                    df = pd.read_excel(BytesIO(content), **excel_kwargs)
                 else:
                     csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row}
                     if _self.read_as_text:

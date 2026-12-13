@@ -11,6 +11,31 @@ A generic "Copy activity" stand-in: moves data from one cloud-storage (or local)
 
 Set `wildcard` (e.g. `*.csv`) to copy every file under `source_path` (now treated as a directory) matching the pattern to the same relative path under `sink_path` -- the common "copy everything matching *.csv in this folder" same-format file copy, across blob/ADLS/S3/local. Set `recursive: true` to also match files in subdirectories. Requires `copy_mode: binary` and a `sink_path` (not `sink_table` -- a wildcard copy doesn't parse rows, so there's nothing to load into a table).
 
+More wildcard options (all optional; leaving them unset copies exactly as before):
+
+- `wildcard_folder` -- a glob for the folders under `source_path` whose files are copied (ADF's `wildcardFolderPath`), e.g. `2026-*` or `region=*/day=*`. Files inside matching folders are matched by `wildcard`, which defaults to `*` when only `wildcard_folder` is set.
+- `copy_behavior` -- `preserve` (default) keeps each file's relative path; `flatten` writes every file directly into `sink_path`'s root under its own name (fails if two matched files share a name); `merge` concatenates every matched file's bytes, in path order, into the one file `sink_path`. Merge is a plain byte concatenation, so CSVs with header rows keep each file's header.
+- `modified_after` (inclusive) / `modified_before` (exclusive) -- copy only files last modified in that window (ADF's `modifiedDatetimeStart`/`modifiedDatetimeEnd`). ISO-8601 date or datetime; no timezone means UTC. Metadata reports `files_skipped_by_modified`.
+- `delete_source_after_copy` -- delete each copied source file once every file was copied (ADF's `deleteFilesAfterCompletion`). Files the filters left out are kept. Also works for a single-file copy, binary or dataframe.
+
+```yaml
+source_path: abfss://raw@acct.dfs.core.windows.net/exports
+wildcard_folder: "2026-*"
+wildcard: "*.csv"
+copy_behavior: flatten
+modified_after: "2026-12-01"
+delete_source_after_copy: true
+sink_path: s3://landing/exports
+```
+
+## Reading CSV in dataframe mode
+
+For a `csv`/`tsv` source with `copy_mode: dataframe`: `csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `header_row` (0-indexed; `null` for no header row), `encoding`, `null_value` (cell text read as null, e.g. `\N`) and `read_as_text` (every column as text, so `001` keeps its leading zeros). `encoding` and `read_as_text` apply to `json`/`jsonl` sources too. They only affect reading; the sink is written with pandas' defaults. Same names as [`adls_to_database_asset`](../adls_to_database_asset).
+
+## Avro and ORC sinks
+
+`sink_format: avro` writes with fastavro, using a schema inferred from the DataFrame (integers as long, floats as double, booleans, timestamps as timestamp-micros, everything else as string; every field nullable). `sink_compression` is the Avro codec (`deflate`, `snappy`). `sink_format: orc` writes with pyarrow; `sink_compression` is the ORC codec (`zstd`, `snappy`, ...). Install `fastavro` or `pyarrow` for these.
+
 ## Source and sink are both plain fsspec URIs
 
 `source_path` / `sink_path` accept anything fsspec resolves: `s3://`, `gs://`, `abfss://...`, or a local/plain path. `{partition_key}` in either is replaced with the running partition at materialization time (same convention as [`adls_to_database_asset`](../adls_to_database_asset)'s `blob_name`/`table_name` templating). For a `MultiPartitionsDefinition`, each dimension is ALSO substituted by name -- e.g. `{site}`/`{date}` for a `<site>/<date>/` layout -- since the combined key (`2024-01-02|dc_01`) never matches a bare `{site}` value on its own:
@@ -40,7 +65,9 @@ The manifest is a JSON list of `{<file_field>: ..., <hash_field>: ...}` objects.
 
 ## Azure credentials
 
-`azure_account_name_env_var` / `azure_account_key_env_var` / `azure_connection_string_env_var` are only consulted when `source_path` or `sink_path` uses an `abfs://`/`abfss://`/`az://` scheme (and only to build `storage_options` for that call -- an S3/GCS path on the other side of the same copy still uses its own ambient credential discovery). Leave them unset and Azure falls back to `adlfs`'s own ambient credential discovery too, same as the non-Azure schemes.
+`azure_account_name_env_var` / `azure_account_key_env_var` / `azure_connection_string_env_var` / `azure_sas_token_env_var`, and a service principal (`azure_tenant_id_env_var` + `azure_client_id_env_var` + `azure_client_secret_env_var`, all three together), are only consulted when `source_path` or `sink_path` uses an `abfs://`/`abfss://`/`az://` scheme (and only to build `storage_options` for that call -- an S3/GCS path on the other side of the same copy still uses its own ambient credential discovery). Leave them unset and Azure falls back to `adlfs`'s own ambient credential discovery too, same as the non-Azure schemes.
+
+For `s3://` paths, `s3_access_key_id_env_var` / `s3_secret_access_key_env_var` (and optionally `s3_session_token_env_var`) pass an access key to s3fs; unset, s3fs uses the usual AWS credential chain.
 
 ## `sink_table`
 
@@ -96,6 +123,7 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `source_format` | `Literal['auto', 'csv', 'tsv', 'json', 'jsonl', 'parquet', '…` | `"auto"` | copy_mode='dataframe' only. 'auto' detects from source_path's extension. |
+| `read_as_text` | `bool` | `false` | copy_mode='dataframe', csv/tsv/json/jsonl source only. Read every column as text (no type inference), so values like '001' keep their leading zeros and 'NA' stays the string 'NA' (null_value still becomes null). |
 
 ### Other
 
@@ -103,14 +131,32 @@ Exactly one of `sink_path` / `sink_table` must be set.
 |---|---|---|---|
 | `wildcard` | `str` | — | Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. Every matching file is binary-copied to the same relative path under sink_path -- the common 'copy everything matching *.csv in… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | wildcard only. Match files in subdirectories under source_path too (equivalent to a '**/' prefix on wildcard). |
+| `wildcard_folder` | `str` | — | Glob pattern for the FOLDERS under source_path whose files are copied (e.g. '2026-*' or 'region=*/day=*'), ADF's wildcardFolderPath. Files inside matching folders are matched by `wildcard` (default '*' when only wildcard… _(full docs in schema.json + component README)_ |
+| `copy_behavior` | `Literal['preserve', 'flatten', 'merge']` | `"preserve"` | wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails if two matched files share a na… _(full docs in schema.json + component README)_ |
+| `modified_after` | `str` | — | wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart. |
+| `modified_before` | `str` | — | wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd. |
+| `delete_source_after_copy` | `bool` | `false` | Delete the source file(s) once the copy succeeded (ADF's deleteFilesAfterCompletion). In wildcard mode every copied file is deleted after ALL of them were copied; files filtered out are kept. |
 | `copy_mode` | `Literal['binary', 'dataframe']` | `"binary"` | 'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's default Binary dataset type, the shape most real file-to-file Copy activities actually use. 'dataframe': read the source into a DataFrame and either… _(full docs in schema.json + component README)_ |
 | `sink_path` | `str` | — | File sink: fsspec URI ('{partition_key}' templated). Exactly one of sink_path / sink_table must be set. |
-| `sink_format` | `Literal['csv', 'jsonl', 'json', 'parquet']` | — | copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. |
-| `sink_compression` | `str` | — | copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet). |
+| `sink_format` | `Literal['csv', 'jsonl', 'json', 'parquet', 'avro', 'orc']` | — | copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, every field nullable)… _(full docs in schema.json + component README)_ |
+| `sink_compression` | `str` | — | copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc). |
+| `csv_delimiter` | `str` | — | copy_mode='dataframe', csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv). |
+| `csv_quotechar` | `str` | — | copy_mode='dataframe', csv/tsv source only. Quote character (pandas default '"' when unset). |
+| `csv_escapechar` | `str` | — | copy_mode='dataframe', csv/tsv source only. Escape character for quote/delimiter characters inside a field. |
+| `header_row` | `int` | `0` | copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row. |
+| `encoding` | `str` | — | copy_mode='dataframe', csv/tsv/json/jsonl source only. Text encoding of the source file, e.g. 'utf-8', 'latin-1', 'cp1252' (pandas default utf-8 when unset). |
+| `null_value` | `str` | — | copy_mode='dataframe', csv/tsv source only. Cell text read as null (e.g. '\N' or 'NULL'), ADF's nullValue. |
 | `sink_table` | `Dict[str, Any]` | — | Warehouse-table sink (requires copy_mode='dataframe'). Keys: resource_key (required), table (required), schema, if_exists: append\|replace (default append), mode: upsert_on_match (partition-rewrite idempotent DELETE-then… _(full docs in schema.json + component README)_ |
 | `azure_account_name_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI. |
 | `azure_account_key_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set). |
 | `azure_connection_string_env_var` | `str` | — | Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var. |
+| `azure_sas_token_env_var` | `str` | — | Env var holding an Azure SAS token (with or without the leading '?'). Only used for abfs://.../abfss://.../az://... URIs; pair with azure_account_name_env_var. |
+| `azure_tenant_id_env_var` | `str` | — | Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var; only used for abfs://.../abfss://.../az://... URIs. |
+| `azure_client_id_env_var` | `str` | — | Service principal: env var holding the application (client) id. Set together with azure_tenant_id_env_var and azure_client_secret_env_var. |
+| `azure_client_secret_env_var` | `str` | — | Service principal: env var holding the client secret. Set together with azure_tenant_id_env_var and azure_client_id_env_var. |
+| `s3_access_key_id_env_var` | `str` | — | Env var holding an AWS access key id, used for s3:// URIs (ambient AWS credentials apply when unset). |
+| `s3_secret_access_key_env_var` | `str` | — | Env var holding the AWS secret access key, used for s3:// URIs. |
+| `s3_session_token_env_var` | `str` | — | Optional env var holding an AWS session token (temporary credentials), used for s3:// URIs. |
 | `verify_manifest` | `Dict[str, Any]` | — | Optional post-copy integrity check, run as a blocking/non-blocking AssetCheckResult: a manifest file (fsspec URI; '{partition_key}' and MultiPartitionKey dimension placeholders templated the same as source_path/sink_path… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log what would be copied and skip touching source/sink entirely. |
 | `dynamic_partition_name` | `str` | — | — |

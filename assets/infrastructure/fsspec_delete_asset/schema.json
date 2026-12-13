@@ -1,0 +1,195 @@
+{
+  "component_type": "dagster_community_components.FsspecDeleteAssetComponent",
+  "description": "Delete files from any fsspec filesystem (ADLS/Blob, S3, GCS, SFTP, FTP, local) by path, wildcard, recursion and modified-time window, as a Dagster asset; dry_run lists without deleting.",
+  "category": "infrastructure",
+  "icon": "Trash2",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "path, deleted_count, files (up to 500), dry_run."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "path": {
+      "type": "string",
+      "label": "Path",
+      "description": "fsspec URL of one file or a folder, e.g. 'abfss://container@account.dfs.core.windows.net/landing', 's3://bucket/tmp', 'sftp://host/outbound', 'memory://dir' or a local path. A file (and no wildcard) deletes just that file; a folder deletes the files in it matching wildcard (every file when unset).",
+      "required": true
+    },
+    "wildcard": {
+      "type": "string",
+      "label": "Wildcard",
+      "description": "Glob pattern for file names under path, e.g. '*.tmp' or 'part-*.csv'. Unset: every file in the folder.",
+      "required": false
+    },
+    "recursive": {
+      "type": "boolean",
+      "label": "Recursive",
+      "description": "Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed.",
+      "required": false
+    },
+    "modified_after": {
+      "type": "string",
+      "label": "Modified After",
+      "description": "Delete only files last modified at or after this ISO-8601 date/datetime (naive = UTC).",
+      "required": false
+    },
+    "modified_before": {
+      "type": "string",
+      "label": "Modified Before",
+      "description": "Delete only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive) -- e.g. files older than a retention cutoff.",
+      "required": false
+    },
+    "fail_if_missing": {
+      "type": "boolean",
+      "label": "Fail If Missing",
+      "description": "Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0).",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "List the files that would be deleted (as metadata and in the log) and delete nothing.",
+      "required": false
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "description": "Extra fsspec storage_options (credentials, endpoint_url, client_kwargs, an SFTP password/key_filename/port, ftp tls: true for FTPS). A bare region_name is mapped into client_kwargs.region_name.",
+      "required": false
+    },
+    "azure_account_name_env_var": {
+      "type": "string",
+      "label": "Azure Account Name Env Var",
+      "description": "Env var holding the Azure storage account name. Only used for abfs://, abfss:// and az:// paths.",
+      "required": false
+    },
+    "azure_account_key_env_var": {
+      "type": "string",
+      "label": "Azure Account Key Env Var",
+      "description": "Env var holding the Azure storage account key (ignored if azure_connection_string_env_var is set).",
+      "required": false
+    },
+    "azure_connection_string_env_var": {
+      "type": "string",
+      "label": "Azure Connection String Env Var",
+      "description": "Env var holding an Azure storage connection string. Takes precedence over azure_account_key_env_var.",
+      "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "Env var holding an Azure SAS token (with or without the leading '?'); pair with azure_account_name_env_var.",
+      "required": false
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var.",
+      "required": false
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "Service principal: env var holding the application (client) id.",
+      "required": false
+    },
+    "azure_client_secret_env_var": {
+      "type": "string",
+      "label": "Azure Client Secret Env Var",
+      "description": "Service principal: env var holding the client secret.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Fail the step if listing and deleting haven't finished after this many seconds (bounds the step's wait; the underlying call may keep running).",
+      "required": false
+    }
+  }
+}

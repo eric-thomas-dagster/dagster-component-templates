@@ -94,6 +94,103 @@ def _azure_storage_options(uri: str, *, account_name_env_var=None, account_key_e
 # END azure storage options
 
 
+def _extra_storage_options(component, uri: str) -> Dict[str, str]:
+    """Credentials the shared azure-storage-options block doesn't cover: an Azure SAS token or service
+    principal (tenant/client id/secret) for abfs://, abfss://, az:// URIs, and an S3 access key/secret
+    (+ optional session token) for s3:// URIs. Empty when none of those env vars are configured."""
+    lower = (uri or "").lower()
+    opts: Dict[str, str] = {}
+    if lower.startswith(("abfs://", "abfss://", "az://")):
+        if component.azure_sas_token_env_var:
+            opts["sas_token"] = _require_env(component.azure_sas_token_env_var).lstrip("?")
+        if component.azure_client_id_env_var:
+            opts["tenant_id"] = _require_env(component.azure_tenant_id_env_var)
+            opts["client_id"] = _require_env(component.azure_client_id_env_var)
+            opts["client_secret"] = _require_env(component.azure_client_secret_env_var)
+    elif lower.startswith(("s3://", "s3a://")):
+        if component.s3_access_key_id_env_var:
+            opts["key"] = _require_env(component.s3_access_key_id_env_var)
+        if component.s3_secret_access_key_env_var:
+            opts["secret"] = _require_env(component.s3_secret_access_key_env_var)
+        if component.s3_session_token_env_var:
+            opts["token"] = _require_env(component.s3_session_token_env_var)
+    return opts
+
+
+def _storage_options(component, uri: str) -> Dict[str, str]:
+    """All fsspec storage_options for `uri`: the shared Azure account name/key/connection string options plus
+    the SAS token / service principal / S3 key options. {} when nothing is configured (ambient discovery)."""
+    opts: Dict[str, str] = dict(_azure_storage_options(
+        uri, account_name_env_var=component.azure_account_name_env_var,
+        account_key_env_var=component.azure_account_key_env_var,
+        connection_string_env_var=component.azure_connection_string_env_var,
+    ) or {})
+    opts.update(_extra_storage_options(component, uri))
+    return opts
+
+
+def _avro_schema(df) -> Dict[str, Any]:
+    """A nullable Avro record schema inferred from the DataFrame's dtypes."""
+    import re as _re
+    fields = []
+    for col, dtype in df.dtypes.items():
+        kind = getattr(dtype, "kind", "O")
+        if kind == "b":
+            avro_type: Any = "boolean"
+        elif kind in "iu":
+            avro_type = "long"
+        elif kind == "f":
+            avro_type = "double"
+        elif kind == "M":
+            avro_type = {"type": "long", "logicalType": "timestamp-micros"}
+        else:
+            avro_type = "string"
+        name = _re.sub(r"[^A-Za-z0-9_]", "_", str(col)) or "_"
+        if name[0].isdigit():
+            name = "_" + name
+        fields.append({"name": name, "type": ["null", avro_type], "default": None, "_source": col, "_kind": kind})
+    return {"type": "record", "name": "Row", "fields": fields}
+
+
+def _write_avro(df, uri: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None):
+    import fastavro
+    import fsspec
+    import pandas as pd
+    schema = _avro_schema(df)
+    columns = [(f["name"], f["_source"], f["_kind"]) for f in schema["fields"]]
+    for f in schema["fields"]:
+        f.pop("_source")
+        f.pop("_kind")
+    records = []
+    for row in df.itertuples(index=False, name=None):
+        rec = {}
+        for (name, _src, kind), value in zip(columns, row):
+            if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
+                rec[name] = None
+            elif kind == "b":
+                rec[name] = bool(value)
+            elif kind in "iu":
+                rec[name] = int(value)
+            elif kind == "f":
+                rec[name] = float(value)
+            elif kind == "M":
+                rec[name] = pd.Timestamp(value).to_pydatetime()
+            else:
+                rec[name] = str(value)
+        records.append(rec)
+    with fsspec.open(uri, "wb", **(storage_options or {})) as f:
+        fastavro.writer(f, fastavro.parse_schema(schema), records, codec=compression or "null")
+
+
+def _write_orc(df, uri: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None):
+    import io
+    import fsspec
+    buf = io.BytesIO()
+    df.to_orc(buf, index=False, engine_kwargs={"compression": compression} if compression else None)
+    with fsspec.open(uri, "wb", **(storage_options or {})) as f:
+        f.write(buf.getvalue())
+
+
 def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None):
     kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     if fmt == "csv":
@@ -104,8 +201,12 @@ def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = Non
         df.to_json(uri, orient="records", **kwargs)
     elif fmt == "parquet":
         df.to_parquet(uri, compression=compression, **kwargs)
+    elif fmt == "avro":
+        _write_avro(df, uri, compression=compression, storage_options=storage_options)
+    elif fmt == "orc":
+        _write_orc(df, uri, compression=compression, storage_options=storage_options)
     else:
-        raise ValueError(f"Unsupported sink_format: {fmt!r} (supported: csv, jsonl, json, parquet)")
+        raise ValueError(f"Unsupported sink_format: {fmt!r} (supported: csv, jsonl, json, parquet, avro, orc)")
 
 
 # ── dataframe read dispatch (mirrors file_ingestion's own read-side format dispatch) ──────────────────────────
@@ -127,37 +228,73 @@ def _detect_format_from_uri(uri: str) -> str:
     raise ValueError(f"Could not auto-detect format from URI {uri!r}. Set source_format explicitly to one of: {_SOURCE_FORMATS[1:]}")
 
 
-def _read_avro(uri: str):
+def _read_avro(uri: str, storage_options: Optional[Dict[str, str]] = None):
     import fastavro
     import fsspec
     import pandas as pd
-    with fsspec.open(uri, "rb") as f:
+    with fsspec.open(uri, "rb", **(storage_options or {})) as f:
         rows = list(fastavro.reader(f))
     return pd.DataFrame(rows)
 
 
-def _read_dataframe(uri: str, fmt: str):
+def _csv_read_kwargs(component, fmt: str) -> Dict[str, Any]:
+    """read_csv kwargs from the CSV options (csv/tsv sources). {} (or just the tab delimiter for tsv) when
+    none are set -- the same plain pd.read_csv(uri) call as before."""
+    kwargs: Dict[str, Any] = {}
+    if fmt == "tsv":
+        kwargs["delimiter"] = "\t"
+    if component is None:
+        return kwargs
+    if component.csv_delimiter is not None:
+        kwargs["delimiter"] = component.csv_delimiter
+    if component.csv_quotechar is not None:
+        kwargs["quotechar"] = component.csv_quotechar
+    if component.csv_escapechar is not None:
+        kwargs["escapechar"] = component.csv_escapechar
+    if component.header_row != 0:
+        kwargs["header"] = component.header_row
+    if component.encoding is not None:
+        kwargs["encoding"] = component.encoding
+    if component.read_as_text:
+        kwargs["dtype"] = str
+        kwargs["keep_default_na"] = False
+    if component.null_value is not None:
+        kwargs["na_values"] = [component.null_value]
+    return kwargs
+
+
+def _read_dataframe(uri: str, fmt: str, *, component=None, storage_options: Optional[Dict[str, str]] = None):
     import pandas as pd
     if fmt == "auto":
         fmt = _detect_format_from_uri(uri)
-    if fmt == "csv":
-        return pd.read_csv(uri)
-    if fmt == "tsv":
-        return pd.read_csv(uri, delimiter="\t")
+    so: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
+    if fmt in ("csv", "tsv"):
+        return pd.read_csv(uri, **_csv_read_kwargs(component, fmt), **so)
+    json_kwargs: Dict[str, Any] = {}
+    if component is not None:
+        if component.encoding is not None:
+            json_kwargs["encoding"] = component.encoding
+        if component.read_as_text:
+            json_kwargs["dtype"] = str
     if fmt == "json":
-        return pd.read_json(uri)
+        return pd.read_json(uri, **json_kwargs, **so)
     if fmt == "jsonl":
-        return pd.read_json(uri, lines=True)
+        return pd.read_json(uri, lines=True, **json_kwargs, **so)
     if fmt == "parquet":
-        return pd.read_parquet(uri)
+        return pd.read_parquet(uri, **so)
     if fmt == "excel":
-        return pd.read_excel(uri)
+        return pd.read_excel(uri, **so)
     if fmt == "avro":
-        return _read_avro(uri)
+        return _read_avro(uri, storage_options)
     if fmt == "orc":
+        if storage_options:
+            import io
+            import fsspec
+            with fsspec.open(uri, "rb", **storage_options) as f:
+                return pd.read_orc(io.BytesIO(f.read()))
         return pd.read_orc(uri)
     if fmt == "feather":
-        return pd.read_feather(uri)
+        return pd.read_feather(uri, **so)
     raise ValueError(f"Unsupported source_format: {fmt!r} (supported: {_SOURCE_FORMATS})")
 
 
@@ -256,32 +393,110 @@ def _write_table_sink(context, df, sink: Dict[str, Any]) -> Dict[str, Any]:
 # END warehouse table sink
 
 
+def _parse_utc(value: Optional[str]):
+    """ISO-8601 date/datetime -> tz-aware UTC datetime (naive values are taken as UTC; 'Z' accepted)."""
+    import datetime as _dt
+    if value is None:
+        return None
+    parsed = _dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+    return parsed.astimezone(_dt.timezone.utc)
+
+
+def _file_modified(fs, path: str):
+    """A file's last-modified time as a tz-aware UTC datetime, across fsspec backends (local, memory, s3fs,
+    gcsfs, adlfs report it under different names)."""
+    import datetime as _dt
+    value = None
+    try:
+        value = fs.modified(path)
+    except Exception:  # noqa: BLE001 -- not every backend implements modified(); fall back to info()
+        info = fs.info(path)
+        for k in ("mtime", "LastModified", "last_modified", "updated", "modified", "created"):
+            if info.get(k) is not None:
+                value = info[k]
+                break
+    if value is None:
+        raise ValueError(f"Could not read a modified time for {path!r} (needed by modified_after/modified_before).")
+    if isinstance(value, (int, float)):
+        value = _dt.datetime.fromtimestamp(value, tz=_dt.timezone.utc)
+    elif isinstance(value, str):
+        value = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=_dt.timezone.utc)
+    return value
+
+
 def _copy_matching_files(
     source_dir: str, wildcard: str, recursive: bool, sink_dir: str,
-    azure_opts_fn,
-) -> List[Dict[str, Any]]:
+    opts_fn, *, wildcard_folder: Optional[str] = None, copy_behavior: str = "preserve",
+    modified_after: Optional[str] = None, modified_before: Optional[str] = None,
+    delete_source: bool = False,
+) -> Dict[str, Any]:
     """copy_mode='binary' + wildcard only: binary-copies every file under `source_dir` matching `wildcard`
-    (recursively, if `recursive`) to the same relative path under `sink_dir` -- same-format file copy across
-    blob/ADLS/S3/local, the common ADF "copy everything matching *.csv in this folder" Copy-activity shape."""
+    (inside folders matching `wildcard_folder`, if set; recursively, if `recursive`) to `sink_dir` -- same-
+    format file copy across blob/ADLS/S3/local, the common ADF "copy everything matching *.csv in this
+    folder" Copy-activity shape. copy_behavior: preserve keeps the relative path, flatten writes every file
+    at sink_dir's root, merge concatenates every file's bytes (in path order) into the one file sink_dir.
+    modified_after (inclusive) / modified_before (exclusive) filter on each file's last-modified time.
+    delete_source removes each source file once ALL files were copied."""
+    import posixpath
     import fsspec
-    fs, root = fsspec.core.url_to_fs(source_dir)
+    fs, root = fsspec.core.url_to_fs(source_dir, **(opts_fn(source_dir) or {}))
     root = root.rstrip("/")
-    pattern = f"{root}/" + ("**/" if recursive else "") + wildcard
+    pattern = f"{root}/" + (wildcard_folder.strip("/") + "/" if wildcard_folder else "") + ("**/" if recursive else "") + wildcard
     source_scheme = source_dir.split("://", 1)[0] + "://" if "://" in source_dir else ""
     sink_dir = sink_dir.rstrip("/")
-    copied: List[Dict[str, Any]] = []
+    after, before = _parse_utc(modified_after), _parse_utc(modified_before)
+
+    selected: List[tuple] = []
+    skipped_by_modified = 0
     for match in sorted(fs.glob(pattern)):
         if fs.isdir(match):
             continue
+        if after is not None or before is not None:
+            mtime = _file_modified(fs, match)
+            if (after is not None and mtime < after) or (before is not None and mtime >= before):
+                skipped_by_modified += 1
+                continue
         rel = match[len(root):].lstrip("/")
         src_uri = source_scheme + match if source_scheme else match
-        dst_uri = f"{sink_dir}/{rel}"
-        src_opts = azure_opts_fn(src_uri) or {}
-        dst_opts = azure_opts_fn(dst_uri) or {}
-        with fsspec.open(src_uri, "rb", **src_opts) as s, fsspec.open(dst_uri, "wb", **dst_opts) as d:
-            shutil.copyfileobj(s, d)
-        copied.append({"source": src_uri, "sink": dst_uri})
-    return copied
+        selected.append((match, rel, src_uri))
+
+    copied: List[Dict[str, Any]] = []
+    if copy_behavior == "merge":
+        if selected:
+            with fsspec.open(sink_dir, "wb", **(opts_fn(sink_dir) or {})) as d:
+                for _match, _rel, src_uri in selected:
+                    with fsspec.open(src_uri, "rb", **(opts_fn(src_uri) or {})) as s:
+                        shutil.copyfileobj(s, d)
+                    copied.append({"source": src_uri, "sink": sink_dir})
+    else:
+        if copy_behavior == "flatten":
+            names = [posixpath.basename(rel) for _m, rel, _s in selected]
+            dupes = sorted({n for n in names if names.count(n) > 1})
+            if dupes:
+                raise ValueError(f"copy_behavior='flatten' would write several files to the same name in {sink_dir}: {dupes}")
+        for _match, rel, src_uri in selected:
+            dst_rel = posixpath.basename(rel) if copy_behavior == "flatten" else rel
+            dst_uri = f"{sink_dir}/{dst_rel}"
+            with fsspec.open(src_uri, "rb", **(opts_fn(src_uri) or {})) as s, fsspec.open(dst_uri, "wb", **(opts_fn(dst_uri) or {})) as d:
+                shutil.copyfileobj(s, d)
+            copied.append({"source": src_uri, "sink": dst_uri})
+
+    deleted = 0
+    if delete_source:
+        for match, _rel, _src_uri in selected:
+            fs.rm(match)
+            deleted += 1
+    return {"copied": copied, "skipped_by_modified": skipped_by_modified, "deleted": deleted}
+
+
+def _delete_source_file(uri: str, storage_options: Optional[Dict[str, str]]):
+    import fsspec
+    fs, path = fsspec.core.url_to_fs(uri, **(storage_options or {}))
+    fs.rm(path)
 
 
 def _render_path_template(template: str, partition_key) -> str:
@@ -334,18 +549,14 @@ def _make_verify_manifest_check(component, asset_key: "dg.AssetKey"):
         partition_key = context.partition_key if context.has_partition_key else None
 
         def _azure_opts(uri):
-            return _azure_storage_options(
-                uri, account_name_env_var=component.azure_account_name_env_var,
-                account_key_env_var=component.azure_account_key_env_var,
-                connection_string_env_var=component.azure_connection_string_env_var,
-            )
+            return _storage_options(component, uri)
 
         manifest_path = _render_path_template(manifest_path_template, partition_key)
         with fsspec.open(manifest_path, "r", **(_azure_opts(manifest_path) or {})) as f:
             manifest = json.load(f)
 
         sink_path = _render_path_template(component.sink_path, partition_key) if component.sink_path else None
-        sink_dir = sink_path.rstrip("/") if component.wildcard else None
+        sink_dir = sink_path.rstrip("/") if (component.wildcard or component.wildcard_folder) and component.copy_behavior != "merge" else None
 
         import os as _os
 
@@ -504,6 +715,39 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description="wildcard only. Match files in subdirectories under source_path too (equivalent to a '**/' prefix on wildcard).",
     )
+    wildcard_folder: Optional[str] = Field(
+        default=None,
+        description=(
+            "Glob pattern for the FOLDERS under source_path whose files are copied (e.g. '2026-*' or "
+            "'region=*/day=*'), ADF's wildcardFolderPath. Files inside matching folders are matched by `wildcard` "
+            "(default '*' when only wildcard_folder is set). Same requirements as wildcard."
+        ),
+    )
+    copy_behavior: Literal["preserve", "flatten", "merge"] = Field(
+        default="preserve",
+        description=(
+            "wildcard mode only. 'preserve' (default): each file lands at the same relative path under "
+            "sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails "
+            "if two matched files share a name). 'merge': every matched file's bytes are concatenated, in path "
+            "order, into the ONE file sink_path (a plain byte concatenation -- CSVs with header rows keep each "
+            "file's header)."
+        ),
+    )
+    modified_after: Optional[str] = Field(
+        default=None,
+        description="wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart.",
+    )
+    modified_before: Optional[str] = Field(
+        default=None,
+        description="wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd.",
+    )
+    delete_source_after_copy: bool = Field(
+        default=False,
+        description=(
+            "Delete the source file(s) once the copy succeeded (ADF's deleteFilesAfterCompletion). In wildcard "
+            "mode every copied file is deleted after ALL of them were copied; files filtered out are kept."
+        ),
+    )
     copy_mode: Literal["binary", "dataframe"] = Field(
         default="binary",
         description=(
@@ -523,11 +767,29 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="File sink: fsspec URI ('{partition_key}' templated). Exactly one of sink_path / sink_table must be set.",
     )
-    sink_format: Optional[Literal["csv", "jsonl", "json", "parquet"]] = Field(
+    sink_format: Optional[Literal["csv", "jsonl", "json", "parquet", "avro", "orc"]] = Field(
         default=None,
-        description="copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization.",
+        description=(
+            "copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are "
+            "written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, "
+            "every field nullable); 'orc' needs pyarrow."
+        ),
     )
-    sink_compression: Optional[str] = Field(default=None, description="copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet).")
+    sink_compression: Optional[str] = Field(default=None, description="copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc).")
+
+    csv_delimiter: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv).")
+    csv_quotechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Quote character (pandas default '\"' when unset).")
+    csv_escapechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Escape character for quote/delimiter characters inside a field.")
+    header_row: Optional[int] = Field(
+        default=0,
+        description="copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row.",
+    )
+    encoding: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv/json/jsonl source only. Text encoding of the source file, e.g. 'utf-8', 'latin-1', 'cp1252' (pandas default utf-8 when unset).")
+    null_value: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Cell text read as null (e.g. '\\N' or 'NULL'), ADF's nullValue.")
+    read_as_text: bool = Field(
+        default=False,
+        description="copy_mode='dataframe', csv/tsv/json/jsonl source only. Read every column as text (no type inference), so values like '001' keep their leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
+    )
     sink_table: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -542,6 +804,13 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     azure_account_name_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI.", json_schema_extra={"ui:widget": "env_var"})
     azure_account_key_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI (ignored if azure_connection_string_env_var is also set).", json_schema_extra={"ui:widget": "env_var"})
     azure_connection_string_env_var: Optional[str] = Field(default=None, description="Only used when source_path or sink_path is an abfs://.../abfss://... URI. Takes precedence over azure_account_key_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    azure_sas_token_env_var: Optional[str] = Field(default=None, description="Env var holding an Azure SAS token (with or without the leading '?'). Only used for abfs://.../abfss://.../az://... URIs; pair with azure_account_name_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    azure_tenant_id_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the Entra ID (Azure AD) tenant id. Set together with azure_client_id_env_var and azure_client_secret_env_var; only used for abfs://.../abfss://.../az://... URIs.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_id_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the application (client) id. Set together with azure_tenant_id_env_var and azure_client_secret_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_secret_env_var: Optional[str] = Field(default=None, description="Service principal: env var holding the client secret. Set together with azure_tenant_id_env_var and azure_client_id_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    s3_access_key_id_env_var: Optional[str] = Field(default=None, description="Env var holding an AWS access key id, used for s3:// URIs (ambient AWS credentials apply when unset).", json_schema_extra={"ui:widget": "env_var"})
+    s3_secret_access_key_env_var: Optional[str] = Field(default=None, description="Env var holding the AWS secret access key, used for s3:// URIs.", json_schema_extra={"ui:widget": "env_var"})
+    s3_session_token_env_var: Optional[str] = Field(default=None, description="Optional env var holding an AWS session token (temporary credentials), used for s3:// URIs.", json_schema_extra={"ui:widget": "env_var"})
 
     verify_manifest: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -604,8 +873,24 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("CloudStorageCopyAssetComponent: sink_table requires copy_mode='dataframe'.")
         if self.sink_path and self.copy_mode == "dataframe" and not self.sink_format:
             raise ValueError("CloudStorageCopyAssetComponent: copy_mode='dataframe' with sink_path requires sink_format.")
-        if self.wildcard and (self.copy_mode != "binary" or not self.sink_path):
+        if (self.wildcard or self.wildcard_folder) and (self.copy_mode != "binary" or not self.sink_path):
             raise ValueError("CloudStorageCopyAssetComponent: wildcard requires copy_mode='binary' and sink_path (not sink_table).")
+        wildcard_mode = bool(self.wildcard or self.wildcard_folder)
+        if not wildcard_mode:
+            for name in ("modified_after", "modified_before"):
+                if getattr(self, name):
+                    raise ValueError(f"CloudStorageCopyAssetComponent: {name} requires wildcard (or wildcard_folder).")
+            if self.copy_behavior != "preserve":
+                raise ValueError("CloudStorageCopyAssetComponent: copy_behavior flatten/merge requires wildcard (or wildcard_folder).")
+        for name in ("modified_after", "modified_before"):
+            if getattr(self, name):
+                try:
+                    _parse_utc(getattr(self, name))
+                except ValueError:
+                    raise ValueError(f"CloudStorageCopyAssetComponent: {name}={getattr(self, name)!r} is not an ISO-8601 date/datetime.") from None
+        sp = [self.azure_tenant_id_env_var, self.azure_client_id_env_var, self.azure_client_secret_env_var]
+        if any(sp) and not all(sp):
+            raise ValueError("CloudStorageCopyAssetComponent: a service principal needs all of azure_tenant_id_env_var, azure_client_id_env_var and azure_client_secret_env_var.")
         if self.verify_manifest:
             if not self.verify_manifest.get("path") or not self.verify_manifest.get("hash_field"):
                 raise ValueError("CloudStorageCopyAssetComponent: verify_manifest requires 'path' and 'hash_field'.")
@@ -670,42 +955,45 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if component.dry_run:
                 target = sink_path or (component.sink_table or {}).get("table")
-                if component.wildcard:
-                    context.log.info(f"[dry_run] would copy files matching {component.wildcard!r} under {source_path} -> {target}")
+                if component.wildcard or component.wildcard_folder:
+                    context.log.info(f"[dry_run] would copy files matching {component.wildcard or '*'!r} under {source_path} -> {target}")
                 else:
                     context.log.info(f"[dry_run] would copy {source_path} -> {target}")
                 return dg.MaterializeResult(metadata={"dry_run": dg.MetadataValue.bool(True), "source_path": dg.MetadataValue.text(source_path)})
 
-            if component.wildcard:
-                def _azure_opts(uri):
-                    return _azure_storage_options(
-                        uri, account_name_env_var=component.azure_account_name_env_var,
-                        account_key_env_var=component.azure_account_key_env_var,
-                        connection_string_env_var=component.azure_connection_string_env_var,
-                    )
-                copied = _copy_matching_files(source_path, component.wildcard, component.recursive, sink_path, _azure_opts)
-                context.log.info(f"Copied {len(copied)} file(s) matching {component.wildcard!r} under {source_path} -> {sink_path}")
-                return dg.MaterializeResult(metadata={
+            if component.wildcard or component.wildcard_folder:
+                wildcard = component.wildcard or "*"
+                outcome = _copy_matching_files(
+                    source_path, wildcard, component.recursive, sink_path,
+                    lambda uri: _storage_options(component, uri),
+                    wildcard_folder=component.wildcard_folder, copy_behavior=component.copy_behavior,
+                    modified_after=component.modified_after, modified_before=component.modified_before,
+                    delete_source=component.delete_source_after_copy,
+                )
+                copied = outcome["copied"]
+                context.log.info(f"Copied {len(copied)} file(s) matching {wildcard!r} under {source_path} -> {sink_path} ({component.copy_behavior})")
+                wc_metadata: Dict[str, Any] = {
                     "source_path": dg.MetadataValue.text(source_path),
                     "sink_path": dg.MetadataValue.text(sink_path),
-                    "wildcard": dg.MetadataValue.text(component.wildcard),
+                    "wildcard": dg.MetadataValue.text(wildcard),
                     "files_copied": dg.MetadataValue.int(len(copied)),
                     "copy_mode": dg.MetadataValue.text("binary"),
                     "dry_run": dg.MetadataValue.bool(False),
-                })
+                }
+                if component.wildcard_folder:
+                    wc_metadata["wildcard_folder"] = dg.MetadataValue.text(component.wildcard_folder)
+                if component.copy_behavior != "preserve":
+                    wc_metadata["copy_behavior"] = dg.MetadataValue.text(component.copy_behavior)
+                if component.modified_after or component.modified_before:
+                    wc_metadata["files_skipped_by_modified"] = dg.MetadataValue.int(outcome["skipped_by_modified"])
+                if component.delete_source_after_copy:
+                    wc_metadata["files_deleted"] = dg.MetadataValue.int(outcome["deleted"])
+                return dg.MaterializeResult(metadata=wc_metadata)
 
             if component.copy_mode == "binary":
                 import fsspec
-                src_opts = _azure_storage_options(
-                    source_path, account_name_env_var=component.azure_account_name_env_var,
-                    account_key_env_var=component.azure_account_key_env_var,
-                    connection_string_env_var=component.azure_connection_string_env_var,
-                ) or {}
-                sink_opts = _azure_storage_options(
-                    sink_path, account_name_env_var=component.azure_account_name_env_var,
-                    account_key_env_var=component.azure_account_key_env_var,
-                    connection_string_env_var=component.azure_connection_string_env_var,
-                ) or {}
+                src_opts = _storage_options(component, source_path)
+                sink_opts = _storage_options(component, sink_path)
                 with fsspec.open(source_path, "rb", **src_opts) as src, fsspec.open(sink_path, "wb", **sink_opts) as dst:
                     bytes_copied = shutil.copyfileobj(src, dst) or 0
                     try:
@@ -713,16 +1001,20 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     except Exception:  # noqa: BLE001
                         bytes_copied = 0
                 context.log.info(f"Copied {source_path} -> {sink_path} ({bytes_copied} bytes, binary)")
-                return dg.MaterializeResult(metadata={
+                bin_metadata: Dict[str, Any] = {
                     "source_path": dg.MetadataValue.text(source_path),
                     "sink_path": dg.MetadataValue.text(sink_path),
                     "bytes_copied": dg.MetadataValue.int(bytes_copied),
                     "copy_mode": dg.MetadataValue.text("binary"),
                     "dry_run": dg.MetadataValue.bool(False),
-                })
+                }
+                if component.delete_source_after_copy:
+                    _delete_source_file(source_path, src_opts)
+                    bin_metadata["source_deleted"] = dg.MetadataValue.bool(True)
+                return dg.MaterializeResult(metadata=bin_metadata)
 
             # copy_mode == "dataframe"
-            df = _read_dataframe(source_path, component.source_format)
+            df = _read_dataframe(source_path, component.source_format, component=component, storage_options=_storage_options(component, source_path) or None)
             metadata: Dict[str, Any] = {
                 "source_path": dg.MetadataValue.text(source_path),
                 "num_rows": dg.MetadataValue.int(len(df)),
@@ -739,14 +1031,13 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "sink_mode": dg.MetadataValue.text(sink_result["mode"]),
                 })
             else:
-                sink_opts = _azure_storage_options(
-                    sink_path, account_name_env_var=component.azure_account_name_env_var,
-                    account_key_env_var=component.azure_account_key_env_var,
-                    connection_string_env_var=component.azure_connection_string_env_var,
-                )
+                sink_opts = _storage_options(component, sink_path) or None
                 _write_dataframe(df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts)
                 context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
                 metadata["sink_path"] = dg.MetadataValue.text(sink_path)
+            if component.delete_source_after_copy:
+                _delete_source_file(source_path, _storage_options(component, source_path))
+                metadata["source_deleted"] = dg.MetadataValue.bool(True)
             return dg.MaterializeResult(metadata=metadata)
 
         check_defs = []

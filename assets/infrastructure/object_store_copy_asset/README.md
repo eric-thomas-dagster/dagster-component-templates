@@ -14,6 +14,30 @@ Streams in `chunk_size_bytes`-sized chunks between the two filesystems — never
 
 A local-filesystem destination's parent directory is created automatically if it doesn't exist yet (a real object store has no actual directories, so this is a no-op there).
 
+## File transfer: SFTP, FTP, wildcards and post-transfer actions
+
+fsspec ships `sftp://` and `ftp://` filesystems, so this component is also an SFTP/FTP get/put. Credentials go in `source_storage_options` / `dest_storage_options`:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: pull_partner_files
+  source_url: "sftp://partner.example.com/outbound"
+  source_storage_options:
+    username: "{{ env.PARTNER_SFTP_USER }}"
+    password: "{{ env.PARTNER_SFTP_PASSWORD }}"   # or key_filename: /path/to/id_rsa
+    port: 22
+  dest_url: "s3://landing/partner"
+  wildcard: "*.csv"
+  after_transfer: archive
+  archive_url: "sftp://partner.example.com/outbound/archive"
+```
+
+- `wildcard` (with optional `recursive`) makes `source_url` and `dest_url` directories and copies every matching file to the same relative path (mget/mput). Without it, one object is copied, as before.
+- `after_transfer` acts on each source file once EVERY file was copied (a failed copy leaves all sources in place): `delete`, `rename` (appends `after_transfer_suffix`, default `.done`), or `archive` (moves it under `archive_url`, on the source filesystem with the source storage options). Default `none`.
+- `dry_run: true` lists what would be copied, as metadata and in the log, and reads, writes, deletes and renames nothing.
+- FTPS: `ftp://` with `source_storage_options: {tls: true}` (or `dest_storage_options`). Plain FTP needs no extra package; `sftp://` needs `paramiko`.
+
 ## Which fsspec driver do you need?
 
 Only the scheme(s) you actually use need their driver installed:
@@ -25,6 +49,8 @@ Only the scheme(s) you actually use need their driver installed:
 | `az://` / `abfs://` | `pip install adlfs` |
 | `file://` / a plain path | none — built into fsspec |
 | `https://` (source only) | none — built into fsspec |
+| `sftp://` | `pip install paramiko` |
+| `ftp://` (FTPS with `tls: true`) | none — built into fsspec |
 
 ## Concurrency, retries, and timeouts
 
@@ -80,6 +106,12 @@ Only the scheme(s) you actually use need their driver installed:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `dest_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts. |
+| `wildcard` | `str` | — | Glob pattern (e.g. '*.csv'). When set, source_url and dest_url are DIRECTORIES: every file under source_url matching the pattern is copied to the same relative path under dest_url (an mget/mput). Leave unset for the defa… _(full docs in schema.json + component README)_ |
+| `recursive` | `bool` | `false` | wildcard only. Match files in subdirectories of source_url too (a '**/' prefix on wildcard). |
+| `after_transfer` | `Literal['none', 'delete', 'rename', 'archive']` | `"none"` | What to do with each source file once EVERY file was copied: 'none' (default) leaves it, 'delete' removes it, 'rename' renames it in place by appending after_transfer_suffix, 'archive' moves it under archive_url (same re… _(full docs in schema.json + component README)_ |
+| `after_transfer_suffix` | `str` | `".done"` | after_transfer='rename' only. Suffix appended to each source file name. |
+| `archive_url` | `str` | — | after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'. |
+| `dry_run` | `bool` | `false` | List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything. |
 | `overwrite` | `bool` | `true` | If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). |
 | `chunk_size_bytes` | `int` | `8 * 1024 * 1024` | Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |

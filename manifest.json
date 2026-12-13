@@ -14253,7 +14253,7 @@
       "id": "cloud_storage_copy_asset",
       "name": "Cloud Storage Copy Asset",
       "category": "ingestion",
-      "description": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
+      "description": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard / wildcard_folder, preserved, flattened or merged, filtered by modified time, optionally deleting the source), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads (CSV options) and writes csv/json/parquet/avro/orc or loads a warehouse table. SAS token, service principal and S3 key credentials.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/cloud_storage_copy_asset",
@@ -85798,7 +85798,7 @@
       "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
       "name": "ObjectStoreCopyAsset",
       "category": "infrastructure",
-      "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
+      "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs, including sftp:// and ftp://) as a Dagster asset; wildcard mget/mput, after_transfer delete/rename/archive, dry_run.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/object_store_copy_asset",
@@ -87603,6 +87603,65 @@
         "when_to_use": "User wants people to hand a file, repo URL or credentials to a skill's script (migration converter, transcoder, translator, report builder) and get a result back, with the work running as a Dagster run (long jobs, history, retries). Pair with static_site site_type: tool for the form and download page.",
         "not_for": "Calling an LLM agent (use the *_agent components or agentic_pipeline); skills with no script."
       }
+    },
+    {
+      "id": "fsspec_delete_asset",
+      "component_type": "dagster_community_components.FsspecDeleteAssetComponent",
+      "name": "Delete Files (fsspec)",
+      "category": "infrastructure",
+      "description": "Delete files from any fsspec filesystem (ADLS Gen2/Blob, S3, GCS, SFTP, FTP, local) as a Dagster asset: one file or a folder, with wildcard, recursive and modified-time filters, fail_if_missing and dry_run. Azure credentials from env vars (account key, connection string, SAS token, service principal). ADF's Delete activity.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/infrastructure/fsspec_delete_asset",
+      "tags": [
+        "infrastructure",
+        "fsspec",
+        "delete",
+        "adls",
+        "sftp",
+        "cleanup"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/requirements.txt",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-12",
+        "evidence": "tests/ in the component dir: dg.materialize against fsspec's memory:// filesystem and local disk -- wildcard + recursive deletes 2 of 3 files, dry_run deletes none, single file, fail_if_missing, modified_after/modified_before on real mtimes; Azure storage_options built from env vars (no live account)."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Remove files from ADLS/Blob, S3, GCS, SFTP, FTP or local disk by folder + wildcard (+ age), e.g. ADF Delete activity, cleanup after a copy, retention.",
+        "not_for": "S3 deletes driven by an upstream asset's key list (use s3_delete_objects_asset); moving files (use object_store_copy_asset with after_transfer).",
+        "outputs": "path, deleted_count, files, dry_run."
+      },
+      "keywords": [
+        "delete",
+        "delete activity",
+        "remove files",
+        "cleanup",
+        "retention",
+        "adls",
+        "azure blob",
+        "s3",
+        "sftp",
+        "ftp",
+        "wildcard",
+        "fsspec",
+        "infra"
+      ],
+      "vertical": "cloud-storage",
+      "icon": "Trash2"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

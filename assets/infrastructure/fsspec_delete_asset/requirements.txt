@@ -1,0 +1,9 @@
+dagster
+fsspec
+
+# install the fsspec driver for each scheme you actually use:
+#   pip install adlfs     # abfs:// / abfss:// / az://
+#   pip install s3fs      # s3://
+#   pip install gcsfs     # gs://
+#   pip install paramiko  # sftp://
+# ftp://, memory:// and plain local paths need nothing extra -- built into fsspec.

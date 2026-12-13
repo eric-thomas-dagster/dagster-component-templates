@@ -139,6 +139,48 @@
       "label": "Timeout Seconds",
       "description": "Kill the wait and fail the run if the copy hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying copy may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.",
       "required": false
+    },
+    "wildcard": {
+      "type": "string",
+      "label": "Wildcard",
+      "description": "Glob pattern (e.g. '*.csv'). When set, source_url and dest_url are DIRECTORIES: every file under source_url matching the pattern is copied to the same relative path under dest_url (an mget/mput). Leave unset for the default single-object copy.",
+      "required": false
+    },
+    "recursive": {
+      "type": "boolean",
+      "label": "Recursive",
+      "description": "wildcard only. Match files in subdirectories of source_url too (a '**/' prefix on wildcard).",
+      "required": false
+    },
+    "after_transfer": {
+      "type": "string",
+      "enum": [
+        "none",
+        "delete",
+        "rename",
+        "archive"
+      ],
+      "label": "After Transfer",
+      "description": "What to do with each source file once EVERY file was copied: 'none' (default) leaves it, 'delete' removes it, 'rename' renames it in place by appending after_transfer_suffix, 'archive' moves it under archive_url (same relative path, same source filesystem and storage options).",
+      "required": false
+    },
+    "after_transfer_suffix": {
+      "type": "string",
+      "label": "After Transfer Suffix",
+      "description": "after_transfer='rename' only. Suffix appended to each source file name.",
+      "required": false
+    },
+    "archive_url": {
+      "type": "string",
+      "label": "Archive Url",
+      "description": "after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything.",
+      "required": false
     }
   },
   "tags": [

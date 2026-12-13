@@ -67,6 +67,7 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `queue` | `str` | — | YARN queue to submit to. |
+| `proxy_user` | `str` | — | User to impersonate (Livy `proxyUser`; needs `livy.impersonation.enabled`). Unset = the Livy server's user. |
 
 ### Other
 
@@ -90,6 +91,7 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | `auth_password_env_var` | `str` | — | Env var holding the password for HTTP basic auth to Livy. Set together with auth_username_env_var. |
 | `request_timeout_seconds` | `int` | `60` | HTTP request timeout. |
 | `fail_on_batch_failure` | `bool` | `true` | Raise if the batch ends dead/killed/error. False materializes anyway with the state in metadata. |
+| `dry_run` | `bool` | `false` | Build and log the `POST /batches` body (metadata `request_body`) without contacting Livy. An empty string means false, so `dry_run: "{{ env.ADF_DRY_RUN }}"` is safe when the variable is unset. |
 | `dynamic_partition_name` | `str` | — | — |
 
 [//]: # (FIELDS:END)
@@ -114,6 +116,19 @@ attributes:
 On a batch ending `dead`/`killed`/`error`, this component fetches the batch's log tail (`GET /batches/{id}/log`) and includes it in the raised exception, so you see the real Spark driver error without a separate log lookup. Set `fail_on_batch_failure: false` to materialize anyway with the state in metadata instead.
 
 Livy's own docs only enumerate a state list for *interactive sessions* (not_started/starting/idle/busy/shutting_down/error/dead/success), not a public batch-state enum -- this component treats `success` as the only success terminal state and anything else that stops changing (`dead`/`killed`/`error`) as a failure, rather than hardcoding an undocumented state list.
+
+## Dry run and impersonation
+
+`dry_run: true` stops before any HTTP call: the asset materializes with `dry_run`, `livy_url` and the exact `request_body` it would have sent, and reads no credentials. `proxy_user` adds `proxyUser` to the submit body, so the Spark application runs as that user (Livy must have impersonation enabled and be allowed to proxy for it).
+
+```yaml
+attributes:
+  asset_name: nightly_job
+  livy_url: http://livy:8998
+  file: hdfs:///jobs/nightly.py
+  proxy_user: etl_svc
+  dry_run: "{{ env.ADF_DRY_RUN }}"
+```
 
 ## Authentication
 

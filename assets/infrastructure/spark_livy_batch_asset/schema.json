@@ -118,6 +118,12 @@
       "description": "YARN queue to submit to.",
       "required": false
     },
+    "proxy_user": {
+      "type": "string",
+      "label": "Proxy User",
+      "description": "User to impersonate when running the batch (Livy `proxyUser`; needs livy.impersonation.enabled on the server). Unset = the batch runs as the Livy server's user.",
+      "required": false
+    },
     "batch_name": {
       "type": "string",
       "label": "Batch Name",
@@ -158,6 +164,13 @@
       "type": "boolean",
       "label": "Fail On Batch Failure",
       "description": "Raise if the batch ends dead/killed/error. False materializes anyway with the state in metadata.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "default": false,
+      "description": "Build and log the POST /batches request body (recorded as metadata `request_body`) without contacting Livy: no submission, no polling, no credentials read. Accepts true/false strings; an empty string (an unset env var in `dry_run: \"{{ env.ADF_DRY_RUN }}\"`) means false.",
       "required": false
     },
     "group_name": {

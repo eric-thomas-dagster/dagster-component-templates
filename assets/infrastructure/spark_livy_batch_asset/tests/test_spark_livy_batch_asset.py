@@ -192,3 +192,39 @@ def test_basic_auth_env_var_unset_fails_the_run_clearly(livy_server, monkeypatch
     failure = next(e for e in result.all_events if e.event_type_value == "STEP_FAILURE")
     assert "LIVY_USER_UNSET_X" in str(failure.event_specific_data.error)
     assert _LivyHandler.submit_requests == []
+
+
+def _materialization_meta(result):
+    return next(e for e in result.all_events if e.event_type_value == "ASSET_MATERIALIZATION").event_specific_data.materialization.metadata
+
+
+def test_proxy_user_is_sent_as_proxyUser(livy_server):
+    result = dg.materialize(list(_comp(livy_server, proxy_user="etl_svc").build_defs(None).assets))
+    assert result.success
+    assert _LivyHandler.submit_requests[0]["proxyUser"] == "etl_svc"
+    assert _materialization_meta(result)["proxy_user"].value == "etl_svc"
+
+
+def test_proxy_user_unset_leaves_proxyUser_out(livy_server):
+    dg.materialize(list(_comp(livy_server).build_defs(None).assets))
+    assert "proxyUser" not in _LivyHandler.submit_requests[0]
+
+
+def test_dry_run_makes_no_request_and_records_the_body(livy_server, monkeypatch):
+    monkeypatch.delenv("LIVY_USER_UNSET_X", raising=False)
+    comp = _comp(livy_server, dry_run=True, proxy_user="etl_svc", class_name="com.acme.Main",
+                 auth_username_env_var="LIVY_USER_UNSET_X", auth_password_env_var="LIVY_USER_UNSET_X")
+    result = dg.materialize(list(comp.build_defs(None).assets))
+    assert result.success
+    assert _LivyHandler.submit_requests == []
+    assert _LivyHandler.state_requests == []
+    meta = _materialization_meta(result)
+    assert meta["dry_run"].value is True
+    assert meta["request_body"].value == {
+        "file": "s3://bucket/job.py", "className": "com.acme.Main", "name": "out", "proxyUser": "etl_svc",
+    }
+
+
+@pytest.mark.parametrize("value,expected", [("true", True), ("false", False), ("", False), ("  ", False)])
+def test_dry_run_accepts_env_template_strings(livy_server, value, expected):
+    assert _comp(livy_server, dry_run=value).dry_run is expected

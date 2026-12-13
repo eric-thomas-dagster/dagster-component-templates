@@ -320,6 +320,12 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "bucket": {
+      "type": "string",
+      "label": "Bucket",
+      "description": "S3 bucket name written literally (not a secret). When set it is used instead of bucket_env_var.",
+      "required": false
     }
   },
   "tags": [

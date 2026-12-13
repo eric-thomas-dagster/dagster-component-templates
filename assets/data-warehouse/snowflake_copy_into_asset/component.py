@@ -247,6 +247,43 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     stage: Optional[str] = Field(default=None, description="Stage to copy from, e.g. 'my_stage', '@my_stage', or '@~' for the user stage. The leading '@' is added automatically if omitted. Required unless `loads:` is set.")
+    from_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Load from an external location instead of a named stage: an s3://bucket/path/, "
+            "gcs://bucket/path/ or azure://<account>.blob.core.windows.net/<container>/path/ URL, rendered "
+            "as FROM '<url>'. Authorize it with storage_integration or the credential env vars. Set this "
+            "OR stage."
+        ),
+    )
+    storage_integration: Optional[str] = Field(
+        default=None,
+        description="Storage integration for from_url, rendered as STORAGE_INTEGRATION = <name> (the recommended way).",
+    )
+    aws_key_id_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with an AWS access key id for an s3:// from_url (CREDENTIALS = (AWS_KEY_ID ...)).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    aws_secret_key_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with the AWS secret access key, with aws_key_id_env_var.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    aws_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with an AWS session token (temporary credentials), with the key id/secret.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    azure_sas_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with an Azure SAS token for an azure:// from_url (CREDENTIALS = (AZURE_SAS_TOKEN ...)).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    encryption: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Encryption options for from_url, e.g. {TYPE: AWS_SSE_KMS, KMS_KEY_ID: '...'}, rendered as ENCRYPTION = (...).",
+    )
     stage_path: Optional[str] = Field(default=None, description="Subpath/prefix within the stage to copy from, e.g. '2026/01/'. Supports {partition_key} substitution when a partitions_def is configured.")
     replace_partition_column: Optional[str] = Field(
         default=None,
@@ -364,14 +401,36 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kwargs["password"] = os.environ.get(self.password_env_var, "")
         return kwargs
 
-    def _build_copy_sql(self, stage_path_override: Optional[str] = None) -> str:
+    def _build_copy_sql(self, stage_path_override: Optional[str] = None, redact: bool = False) -> str:
+        """The COPY INTO statement. redact=True masks credential values (for logs and metadata)."""
+        import os
+
         fqn = f"{self.database}.{self.schema_name}.{self.table}"
-        stage_ref = self.stage if self.stage.startswith("@") else f"@{self.stage}"
         stage_path = self.stage_path if stage_path_override is None else stage_path_override
-        if stage_path:
-            stage_ref = f"{stage_ref.rstrip('/')}/{stage_path.lstrip('/')}"
+        if self.from_url:
+            url = self.from_url
+            if stage_path:
+                url = f"{url.rstrip('/')}/{stage_path.lstrip('/')}"
+            stage_ref = "'" + url.replace("'", "''") + "'"
+        else:
+            stage_ref = self.stage if self.stage.startswith("@") else f"@{self.stage}"
+            if stage_path:
+                stage_ref = f"{stage_ref.rstrip('/')}/{stage_path.lstrip('/')}"
 
         parts = [f"COPY INTO {fqn}", f"FROM {stage_ref}"]
+        if self.from_url:
+            if self.storage_integration:
+                parts.append(f"STORAGE_INTEGRATION = {self.storage_integration}")
+            creds = []
+            for key, env in (("AWS_KEY_ID", self.aws_key_id_env_var), ("AWS_SECRET_KEY", self.aws_secret_key_env_var),
+                             ("AWS_TOKEN", self.aws_token_env_var), ("AZURE_SAS_TOKEN", self.azure_sas_token_env_var)):
+                if env:
+                    value = "***" if redact else _require_env(env)
+                    creds.append(f"{key} = '" + str(value).replace("'", "''") + "'")
+            if creds:
+                parts.append("CREDENTIALS = (" + " ".join(creds) + ")")
+            if self.encryption:
+                parts.append(f"ENCRYPTION = ({_render_options(self.encryption)})")
         if self.files:
             parts.append("FILES = (" + ", ".join(f"'{f}'" for f in self.files) + ")")
         if self.pattern:
@@ -415,7 +474,12 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Snowflake Copy Into Asset", editable=True)
 
     def _missing_single_fields(self) -> List[str]:
-        return [f for f in ("asset_key", "database", "schema_name", "table", "stage") if not getattr(self, f)]
+        missing = [f for f in ("asset_key", "database", "schema_name", "table") if not getattr(self, f)]
+        if not self.stage and not self.from_url:
+            missing.append("stage (or from_url)")
+        if self.stage and self.from_url:
+            raise ValueError("SnowflakeCopyIntoAssetComponent: set stage OR from_url, not both.")
+        return missing
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         """Dispatch to single-load or collection mode -- mutually exclusive, same convention as
@@ -515,6 +579,7 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 import snowflake.connector
 
                 copy_sql = component._build_copy_sql(stage_path_override=stage_path_rendered)
+                shown_sql = component._build_copy_sql(stage_path_override=stage_path_rendered, redact=True)
                 delete_sql = None
                 if component.replace_partition_column and partition_key is not None:
                     fqn = f"{component.database}.{component.schema_name}.{component.table}"
@@ -533,12 +598,12 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         context.log.info(delete_sql)
                         cursor.execute(delete_sql)
                         deleted_rows = cursor.rowcount
-                    context.log.info(copy_sql)
+                    context.log.info(shown_sql)
                     cursor.execute(copy_sql)
                     columns = [c[0].lower() for c in (cursor.description or [])]
                     rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
                     conn.commit()
-                    return copy_sql, rows, delete_sql, deleted_rows
+                    return shown_sql, rows, delete_sql, deleted_rows
                 finally:
                     cursor.close()
                     if not resource_key:

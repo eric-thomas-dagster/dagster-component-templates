@@ -4,7 +4,7 @@ Slowly Changing Dimension Type 2 — keep history. Detect changed rows, expire p
 """
 
 import os
-from typing import Any, Optional, Union, Dict
+from typing import Any, Dict, Literal, Optional, Union
 
 import dagster as dg
 import pandas as pd
@@ -172,9 +172,28 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             "Mutually exclusive with `upstream_asset_key` -- set exactly one."
         ),
     )
-    upstream_target_key: str = Field(description="Secondary upstream DataFrame key (see body)")
-
-    upstream_target_key: str = Field(description="Existing SCD2 dimension (target)")
+    upstream_target_key: Optional[str] = Field(
+        default=None,
+        description="Existing SCD2 dimension (target) asset key. Required in mode 'dataframe'; unused in 'warehouse_merge'.",
+    )
+    mode: Literal["dataframe", "warehouse_merge"] = Field(
+        default="dataframe",
+        description=(
+            "'dataframe' (default): compare the incoming DataFrame with the target DataFrame in pandas and "
+            "return the new dimension. 'warehouse_merge': push the work down to the warehouse -- a MERGE "
+            "expires the changed current rows of target_table, then an INSERT adds new versions for new and "
+            "changed keys; no data leaves the warehouse. Needs target_table and source (the incoming rows as "
+            "a SQL query, run through source.resource_key or source.database_url_env_var)."
+        ),
+    )
+    target_table: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dimension table updated in place in mode 'warehouse_merge' (e.g. analytics.dim_customer). It "
+            "must have the incoming query's columns plus effective_from_column, effective_to_column and "
+            "is_current_column (boolean; TRUE/FALSE literals)."
+        ),
+    )
     business_key_columns: list = Field(description="Natural-key columns")
     track_columns: list = Field(description="Columns whose changes trigger a new history row")
     effective_from_column: Union[str, int] = Field(default="effective_from", description="Column for version start")
@@ -250,8 +269,15 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Scd Type2', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if bool(self.upstream_asset_key) == bool(self.source):
+        if self.mode == "warehouse_merge":
+            if not self.target_table or not self.source or not self.source.get("sql"):
+                raise ValueError("ScdType2Component: mode='warehouse_merge' needs target_table and source.sql.")
+            if self.upstream_asset_key:
+                raise ValueError("ScdType2Component: mode='warehouse_merge' reads `source`, not `upstream_asset_key`.")
+        elif bool(self.upstream_asset_key) == bool(self.source):
             raise ValueError("ScdType2Component: set exactly one of `upstream_asset_key` or `source`.")
+        elif not self.upstream_target_key:
+            raise ValueError("ScdType2Component: mode='dataframe' needs upstream_target_key.")
         partitions_def = None
         if self.partition_type:
             from dagster import (
@@ -303,6 +329,9 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             )
 
         _self = self
+
+        if self.mode == "warehouse_merge":
+            return self._build_warehouse_merge_defs(retry_policy, freshness_policy, partitions_def)
 
         @dg.asset(
             key=dg.AssetKey.from_user_string(self.asset_name),
@@ -408,6 +437,93 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             return df
 
         return dg.Definitions(assets=[_asset])
+
+    def _merge_statements(self, source_columns: List[str]) -> List[str]:
+        """The two pushdown statements: MERGE (expire changed current rows) then INSERT (new versions)."""
+        keys = [str(k) for k in self.business_key_columns]
+        track = [str(t) for t in self.track_columns]
+        eff_from, eff_to, cur = str(self.effective_from_column), str(self.effective_to_column), str(self.is_current_column)
+        src = self.source["sql"].strip().rstrip(";")
+        as_of = (
+            "CAST('" + str(self.as_of_timestamp).replace("'", "''") + "' AS TIMESTAMP)"
+            if self.as_of_timestamp else "CURRENT_TIMESTAMP"
+        )
+        on = " AND ".join(f"t.{k} = s.{k}" for k in keys)
+        changed = " OR ".join(
+            f"(t.{c} <> s.{c} OR (t.{c} IS NULL AND s.{c} IS NOT NULL) OR (t.{c} IS NOT NULL AND s.{c} IS NULL))"
+            for c in track
+        )
+        merge = (
+            f"MERGE INTO {self.target_table} AS t USING ({src}) AS s ON {on} AND t.{cur} = TRUE "
+            f"WHEN MATCHED AND ({changed}) THEN UPDATE SET {eff_to} = {as_of}, {cur} = FALSE"
+        )
+        cols = [c for c in source_columns if c not in (eff_from, eff_to, cur)]
+        insert = (
+            f"INSERT INTO {self.target_table} ({', '.join(cols)}, {eff_from}, {eff_to}, {cur}) "
+            f"SELECT {', '.join('s.' + c for c in cols)}, {as_of}, NULL, TRUE FROM ({src}) AS s "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {self.target_table} AS t WHERE {on} AND t.{cur} = TRUE)"
+        )
+        return [merge, insert]
+
+    def _build_warehouse_merge_defs(self, retry_policy, freshness_policy, partitions_def) -> dg.Definitions:
+        _self = self
+        resource_key = self.source.get("resource_key")
+
+        @dg.asset(
+            key=dg.AssetKey.from_user_string(self.asset_name),
+            description=self.description or f"SCD Type 2 MERGE into {self.target_table}, pushed down to the warehouse.",
+            group_name=self.group_name,
+            kinds=set(self.kinds or ['scd', 'scd-2', 'dimension', 'history']),
+            deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys=({resource_key} if resource_key else None),
+            owners=self.owners or None,
+            tags=self.asset_tags or None,
+            retry_policy=retry_policy,
+            freshness_policy=freshness_policy,
+            partitions_def=partitions_def,
+        )
+        def _merge_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            probe = f"SELECT * FROM ({_self.source['sql'].strip().rstrip(';')}) AS _q WHERE 1 = 0"
+            counts: List[int] = []
+            if resource_key and not hasattr(getattr(context.resources, resource_key), "get_engine"):
+                res = getattr(context.resources, resource_key)
+                if not hasattr(res, "get_connection"):
+                    raise ValueError(f"resource {resource_key!r} must expose .get_engine() or .get_connection() for mode='warehouse_merge'.")
+                with res.get_connection() as conn:
+                    cur = conn.cursor()
+                    cur.execute(probe)
+                    columns = [d[0] for d in cur.description]
+                    statements = _self._merge_statements(columns)
+                    for stmt in statements:
+                        context.log.info(stmt)
+                        cur.execute(stmt)
+                        counts.append(getattr(cur, "rowcount", -1))
+                    if hasattr(conn, "commit"):
+                        conn.commit()
+            else:
+                if resource_key:
+                    engine = getattr(context.resources, resource_key).get_engine()
+                else:
+                    from sqlalchemy import create_engine
+                    url = os.environ.get(_self.source.get("database_url_env_var") or "", "")
+                    if not url:
+                        raise ValueError("source requires 'resource_key' OR a set 'database_url_env_var'")
+                    engine = create_engine(url)
+                with engine.begin() as conn:
+                    columns = list(conn.exec_driver_sql(probe).keys())
+                    statements = _self._merge_statements(columns)
+                    for stmt in statements:
+                        context.log.info(stmt)
+                        counts.append(conn.exec_driver_sql(stmt).rowcount)
+            return dg.MaterializeResult(metadata={
+                "target_table": dg.MetadataValue.text(_self.target_table),
+                "rows_expired": dg.MetadataValue.int(int(counts[0]) if counts and counts[0] is not None else -1),
+                "rows_inserted": dg.MetadataValue.int(int(counts[1]) if len(counts) > 1 and counts[1] is not None else -1),
+                "merge_sql": dg.MetadataValue.text(statements[0]),
+                "insert_sql": dg.MetadataValue.text(statements[1]),
+            })
+
+        return dg.Definitions(assets=[_merge_asset])
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

@@ -36,8 +36,8 @@
     "upstream_target_key": {
       "type": "string",
       "label": "Upstream Target Key",
-      "description": "Existing SCD2 dimension (target)",
-      "required": true
+      "description": "Existing SCD2 dimension (target) asset key. Required in mode 'dataframe'; unused in 'warehouse_merge'.",
+      "required": false
     },
     "business_key_columns": {
       "type": "array",
@@ -210,6 +210,22 @@
       "label": "Dynamic Partition Name",
       "required": false,
       "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "dataframe",
+        "warehouse_merge"
+      ],
+      "label": "Mode",
+      "description": "'dataframe' (default): compare the incoming DataFrame with the target DataFrame in pandas and return the new dimension. 'warehouse_merge': push the work down to the warehouse -- a MERGE expires the changed current rows of target_table, then an INSERT adds new versions for new and changed keys; no data leaves the warehouse. Needs target_table and source (the incoming rows as a SQL query, run through source.resource_key or source.database_url_env_var).",
+      "required": false
+    },
+    "target_table": {
+      "type": "string",
+      "label": "Target Table",
+      "description": "Dimension table updated in place in mode 'warehouse_merge' (e.g. analytics.dim_customer). It must have the incoming query's columns plus effective_from_column, effective_to_column and is_current_column (boolean; TRUE/FALSE literals).",
+      "required": false
     }
   }
 }

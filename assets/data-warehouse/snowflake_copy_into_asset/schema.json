@@ -344,6 +344,48 @@
       "label": "Partition Dimensions",
       "required": false,
       "type": "array"
+    },
+    "from_url": {
+      "type": "string",
+      "label": "From Url",
+      "description": "Load from an external location instead of a named stage: an s3://bucket/path/, gcs://bucket/path/ or azure://<account>.blob.core.windows.net/<container>/path/ URL, rendered as FROM '<url>'. Authorize it with storage_integration or the credential env vars. Set this OR stage.",
+      "required": false
+    },
+    "storage_integration": {
+      "type": "string",
+      "label": "Storage Integration",
+      "description": "Storage integration for from_url, rendered as STORAGE_INTEGRATION = <name> (the recommended way).",
+      "required": false
+    },
+    "aws_key_id_env_var": {
+      "type": "string",
+      "label": "Aws Key Id Env Var",
+      "description": "Env var with an AWS access key id for an s3:// from_url (CREDENTIALS = (AWS_KEY_ID ...)).",
+      "required": false
+    },
+    "aws_secret_key_env_var": {
+      "type": "string",
+      "label": "Aws Secret Key Env Var",
+      "description": "Env var with the AWS secret access key, with aws_key_id_env_var.",
+      "required": false
+    },
+    "aws_token_env_var": {
+      "type": "string",
+      "label": "Aws Token Env Var",
+      "description": "Env var with an AWS session token (temporary credentials), with the key id/secret.",
+      "required": false
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "Env var with an Azure SAS token for an azure:// from_url (CREDENTIALS = (AZURE_SAS_TOKEN ...)).",
+      "required": false
+    },
+    "encryption": {
+      "type": "object",
+      "label": "Encryption",
+      "description": "Encryption options for from_url, e.g. {TYPE: AWS_SSE_KMS, KMS_KEY_ID: '...'}, rendered as ENCRYPTION = (...).",
+      "required": false
     }
   }
 }

@@ -19,6 +19,25 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 (DBAPI -- Postgres/Snowflake/DuckDB/MySQL/Databricks SQL), or `.get_client()`
 (BigQuery, Redshift).
 
+## Warehouse pushdown (mode: warehouse_merge)
+
+With `mode: warehouse_merge` nothing is pulled into pandas: the component runs two statements in the warehouse against `target_table`, reading the incoming rows from `source.sql`:
+
+1. `MERGE INTO <target_table> t USING (<source.sql>) s ON <keys> AND t.is_current = TRUE WHEN MATCHED AND <a track column changed, NULL-safe> THEN UPDATE SET effective_to = <as_of>, is_current = FALSE`
+2. `INSERT INTO <target_table> (...) SELECT ..., <as_of>, NULL, TRUE FROM (<source.sql>) s WHERE NOT EXISTS (a current row for the key)`
+
+```yaml
+attributes:
+  asset_name: dim_customer
+  mode: warehouse_merge
+  target_table: analytics.dim_customer
+  source: {kind: warehouse_query, resource_key: snowflake, sql: "SELECT id, name, tier FROM staging.customers"}
+  business_key_columns: [id]
+  track_columns: [tier]
+```
+
+The resource needs `.get_engine()` (SQLAlchemy) or `.get_connection()` (DB-API); `source.database_url_env_var` works too. Works on warehouses with `MERGE` and boolean TRUE/FALSE (Snowflake, Databricks, BigQuery, Postgres 15+, DuckDB). Rows are only expired and added, never deleted; re-running with the same input changes nothing. `as_of_timestamp` sets the version timestamp (default CURRENT_TIMESTAMP).
+
 ## Dependencies
 - `pandas`
 
@@ -31,8 +50,6 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `upstream_target_key` | `str` | Secondary upstream DataFrame key (see body) |
-| `upstream_target_key` | `str` | Existing SCD2 dimension (target) |
 | `business_key_columns` | `list` | Natural-key columns |
 | `track_columns` | `list` | Columns whose changes trigger a new history row |
 
@@ -68,7 +85,14 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `mode` | `Literal['dataframe', 'warehouse_merge']` | `"dataframe"` | 'dataframe' (default): compare the incoming DataFrame with the target DataFrame in pandas and return the new dimension. 'warehouse_merge': push the work down to the warehouse -- a MERGE expires the changed current rows o… _(full docs in schema.json + component README)_ |
+| `target_table` | `str` | — | Dimension table updated in place in mode 'warehouse_merge' (e.g. analytics.dim_customer). It must have the incoming query's columns plus effective_from_column, effective_to_column and is_current_column (boolean; TRUE/FALSE literals). |
 
 ### Other
 
@@ -76,6 +100,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream DataFrame asset key. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
+| `upstream_target_key` | `str` | — | Existing SCD2 dimension (target) asset key. Required in mode 'dataframe'; unused in 'warehouse_merge'. |
 | `effective_from_column` | `Union[str, int]` | `"effective_from"` | Column for version start |
 | `effective_to_column` | `Union[str, int]` | `"effective_to"` | Column for version end (NULL for current) |
 | `is_current_column` | `Union[str, int]` | `"is_current"` | — |

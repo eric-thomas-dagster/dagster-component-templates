@@ -279,3 +279,39 @@ def test_resource_path_uses_real_snowflake_resource(mod, sf, monkeypatch):
     assert dg.materialize([asset_def], resources={"snow": res}).success
     (conn,) = sf.conns
     assert conn.kwargs["account"] == "res_acct"
+
+
+def test_from_url_with_storage_integration(mod):
+    sql = _comp(mod, stage=None, from_url="s3://bucket/raw/", stage_path="2026/01/",
+                storage_integration="S3_INT", encryption={"TYPE": "AWS_SSE_S3"})._build_copy_sql()
+    lines = sql.split("\n")
+    assert lines[1] == "FROM 's3://bucket/raw/2026/01/'"
+    assert "STORAGE_INTEGRATION = S3_INT" in lines
+    assert "ENCRYPTION = (TYPE = 'AWS_SSE_S3')" in lines
+
+
+def test_from_url_credentials_are_used_but_redacted_in_logs_and_metadata(mod, sf, monkeypatch):
+    monkeypatch.setenv("AWS_KEY", "AKIA1")
+    monkeypatch.setenv("AWS_SECRET", "s3'cret")
+    comp = _comp(mod, stage=None, from_url="s3://bucket/raw/", aws_key_id_env_var="AWS_KEY",
+                 aws_secret_key_env_var="AWS_SECRET")
+    result = dg.materialize(comp.build_defs(None).assets)
+    assert result.success
+    executed = sf.conns[0].executed[0]
+    assert "CREDENTIALS = (AWS_KEY_ID = 'AKIA1' AWS_SECRET_KEY = 's3''cret')" in executed
+    shown = result.asset_materializations_for_node("snowflake__loads__orders")[0].metadata["copy_sql"].value
+    assert "AKIA1" not in shown and "AWS_SECRET_KEY = '***'" in shown
+
+
+def test_azure_sas_token(mod, monkeypatch):
+    monkeypatch.setenv("SAS", "sv=2024&sig=x")
+    sql = _comp(mod, stage=None, from_url="azure://acct.blob.core.windows.net/c/p/",
+                azure_sas_token_env_var="SAS")._build_copy_sql()
+    assert "CREDENTIALS = (AZURE_SAS_TOKEN = 'sv=2024&sig=x')" in sql
+
+
+def test_stage_or_from_url(mod):
+    with pytest.raises(ValueError, match="stage OR from_url"):
+        _comp(mod, from_url="s3://b/").build_defs(None)
+    with pytest.raises(ValueError, match="from_url"):
+        _comp(mod, stage=None).build_defs(None)

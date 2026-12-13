@@ -1,6 +1,6 @@
 # Skill Run
 
-Run a **skill's own script** on what a person hands over: an upload, a URL, form fields or credentials. Each request
+Run a **skill's own script, or any script or CLI,** on what a person hands over: an upload, a URL, form fields or credentials. Each request
 runs as **one Dagster run**, so long jobs get Dagster's run history, logs, retries and alerting.
 
 A *skill* is a folder in a git repo: `SKILL.md` plus scripts, in the Agent Skills layout. Many skills ship a
@@ -62,7 +62,45 @@ The shared runner (without `--tool` it detects the tool) calls that skill's conv
 stubbed or failed, with reasons. It then runs `dg check defs` against inert placeholder credentials and zips a project
 that `uv sync && uv run dg check defs` accepts.
 
-## Example: anything else (a video transcoder skill)
+## Not a skill? Leave `skill_repo` out
+
+Skills are one use case. Any job that turns a request into a result fits: a converter, an analyzer, a downloader, a
+translator. Without `skill_repo` nothing is fetched. The commands come from `packages` (a CLI such as ffmpeg or yt-dlp)
+or an inline script, and the report and result work the same.
+
+A QuickTime to MP4 converter (upload a .mov, download an .mp4):
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: mov_to_mp4
+  packages: [imageio-ffmpeg]            # a static ffmpeg binary, no system install
+  commands:
+    - ["{python}", "-c", "import imageio_ffmpeg, subprocess, sys, glob; src = glob.glob(sys.argv[1] + '/*')[0]; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-y', '-i', src, '-c:v', 'libx264', '-c:a', 'aac', sys.argv[2] + '/result.mp4'], check=True)", "{input}", "{work}"]
+  result_file: "{work}/result.mp4"
+  report_file: null
+  timeout_seconds: 3600
+```
+
+A video page in, a translated transcript out. The URL goes to the command as is (`fetch_url_input: false`), so yt-dlp
+fetches it the right way; the form's `language` field arrives as `SKILL_FIELD_LANGUAGE`:
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: video_translate
+  packages: [yt-dlp, faster-whisper, deep-translator]
+  fetch_url_input: false
+  commands:
+    - ["{python}", "-m", "yt_dlp", "-x", "--audio-format", "mp3", "-o", "{work}/audio.%(ext)s", "{input_url}"]
+    - ["{python}", "-c", "import os, sys; from faster_whisper import WhisperModel; from deep_translator import GoogleTranslator; w = sys.argv[1]; segs, _ = WhisperModel('small').transcribe(w + '/audio.mp3'); text = ' '.join(s.text for s in segs); open(w + '/result.txt', 'w', encoding='utf-8').write(GoogleTranslator(target=os.environ.get('SKILL_FIELD_LANGUAGE', 'en')).translate(text[:4500]))", "{work}"]
+  result_file: "{work}/result.txt"
+  report_file: null
+```
+
+Only fetch what the requester has the right to: a downloader tool should say so on its page (`privacy_note`, `intro`).
+
+## Example: a skill with its own script (a video transcoder skill)
 
 ```yaml
 type: dagster_community_components.SkillRunComponent
@@ -103,13 +141,20 @@ From the launchpad, set `input` to a URL and leave `secrets` empty.
 
 ## Report shape
 
-The page draws any report. With this shape it draws count tiles, filter chips and a table:
+Every key is optional, and the page draws what is there. That is a title and a summary; count tiles; pass/fail badges
+(`checks`); and a table with status filter chips. Lists in a cell fold into "N notes" when long:
 
 ```json
-{"title": "…", "counts": {"converted": 9, "stubbed": 1, "failed": 0},
- "columns": ["pipeline", "status", "reasons"],
- "rows": [{"pipeline": "orders_daily", "status": "converted", "reasons": []}]}
+{"title": "Data profile: orders.csv", "summary": "12 columns, 48,210 rows. Two need attention.",
+ "counts": {"ok": 10, "warning": 1, "error": 1},
+ "checks": [{"name": "schema", "passed": true}, {"name": "primary key unique", "passed": false, "detail": "41 duplicates"}],
+ "columns": ["column", "status", "notes"],
+ "rows": [{"column": "order_id", "status": "error", "notes": ["41 duplicates"]}],
+ "status_tones": {"needs owner": "warn"}}
 ```
+
+Common status words get a colour on their own: ok, passed, converted and done in green; warning, stubbed and skipped in
+amber; failed, error and invalid in red. `status_tones` maps any others to `good`, `warn` or `bad`.
 
 ## Env vars (names only in YAML)
 

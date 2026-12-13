@@ -182,3 +182,13 @@ def test_chain_of_assets_and_step_progress(mod, tmp_path):
     assert out["status"][1]["steps"] == {"done": 0, "total": 3}
     html = (site / "index.html").read_text(encoding="utf-8")
     assert 'id="pbar"' in html and "progress:" in html
+
+
+def test_page_is_not_tied_to_one_job(mod, tmp_path):
+    """The run view draws any job's report (title, summary, counts, checks, status table); nothing job-specific."""
+    _, site = _write(mod, tmp_path, fields=[{"name": "data", "type": "file", "required": True}])
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert "dg check" not in html and "converted" not in html.split("var TONES", 1)[0]
+    assert "rep.checks" in html and "rep.summary" in html and "status_tones" in html
+    note = html.split('class="toolnote">', 2)[-1]
+    assert "Credentials" not in note.split("</div>", 1)[0]          # no secret field, no credentials line

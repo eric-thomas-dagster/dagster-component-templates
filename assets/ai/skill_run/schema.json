@@ -1,7 +1,7 @@
 {
   "name": "Skill Run",
   "component_type": "dagster_community_components.SkillRunComponent",
-  "description": "Run a skill's own script (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back. Works for any skill with a script: migration converters, transcoders, translators, report builders.",
+  "description": "Run a skill's own script -- or any script or CLI (ffmpeg, yt-dlp, an analyzer) -- (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back. Works for any skill with a script: migration converters, transcoders, translators, report builders.",
   "summary": "Run any skill's script on an upload or URL as a Dagster run; result to a private Blob store.",
   "category": "ai",
   "icon": "Sparkles",
@@ -36,8 +36,8 @@
     "skill_repo": {
       "type": "string",
       "label": "Skill Repo",
-      "description": "GitHub repo holding the skill, owner/name, e.g. eric-thomas-dagster/dagster-community-components-cli.",
-      "required": true
+      "description": "GitHub repo holding the skill (or any scripts), owner/name, e.g. eric-thomas-dagster/dagster-community-components-cli. Leave unset for a job that needs no repo: commands from `packages` (a converter CLI, an analyzer) or a script shipped with the code location.",
+      "required": false
     },
     "skill_path": {
       "type": "string",
@@ -77,7 +77,7 @@
     "commands": {
       "type": "array",
       "label": "Commands",
-      "description": "Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
+      "description": "Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {input_url} (the request's URL, if it gave one), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
       "required": true
     },
     "env": {
@@ -104,7 +104,7 @@
     "status_file": {
       "type": "string",
       "label": "Status File",
-      "description": "JSON file the commands update with {phase, message, log: [...]}: new log lines and phase changes go to the run's log as they happen.",
+      "description": "JSON file the commands update with {phase, message, progress, log: [...]}: new log lines and phase changes go to the run's log as they happen; progress (0-100, or {done, total}) is logged as a `progress: ...` line the tool page draws as a bar.",
       "required": false,
       "default": "{work}/status.json"
     },
@@ -165,6 +165,13 @@
       "description": "Largest input downloaded.",
       "required": false,
       "default": 200
+    },
+    "fetch_url_input": {
+      "type": "boolean",
+      "label": "Fetch Url Input",
+      "description": "Download a URL input into {input} before the commands run. False: the commands get the URL itself as {input_url} (and env SKILL_INPUT_URL) and fetch it their own way, e.g. yt-dlp for a video page, or an API client. Uploads are always downloaded.",
+      "required": false,
+      "default": true
     },
     "group_name": {
       "type": "string",

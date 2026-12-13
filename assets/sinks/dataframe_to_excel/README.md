@@ -14,7 +14,6 @@ Writes a Pandas DataFrame to an Excel `.xlsx` file. This is a terminal sink comp
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
-| `file_path` | `str` | Destination path or fsspec URI. Local (`/tmp/out.xlsx`) and remote URIs (`s3://...`, `gs://...`, `abfss://...`) both work — pandas' `to_excel()` accepts fsspec URIs when the matching driver (`s3fs` / `gcsfs` / `adlfs`) i… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -60,13 +59,20 @@ Writes a Pandas DataFrame to an Excel `.xlsx` file. This is a terminal sink comp
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `file_path` | `str` | — | Destination path or fsspec URI. Local (`/tmp/out.xlsx`) and remote URIs (`s3://...`, `gs://...`, `abfss://...`) both work — pandas' `to_excel()` accepts fsspec URIs when the matching driver (`s3fs` / `gcsfs` / `adlfs`) i… _(full docs in schema.json + component README)_ |
+| `output_bytes` | `bool` | `false` | Also return the workbook as the asset's value (.xlsx bytes, handled by the IO manager), for a downstream asset to upload or attach. With output_bytes, file_path is optional (set it to write the file too). Default false… _(full docs in schema.json + component README)_ |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `sheet_name` | `str` | `"Sheet1"` | Target worksheet name |
 | `include_index` | `bool` | `false` | Include row index in output |
-| `columns` | `List[str]` | — | Subset of columns to write. If None, all columns are written. |
+| `columns` | `_StrList` | — | Subset of columns to write. If None, all columns are written. |
 | `freeze_panes` | `List[int]` | — | Freeze rows/columns as [row, col] (0-based). e.g. [1, 0] freezes the first row. Requires openpyxl. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

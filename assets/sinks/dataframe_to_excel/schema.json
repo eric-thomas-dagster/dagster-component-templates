@@ -31,7 +31,7 @@
       "type": "string",
       "label": "File Path",
       "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/report.xlsx",
-      "required": true,
+      "required": false,
       "ui:widget": "file"
     },
     "sheet_name": {
@@ -296,6 +296,12 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "output_bytes": {
+      "type": "boolean",
+      "label": "Output Bytes",
+      "description": "Also return the workbook as the asset's value (.xlsx bytes, handled by the IO manager), for a downstream asset to upload or attach. With output_bytes, file_path is optional (set it to write the file too). Default false: the asset only writes file_path.",
+      "required": false
     }
   },
   "tags": [

@@ -185,7 +185,11 @@ class SnapLogicTriggeredTask(dg.Model, dg.Resolvable):
     )
     invoke_params: Optional[Dict[str, str]] = Field(
         default=None,
-        description="Query parameters (GET) or form fields (POST) sent on invocation.",
+        description=(
+            "Query parameters (GET) or form fields (POST) sent on invocation. Per-run values come "
+            "from run config, merged over these: {ops: {<op name>: {config: {params: {p: x}}}}} "
+            "(op name = the asset key joined with '__', e.g. snaplogic__my_task)."
+        ),
     )
     project_path: Optional[str] = Field(
         default=None,
@@ -225,18 +229,22 @@ def _auth_headers(auth_mode: str, email: str, password: str, jwt_token: str) -> 
     return {"Authorization": f"Basic {token}", "Content-Type": "application/json", "Accept": "application/json"}
 
 
-def _invoke_task(task: SnapLogicTriggeredTask, demo_mode: bool, log) -> Dict[str, Any]:
+def _invoke_task(task: SnapLogicTriggeredTask, demo_mode: bool, log, run_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Invoke the task. run_params (from run config) are merged over the static invoke_params."""
+    method = (task.invoke_method or "GET").upper()
+    params: Dict[str, Any] = dict(task.invoke_params or {})
+    for k, v in (run_params or {}).items():
+        params[str(k)] = ("" if v is None else str(v)) if method == "GET" else v
     if demo_mode:
-        log.info(f"[demo_mode] SnapLogic: simulated invoke of task {task.name!r}")
+        log.info(f"[demo_mode] SnapLogic: simulated invoke of task {task.name!r} with params {params}")
         return {"http_status_code": 200, "msg": "Started Ok (demo)"}
     import requests
 
-    method = (task.invoke_method or "GET").upper()
     kwargs: Dict[str, Any] = {"timeout": 60}
     if method == "GET":
-        kwargs["params"] = task.invoke_params or {}
+        kwargs["params"] = params
     else:
-        kwargs["json"] = task.invoke_params or {}
+        kwargs["json"] = params
     resp = requests.request(method, task.invoke_url, **kwargs)
     if resp.status_code >= 300:
         raise dg.Failure(
@@ -638,11 +646,15 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=kinds_set,
             description=f"SnapLogic Triggered Task {task.name!r}.",
             metadata=metadata,
+            # Per-run task parameters: run config {ops: {<op>: {config: {params: {p: "x"}}}}},
+            # merged over the task's static invoke_params.
+            config_schema={"params": dg.Field(dg.Permissive(), is_required=False, default_value={})},
         )
         def _task_asset(context: dg.AssetExecutionContext):
             headers = _self._resolve_auth()
             start_ms = int(time.time() * 1000)
-            result = _invoke_task(task, _self.demo_mode, context.log)
+            run_params = dict((context.op_config or {}).get("params") or {})
+            result = _invoke_task(task, _self.demo_mode, context.log, run_params=run_params)
             context.log.info(f"SnapLogic task {task.name!r} invoked: {result}")
 
             mode = task.execution_mode or _self.default_execution_mode

@@ -17,7 +17,8 @@ doesn't exist. `JobControllerClient.submit_job` takes `project_id`/`region`/
 `get_job` until `job.status.state` is terminal). The regional client
 requires `client_options={"api_endpoint": f"{region}-dataproc.googleapis.com:443"}`.
 """
-from typing import Any, Dict, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, Optional
 
 import dagster as dg
 from pydantic import Field
@@ -276,6 +277,90 @@ class DataprocResource(dg.ConfigurableResource):
         op = client.delete_cluster(project_id=project_id, region=region, cluster_name=cluster_name)
         op.result(timeout=timeout_seconds)
         return {"action": "deleted"}
+
+    @contextmanager
+    def ephemeral_cluster(
+        self,
+        project_id: str,
+        region: str,
+        cluster_name: str,
+        cluster_config: Optional[Dict[str, Any]] = None,
+        cluster_config_overrides: Optional[Dict[str, Any]] = None,
+        create_timeout_seconds: int = 1200,
+        delete_timeout_seconds: int = 1200,
+        keep_preexisting: bool = True,
+        log=None,
+    ) -> Iterator[Dict[str, Any]]:
+        """Context manager: create the cluster, yield, then ALWAYS delete it -- on success, on a
+        failed job, and when creation itself fails part-way (a cluster left in ERROR state).
+
+        Yields ensure_cluster()'s result. A cluster that already existed before the call is left
+        in place unless keep_preexisting=False (so a name clash never deletes someone else's
+        cluster). A delete error after the body failed is logged and the body's error re-raised.
+
+            with dataproc.ephemeral_cluster("proj", "us-central1", f"etl-{run_id[:8]}", {"num_workers": 2}):
+                dataproc.submit_job_and_wait("proj", "us-central1", f"etl-{run_id[:8]}", "pyspark", {...})
+        """
+        try:
+            created = self.ensure_cluster(
+                project_id, region, cluster_name, cluster_config=cluster_config,
+                cluster_config_overrides=cluster_config_overrides, timeout_seconds=create_timeout_seconds, log=log,
+            )
+        except BaseException:
+            try:
+                self.delete_cluster(project_id, region, cluster_name, timeout_seconds=delete_timeout_seconds, log=log)
+            except Exception as cleanup_error:  # noqa: BLE001
+                if log:
+                    log.warning(f"dataproc_resource: cleanup of {cluster_name!r} after a failed create failed: {cleanup_error}")
+            raise
+        delete = created.get("action") == "created" or not keep_preexisting
+        body_failed = False
+        try:
+            yield created
+        except BaseException:
+            body_failed = True
+            raise
+        finally:
+            if delete:
+                try:
+                    self.delete_cluster(project_id, region, cluster_name, timeout_seconds=delete_timeout_seconds, log=log)
+                except Exception as cleanup_error:  # noqa: BLE001
+                    if not body_failed:
+                        raise
+                    if log:
+                        log.warning(f"dataproc_resource: deleting {cluster_name!r} failed: {cleanup_error}")
+            elif log:
+                log.info(f"dataproc_resource: cluster {cluster_name!r} existed before; left in place.")
+
+    def run_on_ephemeral_cluster(
+        self,
+        project_id: str,
+        region: str,
+        cluster_name: str,
+        job_type: str,
+        job_config: Dict[str, Any],
+        cluster_config: Optional[Dict[str, Any]] = None,
+        cluster_config_overrides: Optional[Dict[str, Any]] = None,
+        poll_interval_seconds: float = 10.0,
+        timeout_seconds: int = 3600,
+        create_timeout_seconds: int = 1200,
+        delete_timeout_seconds: int = 1200,
+        keep_preexisting: bool = True,
+        log=None,
+    ) -> Dict[str, Any]:
+        """Create a cluster, run one job on it (submit_job_and_wait), and always delete the
+        cluster afterwards (see ephemeral_cluster). Returns submit_job_and_wait()'s result plus
+        "cluster_action" ("created" or "none")."""
+        with self.ephemeral_cluster(
+            project_id, region, cluster_name, cluster_config=cluster_config,
+            cluster_config_overrides=cluster_config_overrides, create_timeout_seconds=create_timeout_seconds,
+            delete_timeout_seconds=delete_timeout_seconds, keep_preexisting=keep_preexisting, log=log,
+        ) as created:
+            result = self.submit_job_and_wait(
+                project_id, region, cluster_name, job_type, job_config,
+                poll_interval_seconds=poll_interval_seconds, timeout_seconds=timeout_seconds, log=log,
+            )
+        return {**result, "cluster_action": created.get("action")}
 
     def submit_job_and_wait(
         self,

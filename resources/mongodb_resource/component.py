@@ -1,9 +1,8 @@
 """MongoDB Resource component."""
 
-from typing import Optional
+from typing import Any, Optional
 
 import dagster as dg
-import pymongo
 from dagster import ConfigurableResource
 from pydantic import Field
 
@@ -13,7 +12,13 @@ class MongoDBResource(ConfigurableResource):
     database: str = ""
     tls: bool = False
 
-    def get_client(self) -> pymongo.MongoClient:
+    def get_client(self) -> Any:
+        """A pymongo.MongoClient. pymongo is imported here, on first use, so a code location that
+        declares this resource without pymongo installed still loads."""
+        try:
+            import pymongo
+        except ImportError as e:
+            raise ImportError("MongoDBResourceComponent needs the 'pymongo' package: pip install pymongo") from e
         return pymongo.MongoClient(self.connection_string, tls=self.tls)
 
 

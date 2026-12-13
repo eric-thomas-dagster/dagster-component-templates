@@ -144,6 +144,14 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             "failed/errored check (exit 2/3)."
         ),
     )
+    fail_on_warn: bool = Field(
+        default=False,
+        description=(
+            "Treat a 'warn' outcome as a failure: ERROR severity instead of WARN (so a blocking "
+            "check fails the step), overriding severity_override and a SodaCL warn: severity. "
+            "Default false: a warn outcome is a WARN-severity non-pass, as before."
+        ),
+    )
     blocking_by_asset_key: Optional[Dict[str, bool]] = Field(
         default=None,
         description=(
@@ -395,7 +403,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                         asset_key=spec.asset_key,
                         passed=res["passed"],
                         severity=_resolve_severity(
-                            override=_self.severity_override,
+                            override=_self.severity_override, fail_on_warn=_self.fail_on_warn,
                             meta_severity=name_to_meta_severity.get(spec.name),
                             outcome=res["outcome"],
                         ),
@@ -430,7 +438,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     # WARN-severity result landing in the catch-all couldn't be escalated (or a
                     # hard failure downgraded) the way severity_override is documented to do.
                     severity = _resolve_severity(
-                        override=_self.severity_override,
+                        override=_self.severity_override, fail_on_warn=_self.fail_on_warn,
                         meta_severity=None,
                         outcome="fail" if has_hard_failure else "warn",
                     )
@@ -480,7 +488,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def soda_check_aggregate(context):
             severity = _resolve_severity(
-                override=_self.severity_override, meta_severity=None, outcome=None
+                override=_self.severity_override, fail_on_warn=_self.fail_on_warn, meta_severity=None, outcome=None
             )
             try:
                 from soda.scan import Scan
@@ -531,7 +539,7 @@ class SodaCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             # the scan even ran.
             has_hard_issue = scan_has_errors or checks_failed > 0
             final_severity = _resolve_severity(
-                override=_self.severity_override,
+                override=_self.severity_override, fail_on_warn=_self.fail_on_warn,
                 meta_severity=None,
                 outcome="fail" if has_hard_issue else ("warn" if checks_warned > 0 else "pass"),
             )
@@ -800,8 +808,11 @@ def _resolve_severity(
     override: Optional[str],
     meta_severity: Optional[str],
     outcome: Optional[str],
+    fail_on_warn: bool = False,
 ):
     """Resolve severity for a single Soda check.
+
+    fail_on_warn: a "warn" outcome is ERROR, whatever else is set.
 
     Priority:
       1. `severity_override` on the component.
@@ -811,6 +822,8 @@ def _resolve_severity(
     """
     from dagster import AssetCheckSeverity
 
+    if fail_on_warn and outcome == "warn":
+        return AssetCheckSeverity.ERROR
     raw = override or meta_severity
     if raw and str(raw).upper() == "WARN":
         return AssetCheckSeverity.WARN

@@ -324,14 +324,23 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    file_path: str = Field(
+    file_path: Optional[str] = Field(
+        default=None,
         description=(
             "Destination path or fsspec URI. Local (`/tmp/out.xlsx`) and "
             "remote URIs (`s3://...`, `gs://...`, `abfss://...`) both work — "
             "pandas' `to_excel()` accepts fsspec URIs when the matching "
             "driver (`s3fs` / `gcsfs` / `adlfs`) is installed. Supports "
-            "env-var substitution."
+            "env-var substitution. Required unless output_bytes is true."
         )
+    )
+    output_bytes: bool = Field(
+        default=False,
+        description=(
+            "Also return the workbook as the asset's value (.xlsx bytes, handled by the IO manager), "
+            "for a downstream asset to upload or attach. With output_bytes, file_path is optional "
+            "(set it to write the file too). Default false: the asset only writes file_path."
+        ),
     )
     sheet_name: str = Field(default="Sheet1", description="Target worksheet name")
     include_index: bool = Field(default=False, description="Include row index in output")
@@ -509,6 +518,12 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="after")
+    def _check_destination(self):
+        if not self.file_path and not self.output_bytes:
+            raise ValueError("dataframe_to_excel: set file_path, or output_bytes: true (or both).")
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_upstream_asset_keys(cls, data):
@@ -552,6 +567,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
         preview_rows = self.preview_rows
         upstream_asset_key = self.upstream_asset_key
         file_path = self.file_path
+        output_bytes = self.output_bytes
         sheet_name = self.sheet_name
         include_index = self.include_index
         columns = self.columns
@@ -655,7 +671,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
             # Format-string templating for file_path with partition placeholders.
             # Users can include {partition_key}, {partition_date}, {partition_date_next}
             # in file_path; they're substituted at run-time when partitioned.
-            _path_to_resolve = file_path
+            _path_to_resolve = file_path or ""
             if context.has_partition_key and "{" in _path_to_resolve:
                 from datetime import datetime, timedelta
                 _fmt_kwargs = {"partition_key": str(context.partition_key)}
@@ -671,11 +687,12 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                     _path_to_resolve = _path_to_resolve.format(**_fmt_kwargs)
                 except KeyError:
                     pass
-            resolved_path = os.path.expandvars(_path_to_resolve)
-            os.makedirs(
-                os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".",
-                exist_ok=True,
-            )
+            resolved_path = os.path.expandvars(_path_to_resolve) if file_path else None
+            if resolved_path and not output_bytes:
+                os.makedirs(
+                    os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".",
+                    exist_ok=True,
+                )
             df = upstream[columns] if columns is not None else upstream
 
             # Excel can't store tz-aware datetimes. Drop timezone (preserving UTC wall time).
@@ -685,6 +702,36 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                 for _c in _tz_cols:
                     df[_c] = df[_c].dt.tz_convert("UTC").dt.tz_localize(None)
                 context.log.info(f"Stripped tz from columns for Excel compat: {_tz_cols}")
+
+            if output_bytes:
+                import io as _io
+
+                _buf = _io.BytesIO()
+                with pd.ExcelWriter(_buf, engine="openpyxl") as writer:
+                    df.to_excel(writer, sheet_name=sheet_name, index=include_index)
+                    if freeze_panes:
+                        ws = writer.sheets[sheet_name]
+                        ws.freeze_panes = ws.cell(freeze_panes[0] + 1, freeze_panes[1] + 1)
+                _data = _buf.getvalue()
+                if resolved_path:
+                    import fsspec
+
+                    if "://" not in resolved_path and os.path.dirname(resolved_path):
+                        os.makedirs(os.path.dirname(resolved_path), exist_ok=True)
+                    with fsspec.open(resolved_path, "wb") as _f:
+                        _f.write(_data)
+                context.log.info(f"Built a {len(_data)}-byte workbook from {len(df)} rows"
+                                 + (f", written to {resolved_path}" if resolved_path else ""))
+                from dagster import Output
+
+                return Output(value=_data, metadata={
+                    "row_count": MetadataValue.int(len(df)),
+                    "column_count": MetadataValue.int(len(df.columns)),
+                    "byte_size": MetadataValue.int(len(_data)),
+                    "sheet_name": MetadataValue.text(sheet_name),
+                    **({"file_path": MetadataValue.path(resolved_path)} if resolved_path else {}),
+                    "dagster/row_count": MetadataValue.int(len(df)),
+                })
 
             if freeze_panes:
                 import openpyxl
@@ -721,14 +768,15 @@ group_name=group_name,
             retry_policy=_retry_policy,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
-        def _asset(context: AssetExecutionContext, upstream: Any) -> MaterializeResult:
+        def _asset(context: AssetExecutionContext, upstream: Any):
             # single_run/multi_run backfill range + path templated on the partition
             # key: one write per key. Otherwise one write (a non-templated path gets
             # the whole range's rows in a single file).
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             if (
-                context.has_partition_key_range
+                not output_bytes
+                and context.has_partition_key_range
                 and not context.has_partition_key
                 and _path_is_partition_templated(file_path)
             ):

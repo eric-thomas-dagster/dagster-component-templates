@@ -40,6 +40,7 @@ If the SodaCL YAML can't be pre-parsed, the component falls back to a single agg
 | `variables` | `Dict[str, Any]` | — | Scan variables, e.g. {MIN_ROWS: '1'} for a SodaCL check referencing ${MIN_ROWS}. Equivalent to `soda scan ... -v MIN_ROWS=1`. An unquoted numeric/boolean YAML scalar (e.g. {MIN_ROWS: 1}) is coerced to its string form, si… _(full docs in schema.json + component README)_ |
 | `working_directory` | `str` | — | Directory the scan runs in. Resolves relative paths INSIDE the Soda configuration (e.g. a DuckDB `path: wh.duckdb`) and checks files the same way a shell `cd /soda && soda scan ...` would — without it, those paths resolv… _(full docs in schema.json + component README)_ |
 | `blocking` | `bool` | `false` | AssetCheckSpec(blocking=True) on every emitted check — a failed check fails the step, matching `soda scan`'s own non-zero exit code on a failed/errored check (exit 2/3). |
+| `fail_on_warn` | `bool` | `false` | Treat a 'warn' outcome as a failure: ERROR severity instead of WARN (so a blocking check fails the step), overriding severity_override and a SodaCL warn: severity. Default false: a warn outcome is a WARN-severity non-pass, as before. |
 | `blocking_by_asset_key` | `Dict[str, bool]` | — | Override `blocking` per asset key (slash-separated, matching asset_key_map's values or the default asset_key) — e.g. {'warehouse/orders': true} blocks only that asset's checks, leaving every other routed asset at the pla… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

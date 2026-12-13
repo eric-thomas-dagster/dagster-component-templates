@@ -20,7 +20,7 @@
       "type": "string",
       "label": "File Path",
       "description": "Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx",
-      "required": true,
+      "required": false,
       "ui:widget": "file"
     },
     "sheet_name": {
@@ -274,6 +274,12 @@
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Read the workbook from an upstream asset's value instead of file_path: bytes (e.g. a downloaded .xlsx/.xls), a file-like object, or a path string. Set this OR file_path.",
       "required": false
     }
   },

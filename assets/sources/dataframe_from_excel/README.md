@@ -13,7 +13,6 @@ Built on `pandas.read_excel` (via the `openpyxl` engine for `.xlsx`/`.xlsm`). Th
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `file_path` | `str` | Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx |
 
 ### Catalog metadata
 
@@ -56,10 +55,17 @@ Built on `pandas.read_excel` (via the `openpyxl` engine for `.xlsx`/`.xlsm`). Th
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `file_path` | `str` | — | Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx. Set this OR upstream_asset_key. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `upstream_asset_key` | `str` | — | Read the workbook from an upstream asset's value instead of file_path: bytes (e.g. a downloaded .xlsx/.xls), a file-like object, or a path string. Set this OR file_path. |
 | `sheet_name` | `Union[str, int]` | `0` | Sheet to read: a sheet name (str) or a 0-based position (int). Default 0 reads the first sheet, matching pandas.read_excel's own default. |
 | `header_row` | `int` | `0` | 0-based row index to use as the column header. Default 0 (the first row). Set to None (null in YAML) when the sheet has no header row -- columns are then auto-named 0, 1, 2, ... |
 | `skiprows` | `int` | — | Number of rows to skip before the header row |

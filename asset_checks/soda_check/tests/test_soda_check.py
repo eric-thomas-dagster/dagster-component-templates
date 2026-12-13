@@ -1129,3 +1129,25 @@ def test_description_unset_leaves_catch_all_description_unchanged(tmp_path):
     specs = [s for check in defs.asset_checks for s in check.check_specs]
     catch_all = next(s for s in specs if s.name.startswith(_CATCH_ALL_PREFIX))
     assert catch_all.description.startswith("Catches any Soda scan result")
+
+
+def test_fail_on_warn_makes_a_warn_outcome_an_error_and_blocks(tmp_path):
+    _make_db(tmp_path)  # row_count 3 -> warn zone
+    config = _write_config(tmp_path)
+    checks = _write_checks(tmp_path, "checks for orders:\n  - row_count:\n      warn: when < 10\n      fail: when < 1\n")
+    kw = dict(asset_key="warehouse/orders", data_source_name="wh", checks_yaml_paths=[str(checks)],
+              soda_configuration_path=str(config), blocking=True)
+    default = _materialize(SodaCheckComponent(**kw))
+    ev = next(iter(_real_evals(default).values()))
+    assert ev.severity == dg.AssetCheckSeverity.WARN and default.success is True
+    strict = _materialize(SodaCheckComponent(fail_on_warn=True, **kw))
+    ev = next(iter(_real_evals(strict).values()))
+    assert ev.passed is False and ev.severity == dg.AssetCheckSeverity.ERROR
+    assert strict.success is False
+
+
+def test_resolve_severity_fail_on_warn():
+    S = dg.AssetCheckSeverity
+    assert mod._resolve_severity(override="WARN", meta_severity=None, outcome="warn", fail_on_warn=True) == S.ERROR
+    assert mod._resolve_severity(override="WARN", meta_severity=None, outcome="warn") == S.WARN
+    assert mod._resolve_severity(override=None, meta_severity=None, outcome="pass", fail_on_warn=True) == S.ERROR

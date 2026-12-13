@@ -307,3 +307,76 @@ def test_component_registers_resource_under_key():
     defs = comp.build_defs(context=None)
     resource = defs.resources["my_dataproc"]
     assert isinstance(resource, mod.DataprocResource)
+
+
+# ---- ephemeral cluster ---------------------------------------------------
+
+class StatefulClusterClient(FakeClusterClient):
+    """Remembers create/delete, so delete_cluster's own existence check sees the created cluster."""
+
+    def __init__(self, existing=None, fail_create=False):
+        super().__init__(existing)
+        self.fail_create = fail_create
+
+    def create_cluster(self, project_id, region, cluster):
+        self.existing = _cluster(name=cluster["cluster_name"], state="ERROR" if self.fail_create else "RUNNING")
+        op = super().create_cluster(project_id, region, cluster)
+        if self.fail_create:
+            class _Op:
+                def result(_self, timeout):
+                    raise RuntimeError("create failed")
+            return _Op()
+        return op
+
+    def delete_cluster(self, project_id, region, cluster_name):
+        self.existing = None
+        return super().delete_cluster(project_id, region, cluster_name)
+
+
+def _wire(monkeypatch, cluster_client, job_client=None):
+    monkeypatch.setattr(mod.DataprocResource, "_cluster_client", lambda self, region: cluster_client)
+    if job_client is not None:
+        monkeypatch.setattr(mod.DataprocResource, "_job_client", lambda self, region: job_client)
+
+
+def _ops(client):
+    return [c[0] for c in client.calls if c[0] in ("create_cluster", "delete_cluster")]
+
+
+def test_run_on_ephemeral_cluster_creates_runs_and_deletes(monkeypatch):
+    cc, jc = StatefulClusterClient(), FakeJobClient(["RUNNING", "DONE"])
+    _wire(monkeypatch, cc, jc)
+    out = _resource().run_on_ephemeral_cluster("proj", "us-central1", "eph", "pyspark",
+                                               {"main_python_file_uri": "gs://b/j.py"}, cluster_config={"num_workers": 2},
+                                               poll_interval_seconds=0.001)
+    assert out["job_status"] == "DONE" and out["cluster_action"] == "created"
+    assert _ops(cc) == ["create_cluster", "delete_cluster"]
+
+
+def test_ephemeral_cluster_deletes_even_when_the_job_fails(monkeypatch):
+    cc, jc = StatefulClusterClient(), FakeJobClient(["RUNNING", "ERROR"])
+    _wire(monkeypatch, cc, jc)
+    with pytest.raises(RuntimeError, match="ERROR"):
+        _resource().run_on_ephemeral_cluster("proj", "us-central1", "eph", "pyspark",
+                                             {"main_python_file_uri": "gs://b/j.py"}, poll_interval_seconds=0.001)
+    assert _ops(cc) == ["create_cluster", "delete_cluster"]
+
+
+def test_ephemeral_cluster_cleans_up_after_a_failed_create(monkeypatch):
+    cc = StatefulClusterClient(fail_create=True)
+    _wire(monkeypatch, cc)
+    with pytest.raises(RuntimeError, match="create failed"):
+        with _resource().ephemeral_cluster("proj", "us-central1", "eph"):
+            raise AssertionError("body must not run")
+    assert _ops(cc) == ["create_cluster", "delete_cluster"]
+
+
+def test_ephemeral_cluster_leaves_a_preexisting_cluster_unless_told(monkeypatch):
+    cc = StatefulClusterClient(existing=_cluster(name="shared"))
+    _wire(monkeypatch, cc)
+    with _resource().ephemeral_cluster("proj", "us-central1", "shared") as created:
+        assert created["action"] == "none"
+    assert _ops(cc) == []
+    with _resource().ephemeral_cluster("proj", "us-central1", "shared", keep_preexisting=False):
+        pass
+    assert _ops(cc) == ["delete_cluster"]

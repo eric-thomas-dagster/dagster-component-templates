@@ -331,7 +331,7 @@
     "flatten_record_delimiter": {
       "type": "string",
       "label": "Flatten Record Delimiter",
-      "description": "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A document with no match (or not XML) keeps one row with empty flatten columns. Default none: one row per document.",
+      "description": "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A document with no match (or not XML) is handled by flatten_on_error (default keep: one row with empty flatten columns). Default none: one row per document.",
       "required": false
     },
     "flatten_ignore_attributes": {
@@ -340,6 +340,18 @@
       "description": "Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
       "required": false,
       "default": false
+    },
+    "flatten_on_error": {
+      "type": "string",
+      "enum": [
+        "keep",
+        "drop",
+        "fail"
+      ],
+      "label": "Flatten On Error",
+      "description": "What streamsets_flatten does with a document that is not parseable XML, or (with flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run, naming the row (StreamSets 'On Record Error: Stop Pipeline').",
+      "required": false,
+      "default": "keep"
     }
   },
   "tags": [

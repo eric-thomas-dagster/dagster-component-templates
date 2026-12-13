@@ -125,7 +125,7 @@ class SendGridResource(dg.ConfigurableResource):
         self,
         to: str,
         subject: str,
-        body: str,
+        body: str = "",
         from_addr: str = "",
         cc: Optional[List[str]] = None,
         bcc: Optional[List[str]] = None,
@@ -154,7 +154,8 @@ class SendGridResource(dg.ConfigurableResource):
         if bcc:
             personalization["bcc"] = [{"email": a} for a in bcc]
 
-        content = [{"type": "text/plain", "value": body}]
+        # SendGrid rejects an empty content value, so an HTML-only email has no text/plain part.
+        content = [{"type": "text/plain", "value": body}] if (body or not html_body) else []
         if html_body:
             content.append({"type": "text/html", "value": html_body})
 

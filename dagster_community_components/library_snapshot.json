@@ -638702,6 +638702,23 @@
           "default": false,
           "title": "Flatten Ignore Attributes"
         },
+        "flatten_on_error": {
+          "anyOf": [
+            {
+              "enum": [
+                "keep",
+                "drop",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "keep",
+          "title": "Flatten On Error"
+        },
         "flatten_prefix": {
           "anyOf": [
             {
@@ -639144,6 +639161,7 @@
         "flatten_style",
         "flatten_record_delimiter",
         "flatten_ignore_attributes",
+        "flatten_on_error",
         "namespace",
         "mode",
         "group_name",

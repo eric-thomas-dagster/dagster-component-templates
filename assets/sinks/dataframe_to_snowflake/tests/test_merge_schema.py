@@ -118,3 +118,20 @@ def test_types(mod):
     assert mod._snowflake_type(pd.Series([1]).dtype) == "NUMBER(38,0)"
     assert mod._snowflake_type(pd.Series(pd.to_datetime(["2024-01-01"])).dtype) == "TIMESTAMP_NTZ"
     assert mod._snowflake_type(pd.Series(pd.to_datetime(["2024-01-01"], utc=True)).dtype) == "TIMESTAMP_TZ"
+
+
+def _info_schema_queries(sf, view):
+    return [s for s in sf["conns"][0].executed if f"INFORMATION_SCHEMA.{view}" in s]
+
+
+def test_column_lookup_scoped_to_target_schema_and_database(mod, sf):
+    _run(mod, if_exists="append", merge_schema=True, database="ANALYTICS", schema="RAW")
+    (q,) = _info_schema_queries(sf, "COLUMNS")
+    assert "TABLE_SCHEMA = CURRENT_SCHEMA()" in q and "TABLE_CATALOG = CURRENT_DATABASE()" in q
+
+
+def test_upsert_lookups_scoped_to_target_schema_and_database(mod, sf):
+    _run(mod, if_exists="upsert", upsert_key_columns=["id"], merge_schema=True)
+    for view in ("TABLES", "COLUMNS"):
+        (q,) = _info_schema_queries(sf, view)
+        assert "TABLE_SCHEMA = CURRENT_SCHEMA()" in q and "TABLE_CATALOG = CURRENT_DATABASE()" in q

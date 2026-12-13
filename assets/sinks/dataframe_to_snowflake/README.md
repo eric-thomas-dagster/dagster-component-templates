@@ -24,6 +24,11 @@ COLUMN`, typed from the pandas dtype: NUMBER(38,0), FLOAT, BOOLEAN, TIMESTAMP_NT
 TIMESTAMP_TZ, DATE, else VARCHAR) before an `append` write or an `upsert` MERGE, as
 `dataframe_to_databricks` does. Off by default, so an unknown column still fails the write.
 
+The existing-column lookup (and the upsert target-exists check) reads `INFORMATION_SCHEMA` for
+the connection's own database and schema (`CURRENT_DATABASE()` / `CURRENT_SCHEMA()`, i.e. the
+configured `database` / `schema`), where the write lands, so a same-named table in another
+schema can't hide a missing column.
+
 ## Dependencies
 - `pandas`
 

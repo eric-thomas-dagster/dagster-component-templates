@@ -291,13 +291,22 @@ class XmlParser(Component, Model, Resolvable):
         description=(
             "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): "
             "one output row per matching element anywhere in the document, flattened from that element, "
-            "with the row's other columns copied. A document with no match (or not XML) keeps one row "
-            "with empty flatten columns. Default none: one row per document."
+            "with the row's other columns copied. A document with no match (or not XML) is handled by "
+            "flatten_on_error (default keep: one row with empty flatten columns). Default none: one row per document."
         ),
     )
     flatten_ignore_attributes: bool = Field(
         default=False,
         description="Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
+    )
+    flatten_on_error: Literal["keep", "drop", "fail"] = Field(
+        default="keep",
+        description=(
+            "What streamsets_flatten does with a document that is not parseable XML, or (with "
+            "flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): "
+            "one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run, "
+            "naming the row (StreamSets 'On Record Error: Stop Pipeline')."
+        ),
     )
     namespace: Optional[Dict[str, str]] = Field(default=None, description="XML namespace mapping e.g. {ns: 'http://...'}")
     mode: str = Field(
@@ -492,6 +501,7 @@ class XmlParser(Component, Model, Resolvable):
         _fstyle = self.flatten_style
         _fdelimiter = self.flatten_record_delimiter
         _fignore_attrs = self.flatten_ignore_attributes
+        _fon_error = self.flatten_on_error
         if _fdelimiter and not _flatten:
             raise ValueError("XmlParser: flatten_record_delimiter needs streamsets_flatten: true.")
         # Standard catalog fields — phase 2 wiring
@@ -746,24 +756,37 @@ group_name=group_name,
 
                 _flatten_one = _flatten_xml_flattener if _fstyle == "xml_flattener" else _flatten_indexed
 
-                def _flatten_doc(xml_str):
+                def _flatten_error(i, reason):
+                    """flatten_on_error for a bad document: [{}] keep, [] drop, raise on fail."""
+                    if _fon_error == "fail":
+                        raise ValueError(f"XmlParser: streamsets_flatten row {i} ({xml_column!r}): {reason}.")
+                    if _fon_error == "drop":
+                        context.log.warning(f"XmlParser: streamsets_flatten dropped row {i}: {reason}.")
+                        return []
+                    return [{}]
+
+                def _flatten_doc(i, xml_str):
                     """List of flat dicts: one per record (delimiter element), or one for the document."""
                     try:
                         root = ET.fromstring(xml_str)
-                    except Exception:
-                        return [{}]
+                    except Exception as _e:
+                        return _flatten_error(i, f"not parseable XML ({_e})")
                     if not _fdelimiter:
                         return [_flatten_one(root)]
                     found = [el for el in root.iter() if isinstance(el.tag, str) and _local(el.tag) == _fdelimiter]
-                    return [_flatten_one(el) for el in found] or [{}]
+                    if not found:
+                        return _flatten_error(i, f"no <{_fdelimiter}> record-delimiter element")
+                    return [_flatten_one(el) for el in found]
 
-                _per_doc = [_flatten_doc(x) for x in df[xml_column]]
+                _per_doc = [_flatten_doc(i, x) for i, x in enumerate(df[xml_column])]
                 if _fdelimiter:
                     _pos = [i for i, recs in enumerate(_per_doc) for _ in recs]
                     df = df.iloc[_pos].reset_index(drop=True)
                     _flat_rows = [r for recs in _per_doc for r in recs]
                 else:
-                    _flat_rows = [recs[0] for recs in _per_doc]
+                    if any(not recs for recs in _per_doc):  # flatten_on_error: drop
+                        df = df.iloc[[i for i, recs in enumerate(_per_doc) if recs]]
+                    _flat_rows = [recs[0] for recs in _per_doc if recs]
                 _flat_cols: List[str] = []
                 for _r in _flat_rows:
                     for _k in _r:

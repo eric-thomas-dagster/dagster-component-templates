@@ -129,6 +129,65 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _is_plain_int(v) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    try:
+        import numpy as np
+        return isinstance(v, np.integer)
+    except ImportError:  # pragma: no cover
+        return False
+
+
+def _frame_with_nullable_ints(rows, columns):
+    """DataFrame from DB rows, as pd.read_sql builds it, except that a column whose non-null values
+    are all integers and that holds a NULL becomes pandas' nullable Int64 (5 stays 5, NULL stays
+    null) instead of float64 (5.0 / NaN)."""
+    import pandas as pd
+
+    rows = [tuple(r) for r in rows]
+    df = pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
+    for i in range(len(columns)):
+        values = [r[i] for r in rows]
+        non_null = [v for v in values if v is not None]
+        if non_null and len(non_null) < len(values) and all(_is_plain_int(v) for v in non_null):
+            try:
+                df.isetitem(i, pd.array([None if v is None else int(v) for v in values], dtype="Int64"))
+            except (OverflowError, TypeError, ValueError):
+                pass  # beyond int64: leave pandas' own inference
+    return df
+
+
+def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = None):
+    """Run query on a SQLAlchemy engine or a DBAPI connection and build the frame with
+    _frame_with_nullable_ints. Same statement handling as pd.read_sql: with params on an engine,
+    SQLAlchemy text() binds (':name'); without, the SQL goes to the driver as-is."""
+    if hasattr(con, "connect") and hasattr(con, "dialect"):  # SQLAlchemy engine
+        with con.connect() as conn:
+            if params:
+                from sqlalchemy import text
+                result = conn.execute(text(query), dict(params))
+            else:
+                result = conn.exec_driver_sql(query)
+            columns = list(result.keys())
+            return _frame_with_nullable_ints(result.fetchall(), columns)
+    cur = con.cursor()
+    try:
+        if params:
+            cur.execute(query, dict(params))
+        else:
+            cur.execute(query)
+        columns = [d[0] for d in (cur.description or [])]
+        return _frame_with_nullable_ints(cur.fetchall(), columns)
+    finally:
+        try:
+            cur.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
     """Batch-upsert rows from an upstream DataFrame into a Dynamics 365
     (Dataverse) entity set via its native alternate-key upsert.
@@ -174,7 +233,8 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Inline source config. Mutually exclusive with `upstream_asset_key`. "
-            "Shapes: {kind: sql, resource_key/database_url_env_var, query}, "
+            "Shapes: {kind: sql, resource_key/database_url_env_var, query} (an integer column holding "
+            "NULLs stays integer: 5 is sent as 5, not 5.0), "
             "{kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an "
             "fsspec URI (abfss://, s3://, ...); for abfs/abfss/az add any of azure_account_name_env_var, "
             "azure_account_key_env_var, azure_connection_string_env_var, azure_sas_token_env_var, "
@@ -254,9 +314,10 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
     fail_on_row_error: bool = Field(
         default=False,
         description=(
-            "Fail the run at the first row the Dataverse API rejects (rows before it stay written; "
-            "no further rows are sent). Default False: row errors are logged, counted in "
-            "rows_errored metadata and skipped."
+            "Fail the run at the first row the Dataverse API rejects, or the first row whose "
+            "alternate key is null (as an ADF copy fails); rows before it stay written and no "
+            "further rows are sent. Also applies in dry_run. Default False: row errors are logged and "
+            "counted in rows_errored, null-key rows are skipped and counted in rows_skipped_no_key."
         ),
     )
     send_nulls: bool = Field(
@@ -438,13 +499,13 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 rk = src.get("resource_key")
                 if rk:
                     resource = getattr(exec_ctx.resources, rk)
+                    # Rows are read as the driver returns them, so an integer column holding NULLs
+                    # stays integer (Int64) rather than pandas.read_sql's float64 (5 -> 5.0).
                     if hasattr(resource, "get_engine"):
-                        return pd.read_sql(query, resource.get_engine())
+                        return _read_sql_nullable_ints(query, resource.get_engine())
                     if hasattr(resource, "get_connection"):
                         with resource.get_connection() as conn:
-                            if hasattr(conn, "execute") and hasattr(conn, "df"):
-                                return conn.execute(query).df()
-                            return pd.read_sql(query, conn)
+                            return _read_sql_nullable_ints(query, conn)
                     raise ValueError(f"source kind=sql: resource {rk!r} must expose .get_engine() or .get_connection()")
                 env = src.get("database_url_env_var")
                 if env:
@@ -453,7 +514,7 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                     url = os.environ.get(env, "")
                     if not url:
                         raise ValueError(f"database_url_env_var {env!r} is unset")
-                    return pd.read_sql(query, create_engine(url))
+                    return _read_sql_nullable_ints(query, create_engine(url))
                 raise ValueError("source kind=sql requires 'resource_key' OR 'database_url_env_var'")
             if kind == "csv":
                 path = src.get("path")
@@ -545,6 +606,17 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 for idx, row in batch.iterrows():
                     key_values = [_row_value(row[c]) for c in key_cols]
                     if any(v is None for v in key_values):
+                        if _self.fail_on_row_error:
+                            null_cols = [c for c, v in zip(key_cols, key_values) if v is None]
+                            raise dg.Failure(
+                                f"Dynamics CRM upsert into {entity_set}: row {idx} has a null alternate key "
+                                f"({', '.join(null_cols)} -> {key_label}) (fail_on_row_error; "
+                                f"{created + updated + unknown + would_upsert} rows "
+                                f"{'would be written' if _self.dry_run else 'written'} before it).",
+                                metadata={
+                                    "rows_written_before_failure": dg.MetadataValue.int(created + updated + unknown),
+                                },
+                            )
                         skipped_no_key += 1
                         continue
                     body: dict = {}

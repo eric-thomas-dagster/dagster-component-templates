@@ -88,7 +88,7 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream Dagster asset providing the DataFrame. Mutually exclusive with `source:`. |
-| `source` | `Dict[str, Any]` | — | Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query}, {kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an fsspec URI… _(full docs in schema.json + component README)_ |
+| `source` | `Dict[str, Any]` | — | Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query} (an integer column holding NULLs stays integer: 5 is sent as 5, not 5.0), {kind: csv, path… _(full docs in schema.json + component README)_ |
 | `entity_set_name` | `str` | — | Target Dataverse entity SET name -- plural, lowercase logical name (e.g. 'accounts', 'contacts', 'leads', 'opportunities', or a custom table's plural logical name like 'new_customthings'). NOT the singular display name s… _(full docs in schema.json + component README)_ |
 | `entity_logical_name` | `str` | — | Table logical name (singular, e.g. 'account'). When entity_set_name is unset, the entity set name is looked up from Dataverse metadata at run time (EntityDefinitions(LogicalName=...)). Also required by alternate_key_name. |
 | `alternate_key_field` | `str` | — | Dataverse field logical name used as the upsert match key -- MUST be a pre-defined Alternate Key on the table (maker portal -> table -> Keys). MUST be present in fields_map values. Set exactly one of alternate_key_field… _(full docs in schema.json + component README)_ |
@@ -96,7 +96,7 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | `alternate_key_name` | `str` | — | Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name. |
 | `fields_map` | `Dict[str, str]` | — | Upstream column -> Dataverse field logical name. Unset: identity mapping -- every upstream column is sent under its own name. |
 | `page_batches` | `bool` | `false` | Send every upstream row, in pages of batch_size (12,000 rows with batch_size 5000 = 3 batches), instead of capping the run at batch_size rows. Default False (cap, as before). |
-| `fail_on_row_error` | `bool` | `false` | Fail the run at the first row the Dataverse API rejects (rows before it stay written; no further rows are sent). Default False: row errors are logged, counted in rows_errored metadata and skipped. |
+| `fail_on_row_error` | `bool` | `false` | Fail the run at the first row the Dataverse API rejects, or the first row whose alternate key is null (as an ADF copy fails); rows before it stay written and no further rows are sent. Also applies in dry_run. Default Fal… _(full docs in schema.json + component README)_ |
 | `send_nulls` | `bool` | `false` | Send null/NaN values as JSON null (clearing the Dataverse field). Default False: null values are left out of the body, so the existing field value is kept (ignore_null_values). |
 | `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without sending any write to Dataverse. Metadata lookups (entity_logical_name / alternate_key_name) still read from Dataverse. |
 | `prefer_representation` | `bool` | `true` | Send `Prefer: return=representation` on every PATCH so the response status code (201/200) distinguishes created vs. updated and the row's GUID comes back in the same round trip. Set false to skip the extra server-side re… _(full docs in schema.json + component README)_ |
@@ -111,9 +111,13 @@ Without a matching Alternate Key, the upsert PATCH 404s.
   up from Dataverse metadata instead of spelling them out.
 - `fields_map` unset -- identity mapping (every upstream column under its own name).
 - `page_batches: true` -- send every row in pages of `batch_size` (default: cap at `batch_size`).
-- `fail_on_row_error: true` -- fail at the first rejected row (default: log, count, skip).
+- `fail_on_row_error: true` -- fail at the first rejected row, or the first row with a null
+  alternate key, as ADF fails the copy (default: log, count, skip; null-key rows go to
+  `rows_skipped_no_key`). Also applies in `dry_run`.
 - `send_nulls: true` -- send nulls as JSON null (default: leave them out, keeping the stored value).
 - `dry_run: true` -- build every request, report counts and a sample, send no writes.
+- A `source: {kind: sql}` reads rows as the driver returns them, so an integer column that holds
+  NULLs stays integer: Dataverse gets `5`, not `5.0` (`pandas.read_sql` would make it float).
 - A `source: {kind: csv, path: abfss://...}` takes `azure_account_name_env_var`,
   `azure_account_key_env_var`, `azure_connection_string_env_var`, `azure_sas_token_env_var`, or
   `azure_tenant_id_env_var` + `azure_client_id_env_var` + `azure_client_secret_env_var`.

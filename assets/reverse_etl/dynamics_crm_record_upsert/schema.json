@@ -31,7 +31,7 @@
       "type": "object",
       "label": "Source",
       "required": false,
-      "description": "Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query}, {kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an fsspec URI (abfss://, s3://, ...); for abfs/abfss/az add any of azure_account_name_env_var, azure_account_key_env_var, azure_connection_string_env_var, azure_sas_token_env_var, azure_tenant_id_env_var + azure_client_id_env_var + azure_client_secret_env_var (env var names, read at run time)."
+      "description": "Inline source config. Mutually exclusive with `upstream_asset_key`. Shapes: {kind: sql, resource_key/database_url_env_var, query} (an integer column holding NULLs stays integer: 5 is sent as 5, not 5.0), {kind: csv, path, read_csv_kwargs}, {kind: inline, rows}. A csv path may be an fsspec URI (abfss://, s3://, ...); for abfs/abfss/az add any of azure_account_name_env_var, azure_account_key_env_var, azure_connection_string_env_var, azure_sas_token_env_var, azure_tenant_id_env_var + azure_client_id_env_var + azure_client_secret_env_var (env var names, read at run time)."
     },
     "resource_key": {
       "description": "Resource key registered by DynamicsCrmResourceComponent.",
@@ -233,7 +233,7 @@
     "fail_on_row_error": {
       "type": "boolean",
       "label": "Fail On Row Error",
-      "description": "Fail the run at the first row the Dataverse API rejects (rows before it stay written; no further rows are sent). Default False: row errors are logged, counted in rows_errored metadata and skipped.",
+      "description": "Fail the run at the first row the Dataverse API rejects, or the first row whose alternate key is null (as an ADF copy fails); rows before it stay written and no further rows are sent. Also applies in dry_run. Default False: row errors are logged and counted in rows_errored, null-key rows are skipped and counted in rows_skipped_no_key.",
       "required": false,
       "default": false
     },

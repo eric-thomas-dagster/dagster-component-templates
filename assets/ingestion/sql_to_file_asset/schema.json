@@ -253,6 +253,14 @@
       "description": "Bind parameters for the query, e.g. {d: '2026-01-01'} with 'WHERE created >= :d'. With database_url_env_var or a .get_engine() resource the query runs through SQLAlchemy text(), so ':name' placeholders work on every driver. With a .get_connection() (raw DBAPI) resource the params go to the driver as-is, in its own paramstyle. Not supported for .get_client() resources. Unset (default): the query runs unparameterized, exactly as before.",
       "required": false
     },
+    "nullable_integers": {
+      "type": "boolean",
+      "label": "Nullable Integers",
+      "description": "Keep an integer column that holds NULLs as integers (pandas nullable Int64: CSV/JSON write 5, not 5.0; Parquet writes an int64 column) instead of pandas' float64. Applies to database_url_env_var, .get_engine(), .get_connection() and Redshift-style .execute_query() sources (BigQuery's to_dataframe() already returns Int64). Default False: pandas.read_sql's own types, as before.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
     "column_mapping": {
       "type": "object",
       "label": "Column Mapping",
@@ -293,7 +301,7 @@
     "csv_line_terminator": {
       "type": "string",
       "label": "Csv Line Terminator",
-      "description": "sink_format 'csv' only: line terminator, e.g. '\\n' or '\\r\\n' (default: the OS line separator, pandas' default).",
+      "description": "sink_format 'csv' only: line terminator. In defs.yaml use 'lf' (\\n), 'crlf' (\\r\\n) or 'cr' (\\r): a double-quoted \"\\n\" in YAML is whitespace, which Dagster drops before the component sees it. The escape text '\\n' / '\\r\\n' (single-quoted YAML) also works. Unset (default): the OS line separator, pandas' default.",
       "required": false
     },
     "csv_null_value": {

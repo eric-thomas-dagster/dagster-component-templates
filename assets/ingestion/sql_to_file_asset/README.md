@@ -67,7 +67,8 @@ sink_format: csv
 csv_delimiter: "|"
 csv_header: false
 csv_null_value: "\\N"
-csv_line_terminator: "\n"
+csv_line_terminator: lf                 # lf | crlf | cr
+nullable_integers: true                 # INT column with NULLs -> 5, not 5.0
 ```
 
 CSV options (`csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `csv_header`, `csv_encoding`,
@@ -76,6 +77,14 @@ CSV options (`csv_delimiter`, `csv_quotechar`, `csv_escapechar`, `csv_header`, `
 (setOfObjects). `query_params` runs through SQLAlchemy `text()` for `database_url_env_var` and
 `.get_engine()` resources; a `.get_connection()` resource gets them in the driver's own
 paramstyle; `.get_client()` resources don't support them.
+
+`csv_line_terminator` takes `lf`, `crlf` or `cr` in defs.yaml. A double-quoted `"\n"` is
+whitespace to YAML, and Dagster resolves a whitespace-only string to null before the component sees
+it, so the file got the OS separator. The escape text `'\r\n'` (single quotes) also works.
+
+`nullable_integers: true` keeps an integer column that holds NULLs as integers (pandas nullable
+`Int64`): CSV and JSON write `5`, not `5.0`, and Parquet gets an int64 column instead of a double.
+Default `false` keeps `pandas.read_sql`'s float64.
 
 ## `run_window` / `pool` / `dry_run`
 
@@ -153,13 +162,14 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 | `azure_client_id_env_var` | `str` | — | Service-principal auth: env var holding the app (client) id. Only used for abfs://.../abfss://.../az://... URIs. |
 | `azure_client_secret_env_var` | `str` | — | Service-principal auth: env var holding the client secret. Only used for abfs://.../abfss://.../az://... URIs. |
 | `query_params` | `Dict[str, Any]` | — | Bind parameters for the query, e.g. {d: '2026-01-01'} with 'WHERE created >= :d'. With database_url_env_var or a .get_engine() resource the query runs through SQLAlchemy text(), so ':name' placeholders work on every driv… _(full docs in schema.json + component README)_ |
+| `nullable_integers` | `bool` | `false` | Keep an integer column that holds NULLs as integers (pandas nullable Int64: CSV/JSON write 5, not 5.0; Parquet writes an int64 column) instead of pandas' float64. Applies to database_url_env_var, .get_engine(), .get_conn… _(full docs in schema.json + component README)_ |
 | `column_mapping` | `Dict[str, str]` | — | ADF-style column mapping {source_column: sink_column}. Only mapped columns are written, in this order, renamed. A mapped source column missing from the result fails the run. Unset (default): every column written as-is. |
 | `csv_delimiter` | `str` | — | sink_format 'csv' only: field delimiter (default ','). |
 | `csv_quotechar` | `str` | — | sink_format 'csv' only: quote character (default '"'). |
 | `csv_escapechar` | `str` | — | sink_format 'csv' only: escape character (default none). |
 | `csv_header` | `bool` | `true` | sink_format 'csv' only: write the header row (default True). |
 | `csv_encoding` | `str` | — | sink_format 'csv' only: file encoding, e.g. 'utf-8-sig', 'latin-1' (default utf-8). |
-| `csv_line_terminator` | `str` | — | sink_format 'csv' only: line terminator, e.g. '\n' or '\r\n' (default: the OS line separator, pandas' default). |
+| `csv_line_terminator` | `str` | — | sink_format 'csv' only: line terminator. In defs.yaml use 'lf' (\n), 'crlf' (\r\n) or 'cr' (\r): a double-quoted "\n" in YAML is whitespace, which Dagster drops before the component sees it. The escape text '\n' / '\r\n'… _(full docs in schema.json + component README)_ |
 | `csv_null_value` | `str` | — | sink_format 'csv' only: text written for nulls, e.g. '\N' (default empty string). |
 | `json_date_format` | `str` | — | sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's arrayOfObjects pattern, 'jsonl' its setOfObjects. |
 | `dry_run` | `bool` | `false` | Log the query and resolved sink_path and skip actually running it -- no resource is looked up, no connection opened, nothing written. |

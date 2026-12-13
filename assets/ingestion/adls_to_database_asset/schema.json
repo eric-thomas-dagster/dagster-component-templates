@@ -480,9 +480,12 @@
       "required": false
     },
     "json_lines": {
-      "type": "boolean",
+      "type": [
+        "boolean",
+        "string"
+      ],
       "label": "Json Lines",
-      "description": "JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
+      "description": "JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json. 'auto': decide per file from its content (ADF's setOfObjects / arrayOfObjects): a file whose first character is '[' is read as one array, a file holding a single JSON object as one row, anything else as JSON Lines. Default False: one array (or object) per file, as before.",
       "required": false,
       "default": false
     },

@@ -332,8 +332,10 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description=(
             "Build every row's request (key + body) and report counts plus a sample in metadata, "
-            "without sending any write to Dataverse. Metadata lookups (entity_logical_name / "
-            "alternate_key_name) still read from Dataverse."
+            "without contacting Dataverse at all: the Dynamics resource isn't required or opened, and "
+            "nothing is looked up. When the entity set (entity_logical_name without entity_set_name) or "
+            "the key columns (alternate_key_name) would need a metadata lookup, they're logged and "
+            "reported as unresolved, and the null-key check is skipped for a looked-up key."
         ),
     )
     prefer_representation: bool = Field(
@@ -530,7 +532,8 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(f"DynamicsCrmRecordUpsertComponent source kind={kind!r} not supported (sql / csv / inline)")
 
         def _run_upsert(context, upstream):
-            dyn = getattr(context.resources, _self.resource_key)
+            # dry_run is fully offline: the Dynamics resource is neither required nor touched.
+            dyn = None if _self.dry_run else getattr(context.resources, _self.resource_key)
 
             import pandas as pd
             if not isinstance(upstream, pd.DataFrame):
@@ -552,14 +555,33 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                     df = df.head(_self.batch_size)
                 batches = [df]
 
-            entity_set = _self.entity_set_name or dyn.get_entity_set_name(_self.entity_logical_name)
+            key_unresolved = False
+            if _self.entity_set_name:
+                entity_set = _self.entity_set_name
+            elif dyn is None:
+                entity_set = f"<entity set of {_self.entity_logical_name!r}, unresolved in dry_run>"
+                context.log.info(
+                    f"[dry_run] entity set not looked up (offline): entity_logical_name={_self.entity_logical_name!r}"
+                )
+            else:
+                entity_set = dyn.get_entity_set_name(_self.entity_logical_name)
             if _self.alternate_key_field:
                 key_fields = [_self.alternate_key_field]
             elif _self.alternate_key_fields:
                 key_fields = list(_self.alternate_key_fields)
+            elif dyn is None:
+                key_fields = []
+                key_unresolved = True
+                context.log.info(
+                    f"[dry_run] alternate key columns not looked up (offline): alternate_key_name="
+                    f"{_self.alternate_key_name!r} on entity {_self.entity_logical_name!r}"
+                )
             else:
                 key_fields = list(dyn.get_alternate_key_attributes(_self.entity_logical_name, _self.alternate_key_name))
-            key_label = ",".join(key_fields)
+            key_label = (
+                f"<alternate key {_self.alternate_key_name!r}, unresolved in dry_run>" if key_unresolved
+                else ",".join(key_fields)
+            )
             fields_map = dict(_self.fields_map) if _self.fields_map is not None else {c: c for c in df.columns}
 
             required_cols = set(fields_map.keys())
@@ -635,7 +657,11 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _self.dry_run:
                         would_upsert += 1
                         if len(dry_run_sample) < 5:
-                            dry_run_sample.append({"key": dict(zip(key_fields, key_values)), "body": body})
+                            sample_key = (
+                                {"alternate_key_name": _self.alternate_key_name, "resolved": False} if key_unresolved
+                                else dict(zip(key_fields, key_values))
+                            )
+                            dry_run_sample.append({"key": sample_key, "body": body})
                         continue
                     try:
                         result = dyn.upsert_by_key(
@@ -672,6 +698,10 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 return dg.MaterializeResult(metadata={
                     "dry_run": dg.MetadataValue.bool(True),
+                    "dry_run_unresolved": dg.MetadataValue.json({
+                        "entity_set": None if _self.entity_set_name else _self.entity_logical_name,
+                        "alternate_key_name": _self.alternate_key_name if key_unresolved else None,
+                    }),
                     "dynamics_entity_set": dg.MetadataValue.text(entity_set),
                     "alternate_key_field": dg.MetadataValue.text(key_label),
                     "rows_would_upsert": dg.MetadataValue.int(would_upsert),
@@ -721,7 +751,7 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         if use_source:
-            required_rks = {_self.resource_key} | extra_rks
+            required_rks = ({_self.resource_key} if not _self.dry_run else set()) | extra_rks
 
             @dg.asset(required_resource_keys=required_rks, **common_kwargs)
             def _asset(context: dg.AssetExecutionContext):
@@ -731,7 +761,7 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         else:
             @dg.asset(
                 ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(_self.upstream_asset_key))},
-                required_resource_keys={_self.resource_key},
+                required_resource_keys={_self.resource_key} if not _self.dry_run else None,
                 **common_kwargs,
             )
             def _asset(context: dg.AssetExecutionContext, upstream):

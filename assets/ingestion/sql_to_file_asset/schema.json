@@ -340,6 +340,27 @@
       "label": "Run Window Holiday Calendar",
       "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
       "required": false
+    },
+    "json_force_ascii": {
+      "type": "boolean",
+      "label": "Json Force Ascii",
+      "description": "sink_format 'json'/'jsonl' only. True (default, as before): non-ASCII characters are written as \\u escapes. False: written as UTF-8 text, as ADF does.",
+      "required": false,
+      "default": true
+    },
+    "json_escape_slashes": {
+      "type": "boolean",
+      "label": "Json Escape Slashes",
+      "description": "sink_format 'json'/'jsonl' only. True (default, as before): '/' is written as '\\/' (pandas' behaviour). False: '/' is written as-is, as ADF does.",
+      "required": false,
+      "default": true
+    },
+    "preserve_decimals": {
+      "type": "boolean",
+      "label": "Preserve Decimals",
+      "description": "Keep DECIMAL/NUMERIC/MONEY values exactly as the database returns them (10.50 stays 10.50) instead of converting them to float (10.5). CSV writes the exact text, JSON/JSON Lines the exact number literal, Parquet a decimal column. Default False: pandas' float conversion, as before. Not applied to BigQuery .get_client() sources (to_dataframe() already returns Decimal for NUMERIC).",
+      "required": false,
+      "default": false
     }
   }
 }

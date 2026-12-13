@@ -86,6 +86,14 @@ it, so the file got the OS separator. The escape text `'\r\n'` (single quotes) a
 `Int64`): CSV and JSON write `5`, not `5.0`, and Parquet gets an int64 column instead of a double.
 Default `false` keeps `pandas.read_sql`'s float64.
 
+`preserve_decimals: true` keeps DECIMAL/NUMERIC/MONEY values exactly as the database returns them:
+`10.50` stays `10.50` in CSV, is written as the number literal `10.50` in JSON/JSON Lines, and becomes
+a decimal column in Parquet. Default `false` keeps pandas' float conversion (`10.5`).
+
+`json_force_ascii: false` writes non-ASCII characters as UTF-8 text, not `\u` escapes, and
+`json_escape_slashes: false` writes `/` as-is, not `\/`. ADF writes JSON both ways. Both default to
+`true`, which keeps pandas' output.
+
 ## `run_window` / `pool` / `dry_run`
 
 Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly outside a
@@ -172,6 +180,9 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 | `csv_line_terminator` | `str` | — | sink_format 'csv' only: line terminator. In defs.yaml use 'lf' (\n), 'crlf' (\r\n) or 'cr' (\r): a double-quoted "\n" in YAML is whitespace, which Dagster drops before the component sees it. The escape text '\n' / '\r\n'… _(full docs in schema.json + component README)_ |
 | `csv_null_value` | `str` | — | sink_format 'csv' only: text written for nulls, e.g. '\N' (default empty string). |
 | `json_date_format` | `str` | — | sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's arrayOfObjects pattern, 'jsonl' its setOfObjects. |
+| `json_force_ascii` | `bool` | `true` | sink_format 'json'/'jsonl' only. True (default, as before): non-ASCII characters are written as \u escapes. False: written as UTF-8 text, as ADF does. |
+| `json_escape_slashes` | `bool` | `true` | sink_format 'json'/'jsonl' only. True (default, as before): '/' is written as '\/' (pandas' behaviour). False: '/' is written as-is, as ADF does. |
+| `preserve_decimals` | `bool` | `false` | Keep DECIMAL/NUMERIC/MONEY values exactly as the database returns them (10.50 stays 10.50) instead of converting them to float (10.5). CSV writes the exact text, JSON/JSON Lines the exact number literal, Parquet a decima… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | Log the query and resolved sink_path and skip actually running it -- no resource is looked up, no connection opened, nothing written. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- no query runs, no file is written, and real downstre… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |

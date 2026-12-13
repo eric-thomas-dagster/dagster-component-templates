@@ -713,9 +713,11 @@ def _convert_matching_files(context, component, source_dir: str, sink_path: Opti
         rels = [rel for _m, rel, _s in selected]
         dst_rels = _flatten_names(rels, component.flatten_name_conflict, sink_dir) if component.copy_behavior == "flatten" else rels
         for (_match, _rel, src_uri), dst_rel in zip(selected, dst_rels):
-            if component.sink_file_naming == "sink_format_extension":
+            if component.sink_file_naming != "source_name":
                 folder, name = posixpath.split(dst_rel)
-                name = _split_name(name)[0] + _SINK_EXTS[component.sink_format]
+                ext = (_SINK_EXTS[component.sink_format] if component.sink_file_naming == "sink_format_extension"
+                       else component.sink_file_naming)
+                name = _split_name(name)[0] + ext
                 dst_rel = posixpath.join(folder, name) if folder else name
             dst_uri = f"{sink_dir}/{dst_rel}"
             _ensure_local_parent(dst_uri)
@@ -1042,13 +1044,15 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     sink_compression: Optional[str] = Field(default=None, description="copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc).")
-    sink_file_naming: Literal["sink_format_extension", "source_name"] = Field(
+    sink_file_naming: str = Field(
         default="sink_format_extension",
         description=(
             "copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. "
             "'sink_format_extension' (default): the source file's name with its extension (and any compression "
             "extension) replaced by sink_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the "
-            "source file's name unchanged, as ADF does when the sink dataset names no file."
+            "source file's name unchanged, as ADF does when the sink dataset names no file. An extension "
+            "starting with '.', e.g. '.json': the source file's extension replaced by that one instead of "
+            "sink_format's, so JSON Lines output (sink_format: jsonl) can be named orders.json as ADF names it."
         ),
     )
     sink_csv_delimiter: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Column delimiter written (default ',').")
@@ -1154,6 +1158,17 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("deps", "owners", "kinds"), tags=("asset_tags",))
+
+    @model_validator(mode="after")
+    def _validate_sink_file_naming(self):
+        import re as _re
+        v = self.sink_file_naming
+        if v not in ("sink_format_extension", "source_name") and not _re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9._-]*", v or ""):
+            raise ValueError(
+                "CloudStorageCopyAssetComponent: sink_file_naming must be 'sink_format_extension', 'source_name' "
+                f"or an extension starting with '.' such as '.json' (got {v!r})."
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_sink(self):

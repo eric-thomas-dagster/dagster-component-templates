@@ -6,6 +6,7 @@ Supports authentication, pagination, caching, and various output formats.
 
 import json
 import os
+import time
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from io import BytesIO
 from datetime import datetime
@@ -446,7 +447,26 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
             "true: a page with no records stops), `max_pages` (default 1000). "
             "Records per page are taken after `json_path` / `response_path` / "
             "`column_map`. Not supported with output_format text/html."
-            " ADF-style: `rules: {...}` takes Azure Data Factory REST paginationRules as written (set alone, or with stop_on_empty / max_pages). Keys: `AbsoluteUrl`, `QueryParameters.<name>` (or `QueryParameters['<name>']`), `Headers.<name>`, `{placeholder}` (in api_url, params, body), `EndCondition:<$.path | Headers.name>`, `MaxRequestNumber`, `SupportRFC5988`. Values: `RANGE:start:end:step` (end may be empty: then an EndCondition or MaxRequestNumber is required; end inclusive), `$.json.path` from the response body, or `Headers.<name>` from the response headers (a missing/empty value ends pagination). EndCondition values: `Empty`, `NonEmpty`, `Exist`, `NonExist`, `Const:<value>`. MaxRequestNumber caps total requests."
+            " ADF-style: `rules: {...}` takes Azure Data Factory REST paginationRules as written (set alone, or with stop_on_empty / max_pages). Keys: `AbsoluteUrl`, `QueryParameters.<name>` (or `QueryParameters['<name>']`), `Headers.<name>`, `{placeholder}` (in api_url, params, headers, body), ADF's variable form `AbsoluteUrl.{v}` / `QueryParameters.{v}` / `Headers.{v}` (a `{v}` placeholder written in api_url / params / headers), `EndCondition:<$.path | Headers.name>`, `MaxRequestNumber`, `SupportRFC5988`. Values: `RANGE:start:end:step` (end may be empty: then an EndCondition or MaxRequestNumber is required; end inclusive), `$.json.path` from the response body, or `Headers.<name>` from the response headers (a missing/empty value ends pagination). EndCondition values: `Empty`, `NonEmpty`, `Exist`, `NonExist`, `Const:<value>`. MaxRequestNumber caps total requests."
+        ),
+    )
+
+    request_interval_seconds: Optional[float] = Field(
+        default=None,
+        description=(
+            "Seconds to wait between paginated requests (ADF's requestInterval, which defaults to 1 s "
+            "in ADF), e.g. 1 or 0.5. Not applied before the first request. Unset (default): no wait, "
+            "as before."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Resolve and log each request (method, URL with partition values filled in, query "
+            "parameters, header names -- values are not logged -- and the pagination settings) "
+            "without sending it. No sink or cache is written; the asset returns an empty result "
+            "(an empty DataFrame, [] for json, '' for csv, empty bytes for parquet) and metadata "
+            "dry_run: true. Default False."
         ),
     )
 
@@ -454,6 +474,12 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=(), tags=('asset_tags',))
+
+    @model_validator(mode="after")
+    def _validate_request_interval(self):
+        if self.request_interval_seconds is not None and self.request_interval_seconds < 0:
+            raise ValueError("rest_api_ingestion: request_interval_seconds must be >= 0")
+        return self
 
     @model_validator(mode="after")
     def _validate_pagination(self):
@@ -531,6 +557,8 @@ class RestApiIngestionComponent(Component, Model, Resolvable):
         pagination = self.pagination or None
         _adf_spec = _adf_rules_parse(pagination["rules"]) if pagination and pagination.get("rules") else None
         _adf_vars = [name for (kind, name), _src in (_adf_spec or {}).get("targets", []) if kind == "var"]
+        _dry_run = bool(self.dry_run)
+        _request_interval = self.request_interval_seconds
 
         # Compute required_resource_keys from sinks — Dagster wires only what
         # we declare, so this must reflect every `resource_key` we call into.
@@ -860,8 +888,19 @@ group_name=group_name,
                         _vars = {n: _adf_state["vars"].get(n, "") for n in _adf_vars}
                         _page_url = _adf_substitute(_adf_state["url"], _vars)
                         _page_params = _adf_substitute(_adf_state["params"], _vars)
-                        _req_headers = {**headers, **_adf_substitute(_adf_state["headers"], _vars)}
+                        _req_headers = {
+                            k: str(v) for k, v in _adf_substitute({**headers, **_adf_state["headers"]}, _vars).items()
+                        }
                         _req_body = _adf_substitute(body, _vars)
+                    if _dry_run:
+                        ctx.log.info(
+                            f"[dry_run] would send {_method} {_page_url} params={_page_params or {}} "
+                            f"headers={sorted(_req_headers or {})} body={'set' if _req_body else 'none'} "
+                            f"pagination={pagination or 'none'} request_interval_seconds={_request_interval}"
+                        )
+                        return None, None, _api_url, _method, partition_dim_values, (ctx.partition_key if ctx.has_partition_key else None)
+                    if _pg_count and _request_interval:
+                        time.sleep(_request_interval)
                     # Make API request
                     ctx.log.info(f"Fetching data from {_page_url}")
                     ctx.log.info(f"Method: {_method}")
@@ -1042,11 +1081,24 @@ group_name=group_name,
                 for _pk in partition_keys_in_range:
                     _shim = _PartitionKeyOverrideContext(context, _pk)
                     _result_one, response, _api_url, _method, partition_dim_values, _ = _run_api_call(_shim)
+                    if _dry_run:
+                        continue
                     _chunks.append(_result_one)
                     _range_row_counts.append((_pk, len(_result_one)))
-                result = pd.concat(_chunks, ignore_index=True) if len(_chunks) > 1 else _chunks[0]
+                if not _dry_run:
+                    result = pd.concat(_chunks, ignore_index=True) if len(_chunks) > 1 else _chunks[0]
             else:
                 result, response, _api_url, _method, partition_dim_values, _ = _run_api_call(context)
+
+            if _dry_run:
+                context.add_output_metadata({"dry_run": True, "api_url": _api_url, "method": _method})
+                if output_format == "json":
+                    return []
+                if output_format == "csv":
+                    return ""
+                if output_format == "parquet":
+                    return b""
+                return pd.DataFrame()
 
             # Cache results if requested
             if cache_results and cache_path:
@@ -1482,6 +1534,17 @@ def _adf_target_name(key, prefix):
     return None
 
 
+def _adf_variable_target(key):
+    """ADF's variable form `AbsoluteUrl.{v}` / `QueryParameters.{v}` / `Headers.{v}` -> 'v': the rule fills
+    a `{v}` placeholder written in the URL / a query-parameter value / a header value (None otherwise)."""
+    for prefix in ("AbsoluteUrl", "QueryParameters", "Headers"):
+        if key.lower().startswith(prefix.lower() + "."):
+            name = key[len(prefix) + 1:].strip()
+            if name.startswith("{") and name.endswith("}") and len(name) > 2:
+                return name[1:-1]
+    return None
+
+
 def _adf_parse_source(value, key):
     """A rule value -> ('range', start, end|None, step) | ('body', path) | ('header', name)."""
     v = str(value).strip()
@@ -1540,7 +1603,10 @@ def _adf_rules_parse(rules):
                     f"or Const:<value>, got {cond!r}"
                 )
             continue
-        if kl == "absoluteurl":
+        _var_form = _adf_variable_target(k)
+        if _var_form:
+            target = ("var", _var_form)
+        elif kl == "absoluteurl":
             target = ("url", None)
         elif _adf_target_name(k, "QueryParameters"):
             target = ("query", _adf_target_name(k, "QueryParameters"))
@@ -1551,7 +1617,8 @@ def _adf_rules_parse(rules):
         else:
             raise ValueError(
                 f"pagination.rules: unknown rule key {k!r}; use AbsoluteUrl, QueryParameters.<name>, "
-                "Headers.<name>, {placeholder}, EndCondition:<path>, MaxRequestNumber or SupportRFC5988"
+                "Headers.<name>, {placeholder}, AbsoluteUrl.{v} / QueryParameters.{v} / Headers.{v}, "
+                "EndCondition:<path>, MaxRequestNumber or SupportRFC5988"
             )
         src = _adf_parse_source(value, k)
         if target[0] == "url" and src[0] == "range":

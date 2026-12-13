@@ -436,14 +436,14 @@ def _is_plain_int(v) -> bool:
         return False
 
 
-def _frame_with_nullable_ints(rows, columns):
+def _frame_with_nullable_ints(rows, columns, coerce_float: bool = True):
     """DataFrame from DB rows, as pd.read_sql builds it, except that a column whose non-null values
     are all integers and that holds a NULL becomes pandas' nullable Int64 (5 stays 5, NULL stays
     null) instead of float64 (5.0 / NaN)."""
     import pandas as pd
 
     rows = [tuple(r) for r in rows]
-    df = pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
+    df = pd.DataFrame.from_records(rows, columns=columns, coerce_float=coerce_float)
     for i in range(len(columns)):
         values = [r[i] for r in rows]
         non_null = [v for v in values if v is not None]
@@ -455,7 +455,7 @@ def _frame_with_nullable_ints(rows, columns):
     return df
 
 
-def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = None):
+def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = None, coerce_float: bool = True):
     """Run query on a SQLAlchemy engine or a DBAPI connection and build the frame with
     _frame_with_nullable_ints. Same statement handling as pd.read_sql: with params on an engine,
     SQLAlchemy text() binds (':name'); without, the SQL goes to the driver as-is."""
@@ -467,7 +467,7 @@ def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = 
             else:
                 result = conn.exec_driver_sql(query)
             columns = list(result.keys())
-            return _frame_with_nullable_ints(result.fetchall(), columns)
+            return _frame_with_nullable_ints(result.fetchall(), columns, coerce_float)
     cur = con.cursor()
     try:
         if params:
@@ -475,7 +475,7 @@ def _read_sql_nullable_ints(query: str, con, params: Optional[Dict[str, Any]] = 
         else:
             cur.execute(query)
         columns = [d[0] for d in (cur.description or [])]
-        return _frame_with_nullable_ints(cur.fetchall(), columns)
+        return _frame_with_nullable_ints(cur.fetchall(), columns, coerce_float)
     finally:
         try:
             cur.close()
@@ -494,11 +494,81 @@ def _apply_column_mapping(df, column_mapping: Optional[Dict[str, str]]):
     return df[list(column_mapping)].rename(columns=column_mapping)
 
 
+def _json_token(v, date_format: Optional[str], force_ascii: bool, escape_slashes: bool) -> str:
+    """One JSON value. Decimal is written as its exact literal (10.50 stays 10.50); NaN/NaT/None as null;
+    datetimes as epoch milliseconds (pandas' default) or ISO-8601 with date_format='iso'."""
+    import datetime as _dt
+    import decimal
+    import json as _json
+    import math
+    import pandas as pd
+
+    if v is None or v is pd.NaT or v is pd.NA:
+        return "null"
+    if isinstance(v, decimal.Decimal):
+        return str(v) if v.is_finite() else "null"
+    try:
+        import numpy as np
+        if isinstance(v, np.generic):
+            v = v.item()
+    except ImportError:  # pragma: no cover
+        pass
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return "null" if (math.isnan(v) or math.isinf(v)) else _json.dumps(v)
+    if isinstance(v, (pd.Timestamp, _dt.datetime)):
+        ts = pd.Timestamp(v)
+        if date_format == "iso":
+            out = ts.isoformat(timespec="milliseconds")
+        else:
+            if ts.tzinfo is not None:
+                ts = ts.tz_convert("UTC").tz_localize(None)
+            return str(int(ts.value // 1_000_000))
+    elif isinstance(v, _dt.date):
+        if date_format == "iso":
+            out = v.isoformat()
+        else:
+            return str(int(pd.Timestamp(v).value // 1_000_000))
+    elif isinstance(v, str):
+        out = v
+    elif isinstance(v, (bytes, bytearray)):
+        out = bytes(v).decode("utf-8", errors="replace")
+    else:
+        out = str(v)
+    text = _json.dumps(out, ensure_ascii=force_ascii)
+    return text.replace("/", "\\/") if escape_slashes else text
+
+
+def _write_json_records(df, uri: str, *, lines: bool, date_format: Optional[str], force_ascii: bool, escape_slashes: bool,
+                        storage_options: Optional[Dict[str, str]] = None):
+    """JSON / JSON Lines writer used when preserve_decimals, json_force_ascii=False or json_escape_slashes=False
+    is set (pandas' to_json turns Decimal into float and always writes '/' as '\\/')."""
+    import fsspec
+
+    keys = [_json_token(str(c), None, force_ascii, escape_slashes) for c in df.columns]
+    records = []
+    for row in df.itertuples(index=False, name=None):
+        body = ",".join(f"{k}:{_json_token(v, date_format, force_ascii, escape_slashes)}" for k, v in zip(keys, row))
+        records.append("{" + body + "}")
+    text = "".join(r + "\n" for r in records) if lines else "[" + ",".join(records) + "]"
+    with fsspec.open(uri, "w", encoding="utf-8", **(storage_options or {})) as f:
+        f.write(text)
+
+
 def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None,
-                     csv_options: Optional[Dict[str, Any]] = None, json_date_format: Optional[str] = None):
+                     csv_options: Optional[Dict[str, Any]] = None, json_date_format: Optional[str] = None,
+                     preserve_decimals: bool = False, json_force_ascii: bool = True, json_escape_slashes: bool = True):
     kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     json_kwargs: Dict[str, Any] = {"date_format": json_date_format} if json_date_format else {}
-    if fmt == "csv":
+    if fmt in ("json", "jsonl") and (preserve_decimals or not json_force_ascii or not json_escape_slashes):
+        _write_json_records(
+            df, uri, lines=(fmt == "jsonl"), date_format=json_date_format, force_ascii=json_force_ascii,
+            escape_slashes=json_escape_slashes, storage_options=storage_options,
+        )
+    elif fmt == "csv":
         df.to_csv(uri, index=False, compression=compression, **(csv_options or {}), **kwargs)
     elif fmt == "jsonl":
         df.to_json(uri, orient="records", lines=True, **json_kwargs, **kwargs)
@@ -511,7 +581,7 @@ def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = Non
 
 
 def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var: Optional[str], context, query_params: Optional[Dict[str, Any]] = None,
-               nullable_integers: bool = False):
+               nullable_integers: bool = False, preserve_decimals: bool = False):
     """Same dispatch shape as data_masking's own `_ingest_warehouse_query`: a registered resource
     exposing .get_engine() (SQLAlchemy), .get_connection() (DBAPI), or .get_client() (vendor
     client -- BigQuery's .query(sql).to_dataframe(), Redshift's .execute_query(sql,
@@ -519,15 +589,17 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
     database_url_env_var when no Dagster resource is registered."""
     import pandas as pd
 
+    coerce_float = not preserve_decimals
+
     def _sa_read(engine):
         if nullable_integers:
-            return _read_sql_nullable_ints(query, engine, query_params)
+            return _read_sql_nullable_ints(query, engine, query_params, coerce_float)
         # query_params -> SQLAlchemy text() with :name binds, regardless of the driver's paramstyle.
         if query_params:
             from sqlalchemy import text
             with engine.connect() as conn:
-                return pd.read_sql(text(query), conn, params=dict(query_params))
-        return pd.read_sql(query, engine)
+                return pd.read_sql(text(query), conn, params=dict(query_params), coerce_float=coerce_float)
+        return pd.read_sql(query, engine, coerce_float=coerce_float)
 
     if resource_key:
         resource = getattr(context.resources, resource_key)
@@ -536,11 +608,11 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
         if hasattr(resource, "get_connection"):
             with resource.get_connection() as conn:
                 if nullable_integers:
-                    return _read_sql_nullable_ints(query, conn, query_params)
+                    return _read_sql_nullable_ints(query, conn, query_params, coerce_float)
                 # A raw DBAPI connection: params go to the driver as-is (its own paramstyle).
                 if query_params:
-                    return pd.read_sql(query, conn, params=dict(query_params))
-                return pd.read_sql(query, conn)
+                    return pd.read_sql(query, conn, params=dict(query_params), coerce_float=coerce_float)
+                return pd.read_sql(query, conn, coerce_float=coerce_float)
         if hasattr(resource, "get_client"):
             if query_params:
                 raise ValueError(
@@ -561,7 +633,7 @@ def _run_query(query: str, *, resource_key: Optional[str], database_url_env_var:
                 records = [dict(r) for r in (rows or [])]
                 if nullable_integers and records:
                     columns = list(records[0].keys())
-                    return _frame_with_nullable_ints([tuple(r.get(c) for c in columns) for r in records], columns)
+                    return _frame_with_nullable_ints([tuple(r.get(c) for c in columns) for r in records], columns, coerce_float)
                 return pd.DataFrame(records)
             raise ValueError(
                 f"resource {resource_key!r}'s get_client() returned {type(client).__name__}, "
@@ -716,6 +788,29 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "sink_format 'json'/'jsonl' only: 'iso' writes dates/timestamps as ISO-8601 strings; 'epoch' "
             "as epoch milliseconds (pandas' default, used when unset). sink_format 'json' is ADF's "
             "arrayOfObjects pattern, 'jsonl' its setOfObjects."
+        ),
+    )
+    json_force_ascii: bool = Field(
+        default=True,
+        description=(
+            "sink_format 'json'/'jsonl' only. True (default, as before): non-ASCII characters are written as "
+            "\\u escapes. False: written as UTF-8 text, as ADF does."
+        ),
+    )
+    json_escape_slashes: bool = Field(
+        default=True,
+        description=(
+            "sink_format 'json'/'jsonl' only. True (default, as before): '/' is written as '\\/' (pandas' "
+            "behaviour). False: '/' is written as-is, as ADF does."
+        ),
+    )
+    preserve_decimals: bool = Field(
+        default=False,
+        description=(
+            "Keep DECIMAL/NUMERIC/MONEY values exactly as the database returns them (10.50 stays 10.50) "
+            "instead of converting them to float (10.5). CSV writes the exact text, JSON/JSON Lines the exact "
+            "number literal, Parquet a decimal column. Default False: pandas' float conversion, as before. "
+            "Not applied to BigQuery .get_client() sources (to_dataframe() already returns Decimal for NUMERIC)."
         ),
     )
 
@@ -946,6 +1041,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 component.query, resource_key=component.resource_key,
                 database_url_env_var=component.database_url_env_var, context=context,
                 query_params=component.query_params, nullable_integers=component.nullable_integers,
+                preserve_decimals=component.preserve_decimals,
             )
             df = _apply_column_mapping(df, component.column_mapping)
             sink_opts = _azure_storage_options(
@@ -962,6 +1058,8 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             _write_dataframe(
                 df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts,
                 csv_options=component._csv_options(), json_date_format=component.json_date_format,
+                preserve_decimals=component.preserve_decimals, json_force_ascii=component.json_force_ascii,
+                json_escape_slashes=component.json_escape_slashes,
             )
             context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
             return dg.MaterializeResult(metadata={

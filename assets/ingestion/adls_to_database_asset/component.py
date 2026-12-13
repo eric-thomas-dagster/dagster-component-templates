@@ -208,6 +208,27 @@ def _decompress_bytes(content: bytes, compression: Optional[str]) -> bytes:
     raise ValueError(f"Unsupported compression {compression!r} for json_native_types.")
 
 
+def _autodetect_json_lines(content: bytes, *, encoding: Optional[str], compression: Optional[str]):
+    """json_lines='auto': (lines, content, encoding, compression) for one file. The file is decompressed and
+    decoded here; a leading '[' means one JSON array, a file that parses as a single JSON object becomes one
+    compact line (one row), anything else is JSON Lines. The returned content is plain UTF-8 text."""
+    import json
+
+    text = _decompress_bytes(content, compression).decode(encoding or "utf-8-sig")
+    stripped = text.lstrip("\ufeff \t\r\n")
+    lines = True
+    if stripped.startswith("["):
+        lines = False
+    elif stripped.startswith("{"):
+        try:
+            whole = json.loads(stripped)
+        except ValueError:
+            whole = None  # several objects: JSON Lines
+        if isinstance(whole, dict):
+            stripped = json.dumps(whole, ensure_ascii=False)
+    return lines, stripped.encode("utf-8"), "utf-8", None
+
+
 def _read_json_native(content: bytes, *, lines: bool, encoding: Optional[str], compression: Optional[str], as_text: bool):
     """JSON -> DataFrame keeping JSON's own types (json_native_types): a string stays a string
     ('001' is not turned into 1), an integer stays an integer even when other rows have null or
@@ -451,9 +472,12 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
     if_exists: str = Field(default="append", description="fail, replace, or append")
     file_format: str = Field(default="auto", description="csv, json, parquet, excel, or auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv)")
-    json_lines: bool = Field(
+    json_lines: Union[bool, Literal["auto"]] = Field(
         default=False,
-        description="JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json.",
+        description="JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json. "
+                    "'auto': decide per file from its content (ADF's setOfObjects / arrayOfObjects): a file whose first "
+                    "character is '[' is read as one array, a file holding a single JSON object as one row, anything "
+                    "else as JSON Lines. Default False: one array (or object) per file, as before.",
     )
     json_native_types: bool = Field(
         default=False,
@@ -971,21 +995,29 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     _ext_map = {".gz": "gzip", ".bz2": "bz2", ".zip": "zip", ".xz": "xz", ".zst": "zstd"}
                     _compression = next((c for ext, c in _ext_map.items() if _lower_name.endswith(ext)), None)
 
+                _json_lines = _self.json_lines
+                _json_encoding = _self.encoding
+                if fmt == "json" and _json_lines == "auto":
+                    _json_lines, content, _json_encoding, _compression = _autodetect_json_lines(
+                        content, encoding=_self.encoding, compression=_compression,
+                    )
+                    context.log.info(f"json_lines=auto: {blob_name} read as {'JSON Lines' if _json_lines else 'one JSON array'}")
+
                 if fmt == "parquet":
                     df = pd.read_parquet(BytesIO(content))
                 elif fmt == "json" and _self.json_native_types:
                     df = _read_json_native(
-                        content, lines=_self.json_lines, encoding=_self.encoding,
+                        content, lines=bool(_json_lines), encoding=_json_encoding,
                         compression=_compression, as_text=_self.read_as_text,
                     )
                     if dtype_mapping and not _self.read_as_text:
                         df = df.astype(dtype_mapping)
                 elif fmt == "json":
                     json_kwargs = {"orient": "records", "dtype": str if _self.read_as_text else dtype_mapping}
-                    if _self.json_lines:
+                    if _json_lines:
                         json_kwargs["lines"] = True
-                    if _self.encoding is not None:
-                        json_kwargs["encoding"] = _self.encoding
+                    if _json_encoding is not None:
+                        json_kwargs["encoding"] = _json_encoding
                     if _compression is not None:
                         json_kwargs["compression"] = _compression
                     df = pd.read_json(BytesIO(content), **json_kwargs)

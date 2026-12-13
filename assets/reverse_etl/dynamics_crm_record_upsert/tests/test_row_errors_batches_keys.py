@@ -154,3 +154,30 @@ def test_csv_source_passes_storage_options(mod, monkeypatch, tmp_path):
     assert result.success
     assert seen["storage_options"] == {"account_key": "k"}
     assert resource.calls[0]["key_value"] == 1
+
+
+def test_dry_run_is_offline_with_lookups_and_no_resource(mod):
+    """dry_run never touches Dataverse: no resource bound, no entity-set / alternate-key lookup."""
+    df = pd.DataFrame({"a": [1], "b": [2], "name": ["Acme"]})
+    comp = mod.DynamicsCrmRecordUpsertComponent(
+        asset_name="out", upstream_asset_key="up", entity_logical_name="account",
+        alternate_key_name="cr_ExtKey", fields_map={"a": "a", "b": "b", "name": "name"}, dry_run=True,
+    )
+    defs = comp.build_defs(context=None)
+    result = dg.materialize([list(defs.assets)[0], make_upstream_asset("up", df)])  # no dynamics_crm resource
+    assert result.success
+    md = _md(result)
+    assert md["rows_would_upsert"] == 1
+    assert md["dry_run_unresolved"] == {"entity_set": "account", "alternate_key_name": "cr_ExtKey"}
+    assert "unresolved" in md["dynamics_entity_set"] and "cr_ExtKey" in md["alternate_key_field"]
+    assert md["sample_requests"][0]["key"] == {"alternate_key_name": "cr_ExtKey", "resolved": False}
+
+
+def test_dry_run_resource_never_called(mod):
+    df = pd.DataFrame({"a": [1], "b": [2], "name": ["Acme"]})
+    resource = LookupFakeResource()
+    _run(mod.DynamicsCrmRecordUpsertComponent(
+        asset_name="out", upstream_asset_key="up", entity_logical_name="account",
+        alternate_key_name="cr_ExtKey", dry_run=True,
+    ), df, resource)
+    assert resource.calls == []

@@ -48859,7 +48859,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (incl. 'eager_fill_missing', and the Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed().",
+          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed().",
           "title": "Rules"
         }
       },
@@ -160247,6 +160247,33 @@
           "default": null,
           "title": "Emit Materializations For"
         },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
         "git_branch": {
           "anyOf": [
             {
@@ -160294,6 +160321,22 @@
           ],
           "default": null,
           "title": "Job Name"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -160591,6 +160634,9 @@
         "group_name",
         "description",
         "owners",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "on_window_closed",
         "asset_tags",
         "dry_run",
         "run_window",
@@ -197033,6 +197079,33 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
         "from_addr": {
           "anyOf": [
             {
@@ -197086,6 +197159,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -197483,6 +197572,9 @@
         "description",
         "deps",
         "owners",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "on_window_closed",
         "asset_tags",
         "kinds",
         "partition_type",
@@ -499464,6 +499556,33 @@
           "default": null,
           "title": "Failure Statuses"
         },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -499529,6 +499648,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -499881,6 +500016,9 @@
         "description",
         "deps",
         "owners",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "on_window_closed",
         "asset_tags",
         "kinds",
         "retry_policy_max_retries",
@@ -515178,6 +515316,22 @@
           "default": null,
           "title": "Fail On Output Pattern"
         },
+        "failure_check": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "warn"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "none",
+          "title": "Failure Check"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -515239,6 +515393,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -515632,6 +515802,8 @@
         "success_exit_codes",
         "fail_on_output_pattern",
         "continue_on_failure",
+        "failure_check",
+        "on_window_closed",
         "dry_run",
         "run_window",
         "run_window_exclude_dates",
@@ -546993,6 +547165,33 @@
           "default": false,
           "title": "Fetch Last Statement Rows"
         },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
         "group_name": {
           "default": "data_warehouse",
           "title": "Group Name",
@@ -547027,6 +547226,22 @@
           ],
           "default": false,
           "title": "Named Parameters"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -547469,6 +547684,9 @@
         "description",
         "deps",
         "owners",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "on_window_closed",
         "asset_tags",
         "kinds",
         "retry_policy_max_retries",
@@ -549639,6 +549857,18 @@
           "default": null,
           "title": "Column Mapping"
         },
+        "csv_datetime_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Datetime Format"
+        },
         "csv_delimiter": {
           "anyOf": [
             {
@@ -549860,6 +550090,22 @@
           ],
           "default": false,
           "title": "Nullable Integers"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -550195,6 +550441,7 @@
         "csv_encoding",
         "csv_line_terminator",
         "csv_null_value",
+        "csv_datetime_format",
         "json_date_format",
         "json_force_ascii",
         "json_escape_slashes",
@@ -550210,6 +550457,7 @@
         "description",
         "deps",
         "owners",
+        "on_window_closed",
         "asset_tags",
         "kinds",
         "retry_policy_max_retries",
@@ -577125,6 +577373,22 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "failure_check": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "warn"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "none",
+          "title": "Failure Check"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -577174,6 +577438,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "on_window_closed": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip_downstream",
+          "title": "On Window Closed"
         },
         "owners": {
           "anyOf": [
@@ -577517,7 +577797,9 @@
         "pool",
         "timeout_seconds",
         "freshness_max_lag_minutes",
-        "freshness_cron"
+        "freshness_cron",
+        "failure_check",
+        "on_window_closed"
       ],
       "x-app-managed": true
     },
@@ -621175,6 +621457,33 @@
           "default": null,
           "title": "File Pattern"
         },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
         "gcs_blob_name": {
           "anyOf": [
             {
@@ -621693,6 +622002,8 @@
         "description",
         "deps",
         "owners",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
         "asset_tags",
         "kinds"
       ],

@@ -46,15 +46,22 @@ Verified against docs.snaplogic.com:
     opt-in existence/freshness validation (`validate_against_catalog`).
     (docs.snaplogic.com/public-apis/get-catalog-task.html)
 
-NOT verified (SnapLogic's docs don't publish a predictable formula, or
-the relevant doc pages weren't reachable during research):
-  - There's no documented way to construct a Triggered Task's invocation
-    URL from org/project/task names. SnapLogic's own UI shows it per-task
-    on the Task Details page ("Cloud URL" / "Snaplex or Alternate URL").
-    This component therefore takes `invoke_url` as a REQUIRED per-task
-    field -- copy it from that page rather than trusting a guessed
-    `.../slsched/feed/...`-style path. The catalog endpoint above was
-    checked specifically for this and does NOT carry it.
+  - Task invocation URLs follow documented patterns, so `invoke_url` can be
+    derived instead of copied (an explicit `invoke_url` still wins):
+      Ultra:     `{feed_master_uri}/api/1/rest/feed-master/queue/{org}/{project_space}/{project}/{task_name}`
+                 (verbatim on docs.snaplogic.com/manager/invoke-ultra-pipelines-tasks.html)
+      Triggered: `{base}/api/1/rest/slsched/feed/{task_path}`, e.g.
+                 `https://elastic.snaplogic.com/api/1/rest/slsched/feed/example/jobs/test-hello`
+                 (docs.snaplogic.com/manager/run-triggered-task.html and
+                 .../using-triggered-tasks-with-enterprise-scheduler.html); the task
+                 path is the asset path `{org}/{project_space}/{project}/{task_name}`.
+    SnapLogic's own UI still shows the exact URL per task on the Task Details
+    page ("Cloud URL" / "Snaplex or Alternate URL"); prefer copying it when the
+    task runs on a Groundplex with its own host. The catalog endpoint above has
+    no URL field, so there is still no discovery of task names.
+
+NOT verified (SnapLogic's docs don't publish it, or the relevant doc pages
+weren't reachable during research):
   - A confirmed run/correlation id from the triggered-task response
     itself (something like a `ruuid`) was not found in what's public.
     `execution_mode: poll` therefore does NOT try to correlate by id --
@@ -171,12 +178,38 @@ class SnapLogicTriggeredTask(dg.Model, dg.Resolvable):
             "history and observations)."
         ),
     )
-    invoke_url: str = Field(
+    invoke_url: Optional[str] = Field(
+        default=None,
         description=(
-            "The task's real invocation URL, copied from its Task Details page "
-            "in SnapLogic (the 'Cloud URL' or 'Snaplex/Alternate URL'). "
-            "SnapLogic does not publish a predictable formula to construct "
-            "this -- it must come from the SnapLogic UI."
+            "The task's invocation URL, copied from its Task Details page in SnapLogic (the "
+            "'Cloud URL' or 'Snaplex/Alternate URL'). Optional when the project space and "
+            "project are known (here or at component level): then it is derived from SnapLogic's "
+            "documented pattern -- triggered: {base}/api/1/rest/slsched/feed/{org}/{project_space}/"
+            "{project}/{name}; ultra: {base}/api/1/rest/feed-master/queue/{org}/{project_space}/"
+            "{project}/{name}, base = invoke_base_url or controlplane_url. Set explicitly, it wins."
+        ),
+    )
+    task_type: str = Field(
+        default="triggered",
+        description=(
+            "'triggered' (default) or 'ultra' -- only picks the derived invoke_url pattern "
+            "(slsched/feed vs. feed-master/queue). Ignored when invoke_url is set."
+        ),
+    )
+    project_space: Optional[str] = Field(
+        default=None,
+        description="Project space for the derived invoke_url. Unset: the component-level project_space.",
+    )
+    project: Optional[str] = Field(
+        default=None,
+        description="Project for the derived invoke_url. Unset: the component-level project.",
+    )
+    invoke_base_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Base URL for the derived invoke_url (e.g. a Groundplex FeedMaster host for an Ultra "
+            "task, 'https://groundplex.local:8084'). Unset: the component-level invoke_base_url, "
+            "then controlplane_url."
         ),
     )
     invoke_method: str = Field(
@@ -211,6 +244,89 @@ class SnapLogicTriggeredTask(dg.Model, dg.Resolvable):
         default=None,
         description="Upstream asset keys (e.g. so this task waits on a Dagster-produced input).",
     )
+    for_each_upstream_row: bool = Field(
+        default=False,
+        description=(
+            "Per-document mode (SnapLogic Pipeline Execute running the child once per input "
+            "document): invoke the task once per row of upstream_asset_key's value (a DataFrame, "
+            "a list of dicts, or one dict), each row's values becoming invoke params. Each "
+            "invocation's status/response is collected in metadata (snaplogic/invocations). "
+            "Off (default): one invocation per materialization, as before."
+        ),
+    )
+    upstream_asset_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Asset whose value supplies the rows for for_each_upstream_row (slash-separated key, "
+            "loaded through its IO manager). Required when for_each_upstream_row is true."
+        ),
+    )
+    params_from_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Columns of each upstream row sent as invoke params in for_each_upstream_row mode. "
+            "Unset: every column. Row values win over invoke_params and run-config params."
+        ),
+    )
+    max_concurrency: int = Field(
+        default=1,
+        description=(
+            "Invocations in flight at once in for_each_upstream_row mode. 1 (default): one row "
+            "after another, in order. execution_mode=poll needs 1 (runs are matched by start time)."
+        ),
+    )
+    fail_fast: bool = Field(
+        default=True,
+        description=(
+            "for_each_upstream_row mode: true (default) stops at the first failed invocation "
+            "(rows not yet started are skipped); false invokes every row, then fails the run if "
+            "any invocation failed. Either way the failure lists every invocation's result."
+        ),
+    )
+
+
+def _derive_invoke_url(task_type: str, base_url: str, org: str, project_space: str, project: str, task_name: str) -> str:
+    """Build a task's invocation URL from SnapLogic's documented patterns (see module docstring).
+    Each path segment is URL-encoded (SnapLogic rejects unencoded characters in task URLs)."""
+    from urllib.parse import quote
+    kind = (task_type or "triggered").lower()
+    if kind not in ("triggered", "ultra"):
+        raise ValueError(f"SnapLogicTriggeredTask.task_type must be triggered|ultra; got {task_type!r}")
+    route = "slsched/feed" if kind == "triggered" else "feed-master/queue"
+    segs = "/".join(quote(str(s), safe="") for s in (org, project_space, project, task_name))
+    return f"{base_url.rstrip('/')}/api/1/rest/{route}/{segs}"
+
+
+def _rows_from_upstream(value: Any) -> List[Dict[str, Any]]:
+    """Turn the upstream asset's value into a list of row dicts: a pandas (or polars) DataFrame,
+    a list/tuple of dicts, or a single dict. NaN cells become None."""
+    import math
+    if value is None:
+        return []
+    if hasattr(value, "to_dict") and hasattr(value, "columns"):
+        try:
+            rows = value.to_dict(orient="records")  # pandas
+        except TypeError:
+            rows = value.to_dicts()  # polars
+    elif hasattr(value, "to_dicts"):
+        rows = value.to_dicts()
+    elif isinstance(value, dict):
+        rows = [value]
+    elif isinstance(value, (list, tuple)):
+        rows = list(value)
+    else:
+        raise dg.Failure(
+            description=(
+                f"for_each_upstream_row: upstream value is a {type(value).__name__}; expected a "
+                "DataFrame, a list of dicts or a dict."
+            )
+        )
+    out: List[Dict[str, Any]] = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            raise dg.Failure(description=f"for_each_upstream_row: row {i} is a {type(r).__name__}, not a dict.")
+        out.append({str(k): (None if isinstance(v, float) and math.isnan(v) else v) for k, v in r.items()})
+    return out
 
 
 def _sanitize_identifier(name: str) -> str:
@@ -229,8 +345,10 @@ def _auth_headers(auth_mode: str, email: str, password: str, jwt_token: str) -> 
     return {"Authorization": f"Basic {token}", "Content-Type": "application/json", "Accept": "application/json"}
 
 
-def _invoke_task(task: SnapLogicTriggeredTask, demo_mode: bool, log, run_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Invoke the task. run_params (from run config) are merged over the static invoke_params."""
+def _invoke_task(task: SnapLogicTriggeredTask, demo_mode: bool, log, run_params: Optional[Dict[str, Any]] = None, url: Optional[str] = None) -> Dict[str, Any]:
+    """Invoke the task at url (default task.invoke_url). run_params (from run config) are merged
+    over the static invoke_params."""
+    url = url or task.invoke_url
     method = (task.invoke_method or "GET").upper()
     params: Dict[str, Any] = dict(task.invoke_params or {})
     for k, v in (run_params or {}).items():
@@ -245,7 +363,7 @@ def _invoke_task(task: SnapLogicTriggeredTask, demo_mode: bool, log, run_params:
         kwargs["params"] = params
     else:
         kwargs["json"] = params
-    resp = requests.request(method, task.invoke_url, **kwargs)
+    resp = requests.request(method, url, **kwargs)
     if resp.status_code >= 300:
         raise dg.Failure(
             description=f"SnapLogic task {task.name!r} invocation failed ({resp.status_code}): {resp.text[:300]}",
@@ -479,9 +597,24 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
 
     tasks: List[SnapLogicTriggeredTask] = Field(
         description=(
-            "Declared Triggered Tasks. Not auto-discovered -- SnapLogic "
-            "doesn't publish a confirmed catalog/listing endpoint or a "
-            "predictable invocation-URL formula (see module docstring)."
+            "Declared Triggered Tasks. Not auto-discovered -- SnapLogic's catalog endpoint has "
+            "no invocation URL (see module docstring). Each task needs invoke_url, or a project "
+            "space + project (on the task or here) to derive it."
+        ),
+    )
+    project_space: Optional[str] = Field(
+        default=None,
+        description="Default project space for tasks without invoke_url (their URL is derived; see tasks[].invoke_url).",
+    )
+    project: Optional[str] = Field(
+        default=None,
+        description="Default project for tasks without invoke_url (their URL is derived; see tasks[].invoke_url).",
+    )
+    invoke_base_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Base URL for derived task invoke URLs (the pod / Snaplex host, e.g. "
+            "'https://elastic.snaplogic.com' or a Groundplex FeedMaster). Unset: controlplane_url."
         ),
     )
 
@@ -535,6 +668,39 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("owners", "kinds"), csv=(), tags=("tags",))
+
+    @model_validator(mode="after")
+    def _validate_tasks(self):
+        for task in self.tasks:
+            self._task_invoke_url(task)  # raises when neither given nor derivable
+            if task.for_each_upstream_row:
+                if not task.upstream_asset_key:
+                    raise ValueError(
+                        f"SnapLogic task {task.name!r}: for_each_upstream_row needs upstream_asset_key."
+                    )
+                if task.max_concurrency < 1:
+                    raise ValueError(f"SnapLogic task {task.name!r}: max_concurrency must be >= 1.")
+                mode = task.execution_mode or self.default_execution_mode
+                if mode == "poll" and task.max_concurrency > 1:
+                    raise ValueError(
+                        f"SnapLogic task {task.name!r}: execution_mode=poll matches runs by start "
+                        "time, so for_each_upstream_row needs max_concurrency: 1 with it."
+                    )
+        return self
+
+    def _task_invoke_url(self, task: SnapLogicTriggeredTask) -> str:
+        """The URL to invoke: task.invoke_url, else derived from the documented pattern."""
+        if task.invoke_url:
+            return task.invoke_url
+        space = task.project_space or self.project_space
+        project = task.project or self.project
+        if not (space and project):
+            raise ValueError(
+                f"SnapLogic task {task.name!r}: set invoke_url, or project_space + project (on the "
+                "task or the component) so it can be derived."
+            )
+        base = task.invoke_base_url or self.invoke_base_url or self.controlplane_url
+        return _derive_invoke_url(task.task_type, base, self.org, space, project, task.name)
 
     @classmethod
     def get_form_config(cls):
@@ -622,11 +788,20 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
         _self = self
         asset_name = task.asset_name or _sanitize_identifier(task.name)
         key = dg.AssetKey([*self.asset_key_prefix, asset_name])
-        deps = [dg.AssetKey.from_user_string(d) for d in (task.deps or [])]
+        invoke_url = self._task_invoke_url(task)
+        upstream_key = (
+            dg.AssetKey.from_user_string(task.upstream_asset_key)
+            if task.for_each_upstream_row else None
+        )
+        deps = [
+            k for k in (dg.AssetKey.from_user_string(d) for d in (task.deps or []))
+            if k != upstream_key
+        ]
+        ins = {"snaplogic_upstream_rows": dg.AssetIn(key=upstream_key)} if upstream_key else None
 
         metadata: Dict[str, Any] = {
             "snaplogic/task_name": task.name,
-            "snaplogic/invoke_url": task.invoke_url,
+            "snaplogic/invoke_url": invoke_url,
         }
         if catalog_entry is not None:
             metadata["snaplogic/catalog_validated"] = True
@@ -637,6 +812,28 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
             if catalog_entry.get("last_run_date") is not None:
                 metadata["snaplogic/catalog_last_run_date"] = str(catalog_entry.get("last_run_date"))
 
+        def _poll_to_terminal(headers, start_ms):
+            """execution_mode=poll: wait for the newest terminal runtime entry created at or
+            after start_ms; returns (entry, state). Raises dg.Failure on timeout."""
+            deadline = time.time() + _self.poll_timeout_seconds
+            while time.time() < deadline:
+                entries = _query_runtime(
+                    _self.controlplane_url, _self.org, headers, _self.demo_mode,
+                    pipe_name=task.name, project_path=task.project_path,
+                    invoker="triggered", limit=10, demo_state=demo_state,
+                )
+                candidates = [e for e in entries if int(e.get("create_time") or 0) >= start_ms]
+                terminal = [e for e in candidates if str(e.get("state")) in _TERMINAL_STATES]
+                if terminal:
+                    final_entry = max(terminal, key=lambda e: int(e.get("create_time") or 0))
+                    return final_entry, str(final_entry.get("state"))
+                if _self.demo_mode:
+                    break  # demo simulation always returns one Completed entry immediately
+                time.sleep(_self.poll_interval_seconds)
+            raise dg.Failure(
+                description=f"SnapLogic task {task.name!r} did not reach a terminal runtime state within {_self.poll_timeout_seconds}s.",
+            )
+
         @dg.asset(
             key=key,
             deps=deps,
@@ -646,20 +843,25 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=kinds_set,
             description=f"SnapLogic Triggered Task {task.name!r}.",
             metadata=metadata,
+            ins=ins,
             # Per-run task parameters: run config {ops: {<op>: {config: {params: {p: "x"}}}}},
             # merged over the task's static invoke_params.
             config_schema={"params": dg.Field(dg.Permissive(), is_required=False, default_value={})},
         )
-        def _task_asset(context: dg.AssetExecutionContext):
+        def _task_asset(context: dg.AssetExecutionContext, **upstream_kwargs):
             headers = _self._resolve_auth()
             start_ms = int(time.time() * 1000)
             run_params = dict((context.op_config or {}).get("params") or {})
-            result = _invoke_task(task, _self.demo_mode, context.log, run_params=run_params)
-            context.log.info(f"SnapLogic task {task.name!r} invoked: {result}")
 
             mode = task.execution_mode or _self.default_execution_mode
             if mode not in ("sync", "poll"):
                 raise ValueError(f"SnapLogicTriggeredTask.execution_mode must be sync|poll; got {mode!r}")
+
+            if task.for_each_upstream_row:
+                return _run_per_row(context, headers, run_params, mode, upstream_kwargs.get("snaplogic_upstream_rows"))
+
+            result = _invoke_task(task, _self.demo_mode, context.log, run_params=run_params, url=invoke_url)
+            context.log.info(f"SnapLogic task {task.name!r} invoked: {result}")
 
             metadata = {
                 "snaplogic/invoke_response": dg.MetadataValue.json(result),
@@ -667,28 +869,7 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
             }
 
             if mode == "poll":
-                deadline = time.time() + _self.poll_timeout_seconds
-                final_state = None
-                final_entry = None
-                while time.time() < deadline:
-                    entries = _query_runtime(
-                        _self.controlplane_url, _self.org, headers, _self.demo_mode,
-                        pipe_name=task.name, project_path=task.project_path,
-                        invoker="triggered", limit=10, demo_state=demo_state,
-                    )
-                    candidates = [e for e in entries if int(e.get("create_time") or 0) >= start_ms]
-                    terminal = [e for e in candidates if str(e.get("state")) in _TERMINAL_STATES]
-                    if terminal:
-                        final_entry = max(terminal, key=lambda e: int(e.get("create_time") or 0))
-                        final_state = str(final_entry.get("state"))
-                        break
-                    if _self.demo_mode:
-                        break  # demo simulation always returns one Completed entry immediately
-                    time.sleep(_self.poll_interval_seconds)
-                if final_entry is None:
-                    raise dg.Failure(
-                        description=f"SnapLogic task {task.name!r} did not reach a terminal runtime state within {_self.poll_timeout_seconds}s.",
-                    )
+                final_entry, final_state = _poll_to_terminal(headers, start_ms)
                 metadata["snaplogic/run_id"] = dg.MetadataValue.text(str(final_entry.get("id") or ""))
                 metadata["snaplogic/final_state"] = dg.MetadataValue.text(final_state or "")
                 if final_state not in _SUCCESS_STATES:
@@ -697,6 +878,93 @@ class SnapLogicProjectComponent(dg.Component, dg.Model, dg.Resolvable):
                         metadata=metadata,
                     )
 
+            return dg.MaterializeResult(metadata=metadata)
+
+        def _run_per_row(context, headers, run_params, mode, upstream_value):
+            """for_each_upstream_row: one invocation per upstream row (Pipeline Execute style)."""
+            rows = _rows_from_upstream(upstream_value)
+            cols = task.params_from_columns
+
+            def _one(index: int, row: Dict[str, Any]) -> Dict[str, Any]:
+                if cols:
+                    missing = [c for c in cols if c not in row]
+                    if missing:
+                        return {"row": index, "status": "failed", "error": f"row has no column(s) {missing}"}
+                    row_params = {c: row[c] for c in cols}
+                else:
+                    row_params = dict(row)
+                params = {**run_params, **row_params}
+                start = int(time.time() * 1000)
+                try:
+                    response = _invoke_task(task, _self.demo_mode, context.log, run_params=params, url=invoke_url)
+                    rec: Dict[str, Any] = {"row": index, "params": params, "status": "succeeded", "response": response}
+                    if mode == "poll":
+                        entry, state = _poll_to_terminal(headers, start)
+                        rec["run_id"] = str(entry.get("id") or "")
+                        rec["final_state"] = state
+                        if state not in _SUCCESS_STATES:
+                            rec["status"] = "failed"
+                            rec["error"] = f"ended in state {state!r}"
+                    return rec
+                except Exception as e:  # noqa: BLE001 -- recorded per invocation
+                    desc = getattr(e, "description", None) or str(e)
+                    return {"row": index, "params": params, "status": "failed", "error": str(desc)[:500]}
+
+            results: List[Dict[str, Any]] = []
+            stopped_early = False
+            if task.max_concurrency <= 1:
+                for i, row in enumerate(rows):
+                    rec = _one(i, row)
+                    results.append(rec)
+                    if rec["status"] == "failed" and task.fail_fast:
+                        stopped_early = i < len(rows) - 1
+                        break
+            else:
+                from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+                pending_rows = list(enumerate(rows))
+                with ThreadPoolExecutor(max_workers=task.max_concurrency) as pool:
+                    in_flight = set()
+                    failed = False
+                    while pending_rows or in_flight:
+                        while pending_rows and len(in_flight) < task.max_concurrency and not (failed and task.fail_fast):
+                            i, row = pending_rows.pop(0)
+                            in_flight.add(pool.submit(_one, i, row))
+                        if not in_flight:
+                            break
+                        done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                        for f in done:
+                            rec = f.result()
+                            results.append(rec)
+                            if rec["status"] == "failed":
+                                failed = True
+                    stopped_early = bool(pending_rows)
+                results.sort(key=lambda r: r["row"])
+
+            n_ok = sum(1 for r in results if r["status"] == "succeeded")
+            n_failed = len(results) - n_ok
+            metadata = {
+                "snaplogic/execution_mode": dg.MetadataValue.text(mode),
+                "snaplogic/for_each_upstream_row": True,
+                "snaplogic/row_count": len(rows),
+                "snaplogic/invocations_succeeded": n_ok,
+                "snaplogic/invocations_failed": n_failed,
+                "snaplogic/invocations_skipped": len(rows) - len(results),
+                "snaplogic/invocations": dg.MetadataValue.json(results),
+            }
+            context.log.info(
+                f"SnapLogic task {task.name!r}: {len(results)}/{len(rows)} row invocation(s), "
+                f"{n_ok} succeeded, {n_failed} failed"
+            )
+            if n_failed:
+                first = next(r for r in results if r["status"] == "failed")
+                raise dg.Failure(
+                    description=(
+                        f"SnapLogic task {task.name!r}: {n_failed} of {len(results)} row invocation(s) failed"
+                        + (" (fail_fast: remaining rows skipped)" if stopped_early else "")
+                        + f"; first failure (row {first['row']}): {first.get('error')}"
+                    ),
+                    metadata=metadata,
+                )
             return dg.MaterializeResult(metadata=metadata)
 
         return _task_asset

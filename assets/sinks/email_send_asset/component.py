@@ -357,6 +357,131 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
+    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        raw =tags.get("dagster/scheduled_execution_time")
+        if raw:
+            try:
+                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=_tz.utc)
+            except ValueError:
+                start = None
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it."""
+    import re as _re
+
+    if isinstance(value, str):
+        def _one(match):
+            name = match.group(1)
+            if name in tokens:
+                return tokens[name]
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
 def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSendAssetComponent") -> Tuple[List[str], Optional[List[str]], Optional[List[str]], str, str, Optional[str]]:
     """Resolve to/cc/bcc/subject/body/html_body at materialization time. Precedence (highest
     first): a run config override (`ops.<asset_name>.config.{to,cc,bcc,subject,body,html_body}`,
@@ -502,6 +627,23 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     attachment_paths: Optional[List[str]] = Field(
         default=None,
         description="Local file paths to attach, read and attached at materialization time. MIME type is guessed from the file extension.",
+    )
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: substitute run-time values written as `{name}` into subject, body, "
+            "html_body and attachment_paths when the email is sent (after run-config / env-var "
+            "resolution): {partition_key}, {partition_date}, {partition_start}, {partition_end}, "
+            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} -- Airflow's `{{ ds }}` is written "
+            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
+            "time). This asset is unpartitioned, so the values come from the run: inside a "
+            "partitioned run (e.g. a daily job downstream of daily assets) they are that run's "
+            "partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} "
+            "fails the run. Only these names are replaced; other braces are left alone. "
+            "Default False: sent exactly as written."
+        ),
     )
 
     dry_run: bool = Field(
@@ -699,9 +841,9 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
             yield _execute(context)
 
-        def _read_attachments() -> List[Tuple[str, bytes, str]]:
+        def _read_attachments(paths: List[str]) -> List[Tuple[str, bytes, str]]:
             attachments = []
-            for path in component.attachment_paths or []:
+            for path in paths:
                 with open(path, "rb") as f:
                     content = f.read()
                 filename = os.path.basename(path)
@@ -711,12 +853,18 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _execute(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             to, cc, bcc, subject, body, html_body = _resolve_email_fields(context, component)
+            attachment_paths = list(component.attachment_paths or [])
+            if component.template_vars:
+                tokens = _run_template_vars(context)
+                subject, body, html_body, attachment_paths = _render_run_template(
+                    [subject, body, html_body, attachment_paths], tokens,
+                )
 
             if dry_run:
                 context.log.info(
                     f"[dry_run] would send via {component.provider}: to={to} "
                     f"cc={cc or []} bcc={bcc or []} subject={subject!r} "
-                    f"attachments={component.attachment_paths or []}"
+                    f"attachments={attachment_paths}"
                 )
                 return dg.MaterializeResult(metadata={
                     "dry_run": dg.MetadataValue.bool(True),
@@ -726,7 +874,7 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 })
 
             resource = getattr(context.resources, rk)
-            attachments = _read_attachments()
+            attachments = _read_attachments(attachment_paths)
             resource.send_email(
                 to=", ".join(to),
                 subject=subject,

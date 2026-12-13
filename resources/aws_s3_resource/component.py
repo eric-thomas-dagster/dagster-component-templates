@@ -29,6 +29,40 @@ def _addressed_s3_resource_class():
     return AddressedS3Resource
 
 
+_MISSING_DAGSTER_AWS = "S3ResourceComponent needs the 'dagster-aws' package: pip install dagster-aws"
+
+
+class _DeferredS3Resource(dg.ConfigurableResource):
+    """Stands in for dagster-aws's S3Resource when dagster_aws can't be imported at load time, so
+    the code location still loads (a project that declares the resource but never uses it keeps
+    working). The first get_client() imports dagster_aws again and builds the real resource, or
+    raises ImportError with the pip install hint."""
+
+    region_name: Optional[str] = None
+    profile_name: Optional[str] = None
+    aws_access_key_id: Optional[str] = None
+    aws_secret_access_key: Optional[str] = None
+    aws_session_token: Optional[str] = None
+    endpoint_url: Optional[str] = None
+    addressing_style: str = "auto"
+
+    def _real(self):
+        try:
+            import dagster_aws.s3  # noqa: F401
+        except ImportError as e:
+            raise ImportError(_MISSING_DAGSTER_AWS) from e
+        kwargs = {k: getattr(self, k) for k in ("region_name", "profile_name", "aws_access_key_id",
+                                                 "aws_secret_access_key", "aws_session_token", "endpoint_url")
+                  if getattr(self, k) is not None}
+        if self.addressing_style != "auto":
+            return _addressed_s3_resource_class()(addressing_style=self.addressing_style, **kwargs)
+        from dagster_aws.s3 import S3Resource
+        return S3Resource(**kwargs)
+
+    def get_client(self):
+        return self._real().get_client()
+
+
 class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a dagster-aws S3Resource for use by other components."""
 
@@ -67,7 +101,10 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='S3 Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        from dagster_aws.s3 import S3Resource
+        try:
+            from dagster_aws.s3 import S3Resource
+        except ImportError:
+            S3Resource = None  # deferred: the first get_client() raises the pip install hint
         kwargs: dict = {}
         if self.region_name:
             kwargs["region_name"] = self.region_name
@@ -96,7 +133,9 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 kwargs["aws_session_token"] = dg.EnvVar(self.aws_session_token_env_var)
         if self.endpoint_url:
             kwargs["endpoint_url"] = self.endpoint_url
-        if self.addressing_style != "auto":
+        if S3Resource is None:
+            resource = _DeferredS3Resource(addressing_style=self.addressing_style, **kwargs)
+        elif self.addressing_style != "auto":
             resource = _addressed_s3_resource_class()(addressing_style=self.addressing_style, **kwargs)
         else:
             resource = S3Resource(**kwargs)

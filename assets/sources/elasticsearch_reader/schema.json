@@ -331,6 +331,46 @@
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
       "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var holding the username for HTTP basic auth (set with password_env_var).",
+      "required": false
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the password for HTTP basic auth (set with username_env_var).",
+      "required": false
+    },
+    "query_mode": {
+      "type": "string",
+      "enum": [
+        "filter",
+        "substitute"
+      ],
+      "label": "Query Mode",
+      "description": "How offset_field narrows the query. 'filter' (default): a range filter offset_field > offset is added around query. 'substitute' (StreamSets Elasticsearch origin style): no filter is added; the text ${OFFSET} in query is replaced with the offset ('\"${OFFSET}\"' as a whole JSON value becomes the typed value, ${OFFSET} inside a longer string becomes its text). Needs query and initial_offset. Results are still sorted by offset_field and paged with search_after.",
+      "required": false
+    },
+    "offset_type": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "number",
+        "string",
+        "date"
+      ],
+      "label": "Offset Type",
+      "description": "Type of offset_field: auto (numbers if they look numeric, otherwise text -- unchanged), number, string, or date (the offset is kept as text, e.g. ISO 8601 or date math like now-1d, and never coerced to a number; see offset_date_format).",
+      "required": false
+    },
+    "offset_date_format": {
+      "type": "string",
+      "label": "Offset Date Format",
+      "description": "Date format passed as the range filter's 'format' when offset_type is date (e.g. strict_date_optional_time or epoch_millis). Unset = the field's mapping format.",
+      "required": false
     }
   },
   "tags": [

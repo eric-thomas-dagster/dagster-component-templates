@@ -155,3 +155,21 @@ def test_offset_type_number_rejects_text(mod):
     with pytest.raises(ValueError, match="not a number"):
         mod._typed_offset("abc", "number")
     assert mod._typed_offset(" 7", "number") == 7 and mod._typed_offset("7", "string") == "7"
+
+
+def test_offset_type_objectid_from_iso_date(mod, fake):
+    bson = pytest.importorskip("bson")
+    import datetime as dt
+    t = lambda d: dt.datetime(2026, 1, d, tzinfo=dt.timezone.utc)  # noqa: E731
+    ids = [bson.ObjectId.from_datetime(t(d)) for d in (1, 2, 3, 4)]
+    assert mod._typed_offset("2026-01-03T00:00:00Z", "objectid") == bson.ObjectId.from_datetime(t(3))
+    assert mod._typed_offset("2026-01-03", "objectid") == bson.ObjectId.from_datetime(t(3))  # naive = UTC
+    with pytest.raises(ValueError, match="ISO date"):
+        mod._typed_offset("nope", "objectid")
+    # from_datetime gives zero counter bytes; real ids made later that day sort after it.
+    later = [bson.ObjectId(str(i)[:8] + "0000000000000001") for i in ids]
+    fake.preseed = {("shop", "orders"): [{"_id": oid, "n": i} for i, oid in enumerate(later)]}
+    src = _component(mod, offset_field="_id", offset_type="objectid",
+                     initial_offset="2026-01-03T00:00:00Z").build_defs(None).assets[0]
+    m = dg.materialize([src]).asset_materializations_for_node("from_mongo")[0].metadata
+    assert m["dagster/row_count"].value == 2  # the docs of Jan 3 and Jan 4

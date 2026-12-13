@@ -26,18 +26,19 @@
       "label": "Auth Mode",
       "required": false,
       "default": "password",
-      "description": "'password' (legacy but universal) or 'jwt_bearer' (modern headless; SF-recommended for new orgs). Field requirements differ per mode.",
+      "description": "'password' (legacy but universal), 'jwt_bearer' (modern headless; SF-recommended for new orgs) or 'soap' (SOAP API login with username + password + security token; no Connected App). Field requirements differ per mode.",
       "enum": [
         "password",
-        "jwt_bearer"
+        "jwt_bearer",
+        "soap"
       ]
     },
     "consumer_key_env_var": {
       "type": "string",
       "label": "Consumer Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var",
-      "description": "From Setup → App Manager → Connected App. Required for both auth modes."
+      "description": "From Setup -> App Manager -> Connected App. Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'."
     },
     "password_env_var": {
       "type": "string",

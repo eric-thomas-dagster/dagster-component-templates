@@ -24,6 +24,8 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 | `host` | `str` | — | Elasticsearch URL (e.g., http://localhost:9200). Set this OR host_env_var. |
 | `host_env_var` | `str` | `"ELASTICSEARCH_URL"` | Env var with Elasticsearch URL. Defaults to ELASTICSEARCH_URL. Set this OR host. |
 | `api_key_env_var` | `str` | — | Environment variable containing Elasticsearch API key (optional) |
+| `username_env_var` | `str` | — | Env var holding the username for HTTP basic auth (set with password_env_var). |
+| `password_env_var` | `str` | — | Env var holding the password for HTTP basic auth (set with username_env_var). |
 
 ### Execution
 
@@ -91,6 +93,9 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 | `n_results` | `int` | `100` | Maximum number of documents to return |
 | `offset_field` | `str` | — | Field to track as an incremental offset/high-water-mark for resumable, repeat-until-empty incremental reads (the StreamSets-origin pattern: read everything new since last run, across as many pages as it takes). When set… _(full docs in schema.json + component README)_ |
 | `initial_offset` | `str` | — | Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The s… _(full docs in schema.json + component README)_ |
+| `query_mode` | `Literal['filter', 'substitute']` | `"filter"` | How offset_field narrows the query. 'filter' (default): a range filter offset_field > offset is added around query. 'substitute' (StreamSets Elasticsearch origin style): no filter is added; the text ${OFFSET} in query is… _(full docs in schema.json + component README)_ |
+| `offset_type` | `Literal['auto', 'number', 'string', 'date']` | `"auto"` | Type of offset_field: auto (numbers if they look numeric, otherwise text -- unchanged), number, string, or date (the offset is kept as text, e.g. ISO 8601 or date math like now-1d, and never coerced to a number; see offset_date_format). |
+| `offset_date_format` | `str` | — | Date format passed as the range filter's 'format' when offset_type is date (e.g. strict_date_optional_time or epoch_millis). Unset = the field's mapping format. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

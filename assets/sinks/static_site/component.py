@@ -283,6 +283,9 @@ class ToolConfig(dg.Model):
     location_name: str = Field(description="Code location that owns the asset.")
     asset_key: str = Field(description="Asset each submit materializes (a skill_run asset, or any asset whose config takes input, fields, "
                                        "secrets and requested_by). With asset_routes, the one used when the route field's value has no route.")
+    asset_keys: Optional[List[str]] = Field(default=None, description="More assets launched in the same run after asset_key, e.g. a chain "
+                                                                      "(convert -> upload -> notify). The request's config goes to asset_key; the page's "
+                                                                      "progress bar counts finished steps across the chain.")
     route_field: Optional[str] = Field(default=None, description="A select field whose value picks the asset to launch from asset_routes, "
                                                                  "e.g. tool: one skill_run asset per skill (airflow, adf, ...), each its own run history.")
     asset_routes: Optional[Dict[str, str]] = Field(default=None, description="route_field value -> asset key to launch, e.g. "
@@ -1449,6 +1452,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         cfg = {"graphql_url": tl.graphql_url, "location_name": tl.location_name, "repository_name": tl.repository_name,
                "job_name": tl.job_name, "asset_key": dg.AssetKey.from_user_string(tl.asset_key).path,
                "route_field": tl.route_field,
+               "extra_assets": [dg.AssetKey.from_user_string(k).path for k in (tl.asset_keys or [])],
                "asset_routes": {k: dg.AssetKey.from_user_string(v).path for k, v in (tl.asset_routes or {}).items()},
                "token_env_var": tl.token_env_var, "run_tags": tags, "run_url_base": tl.run_url_base,
                "fields": [{"name": f.name, "type": f.type, "required": f.required,
@@ -2041,6 +2045,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
 .toolform{display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.toolform[hidden],.toolwrap .lede[hidden]{display:none}
 .backlink{display:inline-block;margin:0 0 12px;font-size:14px}
+.pbar{height:8px;border-radius:99px;background:var(--surface);border:1px solid var(--border);overflow:hidden;margin:10px 0 4px}.pbar>div{height:100%;width:0;background:var(--accent);transition:width .4s}.pbar[hidden]{display:none}
 .tf label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}.tf .help{font-size:12.5px;color:var(--muted);margin-top:5px}
 .tf input[type=text],.tf input[type=url],.tf input[type=password],.tf select,.tf textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
 .tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}
@@ -2272,6 +2277,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   <section class="runbox" id="runbox" hidden aria-live="polite">
     <a class="backlink" id="newrun" href="?">&larr; New run</a>
     <div class="runhead"><div><span class="runstate" id="runstate">Starting…</span> <span class="toolnote" id="runtime"></span></div><a id="runlink" class="toolnote" target="_blank" rel="noopener" hidden>Open the run in Dagster</a></div>
+    <div class="pbar" id="pbar" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><div></div></div>
     <div id="report"></div>
     <div class="runactions" id="runactions" hidden><a class="btn" id="dl">{{ tool.result_label }}</a><button type="button" class="linkbtn" id="del">Delete the result now</button><span class="toolnote" id="delnote"></span></div>
     <details id="logwrap" open><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
@@ -2425,7 +2431,10 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   function watch(runId) {
     if (timer) clearTimeout(timer);
     showRun(true); logEl.textContent = ""; report.innerHTML = ""; actions.hidden = true; state.className = "runstate"; state.textContent = "Queued…";
-    var cursor = null, t0 = Date.now(), done = false;
+    var cursor = null, t0 = Date.now(), done = false, stepFrac = 0, pbar = document.getElementById("pbar");
+    pbar.hidden = true; pbar.firstChild.style.width = "0"; watch.lastDone = 0;
+    // Progress = finished steps (a chain of assets) plus the current step's own `progress: N%` / `progress: 3/10` log lines.
+    function setBar(pct) { pbar.hidden = false; pct = Math.max(0, Math.min(100, pct)); pbar.firstChild.style.width = pct + "%"; pbar.setAttribute("aria-valuenow", Math.round(pct)); }
     document.getElementById("dl").href = api + "?download=" + runId;
     document.getElementById("del").onclick = function () {
       call(api + "?op=delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: runId }) })
@@ -2437,7 +2446,16 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
         .then(function (s) {
           if (box.hidden) return;                       // left the run view while this poll was in flight
           cursor = s.cursor || cursor;
-          (s.logs || []).forEach(function (l) { logEl.textContent += new Date(l.t).toLocaleTimeString() + "  " + l.msg + "\n"; });
+          (s.logs || []).forEach(function (l) {
+            var pm = /^progress:\s*(?:(\d+(?:\.\d+)?)%|(\d+)\s*\/\s*(\d+))/.exec(l.msg);
+            if (pm) { stepFrac = pm[1] != null ? pm[1] / 100 : (+pm[3] ? pm[2] / pm[3] : 0); return; }
+            logEl.textContent += new Date(l.t).toLocaleTimeString() + "  " + l.msg + "\n";
+          });
+          if (s.steps) {
+            if (s.steps.done > (watch.lastDone || 0)) stepFrac = 0;
+            watch.lastDone = s.steps.done;
+            if (s.steps.total > 1 || stepFrac > 0 || s.status === "SUCCESS") setBar(100 * (Math.min(s.steps.done, s.steps.total) + (s.steps.done < s.steps.total ? stepFrac : 0)) / s.steps.total);
+          }
           logEl.scrollTop = logEl.scrollHeight;
           if (s.run_url) { var a = document.getElementById("runlink"); a.href = s.run_url; a.hidden = false; }
           var labels = { QUEUED: "Queued…", NOT_STARTED: "Starting…", STARTING: "Starting…", STARTED: "Running…", SUCCESS: "Done", FAILURE: "Failed", CANCELED: "Canceled", CANCELING: "Canceling…" };
@@ -5474,7 +5492,7 @@ const LAUNCH = `mutation Launch($p: ExecutionParams!) { launchRun(executionParam
   ... on RunConfigValidationInvalid { errors { message } }
   ... on Error { message } } }`;
 const RUN = `query Run($id: ID!, $after: String) { runOrError(runId: $id) { __typename
-  ... on Run { status startTime endTime tags { key value }
+  ... on Run { status startTime endTime tags { key value } stepStats { stepKey status }
     assetMaterializations { assetKey { path } metadataEntries { label __typename
       ... on JsonMetadataEntry { jsonString } ... on TextMetadataEntry { text } ... on IntMetadataEntry { intValue }
       ... on FloatMetadataEntry { floatValue } ... on MarkdownMetadataEntry { mdStr } } }
@@ -5569,7 +5587,7 @@ async function launch(req, owner) {
   const opName = assetKey.join("__");
   const p = {
     selector: { repositoryLocationName: CFG.location_name, repositoryName: CFG.repository_name, jobName: CFG.job_name,
-                assetSelection: [{ path: assetKey }] },
+                assetSelection: [{ path: assetKey }, ...(CFG.extra_assets || []).map((path) => ({ path }))] },
     runConfigData: { ops: { [opName]: { config } } },
     executionMetadata: { tags: Object.entries(tags).map(([key, value]) => ({ key, value: String(value) })) },
   };
@@ -5610,7 +5628,11 @@ async function status(runId, owner, after) {
   const logs = conn.events.filter((e) => e.message && (e.level !== "DEBUG"))
     .map((e) => ({ t: Number(e.timestamp), level: e.level, msg: String(e.message).slice(0, 1500), kind: e.__typename }));
   const run_url = CFG.run_url_base ? CFG.run_url_base.replace(/\/$/, "") + "/runs/" + runId : null;
-  return [200, { status: run.status, logs, cursor: conn.cursor, report: md.report || null, skill_commit: md.skill_commit || null,
+  // Progress: finished steps across the run (a chain of assets moves step by step); within a step, the page also reads
+  // `progress: N%` / `progress: done/total` log lines the asset writes (skill_run relays its commands' status.json).
+  const steps = { done: (run.stepStats || []).filter((s) => s.status === "SUCCESS" || s.status === "SKIPPED").length,
+                  total: 1 + (CFG.extra_assets || []).length };
+  return [200, { status: run.status, logs, cursor: conn.cursor, steps, report: md.report || null, skill_commit: md.skill_commit || null,
                  skill: md.skill || null, result: md.result_pathname ? { bytes: md.result_bytes || null, name: md.result_pathname.split("/").pop() } : null,
                  run_url }];
 }

@@ -191,14 +191,73 @@ def _write_orc(df, uri: str, *, compression: Optional[str] = None, storage_optio
         f.write(buf.getvalue())
 
 
-def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None):
+_LINE_TERMINATORS = {"lf": "\n", "crlf": "\r\n", "cr": "\r", "\\n": "\n", "\\r\\n": "\r\n", "\\r": "\r"}
+
+
+def _line_terminator(value: Optional[str]) -> Optional[str]:
+    """'lf' / 'crlf' / 'cr' (names that survive YAML), an escaped '\\n' / '\\r\\n', or the literal characters."""
+    if value is None:
+        return None
+    return _LINE_TERMINATORS.get(value.lower() if value.isalpha() else value, value)
+
+
+def _csv_write_kwargs(component) -> Dict[str, Any]:
+    """to_csv kwargs from the sink_csv_* options. {} when none are set -- the same plain to_csv call as before."""
+    kwargs: Dict[str, Any] = {}
+    if component is None:
+        return kwargs
+    if component.sink_csv_delimiter is not None:
+        kwargs["sep"] = component.sink_csv_delimiter
+    if component.sink_csv_quotechar is not None:
+        kwargs["quotechar"] = component.sink_csv_quotechar
+    if component.sink_csv_escapechar is not None:
+        kwargs["escapechar"] = component.sink_csv_escapechar
+    if component.sink_csv_quote_all:
+        import csv as _csv
+        kwargs["quoting"] = _csv.QUOTE_ALL
+    if not component.sink_csv_header:
+        kwargs["header"] = False
+    if component.sink_csv_line_terminator is not None:
+        kwargs["lineterminator"] = _line_terminator(component.sink_csv_line_terminator)
+    if component.sink_null_value is not None:
+        kwargs["na_rep"] = component.sink_null_value
+    if component.sink_encoding is not None:
+        kwargs["encoding"] = component.sink_encoding
+    return kwargs
+
+
+def _write_json(df, uri: str, *, lines: bool, component=None, storage_options: Optional[Dict[str, str]] = None):
+    """JSON / JSON Lines sink. With no sink_json_* option set: the same df.to_json call as before. Otherwise
+    date_format / force_ascii go to pandas; sink_json_escape_slashes=False re-serializes the records with the
+    standard json module (pandas always writes '/' as '\\/')."""
+    kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
+    date_format = getattr(component, "sink_json_date_format", None)
+    force_ascii = getattr(component, "sink_json_force_ascii", True)
+    escape_slashes = getattr(component, "sink_json_escape_slashes", True)
+    if escape_slashes:
+        if date_format is not None:
+            kwargs["date_format"] = date_format
+        if not force_ascii:
+            kwargs["force_ascii"] = False
+        df.to_json(uri, orient="records", lines=lines, **kwargs)
+        return
+    import json as _json
+    import fsspec
+    records = _json.loads(df.to_json(orient="records", date_format=date_format or "epoch", force_ascii=False))
+    dump = lambda obj: _json.dumps(obj, ensure_ascii=force_ascii, separators=(",", ":"))  # noqa: E731
+    text = "".join(dump(r) + "\n" for r in records) if lines else dump(records)
+    with fsspec.open(uri, "w", encoding="utf-8", **(storage_options or {})) as f:
+        f.write(text)
+
+
+def _write_dataframe(df, uri: str, fmt: str, *, compression: Optional[str] = None, storage_options: Optional[Dict[str, str]] = None, component=None):
     kwargs: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     if fmt == "csv":
-        df.to_csv(uri, index=False, compression=compression, **kwargs)
+        df.to_csv(uri, index=False, compression=compression, **_csv_write_kwargs(component), **kwargs)
     elif fmt == "jsonl":
-        df.to_json(uri, orient="records", lines=True, **kwargs)
+        _write_json(df, uri, lines=True, component=component, storage_options=storage_options)
     elif fmt == "json":
-        df.to_json(uri, orient="records", **kwargs)
+        _write_json(df, uri, lines=False, component=component, storage_options=storage_options)
     elif fmt == "parquet":
         df.to_parquet(uri, compression=compression, **kwargs)
     elif fmt == "avro":
@@ -269,7 +328,10 @@ def _read_dataframe(uri: str, fmt: str, *, component=None, storage_options: Opti
         fmt = _detect_format_from_uri(uri)
     so: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     if fmt in ("csv", "tsv"):
-        return pd.read_csv(uri, **_csv_read_kwargs(component, fmt), **so)
+        df = pd.read_csv(uri, **_csv_read_kwargs(component, fmt), **so)
+        if component is not None and component.header_row is None and component.headerless_column_prefix:
+            df.columns = [f"{component.headerless_column_prefix}{i}" for i in range(len(df.columns))]
+        return df
     json_kwargs: Dict[str, Any] = {}
     if component is not None:
         if component.encoding is not None:
@@ -428,28 +490,63 @@ def _file_modified(fs, path: str):
     return value
 
 
-def _copy_matching_files(
-    source_dir: str, wildcard: str, recursive: bool, sink_dir: str,
-    opts_fn, *, wildcard_folder: Optional[str] = None, copy_behavior: str = "preserve",
+_COMPRESSION_EXTS = (".gz", ".bz2", ".xz", ".zip", ".zst", ".snappy")
+_SINK_EXTS = {"csv": ".csv", "jsonl": ".jsonl", "json": ".json", "parquet": ".parquet", "avro": ".avro", "orc": ".orc"}
+
+
+def _glob_regex(pattern: str, question_mark: str = "exactly_one"):
+    """A compiled regex for a glob pattern (relative path): '**/' = any folders (or none), '*' = any run of
+    characters inside one path segment, '[...]' / '[!...]' character classes, and '?' = exactly one character
+    (glob) or, with question_mark='zero_or_one', zero or one character (ADF's wildcard semantics)."""
+    import re as _re
+    out: List[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        c = pattern[i]
+        if c == "*":
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]?" if question_mark == "zero_or_one" else "[^/]")
+        elif c == "[" and pattern.find("]", i + 2) != -1:
+            j = pattern.find("]", i + 2)
+            cls = pattern[i + 1:j]
+            if cls.startswith("!"):
+                cls = "^" + cls[1:]
+            out.append("[" + cls.replace("\\", "\\\\") + "]")
+            i = j + 1
+            continue
+        else:
+            out.append(_re.escape(c))
+        i += 1
+    return _re.compile("".join(out) + r"\Z")
+
+
+def _select_matching_files(
+    source_dir: str, wildcard: str, recursive: bool, opts_fn, *, wildcard_folder: Optional[str] = None,
     modified_after: Optional[str] = None, modified_before: Optional[str] = None,
-    delete_source: bool = False, merge_skip_header_rows: bool = False,
-) -> Dict[str, Any]:
-    """copy_mode='binary' + wildcard only: binary-copies every file under `source_dir` matching `wildcard`
-    (inside folders matching `wildcard_folder`, if set; recursively, if `recursive`) to `sink_dir` -- same-
-    format file copy across blob/ADLS/S3/local, the common ADF "copy everything matching *.csv in this
-    folder" Copy-activity shape. copy_behavior: preserve keeps the relative path, flatten writes every file
-    at sink_dir's root, merge concatenates every file's bytes (in path order) into the one file sink_dir.
-    modified_after (inclusive) / modified_before (exclusive) filter on each file's last-modified time.
-    delete_source removes each source file once ALL files were copied. merge_skip_header_rows (merge only):
-    keep the first file's first line (the header), drop the first line of every later file, and put a newline
-    between files when one doesn't end with one."""
-    import posixpath
+    question_mark: str = "exactly_one",
+):
+    """The files under `source_dir` matching wildcard (inside folders matching wildcard_folder; recursively when
+    `recursive`), filtered on last-modified time. Returns (fs, [(fs_path, rel_path, uri)], skipped_by_modified).
+    question_mark='zero_or_one': '?' matches zero or one character, as in ADF (glob's own '?' is exactly one)."""
     import fsspec
     fs, root = fsspec.core.url_to_fs(source_dir, **(opts_fn(source_dir) or {}))
     root = root.rstrip("/")
-    pattern = f"{root}/" + (wildcard_folder.strip("/") + "/" if wildcard_folder else "") + ("**/" if recursive else "") + wildcard
+    rel_pattern = (wildcard_folder.strip("/") + "/" if wildcard_folder else "") + ("**/" if recursive else "") + wildcard
+    regex = None
+    if question_mark == "zero_or_one" and "?" in rel_pattern:
+        regex = _glob_regex(rel_pattern, question_mark)
+        rel_pattern = rel_pattern.replace("?", "*")  # a superset; the regex keeps the real matches
+    pattern = f"{root}/{rel_pattern}"
     source_scheme = source_dir.split("://", 1)[0] + "://" if "://" in source_dir else ""
-    sink_dir = sink_dir.rstrip("/")
     after, before = _parse_utc(modified_after), _parse_utc(modified_before)
 
     selected: List[tuple] = []
@@ -457,14 +554,81 @@ def _copy_matching_files(
     for match in sorted(fs.glob(pattern)):
         if fs.isdir(match):
             continue
+        rel = match[len(root):].lstrip("/")
+        if regex is not None and not regex.match(rel):
+            continue
         if after is not None or before is not None:
             mtime = _file_modified(fs, match)
             if (after is not None and mtime < after) or (before is not None and mtime >= before):
                 skipped_by_modified += 1
                 continue
-        rel = match[len(root):].lstrip("/")
         src_uri = source_scheme + match if source_scheme else match
         selected.append((match, rel, src_uri))
+    return fs, selected, skipped_by_modified
+
+
+def _split_name(name: str):
+    """'a.csv.gz' -> ('a', '.csv.gz'); 'a.csv' -> ('a', '.csv'); 'a' -> ('a', '')."""
+    import posixpath
+    stem, ext = posixpath.splitext(name)
+    if ext.lower() in _COMPRESSION_EXTS:
+        stem2, ext2 = posixpath.splitext(stem)
+        if ext2:
+            return stem2, ext2 + ext
+    return stem, ext
+
+
+def _flatten_names(rels: List[str], on_conflict: str, sink_dir: str) -> List[str]:
+    """Destination file names for copy_behavior='flatten'. Unique base names are kept. Names shared by several
+    matched files fail (on_conflict='fail') or, with on_conflict='rename', every file sharing that name gets an
+    ADF-style generated unique name: '<stem>_<8 hex chars of a hash of its relative path><ext>' -- stable across
+    reruns, since it depends only on the file's own path."""
+    import collections
+    import hashlib
+    import posixpath
+    names = [posixpath.basename(r) for r in rels]
+    counts = collections.Counter(names)
+    dupes = sorted(n for n, c in counts.items() if c > 1)
+    if dupes and on_conflict != "rename":
+        raise ValueError(
+            f"copy_behavior='flatten' would write several files to the same name in {sink_dir}: {dupes} "
+            "(set flatten_name_conflict: rename to give them unique names)"
+        )
+    out: List[str] = []
+    for rel, name in zip(rels, names):
+        if counts[name] > 1:
+            stem, ext = _split_name(name)
+            name = f"{stem}_{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:8]}{ext}"
+        out.append(name)
+    clash = sorted({n for n in out if out.count(n) > 1})
+    if clash:
+        raise ValueError(f"copy_behavior='flatten': generated names still collide in {sink_dir}: {clash}")
+    return out
+
+
+def _copy_matching_files(
+    source_dir: str, wildcard: str, recursive: bool, sink_dir: str,
+    opts_fn, *, wildcard_folder: Optional[str] = None, copy_behavior: str = "preserve",
+    modified_after: Optional[str] = None, modified_before: Optional[str] = None,
+    delete_source: bool = False, merge_skip_header_rows: bool = False,
+    flatten_name_conflict: str = "fail", question_mark: str = "exactly_one",
+) -> Dict[str, Any]:
+    """copy_mode='binary' + wildcard only: binary-copies every file under `source_dir` matching `wildcard`
+    (inside folders matching `wildcard_folder`, if set; recursively, if `recursive`) to `sink_dir` -- same-
+    format file copy across blob/ADLS/S3/local, the common ADF "copy everything matching *.csv in this
+    folder" Copy-activity shape. copy_behavior: preserve keeps the relative path, flatten writes every file
+    at sink_dir's root (flatten_name_conflict: fail on duplicate names, or rename them uniquely), merge
+    concatenates every file's bytes (in path order) into the one file sink_dir.
+    modified_after (inclusive) / modified_before (exclusive) filter on each file's last-modified time.
+    delete_source removes each source file once ALL files were copied. merge_skip_header_rows (merge only):
+    keep the first file's first line (the header), drop the first line of every later file, and put a newline
+    between files when one doesn't end with one."""
+    import fsspec
+    fs, selected, skipped_by_modified = _select_matching_files(
+        source_dir, wildcard, recursive, opts_fn, wildcard_folder=wildcard_folder,
+        modified_after=modified_after, modified_before=modified_before, question_mark=question_mark,
+    )
+    sink_dir = sink_dir.rstrip("/")
 
     copied: List[Dict[str, Any]] = []
     if copy_behavior == "merge":
@@ -487,13 +651,9 @@ def _copy_matching_files(
                                 last_byte = chunk[-1:]
                     copied.append({"source": src_uri, "sink": sink_dir})
     else:
-        if copy_behavior == "flatten":
-            names = [posixpath.basename(rel) for _m, rel, _s in selected]
-            dupes = sorted({n for n in names if names.count(n) > 1})
-            if dupes:
-                raise ValueError(f"copy_behavior='flatten' would write several files to the same name in {sink_dir}: {dupes}")
-        for _match, rel, src_uri in selected:
-            dst_rel = posixpath.basename(rel) if copy_behavior == "flatten" else rel
+        rels = [rel for _m, rel, _s in selected]
+        dst_rels = _flatten_names(rels, flatten_name_conflict, sink_dir) if copy_behavior == "flatten" else rels
+        for (_match, _rel, src_uri), dst_rel in zip(selected, dst_rels):
             dst_uri = f"{sink_dir}/{dst_rel}"
             with fsspec.open(src_uri, "rb", **(opts_fn(src_uri) or {})) as s, fsspec.open(dst_uri, "wb", **(opts_fn(dst_uri) or {})) as d:
                 shutil.copyfileobj(s, d)
@@ -505,6 +665,71 @@ def _copy_matching_files(
             fs.rm(match)
             deleted += 1
     return {"copied": copied, "skipped_by_modified": skipped_by_modified, "deleted": deleted}
+
+
+def _ensure_local_parent(uri: str) -> None:
+    """pandas writers need the parent folder of a local path to exist (object stores have no folders)."""
+    if "://" in uri and not uri.lower().startswith(("file://", "local://")):
+        return
+    import fsspec
+    fs, path = fsspec.core.url_to_fs(uri)
+    fs.makedirs(fs._parent(path), exist_ok=True)
+
+
+def _convert_matching_files(context, component, source_dir: str, sink_path: Optional[str], opts_fn) -> Dict[str, Any]:
+    """copy_mode='dataframe' + wildcard: reads every matching file into a DataFrame (format per file when
+    source_format is 'auto') and writes it out in sink_format. copy_behavior preserve / flatten: one output
+    per input, at its relative path (preserve) or in sink_path's root (flatten), named per sink_file_naming.
+    merge: every file's rows concatenated into the one file sink_path. sink_table: every file's rows are
+    loaded into the table in one write."""
+    import posixpath
+    import pandas as pd
+    fs, selected, skipped_by_modified = _select_matching_files(
+        source_dir, component.wildcard or "*", component.recursive, opts_fn,
+        wildcard_folder=component.wildcard_folder, modified_after=component.modified_after,
+        modified_before=component.modified_before, question_mark=component.wildcard_question_mark,
+    )
+
+    def _read(src_uri):
+        return _read_dataframe(src_uri, component.source_format, component=component, storage_options=opts_fn(src_uri) or None)
+
+    outputs: List[Dict[str, Any]] = []
+    total_rows = 0
+    sink_result = None
+    if component.sink_table or component.copy_behavior == "merge":
+        frames = [_read(src_uri) for _m, _r, src_uri in selected]
+        if frames:
+            df = pd.concat(frames, ignore_index=True)
+            total_rows = len(df)
+            if component.sink_table:
+                sink_result = _write_table_sink(context, df, component.sink_table)
+            else:
+                _ensure_local_parent(sink_path)
+                _write_dataframe(df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=opts_fn(sink_path) or None, component=component)
+            for _m, _r, src_uri in selected:
+                outputs.append({"source": src_uri, "sink": sink_path or (sink_result or {}).get("qualified")})
+    else:
+        sink_dir = sink_path.rstrip("/")
+        rels = [rel for _m, rel, _s in selected]
+        dst_rels = _flatten_names(rels, component.flatten_name_conflict, sink_dir) if component.copy_behavior == "flatten" else rels
+        for (_match, _rel, src_uri), dst_rel in zip(selected, dst_rels):
+            if component.sink_file_naming == "sink_format_extension":
+                folder, name = posixpath.split(dst_rel)
+                name = _split_name(name)[0] + _SINK_EXTS[component.sink_format]
+                dst_rel = posixpath.join(folder, name) if folder else name
+            dst_uri = f"{sink_dir}/{dst_rel}"
+            _ensure_local_parent(dst_uri)
+            df = _read(src_uri)
+            _write_dataframe(df, dst_uri, component.sink_format, compression=component.sink_compression, storage_options=opts_fn(dst_uri) or None, component=component)
+            total_rows += len(df)
+            outputs.append({"source": src_uri, "sink": dst_uri, "rows": len(df)})
+
+    deleted = 0
+    if component.delete_source_after_copy:
+        for match, _rel, _src_uri in selected:
+            fs.rm(match)
+            deleted += 1
+    return {"outputs": outputs, "rows": total_rows, "skipped_by_modified": skipped_by_modified, "deleted": deleted, "sink_result": sink_result}
 
 
 def _delete_source_file(uri: str, storage_options: Optional[Dict[str, str]]):
@@ -719,10 +944,12 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. "
-            "Every matching file is binary-copied to the same relative path under sink_path -- the common "
-            "'copy everything matching *.csv in this folder' same-format file copy. Requires copy_mode='binary' "
-            "and sink_path (not sink_table); leave unset for the default single-file source_path -> sink_path/"
-            "sink_table copy."
+            "copy_mode='binary': every matching file is binary-copied to the same relative path under sink_path -- "
+            "the common 'copy everything matching *.csv in this folder' same-format file copy (needs sink_path). "
+            "copy_mode='dataframe': every matching file is read and written in sink_format, one output file per "
+            "input under sink_path (or merged / loaded into sink_table). Leave unset for the default single-file "
+            "source_path -> sink_path/sink_table copy. '?' matches exactly one character unless "
+            "wildcard_question_mark='zero_or_one' (ADF)."
         ),
     )
     recursive: bool = Field(
@@ -737,14 +964,31 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "(default '*' when only wildcard_folder is set). Same requirements as wildcard."
         ),
     )
+    wildcard_question_mark: Literal["exactly_one", "zero_or_one"] = Field(
+        default="exactly_one",
+        description=(
+            "wildcard / wildcard_folder only. What '?' matches: 'exactly_one' (default, glob's meaning) or "
+            "'zero_or_one' -- ADF's wildcard meaning, so 'file?.csv' matches file.csv as well as file1.csv."
+        ),
+    )
     copy_behavior: Literal["preserve", "flatten", "merge"] = Field(
         default="preserve",
         description=(
             "wildcard mode only. 'preserve' (default): each file lands at the same relative path under "
-            "sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails "
-            "if two matched files share a name). 'merge': every matched file's bytes are concatenated, in path "
-            "order, into the ONE file sink_path (a plain byte concatenation -- CSVs with header rows keep each "
-            "file's header, unless merge_skip_header_rows)."
+            "sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (two matched "
+            "files sharing a name fail, unless flatten_name_conflict='rename'). 'merge': every matched file is "
+            "combined, in path order, into the ONE file sink_path (binary: a plain byte concatenation -- CSVs "
+            "with header rows keep each file's header, unless merge_skip_header_rows; dataframe: the rows are "
+            "concatenated and written once)."
+        ),
+    )
+    flatten_name_conflict: Literal["fail", "rename"] = Field(
+        default="fail",
+        description=(
+            "copy_behavior='flatten' only. 'fail' (default): fail when two matched files share a file name. "
+            "'rename': every file sharing a name gets an ADF-style generated unique name, "
+            "'<stem>_<8 hex chars of a hash of its relative path><ext>' (e.g. data_1a2b3c4d.csv) -- stable across "
+            "reruns. Files with a unique name keep it."
         ),
     )
     merge_skip_header_rows: bool = Field(
@@ -798,13 +1042,37 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     sink_compression: Optional[str] = Field(default=None, description="copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc).")
+    sink_file_naming: Literal["sink_format_extension", "source_name"] = Field(
+        default="sink_format_extension",
+        description=(
+            "copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. "
+            "'sink_format_extension' (default): the source file's name with its extension (and any compression "
+            "extension) replaced by sink_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the "
+            "source file's name unchanged, as ADF does when the sink dataset names no file."
+        ),
+    )
+    sink_csv_delimiter: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Column delimiter written (default ',').")
+    sink_csv_quotechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Quote character written (default '\"').")
+    sink_csv_escapechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled).")
+    sink_csv_quote_all: bool = Field(default=False, description="copy_mode='dataframe', sink_format='csv' only. Quote every field, not just the ones that need it (ADF's quoteAllText).")
+    sink_csv_header: bool = Field(default=True, description="copy_mode='dataframe', sink_format='csv' only. Write the header row (ADF's firstRowAsHeader). Default true.")
+    sink_csv_line_terminator: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Row separator: 'lf', 'crlf' or 'cr' (names that survive YAML), or the literal characters. Unset: the OS default, as before.")
+    sink_null_value: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Text written for null cells (default: empty), ADF's nullValue.")
+    sink_encoding: Optional[str] = Field(default=None, description="copy_mode='dataframe', sink_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8).")
+    sink_json_date_format: Optional[Literal["epoch", "iso"]] = Field(default=None, description="copy_mode='dataframe', sink_format json/jsonl only. How datetimes are written: 'epoch' (milliseconds) or 'iso' (ISO-8601 strings). Unset: pandas' default, as before.")
+    sink_json_force_ascii: bool = Field(default=True, description="copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): non-ASCII characters are written as \\u escapes. False: written as UTF-8 text, as ADF does.")
+    sink_json_escape_slashes: bool = Field(default=True, description="copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): '/' is written as '\\/' (pandas' behaviour). False: '/' is written as-is, as ADF does.")
 
     csv_delimiter: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv).")
     csv_quotechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Quote character (pandas default '\"' when unset).")
     csv_escapechar: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Escape character for quote/delimiter characters inside a field.")
     header_row: Optional[int] = Field(
         default=0,
-        description="copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row.",
+        description="copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ..., or per headerless_column_prefix). Same name/semantics as adls_to_database_asset's header_row.",
+    )
+    headerless_column_prefix: Optional[str] = Field(
+        default=None,
+        description="copy_mode='dataframe', csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ... instead of 0, 1, ...; 'Prop_' gives ADF's names for a headerless file (Prop_0, Prop_1, ...).",
     )
     encoding: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv/json/jsonl source only. Text encoding of the source file, e.g. 'utf-8', 'latin-1', 'cp1252' (pandas default utf-8 when unset).")
     null_value: Optional[str] = Field(default=None, description="copy_mode='dataframe', csv/tsv source only. Cell text read as null (e.g. '\\N' or 'NULL'), ADF's nullValue.")
@@ -895,9 +1163,13 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("CloudStorageCopyAssetComponent: sink_table requires copy_mode='dataframe'.")
         if self.sink_path and self.copy_mode == "dataframe" and not self.sink_format:
             raise ValueError("CloudStorageCopyAssetComponent: copy_mode='dataframe' with sink_path requires sink_format.")
-        if (self.wildcard or self.wildcard_folder) and (self.copy_mode != "binary" or not self.sink_path):
-            raise ValueError("CloudStorageCopyAssetComponent: wildcard requires copy_mode='binary' and sink_path (not sink_table).")
         wildcard_mode = bool(self.wildcard or self.wildcard_folder)
+        if wildcard_mode and self.copy_mode == "binary" and not self.sink_path:
+            raise ValueError("CloudStorageCopyAssetComponent: wildcard with copy_mode='binary' requires sink_path (not sink_table).")
+        if wildcard_mode and self.sink_table and self.copy_behavior != "preserve":
+            raise ValueError("CloudStorageCopyAssetComponent: copy_behavior flatten/merge needs sink_path (a sink_table always receives every file's rows).")
+        if self.merge_skip_header_rows and self.copy_mode != "binary":
+            raise ValueError("CloudStorageCopyAssetComponent: merge_skip_header_rows is for copy_mode='binary' (a dataframe merge writes one header on its own).")
         if not wildcard_mode:
             for name in ("modified_after", "modified_before"):
                 if getattr(self, name):
@@ -985,6 +1257,36 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.info(f"[dry_run] would copy {source_path} -> {target}")
                 return dg.MaterializeResult(metadata={"dry_run": dg.MetadataValue.bool(True), "source_path": dg.MetadataValue.text(source_path)})
 
+            if (component.wildcard or component.wildcard_folder) and component.copy_mode == "dataframe":
+                wildcard = component.wildcard or "*"
+                outcome = _convert_matching_files(context, component, source_path, sink_path, lambda uri: _storage_options(component, uri))
+                outputs = outcome["outputs"]
+                target = sink_path or (outcome["sink_result"] or {}).get("qualified") or (component.sink_table or {}).get("table")
+                context.log.info(f"Converted {len(outputs)} file(s) matching {wildcard!r} under {source_path} -> {target} ({outcome['rows']} rows)")
+                df_wc_metadata: Dict[str, Any] = {
+                    "source_path": dg.MetadataValue.text(source_path),
+                    "wildcard": dg.MetadataValue.text(wildcard),
+                    "files_copied": dg.MetadataValue.int(len(outputs)),
+                    "num_rows": dg.MetadataValue.int(outcome["rows"]),
+                    "outputs": dg.MetadataValue.json(outputs[:500]),
+                    "copy_mode": dg.MetadataValue.text("dataframe"),
+                    "dry_run": dg.MetadataValue.bool(False),
+                }
+                if sink_path:
+                    df_wc_metadata["sink_path"] = dg.MetadataValue.text(sink_path)
+                if outcome["sink_result"]:
+                    df_wc_metadata["sink_table"] = dg.MetadataValue.text(outcome["sink_result"]["qualified"])
+                    df_wc_metadata["sink_mode"] = dg.MetadataValue.text(outcome["sink_result"]["mode"])
+                if component.wildcard_folder:
+                    df_wc_metadata["wildcard_folder"] = dg.MetadataValue.text(component.wildcard_folder)
+                if component.copy_behavior != "preserve":
+                    df_wc_metadata["copy_behavior"] = dg.MetadataValue.text(component.copy_behavior)
+                if component.modified_after or component.modified_before:
+                    df_wc_metadata["files_skipped_by_modified"] = dg.MetadataValue.int(outcome["skipped_by_modified"])
+                if component.delete_source_after_copy:
+                    df_wc_metadata["files_deleted"] = dg.MetadataValue.int(outcome["deleted"])
+                return dg.MaterializeResult(metadata=df_wc_metadata)
+
             if component.wildcard or component.wildcard_folder:
                 wildcard = component.wildcard or "*"
                 outcome = _copy_matching_files(
@@ -994,6 +1296,8 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     merge_skip_header_rows=component.merge_skip_header_rows,
                     modified_after=component.modified_after, modified_before=component.modified_before,
                     delete_source=component.delete_source_after_copy,
+                    flatten_name_conflict=component.flatten_name_conflict,
+                    question_mark=component.wildcard_question_mark,
                 )
                 copied = outcome["copied"]
                 context.log.info(f"Copied {len(copied)} file(s) matching {wildcard!r} under {source_path} -> {sink_path} ({component.copy_behavior})")
@@ -1057,7 +1361,7 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 })
             else:
                 sink_opts = _storage_options(component, sink_path) or None
-                _write_dataframe(df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts)
+                _write_dataframe(df, sink_path, component.sink_format, compression=component.sink_compression, storage_options=sink_opts, component=component)
                 context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
                 metadata["sink_path"] = dg.MetadataValue.text(sink_path)
             if component.delete_source_after_copy:

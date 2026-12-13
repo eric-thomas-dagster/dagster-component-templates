@@ -19,7 +19,7 @@
     "wildcard": {
       "type": "string",
       "label": "Wildcard",
-      "description": "Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. Every matching file is binary-copied to the same relative path under sink_path -- the common 'copy everything matching *.csv in this folder' same-format file copy. Requires copy_mode='binary' and sink_path (not sink_table); leave unset for the default single-file source_path -> sink_path/sink_table copy.",
+      "description": "Glob pattern (e.g. '*.csv') matched under source_path, which is then treated as a directory. copy_mode='binary': every matching file is binary-copied to the same relative path under sink_path -- the common 'copy everything matching *.csv in this folder' same-format file copy (needs sink_path). copy_mode='dataframe': every matching file is read and written in sink_format, one output file per input under sink_path (or merged / loaded into sink_table). Leave unset for the default single-file source_path -> sink_path/sink_table copy. '?' matches exactly one character unless wildcard_question_mark='zero_or_one' (ADF).",
       "required": false
     },
     "recursive": {
@@ -84,6 +84,91 @@
       "label": "Sink Compression",
       "description": "copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc).",
       "required": false
+    },
+    "sink_file_naming": {
+      "type": "string",
+      "enum": [
+        "sink_format_extension",
+        "source_name"
+      ],
+      "label": "Sink File Naming",
+      "description": "copy_mode='dataframe' + wildcard (preserve / flatten) only: how each output file is named. 'sink_format_extension' (default): the source file's name with its extension (and any compression extension) replaced by sink_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the source file's name unchanged, as ADF does when the sink dataset names no file.",
+      "required": false,
+      "default": "sink_format_extension"
+    },
+    "sink_csv_delimiter": {
+      "type": "string",
+      "label": "Sink CSV Delimiter",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Column delimiter written (default ',').",
+      "required": false
+    },
+    "sink_csv_quotechar": {
+      "type": "string",
+      "label": "Sink CSV Quotechar",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Quote character written (default '\"').",
+      "required": false
+    },
+    "sink_csv_escapechar": {
+      "type": "string",
+      "label": "Sink CSV Escapechar",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled).",
+      "required": false
+    },
+    "sink_csv_quote_all": {
+      "type": "boolean",
+      "label": "Sink CSV Quote All",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Quote every field, not just the ones that need it (ADF's quoteAllText).",
+      "required": false,
+      "default": false
+    },
+    "sink_csv_header": {
+      "type": "boolean",
+      "label": "Sink CSV Header",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Write the header row (ADF's firstRowAsHeader). Default true.",
+      "required": false,
+      "default": true
+    },
+    "sink_csv_line_terminator": {
+      "type": "string",
+      "label": "Sink CSV Line Terminator",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Row separator: 'lf', 'crlf' or 'cr' (names that survive YAML), or the literal characters. Unset: the OS default, as before.",
+      "required": false
+    },
+    "sink_null_value": {
+      "type": "string",
+      "label": "Sink Null Value",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Text written for null cells (default: empty), ADF's nullValue.",
+      "required": false
+    },
+    "sink_encoding": {
+      "type": "string",
+      "label": "Sink Encoding",
+      "description": "copy_mode='dataframe', sink_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8).",
+      "required": false
+    },
+    "sink_json_date_format": {
+      "type": "string",
+      "enum": [
+        "epoch",
+        "iso"
+      ],
+      "label": "Sink JSON Date Format",
+      "description": "copy_mode='dataframe', sink_format json/jsonl only. How datetimes are written: 'epoch' (milliseconds) or 'iso' (ISO-8601 strings). Unset: pandas' default, as before.",
+      "required": false
+    },
+    "sink_json_force_ascii": {
+      "type": "boolean",
+      "label": "Sink JSON Force Ascii",
+      "description": "copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): non-ASCII characters are written as \\u escapes. False: written as UTF-8 text, as ADF does.",
+      "required": false,
+      "default": true
+    },
+    "sink_json_escape_slashes": {
+      "type": "boolean",
+      "label": "Sink JSON Escape Slashes",
+      "description": "copy_mode='dataframe', sink_format json/jsonl only. True (default, as before): '/' is written as '\\/' (pandas' behaviour). False: '/' is written as-is, as ADF does.",
+      "required": false,
+      "default": true
     },
     "sink_table": {
       "type": "object",
@@ -267,6 +352,17 @@
       "description": "Glob pattern for the FOLDERS under source_path whose files are copied (e.g. '2026-*' or 'region=*/day=*'), ADF's wildcardFolderPath. Files inside matching folders are matched by `wildcard` (default '*' when only wildcard_folder is set). Same requirements as wildcard.",
       "required": false
     },
+    "wildcard_question_mark": {
+      "type": "string",
+      "enum": [
+        "exactly_one",
+        "zero_or_one"
+      ],
+      "label": "Wildcard Question Mark",
+      "description": "wildcard / wildcard_folder only. What '?' matches: 'exactly_one' (default, glob's meaning) or 'zero_or_one' -- ADF's wildcard meaning, so 'file?.csv' matches file.csv as well as file1.csv.",
+      "required": false,
+      "default": "exactly_one"
+    },
     "copy_behavior": {
       "type": "string",
       "enum": [
@@ -275,8 +371,19 @@
         "merge"
       ],
       "label": "Copy Behavior",
-      "description": "wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (fails if two matched files share a name). 'merge': every matched file's bytes are concatenated, in path order, into the ONE file sink_path (a plain byte concatenation -- CSVs with header rows keep each file's header).",
+      "description": "wildcard mode only. 'preserve' (default): each file lands at the same relative path under sink_path. 'flatten': every file lands directly in sink_path's root under its own file name (two matched files sharing a name fail, unless flatten_name_conflict='rename'). 'merge': every matched file is combined, in path order, into the ONE file sink_path (binary: a plain byte concatenation -- CSVs with header rows keep each file's header, unless merge_skip_header_rows; dataframe: the rows are concatenated and written once).",
       "required": false
+    },
+    "flatten_name_conflict": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "rename"
+      ],
+      "label": "Flatten Name Conflict",
+      "description": "copy_behavior='flatten' only. 'fail' (default): fail when two matched files share a file name. 'rename': every file sharing a name gets an ADF-style generated unique name, '<stem>_<8 hex chars of a hash of its relative path><ext>' (e.g. data_1a2b3c4d.csv) -- stable across reruns. Files with a unique name keep it.",
+      "required": false,
+      "default": "fail"
     },
     "modified_after": {
       "type": "string",
@@ -317,7 +424,13 @@
     "header_row": {
       "type": "integer",
       "label": "Header Row",
-      "description": "copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ...). Same name/semantics as adls_to_database_asset's header_row.",
+      "description": "copy_mode='dataframe', csv/tsv source only. Row number holding the column names (0-indexed, default 0); null for no header row (columns come out named 0, 1, 2, ..., or per headerless_column_prefix). Same name/semantics as adls_to_database_asset's header_row.",
+      "required": false
+    },
+    "headerless_column_prefix": {
+      "type": "string",
+      "label": "Headerless Column Prefix",
+      "description": "copy_mode='dataframe', csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ... instead of 0, 1, ...; 'Prop_' gives ADF's names for a headerless file (Prop_0, Prop_1, ...).",
       "required": false
     },
     "encoding": {

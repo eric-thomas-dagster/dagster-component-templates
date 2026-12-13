@@ -63,6 +63,7 @@ Perfect for:
 | `run_config_template` | `Dict[str, Any]` | — | Run config to send with each run instead of the built-in shape. Strings may use {file_name}, {file_path} (path inside the container), {directory} (the file's folder), {container}, {storage_account}, {size}, {last_modifie… _(full docs in schema.json + component README)_ |
 | `ignore_empty_files` | `bool` | `false` | Skip files of 0 bytes (e.g. a placeholder written before the upload, or a _SUCCESS marker). A skipped file is picked up later once it is rewritten with content, since that changes its last_modified. Default false. |
 | `event_mode` | `Literal['created', 'deleted', 'both']` | `"created"` | Which file events start runs: 'created' (default: new or modified files, as before), 'deleted' (matching files that disappeared since the previous listing), or 'both'. Deleted detection keeps every matching path in the c… _(full docs in schema.json + component README)_ |
+| `start_from` | `Literal['beginning', 'now']` | `"beginning"` | Where a sensor with no cursor yet starts. 'beginning' (default, as before): the first tick requests a run for every matching file already in the container. 'now': the first tick only records a baseline (the newest matchi… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -227,6 +228,21 @@ the cursor (size it for the folder you watch); the first tick only records a bas
 Deleted events need `partition_mode: run_config`. Their generic run config adds
 `event: deleted` with the last size and last_modified seen; the `target_op_name` shape
 is unchanged; run keys start with `deleted:`.
+
+### Skip the files already there: `start_from`
+
+By default the first tick (no cursor yet) requests a run for every matching file
+already in the container. `start_from: now` makes the first tick record a baseline
+instead -- the newest matching file's last_modified (or the current time when nothing
+matches) -- and request no runs; later ticks fire only for files created or modified
+after it, the way an ADF storage event trigger behaves. It only applies while the
+cursor is empty: reset the sensor's cursor to take a new baseline.
+
+```yaml
+attributes:
+  # ...
+  start_from: now
+```
 
 ## Usage with Assets
 

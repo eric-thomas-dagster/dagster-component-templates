@@ -148,6 +148,17 @@
       "description": "Which file events start runs: 'created' (default: new or modified files, as before), 'deleted' (matching files that disappeared since the previous listing), or 'both'. Deleted detection keeps every matching path in the cursor; the first tick only records a baseline. Deleted events need partition_mode run_config; their generic run config carries event: deleted and the last size/last_modified seen.",
       "required": false,
       "default": "created"
+    },
+    "start_from": {
+      "type": "string",
+      "enum": [
+        "beginning",
+        "now"
+      ],
+      "label": "Start From",
+      "description": "Where a sensor with no cursor yet starts. 'beginning' (default, as before): the first tick requests a run for every matching file already in the container. 'now': the first tick only records a baseline (the newest matching file's last_modified, or the current time when nothing matches) and requests no runs; later ticks fire for files created or modified after it -- ADF storage-event-trigger behaviour. Ignored once a cursor exists (reset the cursor to take a new baseline).",
+      "required": false,
+      "default": "beginning"
     }
   },
   "tags": [

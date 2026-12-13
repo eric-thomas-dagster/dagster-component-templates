@@ -274,6 +274,19 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
+    start_from: Literal["beginning", "now"] = Field(
+        default="beginning",
+        description=(
+            "Where a sensor with no cursor yet starts. 'beginning' (default, as before): "
+            "the first tick requests a run for every matching file already in the "
+            "container. 'now': the first tick only records a baseline (the newest "
+            "matching file's last_modified, or the current time when nothing matches) "
+            "and requests no runs; later ticks fire for files created or modified after "
+            "it -- ADF storage-event-trigger behaviour. Ignored once a cursor exists "
+            "(reset the cursor to take a new baseline)."
+        ),
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -298,6 +311,7 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         run_config_template = self.run_config_template
         ignore_empty_files = self.ignore_empty_files
         event_mode = self.event_mode or "created"
+        start_from = self.start_from or "beginning"
         track_created = event_mode in ("created", "both")
         track_deleted = event_mode in ("deleted", "both")
         if track_deleted and partition_mode != "run_config":
@@ -347,6 +361,8 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
             last_processed_time, seen_at_watermark = _parse_cursor(context.cursor)
             previous_known = _parse_known(context.cursor) if track_deleted else None
             current_known: dict = {}
+            # start_from='now' and no cursor yet: record a baseline, request no runs.
+            baseline_only = start_from == "now" and not context.cursor
 
             # Compile file pattern
             try:
@@ -427,6 +443,14 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                     if last_modified < last_processed_time:
                         continue
                     if last_modified == last_processed_time and file_path in seen_at_watermark:
+                        continue
+
+                    if baseline_only:
+                        if last_modified > latest_time:
+                            latest_time = last_modified
+                            new_seen_at_watermark = {file_path}
+                        elif last_modified == latest_time:
+                            new_seen_at_watermark.add(file_path)
                         continue
 
                     if run_config_template is not None:
@@ -546,10 +570,25 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                         run_config=rc,
                     ))
 
+            if baseline_only and latest_time == last_processed_time:
+                # Nothing matched: the baseline is the current time.
+                latest_time = datetime.now(timezone.utc)
+                new_seen_at_watermark = set()
+
             new_cursor = _serialize_cursor(
                 latest_time, new_seen_at_watermark,
                 current_known if track_deleted else None,
             )
+
+            if baseline_only:
+                context.log.info(
+                    f"start_from='now': recorded a baseline at {latest_time.isoformat()} "
+                    f"for {storage_account_name}/{container_name}/{directory_path}; no runs requested"
+                )
+                return SensorResult(
+                    skip_reason="start_from='now': baseline recorded, existing files skipped",
+                    cursor=new_cursor,
+                )
 
             if run_requests:
                 context.log.info(

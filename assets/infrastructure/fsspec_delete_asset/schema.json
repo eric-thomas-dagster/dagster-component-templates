@@ -190,6 +190,41 @@
       "label": "Timeout Seconds",
       "description": "Fail the step if listing and deleting haven't finished after this many seconds (bounds the step's wait; the underlying call may keep running).",
       "required": false
+    },
+    "remove_empty_folders": {
+      "type": "boolean",
+      "label": "Remove Empty Folders",
+      "description": "After deleting, also remove the subfolders of path that the delete left empty (deepest first) -- ADF's Delete activity removing folders on a recursive delete. Only folders that held a deleted file (and their parents) are considered; path itself is kept unless remove_root_folder_if_empty. Most useful with recursive. Object stores without real folders (S3, GCS) usually drop such 'folders' on their own; then this changes nothing. dry_run lists the folders that would be removed.",
+      "required": false,
+      "default": false
+    },
+    "remove_root_folder_if_empty": {
+      "type": "boolean",
+      "label": "Remove Root Folder If Empty",
+      "description": "remove_empty_folders only. Also remove path itself when the delete left it empty.",
+      "required": false,
+      "default": false
+    },
+    "s3_access_key_id_env_var": {
+      "type": "string",
+      "label": "S3 Access Key Id Env Var",
+      "description": "Env var holding an AWS access key id, used for s3:// paths (ambient AWS credentials apply when unset). Overrides a 'key' in storage_options.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "s3_secret_access_key_env_var": {
+      "type": "string",
+      "label": "S3 Secret Access Key Env Var",
+      "description": "Env var holding the AWS secret access key, used for s3:// paths.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "s3_session_token_env_var": {
+      "type": "string",
+      "label": "S3 Session Token Env Var",
+      "description": "Optional env var holding an AWS session token (temporary credentials), used for s3:// paths.",
+      "required": false,
+      "ui:widget": "env_var"
     }
   }
 }

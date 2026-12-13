@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 import dagster as dg
 from pydantic import Field
 
-PLACEHOLDER = re.compile(r"\{(python|repo|skill|input|work|run_id)\}")
+PLACEHOLDER = re.compile(r"\{(python|repo|skill|input|input_url|work|run_id)\}")
 KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "PATHEXT", "UV_CACHE_DIR",
             "UV_PYTHON_INSTALL_DIR", "XDG_CACHE_HOME", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
 
@@ -79,7 +79,10 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a skill's script on a request (an upload, a URL, form fields, credentials) in a Dagster run; upload the result."""
 
     asset_name: str = Field(description="Asset each request materializes, e.g. airflow_migration.")
-    skill_repo: str = Field(description="GitHub repo holding the skill, owner/name, e.g. eric-thomas-dagster/dagster-community-components-cli.")
+    skill_repo: Optional[str] = Field(default=None, description="GitHub repo holding the skill (or any scripts), owner/name, e.g. "
+                                                                "eric-thomas-dagster/dagster-community-components-cli. Leave unset for a job that needs no "
+                                                                "repo: commands from `packages` (a converter CLI, an analyzer) or a script shipped with the "
+                                                                "code location.")
     skill_path: str = Field(default="", description="The skill's folder in that repo, e.g. skills/migrating-airflow-to-dagster ({skill} in commands).")
     skill_ref: str = Field(default="main", description="Branch, tag or commit to fetch on every run. A branch means every run uses the latest "
                                                        "published skill; the commit it resolved to is recorded on the run.")
@@ -89,7 +92,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                   "Empty: commands run on a bare virtualenv of python_version.")
     python_version: str = Field(default="3.12", description="Python for that virtualenv (uv downloads it if missing).")
     commands: List[List[str]] = Field(description="Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} "
-                                                  "(the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {work} "
+                                                  "(the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {input_url} (the request's URL, if it gave one), {work} "
                                                   "(an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as "
                                                   "SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.")
     env: Dict[str, str] = Field(default_factory=dict, description="Extra literal env vars for the commands (no secrets: use the form's secret fields "
@@ -114,6 +117,9 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                                "request's secrets. Same value on the page's host.",
                                     json_schema_extra={"ui:widget": "env_var"})
     max_input_mb: int = Field(default=200, description="Largest input downloaded.")
+    fetch_url_input: bool = Field(default=True, description="Download a URL input into {input} before the commands run. False: the commands get the "
+                                                            "URL itself as {input_url} (and env SKILL_INPUT_URL) and fetch it their own way, e.g. yt-dlp "
+                                                            "for a video page, or an API client. Uploads are always downloaded.")
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
@@ -288,9 +294,12 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         comp = self
+        if not self.skill_repo and any("{repo}" in c or "{skill}" in c for cmd in self.commands for c in cmd):
+            raise ValueError("commands use {repo} or {skill}, but skill_repo is not set")
 
         @dg.asset(name=self.asset_name, group_name=self.group_name, owners=self.owners, kinds={"python"},
-                  description=self.description or f"Runs {self.skill_repo}/{self.skill_path or ''} on one request; result in the Blob store.")
+                  description=self.description or (f"Runs {self.skill_repo}/{self.skill_path or ''} on one request; result in the Blob store."
+                                                   if self.skill_repo else "Runs its commands on one request; result in the Blob store."))
         def _skill_run(context: dg.AssetExecutionContext, config: SkillRunConfig) -> dg.MaterializeResult:
             log = context.log
             comp._cleanup(log)
@@ -306,9 +315,19 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                 repo, inp, work = root / "repo", root / "input", root / "work"
                 work.mkdir()
                 t0 = time.time()
-                sha = comp._fetch_github(comp.skill_repo, comp.skill_ref, repo, comp._gh_headers())
-                log.info(f"skill {comp.skill_repo}@{comp.skill_ref} -> {sha[:12]}")
-                got = comp._download_input(config.input, inp, secrets, log)
+                sha = ""
+                if comp.skill_repo:
+                    sha = comp._fetch_github(comp.skill_repo, comp.skill_ref, repo, comp._gh_headers())
+                    log.info(f"skill {comp.skill_repo}@{comp.skill_ref} -> {sha[:12]}")
+                else:
+                    repo.mkdir()
+                spec = (config.input or "").strip()
+                url = spec if spec.startswith(("http://", "https://")) else ""
+                if url and not comp.fetch_url_input:
+                    inp.mkdir(parents=True, exist_ok=True)
+                    got = {"kind": "url_passed", "url": url}
+                else:
+                    got = comp._download_input(config.input, inp, secrets, log)
                 venv = root / "venv"
                 uv = shutil.which("uv") or "uv"
                 subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], check=True)
@@ -319,13 +338,13 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                     if r.returncode != 0:
                         raise dg.Failure("installing packages failed:\n" + (r.stderr or r.stdout)[-2000:])
                 values = {"python": py, "repo": str(repo), "skill": str(repo / comp.skill_path) if comp.skill_path else str(repo),
-                          "input": str(inp), "work": str(work), "run_id": context.run.run_id}
+                          "input": str(inp), "input_url": url, "work": str(work), "run_id": context.run.run_id}
                 env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
                 env.update({k: os.environ[k] for k in comp.pass_env_vars if k in os.environ})
                 env.update({k: comp._expand(v, values) for k, v in comp.env.items()})
                 env.update({f"SKILL_FIELD_{_field_env(k)}": str(v) for k, v in fields.items()})
                 env.update({f"SKILL_SECRET_{_field_env(k)}": v for k, v in secrets.items()})
-                env.update(SKILL_COMMIT=sha, SKILL_REPO=comp.skill_repo, VIRTUAL_ENV=str(venv),
+                env.update(SKILL_INPUT_URL=url, SKILL_COMMIT=sha, SKILL_REPO=comp.skill_repo or "", VIRTUAL_ENV=str(venv),
                            PATH=str(Path(py).parent) + os.pathsep + env.get("PATH", ""))
                 status = Path(comp._expand(comp.status_file, values)) if comp.status_file else None
                 codes = []
@@ -339,9 +358,10 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                     rp = Path(comp._expand(comp.report_file, values))
                     if rp.exists():
                         report = json.loads(rp.read_text())
-                meta: Dict[str, Any] = {"skill_commit": sha, "skill": f"{comp.skill_repo}/{comp.skill_path}".rstrip("/"),
-                                        "input": dg.MetadataValue.json(got), "requested_by": config.requested_by or "",
+                meta: Dict[str, Any] = {"input": dg.MetadataValue.json(got), "requested_by": config.requested_by or "",
                                         "seconds": round(time.time() - t0, 1), "exit_codes": dg.MetadataValue.json(codes)}
+                if comp.skill_repo:
+                    meta.update(skill_commit=sha, skill=f"{comp.skill_repo}/{comp.skill_path}".rstrip("/"))
                 if report is not None:
                     meta["report"] = dg.MetadataValue.json(report)
                     if isinstance(report.get("counts"), dict):

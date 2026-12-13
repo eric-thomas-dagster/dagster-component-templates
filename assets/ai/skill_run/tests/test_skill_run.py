@@ -121,3 +121,36 @@ def test_progress_lines(mod):
     f = mod.SkillRunComponent._progress_line
     assert f(41.6) == "progress: 42%" and f(150) == "progress: 100%" and f({"done": 3, "total": 10}) == "progress: 3/10"
     assert f(None) is None and f(True) is None and f({"done": 1, "total": 0}) is None
+
+
+ANALYZER = ("import json, pathlib, sys; w = pathlib.Path(sys.argv[1]); "
+            "(w / 'report.json').write_text(json.dumps({'title': 'Data profile', 'summary': 'One file, 3 columns.', "
+            "'checks': [{'name': 'schema', 'passed': True}], 'rows': [{'column': 'a', 'status': 'ok'}]})); "
+            "(w / 'result.zip').write_bytes(b'html')")
+
+
+def test_job_without_a_skill_repo(mod, setup):
+    """Not every tool is a skill: an analyzer from `packages` or an inline script, no repo fetched."""
+    comp = _component(mod, skill_repo=None, skill_path="", commands=[["{python}", "-c", ANALYZER, "{work}"]])
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert res.success
+    md = res.asset_materializations_for_node("demo_tool")[0].metadata
+    assert "skill_commit" not in md and md["report"].value["checks"][0]["name"] == "schema"
+
+
+def test_repo_placeholders_need_a_repo(mod):
+    with pytest.raises(ValueError, match="skill_repo is not set"):
+        _component(mod, skill_repo=None).build_defs(None)
+
+
+def test_url_passed_through_when_not_fetched(mod, setup):
+    """A video page or an API URL: the command gets the URL itself and fetches it its own way (yt-dlp, a client)."""
+    script = ("import json, os, pathlib, sys; w = pathlib.Path(sys.argv[2]); "
+              "(w / 'report.json').write_text(json.dumps({'url_arg': sys.argv[1], 'url_env': os.environ['SKILL_INPUT_URL']}))")
+    comp = _component(mod, skill_repo=None, skill_path="", fetch_url_input=False, result_file=None,
+                      commands=[["{python}", "-c", script, "{input_url}", "{work}"]])
+    res = _materialize(mod, comp, {"input": "https://www.youtube.com/watch?v=abc"})
+    assert res.success
+    md = res.asset_materializations_for_node("demo_tool")[0].metadata
+    assert md["report"].value == {"url_arg": "https://www.youtube.com/watch?v=abc", "url_env": "https://www.youtube.com/watch?v=abc"}
+    assert md["input"].value == {"kind": "url_passed", "url": "https://www.youtube.com/watch?v=abc"}

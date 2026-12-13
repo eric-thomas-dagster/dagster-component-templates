@@ -418,7 +418,13 @@ attributes:
 
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
 
-**A tool page: upload something, get a result from a Dagster run (`site_type: tool`).** The form's submit starts one run of
+**A tool page: upload something (or give a URL), get a result from a Dagster run (`site_type: tool`).** The page
+is not tied to any one job: a converter (QuickTime to MP4), an analyzer (a data-quality profile of a CSV), a downloader
+or translator, or a migration. It shows the job's own fields, then whatever report the run records: a title and
+summary, count tiles, pass/fail `checks` and a status table, all optional. See
+[`skill_run`'s report shape](../../ai/skill_run/README.md#report-shape). The example below is a migration.
+
+**Example: Migrate to Dagster.** The form's submit starts one run of
 `tool.asset_key`, typically a [`skill_run`](../../ai/skill_run/README.md) asset that runs a skill's script on the upload.
 The page then moves to its own run view (`?run=<id>`, so it can be reopened) and polls for progress, the report and the download.
 

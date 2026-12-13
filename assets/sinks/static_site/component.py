@@ -1440,8 +1440,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             fields.append({"name": f.name, "label": f.label or f.name.replace("_", " ").capitalize(), "type": f.type, "required": f.required,
                            "options": opts, "default": f.default or "", "help": f.help or "", "placeholder": f.placeholder or "",
                            "accept": f.accept or ""})
-        note = tl.privacy_note or (f"Uploads go to a private store, are handed only to the run, and are deleted within {tl.retention_hours} hours "
-                                   "(results too). Credentials are encrypted in the request, never stored, and decrypted only inside the run.")
+        types = {f.type for f in tl.fields}
+        parts = []
+        if "file" in types:
+            parts.append(f"Uploads go to a private store, are handed only to the run, and are deleted within {tl.retention_hours} hours.")
+        parts.append(f"Results are kept for {tl.retention_hours} hours, for you only.")
+        if "secret" in types:
+            parts.append("Credentials are encrypted in the request, never stored, and decrypted only inside the run.")
+        note = tl.privacy_note or " ".join(parts)
         return {"fields": fields, "submit_label": tl.submit_label, "result_label": tl.result_label, "max_upload_mb": tl.max_upload_mb,
                 "timeout_minutes": tl.timeout_minutes, "privacy_note": note}
 
@@ -2055,7 +2061,8 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .runhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.runstate{font-weight:650}
 .runstate.ok{color:#17803d}.runstate.bad{color:#b42318}.runlog{margin:14px 0 0;max-height:260px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
 .counts{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}.count{border:1px solid var(--border);border-radius:12px;padding:8px 14px;font-size:13.5px}.count b{font-size:20px;display:block}
-.count.s-converted b,.st-converted,.st-ok,.st-passed{color:#17803d}.count.s-stubbed b,.st-stubbed,.st-warning{color:#b45309}.count.s-failed b,.st-failed,.st-error{color:#b42318}
+.count.tone-good b,.tone-good{color:#17803d}.count.tone-warn b,.tone-warn{color:#b45309}.count.tone-bad b,.tone-bad{color:#b42318}
+.checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.check{border:1px solid var(--border);border-radius:99px;padding:2px 10px;font-size:13px}.rsummary{margin:6px 0 10px}.rsummary p{margin:0 0 8px}
 .rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
 .rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:var(--text)}
 .runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
@@ -2472,16 +2479,29 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     }
     tick();
   }
+  // Any job's report: {title, summary, counts, checks: [{name, passed, detail}], columns, rows: [{status, ...}],
+  // status_tones: {<status>: good|warn|bad}}. Common status words get a colour without status_tones.
+  var TONES = { good: ["ok", "passed", "pass", "success", "succeeded", "converted", "done", "complete", "completed", "clean", "valid", "matched", "fixed"],
+                warn: ["warning", "warn", "stubbed", "partial", "skipped", "degraded", "review", "needs review", "unknown"],
+                bad: ["failed", "fail", "error", "errored", "invalid", "rejected", "missing", "not converted"] };
+  function tone(v, rep) {
+    var k = String(v == null ? "" : v).toLowerCase(), o = rep.status_tones || {};
+    if (o[v] || o[k]) return "tone-" + (o[v] || o[k]);
+    for (var t in TONES) if (TONES[t].indexOf(k) >= 0) return "tone-" + t;
+    return "";
+  }
   function drawReport(rep, skill, commit) {
     var h = "";
     if (rep.title) h += "<h3>" + esc(rep.title) + "</h3>";
     if (skill || commit) h += '<div class="toolnote">' + esc(skill || "") + (commit ? " at " + esc(String(commit).slice(0, 12)) : "") + "</div>";
+    if (rep.summary) h += '<div class="rsummary">' + String(rep.summary).split(/\n{2,}/).map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>";
     if (rep.counts) {
       h += '<div class="counts">';
-      Object.keys(rep.counts).forEach(function (k) { h += '<div class="count s-' + esc(k) + '"><b>' + esc(rep.counts[k]) + "</b>" + esc(k) + "</div>"; });
+      Object.keys(rep.counts).forEach(function (k) { h += '<div class="count ' + tone(k, rep) + '"><b>' + esc(rep.counts[k]) + "</b>" + esc(k) + "</div>"; });
       h += "</div>";
     }
-    if (rep.dg_check) h += '<div>dg check defs: <b class="' + (rep.dg_check.passed ? "st-passed" : "st-failed") + '">' + (rep.dg_check.passed ? "passed" : "failed") + "</b></div>";
+    if (Array.isArray(rep.checks) && rep.checks.length) h += '<div class="checks">' + rep.checks.map(function (c) {
+      return '<span class="check" title="' + esc(c.detail || "") + '">' + esc(c.name) + ': <b class="' + (c.passed ? "tone-good" : "tone-bad") + '">' + (c.passed ? "passed" : "failed") + "</b></span>"; }).join("") + "</div>";
     var rows = rep.rows || [];
     if (rows.length) {
       var cols = rep.columns || Object.keys(rows[0]);
@@ -2496,7 +2516,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
             var ul = "<ul>" + v.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
             return "<td>" + (!v.length ? "" : v.length <= 2 ? ul : "<details><summary>" + v.length + " notes</summary>" + ul + "</details>") + "</td>";
           }
-          return '<td class="' + (c === "status" ? "st-" + esc(v) : "") + '">' + esc(v) + "</td>";
+          return '<td class="' + (c === "status" ? tone(v, rep) : "") + '">' + esc(v) + "</td>";
         }).join("") + "</tr>";
       });
       h += "</tbody></table></div>";

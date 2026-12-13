@@ -87563,7 +87563,7 @@
       "component_type": "dagster_community_components.SkillRunComponent",
       "name": "Skill Run",
       "category": "ai",
-      "description": "Run a skill's own script (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result put in a private Vercel Blob store. Pairs with static_site's site_type: tool page.",
+      "description": "Run a skill's own script -- or any script or CLI (a converter, an analyzer, a downloader) -- (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result put in a private Vercel Blob store. Pairs with static_site's site_type: tool page.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/skill_run",

@@ -548,14 +548,15 @@ def _resolve_email_fields(context: dg.AssetExecutionContext, component: "EmailSe
                 "`subject_env_var`, or pass `ops.<asset_name>.config.subject` in run config."
             ),
         )
-    if not body:
+    if not body and not html_body:
         raise dg.Failure(
             description=(
-                "EmailSendAssetComponent: no body resolved. Set `body`, or pass "
-                "`ops.<asset_name>.config.body` in run config."
+                "EmailSendAssetComponent: no body resolved. Set `body` and/or `html_body`, or "
+                "pass `ops.<asset_name>.config.body` / `.html_body` in run config."
             ),
         )
-    return to, cc, bcc, subject, body, html_body
+    # HTML-only (Airflow EmailOperator's `html_content` alone): no plain-text part.
+    return to, cc, bcc, subject, body or "", html_body
 
 
 # BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)
@@ -760,15 +761,17 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Plain-text email body. Optional when run config supplies it instead -- same "
             "run-config/static-field resolution precedence as `to`/`subject`, via "
-            "`ops.<asset_name>.config.body`. Must resolve to a non-empty value, or the asset "
-            "fails clearly at run time."
+            "`ops.<asset_name>.config.body`. Optional when `html_body` resolves (an HTML-only "
+            "email, like Airflow EmailOperator's `html_content` alone); otherwise must resolve "
+            "to a non-empty value, or the asset fails clearly at run time."
         ),
     )
     html_body: Optional[str] = Field(
         default=None,
         description=(
-            "Optional HTML alternative body (multipart/alternative alongside `body`). Same "
-            "run-config override as `body`, via `ops.<asset_name>.config.html_body`."
+            "Optional HTML body: a multipart/alternative alongside `body`, or on its own when "
+            "`body` is unset (HTML-only email). Same run-config override as `body`, via "
+            "`ops.<asset_name>.config.html_body`."
         ),
     )
     reply_to: Optional[str] = Field(default=None, description="Reply-To address.")

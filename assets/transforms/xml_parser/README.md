@@ -77,6 +77,7 @@ Parse XML content stored in a DataFrame column into separate fields using XPath 
 | `flatten_style` | `Literal['indexed', 'xml_flattener']` | `"indexed"` | Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every element below the root indexed, e.g. `#id`, `note(0)`, `items(0).item(1)`. 'xml_flattener': StreamSets' XML Flattener processor --… _(full docs in schema.json + component README)_ |
 | `flatten_record_delimiter` | `str` | — | Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A… _(full docs in schema.json + component README)_ |
 | `flatten_ignore_attributes` | `bool` | `false` | Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false. |
+| `flatten_on_error` | `Literal['keep', 'drop', 'fail']` | `"keep"` | What streamsets_flatten does with a document that is not parseable XML, or (with flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run… _(full docs in schema.json + component README)_ |
 | `namespace` | `Dict[str, str]` | — | XML namespace mapping e.g. {ns: 'http://...'} |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -107,11 +108,17 @@ element, flattened from that element, with the row's other columns copied; a doc
 match keeps one row with empty flatten columns. `flatten_ignore_attributes: true` drops
 attributes.
 
+`flatten_on_error` decides what happens to a document that is not parseable XML, or that has no
+record-delimiter element: `keep` (default, unchanged) keeps one row with empty flatten columns,
+`drop` leaves the row out (logged as a warning), `fail` fails the run naming the row (StreamSets
+"On Record Error: Stop Pipeline").
+
 ```yaml
 xml_column: xml
 streamsets_flatten: true
 flatten_style: xml_flattener
 flatten_record_delimiter: contact
+flatten_on_error: drop
 ```
 
 ## YAML Example

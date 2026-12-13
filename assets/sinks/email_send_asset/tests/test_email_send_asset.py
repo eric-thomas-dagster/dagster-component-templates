@@ -314,3 +314,31 @@ def test_run_window_only_on_today_runs(mod):
     result, asset_def = _materialize(component, resource=None)
     assert result.success
     assert len(result.asset_materializations_for_node(asset_def.op.name)) == 1
+
+
+# --- html_body with no body (Airflow EmailOperator html_content alone) --------------------------
+
+def test_html_body_alone_sends_html_only(mod):
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        to=["a@example.com"], subject="s", html_body="<p>only html</p>",
+    )
+    result, _ = _materialize(component, resource)
+    assert result.success
+    assert resource.calls[0]["body"] == ""
+    assert resource.calls[0]["html_body"] == "<p>only html</p>"
+
+
+def test_html_body_from_run_config_alone_is_enough(mod):
+    resource = FakeEmailResource()
+    component = mod.EmailSendAssetComponent(
+        asset_key="notifications/x", provider="smtp", resource_key="smtp_resource",
+        to=["a@example.com"], subject="s",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    run_config = {"ops": {asset_def.op.name: {"config": {"html_body": "<p>caller html</p>"}}}}
+    result, _ = _materialize_with_run_config(component, resource, run_config)
+    assert result.success
+    assert resource.calls[0]["body"] == ""
+    assert resource.calls[0]["html_body"] == "<p>caller html</p>"

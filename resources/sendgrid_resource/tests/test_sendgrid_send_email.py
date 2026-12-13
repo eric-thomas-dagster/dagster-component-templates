@@ -116,3 +116,10 @@ def test_send_email_raises_on_non_2xx(mod, monkeypatch):
     resource = _resource(mod)
     with pytest.raises(dg.Failure, match="401"):
         resource.send_email(to="a@b.com", subject="s", body="b", from_addr="me@example.com")
+
+
+def test_send_email_html_only_has_no_empty_text_part(mod, monkeypatch, captured_post):
+    monkeypatch.setenv("SENDGRID_TEST_KEY", "SG.test")
+    resource = _resource(mod)
+    resource.send_email(to="a@b.com", subject="Hi", html_body="<p>x</p>", from_addr="me@example.com")
+    assert captured_post[0]["json"]["content"] == [{"type": "text/html", "value": "<p>x</p>"}]

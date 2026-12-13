@@ -40,7 +40,7 @@ SendGrid's `send_email` wraps its real `POST /v3/mail/send` transactional endpoi
 
 ## Attachments, HTML, Cc/Bcc
 
-`attachment_paths` reads local files at materialization time, guessing MIME type from the extension. `html_body` sends a `multipart/alternative` message alongside the plain-text `body`. `bcc` recipients receive the message but are never added as a header, same as any real BCC.
+`attachment_paths` reads local files at materialization time, guessing MIME type from the extension. `html_body` sends a `multipart/alternative` message alongside the plain-text `body`; set `html_body` with no `body` for an HTML-only email (Airflow `EmailOperator(html_content=...)` with no plain text). At least one of `body` / `html_body` must resolve. `bcc` recipients receive the message but are never added as a header, same as any real BCC.
 
 ## `run_window`, `pool`, `dry_run`
 

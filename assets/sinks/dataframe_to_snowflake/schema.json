@@ -393,7 +393,7 @@
     "merge_schema": {
       "type": "boolean",
       "label": "Merge Schema",
-      "description": "Schema drift for if_exists append and upsert into an existing table: DataFrame columns the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), as dataframe_to_databricks does. Default false keeps today's behavior (the write fails on an unknown column).",
+      "description": "Schema drift for if_exists append and upsert into an existing table: DataFrame columns the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), as dataframe_to_databricks does. The existing columns are read for the connection's database and schema only, so a same-named table elsewhere doesn't hide a missing column. Default false keeps today's behavior (the write fails on an unknown column).",
       "required": false,
       "default": false
     }

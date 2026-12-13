@@ -82,10 +82,16 @@ def _snowflake_type(pd_dtype) -> str:
 
 def _evolve_snowflake_schema(conn, table_upper, df, columns, log=None):
     """merge_schema: ADD the DataFrame columns (from `columns`) that the existing table lacks.
-    Returns the added names; [] when the table doesn't exist (nothing to evolve)."""
+    Returns the added names; [] when the table doesn't exist (nothing to evolve).
+    The lookup is scoped to the session's database and schema -- where the unqualified write
+    and ALTER land -- so a same-named table in another schema can't hide a missing column."""
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = %s", (table_upper,))
+        cursor.execute(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = %s "
+            "AND TABLE_SCHEMA = CURRENT_SCHEMA() AND TABLE_CATALOG = CURRENT_DATABASE()",
+            (table_upper,),
+        )
         have = {str(r[0]).upper() for r in (cursor.fetchall() or [])}
         if not have:
             return []
@@ -443,7 +449,9 @@ class DataframeToSnowflakeComponent(Component, Model, Resolvable):
         description=(
             "Schema drift for if_exists append and upsert into an existing table: DataFrame columns "
             "the table lacks are added first (ALTER TABLE ... ADD COLUMN, typed from the pandas dtype), "
-            "as dataframe_to_databricks does. Default false keeps today's behavior (the write fails on "
+            "as dataframe_to_databricks does. The existing columns are read for the connection's "
+            "database and schema only, so a same-named table elsewhere doesn't hide a missing column. "
+            "Default false keeps today's behavior (the write fails on "
             "an unknown column)."
         ),
     )
@@ -891,7 +899,9 @@ group_name=group_name,
                         raise ValueError("dataframe_to_snowflake: if_exists='upsert' requires upsert_key_columns.")
                     cursor = conn.cursor()
                     cursor.execute(
-                        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = %s", (table.upper(),)
+                        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = %s "
+                        "AND TABLE_SCHEMA = CURRENT_SCHEMA() AND TABLE_CATALOG = CURRENT_DATABASE()",
+                        (table.upper(),),
                     )
                     target_exists = cursor.fetchone()[0] > 0
                     cursor.close()

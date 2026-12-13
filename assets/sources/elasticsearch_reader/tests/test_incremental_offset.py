@@ -183,3 +183,18 @@ def test_offset_type_date_keeps_text_and_passes_format(mod, fake_env, monkeypatc
     assert rng == {"gt": "2026-01-02", "format": "strict_date"}
     assert mod._es_typed_offset("20260102", "date") == "20260102"  # not coerced to a number
     assert mod._es_typed_offset("20260102", "auto") == 20260102
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("0", "0"),
+    ('"5e0123450000000000000000"', "5e0123450000000000000000"),
+    ('"0012"', "0012"),
+])
+def test_initial_offset_loads_from_yaml_as_written(mod, raw, want):
+    c = mod.ElasticsearchReaderComponent.resolve_from_yaml(
+        f"asset_name: a\nindex_name: i\noffset_field: f\ninitial_offset: {raw}\n")
+    assert c.initial_offset == want
+
+
+def test_auto_offset_keeps_float_overflow_text(mod):
+    assert mod._es_typed_offset("5e0123450000000000000000", "auto") == "5e0123450000000000000000"

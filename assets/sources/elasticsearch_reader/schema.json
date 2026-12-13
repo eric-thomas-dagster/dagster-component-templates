@@ -307,7 +307,7 @@
     "initial_offset": {
       "type": "string",
       "label": "Initial Offset",
-      "description": "Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The stored high-water-mark round-trips through Dagster metadata as text, so int/float-looking values (this field included) are coerced back to their native type before being compared against offset_field with a range/gt query. Works correctly for numeric/epoch-timestamp offset fields. For a date-typed field, this coercion does not apply (not reliably detectable from a plain string) -- not yet supported.",
+      "description": "Starting value for offset_field on the FIRST run (or a manual backfill) when no prior materialization has recorded a high-water-mark yet. Ignored once a prior run has stored one. Only used when offset_field is set. The stored high-water-mark round-trips through Dagster metadata as text, so int/float-looking values (this field included) are coerced back to their native type before being compared against offset_field with a range/gt query. Works correctly for numeric/epoch-timestamp offset fields. For a date-typed field, this coercion does not apply (not reliably detectable from a plain string) -- not yet supported. Quote values that must stay exact text, e.g. an ObjectId hex \"5e0123450000000000000000\"; an unquoted number is taken as its text. A {{ }} template is rendered.",
       "required": false
     },
     "page_size": {

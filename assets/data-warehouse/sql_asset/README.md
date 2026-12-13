@@ -77,6 +77,8 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
 | `{{ ts }}` | `{ts}` | ISO logical datetime, e.g. `2026-01-03T00:00:00+00:00` |
 | `{{ ts_nodash }}` | `{ts_nodash}` | `YYYYMMDDTHHMMSS` |
+| `{{ logical_date }}` | `{logical_date}` | ISO logical datetime (same as `{ts}`) |
+| `{{ logical_date.strftime("%H") }}`, `{{ ts \| ... }}` | `{logical_date:%H}`, `{ts:%Y/%m/%d}`, `{data_interval_end:%Y%m%d%H}` | any date/time name with a strftime format after a colon (`ds`, `ts`, `logical_date`, `data_interval_start/_end`, `prev_ds`/`next_ds`, a time-based `partition_date`/`_start`/`_end`); on a non-date value (`run_id`, a non-date partition key) the run fails |
 | `{{ data_interval_start }}` / `{{ data_interval_end }}` | `{data_interval_start}` / `{data_interval_end}` | ISO datetimes of the partition window |
 | `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
 | `{{ run_id }}` | `{run_id}` | the Dagster run id |

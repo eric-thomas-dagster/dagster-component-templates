@@ -78,6 +78,8 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
 | `{{ ts }}` | `{ts}` | ISO logical datetime, e.g. `2026-01-03T00:00:00+00:00` |
 | `{{ ts_nodash }}` | `{ts_nodash}` | `YYYYMMDDTHHMMSS` |
+| `{{ logical_date }}` | `{logical_date}` | ISO logical datetime (same as `{ts}`) |
+| `{{ logical_date.strftime("%H") }}`, `{{ ts \| ... }}` | `{logical_date:%H}`, `{ts:%Y/%m/%d}`, `{data_interval_end:%Y%m%d%H}` | any date/time name with a strftime format after a colon (`ds`, `ts`, `logical_date`, `data_interval_start/_end`, `prev_ds`/`next_ds`, a time-based `partition_date`/`_start`/`_end`); on a non-date value (`run_id`, a non-date partition key) the run fails |
 | `{{ data_interval_start }}` / `{{ data_interval_end }}` | `{data_interval_start}` / `{data_interval_end}` | ISO datetimes of the partition window |
 | `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
 | `{{ run_id }}` | `{run_id}` | the Dagster run id |
@@ -95,6 +97,25 @@ string) by the time the run starts; `{ds}` survives to run time.
   run fails the run with a clear error instead of running with an empty value.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
   `2026-01-03-05:00`) is used as the logical date.
+
+## Partitions
+
+The standard partition fields (`partition_type`, `partition_start`, `partition_values`,
+`partition_cron_schedule`, `partition_end_offset`, `partition_timezone`, `dynamic_partition_name`,
+`partition_dimensions`, `backfill_policy`) make the trigger asset itself partitioned, so it can sit in a
+ds-partitioned job even when nothing upstream is partitioned (Dagster refuses a partitioned schedule over
+only unpartitioned assets). With `template_vars` the values are its own partition:
+
+```yaml
+attributes:
+  asset_key: trigger/downstream_daily
+  definitions_module: my_project.defs:defs
+  job_name: downstream_daily_job
+  partition_type: daily
+  partition_start: "2026-01-01"
+  template_vars: true
+  partition_key: "{prev_ds}"
+```
 
 ## Concurrency, retries, and timeouts
 
@@ -130,12 +151,21 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog (distinct from `tags`, which land on the triggered RUN). |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. |
+| `backfill_policy` | `str` | — | Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill range in one run; {partition_key} is then the comma-joined keys and {ds} / {data_interval_start} / {data_interval_end} span the range) o… _(full docs in schema.json + component README)_ |
 
 ### Partitions
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `partition_key` | `str` | — | Partition key for the triggered run, if the target job/assets are partitioned. With template_vars it can be computed from this run at run time, e.g. '{partition_key}' (the same key), '{prev_ds}' (the previous day) or '{ds_nodash}'. |
+| `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a ds-partitioned Airflow DA… _(full docs in schema.json + component README)_ |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
+| `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
 
 ### Retry policy
 
@@ -159,6 +189,8 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `run_config` | `Dict[str, Any]` | — | Run config passed to the triggered run. |
 | `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` into partition_key, run_config (string values, recursively) and tags when the job is triggered: {partition_key}, {partition_date}, {partition_start}, {partition_end}… _(full docs in schema.json + component README)_ |
 | `wait` | `bool` | `true` | True (default): wait synchronously for the triggered job to finish -- Airflow's TriggerDagRunOperator(wait_for_completion=True). False: fire-and-forget -- create the run (a real run_id is returned immediately) and return… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

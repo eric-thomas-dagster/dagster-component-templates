@@ -12,6 +12,15 @@ assets. Built for BTEQ / TPT migrations.
   a database error unless `raise_on_error=True`; connection and logon errors always raise.
 - `execute_statements([...], stop_on_error=True)` runs a script body on one session and
   returns one pair per statement.
+- `session(autocommit=True, setup=None)` is a context manager holding **one Teradata session** for a whole
+  BTEQ script. Every `s.execute(...)` / `s.execute_statements(...)` / `s.query(...)` / `s.query_df(...)`
+  runs on the same connection, so volatile tables, `SET SESSION` / `DATABASE` settings and `BT` ... `ET`
+  transactions carry across statements while Python does the `.IF ERRORCODE` / `.IF ACTIVITYCOUNT` /
+  `.GOTO` control flow. After each statement `s.error_code`, `s.activity_count` and `s.error_message`
+  hold its BTEQ status (a failing statement doesn't close the session). `setup` statements run first and
+  must succeed. `autocommit=False` commits when the block exits and rolls back if it raises; `s.commit()`
+  / `s.rollback()` are there too. (`execute` / `execute_statements` on the resource open a new session
+  per call, so a volatile table made by one call is gone in the next.)
 - `bulk_load(table, rows, columns=None, fastload=True, batch_size=100000, raise_on_error=True)`
   loads a DataFrame or row lists with FastLoad (`{fn teradata_try_fastload}`, which falls
   back to a normal batch insert when FastLoad cannot be used). It runs with autocommit off,
@@ -68,6 +77,25 @@ attributes:
   database: edw_stage
   logmech: TD2
   tmode: TERA
+```
+
+```python
+import dagster as dg
+
+# BTEQ script with a volatile table, SET SESSION and BT/ET in one session
+@dg.asset(required_resource_keys={"teradata"})
+def load_orders_bteq(context):
+    td = context.resources.teradata
+    with td.session(setup=["SET SESSION DATEFORM = ANSIDATE"]) as s:
+        s.execute("CREATE VOLATILE TABLE vt_new AS (SELECT * FROM stg.orders WHERE load_dt = CURRENT_DATE) "
+                  "WITH DATA ON COMMIT PRESERVE ROWS")
+        if s.activity_count == 0:          # .IF ACTIVITYCOUNT = 0 THEN .GOTO DONE
+            return
+        s.execute("BT")
+        s.execute("DELETE FROM edw.orders WHERE load_dt = CURRENT_DATE")
+        if s.execute("INSERT INTO edw.orders SELECT * FROM vt_new")[0] != 0:   # .IF ERRORCODE <> 0
+            raise RuntimeError(f"insert failed: {s.error_code} {s.error_message}")
+        s.execute("ET")
 ```
 
 ```python

@@ -51,6 +51,17 @@ attributes:
   notify_option: MailOnFailure
 ```
 
+`workspace_id` and `dataset_id` are plain strings: write the GUIDs themselves (Fabric's
+`PBISemanticModelRefresh` `groupId` / `datasetId`), or template them from the environment with
+`"{{ env.FABRIC_WORKSPACE_ID }}"`. Neither is a secret, so no `*_env_var` field is needed.
+
+```yaml
+attributes:
+  asset_key: fabric/sales_semantic_model
+  workspace_id: 9b5c1a2e-0d4f-4c3b-8a7e-1f2d3c4b5a60
+  dataset_id: 3e2d1c0b-5a49-4f8e-9d7c-6b5a4f3e2d1c
+```
+
 ## Auth
 
 Service-principal auth, same env-var pattern as `fabric_pipeline_trigger_job`

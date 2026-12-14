@@ -26,6 +26,25 @@ takes only the job definition's name -- there's no per-execution parameter overr
 all. A Spark job definition's args/conf/sizing are fixed when the job definition itself is authored in
 Synapse Studio.
 
+## Asset keys: names with spaces
+
+Each item's asset key is `synapse_pipeline_<name>`, `synapse_spark_job_<name>` or
+`synapse_notebook_<name>`, with every character Dagster rejects in a name (a space, parentheses,
+`&`, ...) replaced by `_`: a notebook named `Transform Sales` is the asset
+`synapse_notebook_Transform_Sales`. Names that were already valid keep their key. A declared
+notebook or Spark job can name its own key instead (`asset_key`, `/` for a key path):
+
+```yaml
+notebooks:
+  - name: Transform Sales
+    asset_key: synapse/transform_sales
+spark_jobs:
+  - name: Load daily
+    asset_key: synapse/load_daily
+```
+
+`asset_overrides` is matched against the sanitized key, then against the unsanitized one.
+
 ## `dry_run`
 
 Set `dry_run: true` to log what would be triggered (pipeline run / Spark batch / notebook run, with its

@@ -2,3 +2,15 @@ type: dagster_community_components.HTTPResourceComponent
 attributes:
   resource_key: http_resource
   base_url: <base_url>
+---
+# Entra ID service principal with a certificate (ADF Web activity servicePrincipal + pfx)
+type: dagster_community_components.HTTPResourceComponent
+attributes:
+  resource_key: arm_http
+  base_url: https://management.azure.com
+  auth_type: azure_client_certificate
+  azure_tenant_id: 72f988bf-86f1-41af-91ab-2d7cd011db47
+  azure_client_id: 11111111-2222-3333-4444-555555555555
+  azure_client_certificate_env_var: WEB_SP_PFX_BASE64
+  azure_client_certificate_password_env_var: WEB_SP_PFX_PASSWORD
+  azure_scope: https://management.azure.com

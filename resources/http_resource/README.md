@@ -45,8 +45,14 @@ needs it. A caller whose every request already passes an absolute URL never need
 | `auth_header_env_var` | `str` | — | Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceed… _(full docs in schema.json + component README)_ |
 | `auth_header_name` | `str` | — | Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e… _(full docs in schema.json + component README)_ |
 | `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzur… _(full docs in schema.json + component README)_ |
-| `azure_scope` | `str` | — | Required for auth_type='azure_managed_identity': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended. |
+| `azure_scope` | `str` | — | Required for auth_type='azure_managed_identity' and 'azure_client_certificate': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'res… _(full docs in schema.json + component README)_ |
 | `azure_managed_identity_client_id` | `str` | — | Client ID of a user-assigned managed identity for auth_type='azure_managed_identity'. Leave unset for the system-assigned identity / the DefaultAzureCredential chain. |
+| `azure_tenant_id` | `str` | — | auth_type='azure_client_certificate': the Entra ID tenant ID (ADF's userTenant / tenant). Set this or azure_tenant_id_env_var. |
+| `azure_tenant_id_env_var` | `str` | — | auth_type='azure_client_certificate': env var holding the tenant ID, as an alternative to azure_tenant_id. |
+| `azure_client_id` | `str` | — | auth_type='azure_client_certificate': the application (client) ID of the service principal (ADF's username / servicePrincipalId). Set this or azure_client_id_env_var. |
+| `azure_client_id_env_var` | `str` | — | auth_type='azure_client_certificate': env var holding the application (client) ID, as an alternative to azure_client_id. |
+| `azure_client_certificate_env_var` | `str` | — | Required for auth_type='azure_client_certificate': env var holding the service principal's certificate, either a path to a .pfx/.p12/.pem file or the bundle base64-encoded (ADF's pfx). The bearer token for azure_scope is… _(full docs in schema.json + component README)_ |
+| `azure_client_certificate_password_env_var` | `str` | — | auth_type='azure_client_certificate': env var holding the certificate's password, if it has one. |
 | `client_cert_pfx_env_var` | `str` | — | Env var holding a client certificate for mutual-TLS (ADF 'ClientCertificate' auth): either a path to a .pfx/.p12 file or the PKCS#12 bundle base64-encoded. Converted once per process to PEM files for requests (needs the… _(full docs in schema.json + component README)_ |
 | `client_cert_password_env_var` | `str` | — | Env var holding the password of the client_cert_pfx_env_var bundle, if it has one. |
 | `poll_async_location` | `bool` | `false` | request(): when a response is 202 Accepted with a Location header, poll that URL (GET) until it stops returning 202 and return the final response -- the async request-reply pattern ADF's Web activity follows. Off by defa… _(full docs in schema.json + component README)_ |
@@ -56,7 +62,8 @@ needs it. A caller whose every request already passes an absolute URL never need
 | `auth_password_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_token_env_var` | `str` | — | Required for auth_type='bearer'. |
 | `oauth2_token_url` | `str` | — | Token endpoint. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
-| `oauth2_client_id_env_var` | `str` | — | Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
+| `oauth2_client_id` | `str` | — | The OAuth2 client ID itself (a client ID is not a secret), as an alternative to oauth2_client_id_env_var; wins when both are set. One of the two is required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
+| `oauth2_client_id_env_var` | `str` | — | Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token' unless oauth2_client_id is set. |
 | `oauth2_client_secret_env_var` | `str` | — | Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'. |
 | `oauth2_refresh_token_env_var` | `str` | — | Env var holding a long-lived OAuth2 refresh token. Required for auth_type='oauth2_refresh_token' -- exchanged for a fresh access token (standard RFC 6749 grant_type=refresh_token request), cached and refreshed before exp… _(full docs in schema.json + component README)_ |
 | `oauth2_scope` | `str` | — | Optional OAuth2 scope to request. |
@@ -124,9 +131,10 @@ Two shapes, set one or the other (not both):
 - `auth_header_env_var` -- a fully-formed `Authorization` header value already in an env var.
   With `auth_header_name` (e.g. `x-functions-key` for Azure Functions, `X-API-Key`) the value
   goes in that header instead; a non-`Authorization` header may be combined with `auth_type`.
-- `auth_type: none|basic|bearer|oauth2_client_credentials|oauth2_refresh_token|azure_managed_identity` -- `basic` needs
+- `auth_type: none|basic|bearer|oauth2_client_credentials|oauth2_refresh_token|azure_managed_identity|azure_client_certificate` -- `basic` needs
   `auth_username_env_var`/`auth_password_env_var`; `bearer` needs `auth_token_env_var`;
-  `oauth2_client_credentials` needs `oauth2_token_url`, `oauth2_client_id_env_var`,
+  `oauth2_client_credentials` needs `oauth2_token_url`, `oauth2_client_id_env_var` (or the
+  literal `oauth2_client_id`, which wins when both are set),
   `oauth2_client_secret_env_var` (fetches and caches an access token, refreshing before it
   expires), plus optional `oauth2_scope`/`oauth2_audience`; `oauth2_refresh_token` needs the
   same three plus `oauth2_refresh_token_env_var` -- a standard RFC 6749
@@ -138,6 +146,26 @@ Two shapes, set one or the other (not both):
   `https://management.azure.com/.default`, or a bare resource URI (ADF's MSI `resource`) to
   which `/.default` is appended. `azure_managed_identity_client_id` picks a user-assigned
   identity. Needs `pip install azure-identity` (imported only when used).
+  `azure_client_certificate` is an Entra ID service principal with a certificate (ADF's Web
+  activity service principal with `pfx`): `azure_tenant_id` / `azure_tenant_id_env_var`,
+  `azure_client_id` / `azure_client_id_env_var`, `azure_client_certificate_env_var` (a path to a
+  `.pfx`/`.p12`/`.pem` file or the bundle base64-encoded), optional
+  `azure_client_certificate_password_env_var`, and `azure_scope`. The token comes from
+  azure-identity's `CertificateCredential` (imported only when used), is cached, and is fetched
+  again shortly before it expires. This is not mutual TLS: the certificate signs the token
+  request only.
+
+```yaml
+attributes:
+  resource_key: http_resource
+  base_url: https://management.azure.com
+  auth_type: azure_client_certificate
+  azure_tenant_id: 72f988bf-86f1-41af-91ab-2d7cd011db47
+  azure_client_id: 11111111-2222-3333-4444-555555555555
+  azure_client_certificate_env_var: WEB_SP_PFX_BASE64
+  azure_client_certificate_password_env_var: WEB_SP_PFX_PASSWORD
+  azure_scope: https://management.azure.com
+```
 
 Client certificate (mutual TLS, ADF's `ClientCertificate` auth): `client_cert_pfx_env_var`
 names an env var holding either a path to a `.pfx`/`.p12` file or the PKCS#12 bundle

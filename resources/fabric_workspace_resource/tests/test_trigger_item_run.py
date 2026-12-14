@@ -100,3 +100,62 @@ def test_deduped_run_returns_immediately_not_after_a_timeout_style_poll(fake_tok
     state = res.wait_for_run("https://fabric/instances/1", max_wait_seconds=9999, poll_interval=0)
     assert state["status"] == "Deduped"
     assert poll_count["n"] == 1
+
+
+def _capture_post(monkeypatch):
+    import requests
+    captured = {}
+
+    def _post(url, json=None, **k):
+        captured["url"] = url
+        captured["json"] = json
+        return FakeResponse(202, headers={"Location": "https://fabric/instances/9"})
+
+    monkeypatch.setattr(requests, "post", _post)
+    return captured
+
+
+def test_copy_job_maps_to_the_copyjob_job_type(fake_token, monkeypatch):
+    captured = _capture_post(monkeypatch)
+    url = _resource().trigger_item_run("cj-1", "CopyJob")
+    assert captured["url"].endswith("items/cj-1/jobs/instances?jobType=CopyJob")
+    assert captured["json"] is None
+    assert url == "https://fabric/instances/9"
+
+
+def test_spark_job_definition_sends_execution_data_overrides(fake_token, monkeypatch):
+    captured = _capture_post(monkeypatch)
+    _resource().trigger_item_run(
+        "sjd-1",
+        "SparkJobDefinition",
+        execution_data={
+            "main_file": "abfss://ws@onelake.dfs.fabric.microsoft.com/lh/Files/main.py",
+            "arguments": ["--date", "2026-12-14"],
+            "mainClass": "",
+        },
+    )
+    assert captured["url"].endswith("items/sjd-1/jobs/instances?jobType=sparkjob")
+    assert captured["json"] == {
+        "executionData": {
+            "executableFile": "abfss://ws@onelake.dfs.fabric.microsoft.com/lh/Files/main.py",
+            "commandLineArguments": "--date 2026-12-14",
+            "mainClass": "",
+        }
+    }
+
+
+def test_spark_job_definition_without_overrides_sends_no_body(fake_token, monkeypatch):
+    captured = _capture_post(monkeypatch)
+    _resource().trigger_item_run("sjd-1", "SparkJobDefinition")
+    assert captured["json"] is None
+
+
+def test_notebook_execution_data_is_merged_with_typed_parameters(fake_token, monkeypatch):
+    captured = _capture_post(monkeypatch)
+    _resource().trigger_item_run(
+        "nb-1", "Notebook", {"x": 1}, execution_data={"configuration": {"conf": {"a": "b"}}}
+    )
+    assert captured["json"]["executionData"] == {
+        "configuration": {"conf": {"a": "b"}},
+        "parameters": {"x": {"value": 1, "type": "int"}},
+    }

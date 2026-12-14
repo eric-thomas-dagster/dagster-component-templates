@@ -100,7 +100,8 @@ def test_synapse_spark_job_declaration_has_no_override_fields():
     job definition's name. Fields that would silently do nothing are not offered at all."""
     import dataclasses
     field_names = {f.name for f in dataclasses.fields(SynapseSparkJobDeclaration)}
-    assert field_names == {"name"}
+    # asset_key names the Dagster asset; it is not a run override.
+    assert field_names == {"name", "asset_key"}
 
 
 # ── dry_run ──────────────────────────────────────────────────────────────────────────────────────────

@@ -53,6 +53,7 @@ class SynapseNotebookDeclaration(Resolvable):
 
     name: str
     parameters: Optional[Dict[str, Any]] = None
+    asset_key: Optional[str] = None
 
 
 @dataclass
@@ -69,15 +70,32 @@ class SynapseSparkJobDeclaration(Resolvable):
     having them."""
 
     name: str
+    asset_key: Optional[str] = None
+
+
+_INVALID_ASSET_KEY_CHARS = re.compile(r"[^A-Za-z0-9_.\-/]")
+
+
+def _synapse_asset_key(prefix: str, name: str, explicit: Optional[str] = None) -> str:
+    """The asset key string for a Synapse item: `explicit` when given, else `<prefix><name>` with
+    every character Dagster rejects in a name (a space, parentheses, ...) replaced by `_`, so
+    `Transform Sales` gives `synapse_notebook_Transform_Sales`. Names that were already valid
+    keep their key unchanged."""
+    if explicit:
+        return explicit
+    return _INVALID_ASSET_KEY_CHARS.sub("_", f"{prefix}{name}")
 
 
 def _resolve_override_deps(
     asset_overrides: Optional[Dict[str, "AssetOverride"]],
     lookup_key: str,
+    raw_key: Optional[str] = None,
 ) -> List[AssetKey]:
     if not asset_overrides:
         return []
     ov = asset_overrides.get(lookup_key)
+    if ov is None and raw_key:
+        ov = asset_overrides.get(raw_key)
     if not ov or not ov.depends_on:
         return []
     return [AssetKey(d.split("/")) if "/" in d else AssetKey(d) for d in ov.depends_on]
@@ -311,8 +329,10 @@ class AzureSynapseComponent(Component, Model, Resolvable):
         component_self = self
 
         for pipeline_name in pipelines:
-            asset_key = f"synapse_pipeline_{pipeline_name}"
-            override_deps = _resolve_override_deps(component_self.asset_overrides, asset_key)
+            asset_key = _synapse_asset_key("synapse_pipeline_", pipeline_name)
+            override_deps = _resolve_override_deps(
+                component_self.asset_overrides, asset_key, f"synapse_pipeline_{pipeline_name}"
+            )
 
             def _make_pipeline_asset(_pipeline_name=pipeline_name, _asset_key=asset_key, _override_deps=override_deps):
                 @asset(
@@ -374,7 +394,7 @@ class AzureSynapseComponent(Component, Model, Resolvable):
         """{name} per job -- from self.spark_jobs if declared (no Azure client constructed), else
         discovered live via client_factory() (built/cached lazily, only once actually needed)."""
         if self.spark_jobs is not None:
-            return [{"name": j.name} for j in self.spark_jobs]
+            return [{"name": j.name, "asset_key": j.asset_key} for j in self.spark_jobs]
         names = self._list_spark_jobs(client_factory())
         return [{"name": n} for n in names]
 
@@ -385,8 +405,10 @@ class AzureSynapseComponent(Component, Model, Resolvable):
 
         for item in items:
             job_name = item["name"]
-            asset_key = f"synapse_spark_job_{job_name}"
-            override_deps = _resolve_override_deps(component_self.asset_overrides, asset_key)
+            asset_key = _synapse_asset_key("synapse_spark_job_", job_name, item.get("asset_key"))
+            override_deps = _resolve_override_deps(
+                component_self.asset_overrides, asset_key, f"synapse_spark_job_{job_name}"
+            )
 
             def _make_spark_asset(_job_name=job_name, _asset_key=asset_key, _override_deps=override_deps, _item=item):
                 @asset(
@@ -470,7 +492,10 @@ class AzureSynapseComponent(Component, Model, Resolvable):
         """{name, parameters} per notebook -- from self.notebooks if declared (no Azure client
         constructed), else discovered live via client_factory()."""
         if self.notebooks is not None:
-            return [{"name": n.name, "parameters": n.parameters or {}} for n in self.notebooks]
+            return [
+                {"name": n.name, "parameters": n.parameters or {}, "asset_key": n.asset_key}
+                for n in self.notebooks
+            ]
         names = self._list_notebooks(client_factory())
         return [{"name": n, "parameters": {}} for n in names]
 
@@ -481,8 +506,10 @@ class AzureSynapseComponent(Component, Model, Resolvable):
 
         for item in items:
             notebook_name = item["name"]
-            asset_key = f"synapse_notebook_{notebook_name}"
-            override_deps = _resolve_override_deps(component_self.asset_overrides, asset_key)
+            asset_key = _synapse_asset_key("synapse_notebook_", notebook_name, item.get("asset_key"))
+            override_deps = _resolve_override_deps(
+                component_self.asset_overrides, asset_key, f"synapse_notebook_{notebook_name}"
+            )
 
             def _make_notebook_asset(_notebook_name=notebook_name, _asset_key=asset_key, _override_deps=override_deps, _item=item):
                 @asset(
@@ -599,7 +626,9 @@ class AzureSynapseComponent(Component, Model, Resolvable):
                     if not self._matches_filters(run.pipeline_name):
                         continue
 
-                    asset_key = f"synapse_pipeline_{run.pipeline_name}"
+                    asset_key = AssetKey.from_user_string(
+                        _synapse_asset_key("synapse_pipeline_", run.pipeline_name)
+                    )
 
                     metadata = {
                         "run_id": MetadataValue.text(run.run_id),

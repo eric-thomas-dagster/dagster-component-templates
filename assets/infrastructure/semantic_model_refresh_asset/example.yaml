@@ -16,8 +16,8 @@ attributes:
 type: dagster_community_components.SemanticModelRefreshAssetComponent
 attributes:
   asset_key: fabric/sales_semantic_model_basic
-  workspace_id: "{{ env.FABRIC_WORKSPACE_ID }}"
-  dataset_id: "{{ env.SALES_DATASET_ID }}"
+  workspace_id: 9b5c1a2e-0d4f-4c3b-8a7e-1f2d3c4b5a60
+  dataset_id: 3e2d1c0b-5a49-4f8e-9d7c-6b5a4f3e2d1c
   tenant_id_env_var: AZURE_TENANT_ID
   client_id_env_var: AZURE_CLIENT_ID
   client_secret_env_var: AZURE_CLIENT_SECRET

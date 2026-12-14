@@ -88,7 +88,7 @@ import ast
 import json
 import os
 import shutil
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import pandas as pd
 from dagster import (
@@ -842,6 +842,47 @@ def _worker_main():
         sys.stdout.write(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
 
 
+def run_script_hook(
+    language: str,
+    script: str,
+    docs: Any,
+    user_params: Optional[Dict[str, Any]] = None,
+    *,
+    state: Optional[Dict[str, Any]] = None,
+    on_script_error: str = "record_error",
+    timeout_seconds: float = 60.0,
+    memory_limit_mb: int = 64,
+    log: Any = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Run a SnapLogic Script Snap (ScriptHook) script over `docs` from your own op or asset, the
+    same way `mode: script_hook` does: in one isolated subprocess with a hard `timeout_seconds`.
+
+    `language`: "jython" / "python" (CPython 3 syntax) or "javascript" (QuickJS). `docs`: a list of
+    dicts or a DataFrame. Returns `(output_docs, error_docs)`: `output_docs` are the documents the
+    script passed to `output.write`; `error_docs` are the documents it passed to `error.write`, plus,
+    with `on_script_error="record_error"` (the default), one `{"error": "<Type>: <message>"}` document
+    when the script itself raises (`on_script_error="fail"` raises instead). `log`, if given (e.g.
+    `context.log`), receives the script's `log.info/warn/error/debug` lines."""
+    lang = {"python": "jython"}.get(language, language)
+    if lang not in ("jython", "javascript"):
+        raise ValueError(f"run_script_hook: language must be 'jython', 'python' or 'javascript', not {language!r}.")
+    if on_script_error not in ("record_error", "fail"):
+        raise ValueError("run_script_hook: on_script_error must be 'record_error' or 'fail'.")
+    if hasattr(docs, "to_dict") and hasattr(docs, "columns"):
+        docs = docs.to_dict(orient="records")
+    records = json.loads(json.dumps(list(docs or []), default=str))
+    result = _execute_isolated(
+        lang, None, script, None, records, dict(user_params or {}), dict(state or {}),
+        "script_hook", on_script_error, timeout_seconds, int(memory_limit_mb) * 1_000_000,
+    )
+    if log is not None:
+        for entry in result.get("logs") or []:
+            level = {"warn": "warning"}.get(entry["level"], entry["level"])
+            getattr(log, level, getattr(log, "info"))(f"script: {entry['message']}")
+    error_docs = [e["document"] if "document" in e else {"error": e["message"]} for e in result["errors"]]
+    return list(result["records"]), error_docs
+
+
 if __name__ == "__main__":
     import sys as _sys
     if "--script-evaluator-worker" in _sys.argv:
@@ -854,6 +895,9 @@ class ScriptEvaluatorComponent(Component, Model, Resolvable):
     processor. See the module docstring for the full security model and the
     Jython/JavaScript semantics this matches.
     """
+
+    # The public ScriptHook runner, reachable from the top-level import: ScriptEvaluatorComponent.run_script_hook(...).
+    run_script_hook = staticmethod(run_script_hook)
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="Upstream asset providing the input DataFrame")

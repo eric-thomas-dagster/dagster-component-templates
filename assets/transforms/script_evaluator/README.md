@@ -67,6 +67,22 @@ Runs a SnapLogic Script Snap script unchanged. The script assigns `hook` (an obj
 - Rows passed to `output.write` become the asset's rows. `error.write` documents go to the `errors_sample` metadata (with the input row index). Log lines go to the Dagster run log.
 - `init_script` / `destroy_script` are not used. `userParams`, `state` and `events` work as in the other modes.
 
+### `run_script_hook`: the same runner, from your own op
+
+```python
+from dagster_community_components import ScriptEvaluatorComponent
+
+output_docs, error_docs = ScriptEvaluatorComponent.run_script_hook("python", script, docs, user_params={"env": "prod"}, log=context.log)
+```
+
+`run_script_hook(language, script, docs, user_params=None, *, state=None, on_script_error="record_error",
+timeout_seconds=60.0, memory_limit_mb=64, log=None) -> (output_docs, error_docs)` runs a ScriptHook script the way
+`mode: script_hook` does (one isolated subprocess, hard timeout). `language` is `jython` / `python` or
+`javascript`; `docs` is a list of dicts or a DataFrame. `output_docs` are the documents passed to `output.write`;
+`error_docs` are the documents passed to `error.write`, plus one `{"error": "<Type>: <message>"}` document when the
+script raises (with `on_script_error="fail"` it raises instead). `log` (e.g. `context.log`) receives the script's
+log lines.
+
 ## Shared primitives (all languages)
 
 - **`userParams`** — a plain dict (JMap in Jython, a plain JS object in JavaScript, a real

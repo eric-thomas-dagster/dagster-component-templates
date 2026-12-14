@@ -21,6 +21,8 @@ attributes:
   # Idempotent partition re-runs: DELETE FROM <table> WHERE load_date = '<partition_key>'
   # runs before the COPY INTO, instead of appending duplicate rows.
   replace_partition_column: load_date
+  # Or, instead of replace_partition_column: load_action: truncate (TRUNCATE first) or
+  # load_action: drop_and_create with column_definitions: [{name: ID, type: NUMBER}, ...].
 
   account_env_var: SNOWFLAKE_ACCOUNT
   user_env_var: SNOWFLAKE_USER

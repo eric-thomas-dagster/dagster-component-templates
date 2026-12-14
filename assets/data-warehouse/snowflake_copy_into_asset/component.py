@@ -12,7 +12,7 @@ Connection fields/dispatch are the same shape as snowflake_sql_asset and
 snowflake_stored_procedure_call_asset (duplicated, not imported -- components in this repo are
 self-contained).
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -115,6 +115,125 @@ def _render_options(options: Dict[str, Any]) -> str:
 # Partition helper (canonical shape, copied from external_*_asset / sql_transform
 # -- self-contained per the registry's distribution model)
 # ───────────────────────────────────────────────────────────────────────────
+
+def build_copy_into_sql(
+    table: str,
+    *,
+    stage: Optional[str] = None,
+    from_url: Optional[str] = None,
+    stage_path: Optional[str] = None,
+    storage_integration: Optional[str] = None,
+    credentials: Optional[Dict[str, Any]] = None,
+    encryption: Optional[Dict[str, Any]] = None,
+    files: Optional[List[str]] = None,
+    pattern: Optional[str] = None,
+    file_format_name: Optional[str] = None,
+    file_format_options: Optional[Dict[str, Any]] = None,
+    on_error: Optional[str] = None,
+    purge: Optional[bool] = None,
+    force: Optional[bool] = None,
+    size_limit: Optional[int] = None,
+    truncatecolumns: Optional[bool] = None,
+    match_by_column_name: Optional[str] = None,
+    validation_mode: Optional[str] = None,
+) -> str:
+    """The COPY INTO statement this component runs, as a public function an op can call.
+
+    `table` is the target (e.g. 'DB.RAW.ORDERS'). Set `stage` (the leading '@' is added) or
+    `from_url` (an s3:// / gcs:// / azure:// URL); `stage_path` is appended to either.
+    `credentials` (from_url only) maps COPY credential names to values, e.g.
+    {"AWS_KEY_ID": ..., "AWS_SECRET_KEY": ...}: pass '***' values to render a statement safe to log.
+    The other arguments are the component's fields of the same names."""
+    if bool(stage) == bool(from_url):
+        raise ValueError("build_copy_into_sql: set stage OR from_url.")
+    if file_format_name and file_format_options:
+        raise ValueError("build_copy_into_sql: set at most one of file_format_name, file_format_options.")
+    if from_url:
+        url = from_url
+        if stage_path:
+            url = f"{url.rstrip('/')}/{stage_path.lstrip('/')}"
+        stage_ref = "'" + url.replace("'", "''") + "'"
+    else:
+        stage_ref = stage if stage.startswith("@") else f"@{stage}"
+        if stage_path:
+            stage_ref = f"{stage_ref.rstrip('/')}/{stage_path.lstrip('/')}"
+
+    parts = [f"COPY INTO {table}", f"FROM {stage_ref}"]
+    if from_url:
+        if storage_integration:
+            parts.append(f"STORAGE_INTEGRATION = {storage_integration}")
+        creds = [f"{key} = '" + str(value).replace("'", "''") + "'" for key, value in (credentials or {}).items()]
+        if creds:
+            parts.append("CREDENTIALS = (" + " ".join(creds) + ")")
+        if encryption:
+            parts.append(f"ENCRYPTION = ({_render_options(encryption)})")
+    if files:
+        parts.append("FILES = (" + ", ".join(f"'{f}'" for f in files) + ")")
+    if pattern:
+        escaped_pattern = pattern.replace("'", "''")
+        parts.append(f"PATTERN = '{escaped_pattern}'")
+    if file_format_name:
+        parts.append(f"FILE_FORMAT = (FORMAT_NAME = '{file_format_name}')")
+    elif file_format_options:
+        parts.append(f"FILE_FORMAT = ({_render_options(file_format_options)})")
+
+    # ON_ERROR and MATCH_BY_COLUMN_NAME (like VALIDATION_MODE below) are rendered UNQUOTED,
+    # not through _render_options -- Snowflake's own reference docs show these keyword-enum
+    # options' values bare (ON_ERROR = CONTINUE, not ON_ERROR = 'CONTINUE'; the one quoted
+    # ON_ERROR form, 'SKIP_FILE_<num>%', is a string literal because of the trailing '%', not
+    # evidence that quoting is a general alternative syntax here). Quoting them anyway isn't
+    # a hard SQL error, but it's not the documented form either, so this avoids depending on
+    # Snowflake's parser being lenient about it.
+    if on_error is not None:
+        parts.append(f"ON_ERROR = {on_error}")
+    copy_opts: Dict[str, Any] = {}
+    if purge is not None:
+        copy_opts["PURGE"] = purge
+    if force is not None:
+        copy_opts["FORCE"] = force
+    if size_limit is not None:
+        copy_opts["SIZE_LIMIT"] = size_limit
+    if truncatecolumns is not None:
+        copy_opts["TRUNCATECOLUMNS"] = truncatecolumns
+    if copy_opts:
+        parts.append(_render_options(copy_opts))
+    if match_by_column_name is not None:
+        parts.append(f"MATCH_BY_COLUMN_NAME = {match_by_column_name}")
+    if validation_mode:
+        parts.append(f"VALIDATION_MODE = {validation_mode}")
+
+    return "\n".join(parts)
+
+
+def _column_definition_pairs(column_definitions: Any) -> List[tuple]:
+    """[(name, type), ...] from a mapping {NAME: TYPE} or a list of {name: ..., type: ...}."""
+    if isinstance(column_definitions, dict):
+        return [(str(k), str(v)) for k, v in column_definitions.items()]
+    pairs = []
+    for i, col in enumerate(column_definitions or []):
+        if not isinstance(col, dict) or not col.get("name") or not col.get("type"):
+            raise ValueError(f"column_definitions[{i}] needs `name` and `type`, got {col!r}.")
+        pairs.append((str(col["name"]), str(col["type"])))
+    return pairs
+
+
+def build_load_action_sql(table: str, load_action: str = "append", column_definitions: Any = None) -> List[str]:
+    """The statements to run before the COPY for a load action, as a public function an op can call:
+    append -> [] (COPY adds to the table as it is); truncate -> ["TRUNCATE TABLE IF EXISTS <table>"];
+    drop_and_create -> ["CREATE OR REPLACE TABLE <table> (<name> <type>, ...)"], from
+    `column_definitions` (a mapping {NAME: TYPE} or a list of {name, type}; names and types are
+    written as given)."""
+    if load_action == "append":
+        return []
+    if load_action == "truncate":
+        return [f"TRUNCATE TABLE IF EXISTS {table}"]
+    if load_action == "drop_and_create":
+        pairs = _column_definition_pairs(column_definitions)
+        if not pairs:
+            raise ValueError("load_action 'drop_and_create' needs column_definitions.")
+        return [f"CREATE OR REPLACE TABLE {table} (" + ", ".join(f"{n} {t}" for n, t in pairs) + ")"]
+    raise ValueError(f"load_action must be append, truncate or drop_and_create, not {load_action!r}.")
+
 
 def _build_partitions_def(
     partition_type,
@@ -228,6 +347,11 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     exclusive, same convention as `sql_transform`'s `transforms:` / `external_sftp_path`'s `paths:`.
     """
 
+    # The public SQL builders, reachable from the top-level import:
+    # SnowflakeCopyIntoAssetComponent.build_copy_into_sql(...) / .build_load_action_sql(...).
+    build_copy_into_sql = staticmethod(build_copy_into_sql)
+    build_load_action_sql = staticmethod(build_load_action_sql)
+
     asset_key: Optional[str] = Field(default=None, description="Dagster asset key (e.g. 'snowflake/loads/orders'). Required unless `loads:` is set (mutually exclusive with it).")
     database: Optional[str] = Field(default=None, description="Target Snowflake database. Required unless `loads:` is set.")
     schema_name: Optional[str] = Field(default=None, description="Target Snowflake schema.", alias="schema")
@@ -283,6 +407,21 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     encryption: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Encryption options for from_url, e.g. {TYPE: AWS_SSE_KMS, KMS_KEY_ID: '...'}, rendered as ENCRYPTION = (...).",
+    )
+    load_action: Literal["append", "truncate", "drop_and_create"] = Field(
+        default="append",
+        description=(
+            "What happens to the table before the COPY: append (default: COPY adds to the table as it is); "
+            "truncate (TRUNCATE TABLE IF EXISTS first); drop_and_create (CREATE OR REPLACE TABLE first, from "
+            "column_definitions). Not with replace_partition_column or validation_mode."
+        ),
+    )
+    column_definitions: Optional[Union[Dict[str, str], List[Dict[str, str]]]] = Field(
+        default=None,
+        description=(
+            "Columns for load_action: drop_and_create, as a mapping {NAME: TYPE} or a list of {name, type} "
+            "(order kept), e.g. [{name: ID, type: NUMBER}, {name: PAYLOAD, type: VARIANT}]. Written as given."
+        ),
     )
     stage_path: Optional[str] = Field(default=None, description="Subpath/prefix within the stage to copy from, e.g. '2026/01/'. Supports {partition_key} substitution when a partitions_def is configured.")
     replace_partition_column: Optional[str] = Field(
@@ -378,6 +517,17 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("SnowflakeCopyIntoAssetComponent: set at most one of `file_format_name`, `file_format_options`.")
         if not self.resource_key and not (self.account_env_var and self.user_env_var):
             raise ValueError("SnowflakeCopyIntoAssetComponent: set `resource_key`, or both `account_env_var` and `user_env_var`.")
+        if self.load_action != "append":
+            if self.replace_partition_column:
+                raise ValueError("SnowflakeCopyIntoAssetComponent: load_action truncate / drop_and_create can't be combined with replace_partition_column.")
+            if self.validation_mode:
+                raise ValueError("SnowflakeCopyIntoAssetComponent: load_action truncate / drop_and_create can't be combined with validation_mode.")
+        if self.load_action == "drop_and_create":
+            _column_definition_pairs(self.column_definitions)
+            if not self.column_definitions:
+                raise ValueError("SnowflakeCopyIntoAssetComponent: load_action 'drop_and_create' needs column_definitions.")
+        elif self.column_definitions:
+            raise ValueError("SnowflakeCopyIntoAssetComponent: column_definitions is only used with load_action 'drop_and_create'.")
         return self
 
     def _connection_kwargs(self) -> Dict[str, Any]:
@@ -402,71 +552,23 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return kwargs
 
     def _build_copy_sql(self, stage_path_override: Optional[str] = None, redact: bool = False) -> str:
-        """The COPY INTO statement. redact=True masks credential values (for logs and metadata)."""
-        import os
-
-        fqn = f"{self.database}.{self.schema_name}.{self.table}"
+        """The COPY INTO statement (built by build_copy_into_sql). redact=True masks credential values (for logs and metadata)."""
         stage_path = self.stage_path if stage_path_override is None else stage_path_override
+        credentials: Dict[str, Any] = {}
         if self.from_url:
-            url = self.from_url
-            if stage_path:
-                url = f"{url.rstrip('/')}/{stage_path.lstrip('/')}"
-            stage_ref = "'" + url.replace("'", "''") + "'"
-        else:
-            stage_ref = self.stage if self.stage.startswith("@") else f"@{self.stage}"
-            if stage_path:
-                stage_ref = f"{stage_ref.rstrip('/')}/{stage_path.lstrip('/')}"
-
-        parts = [f"COPY INTO {fqn}", f"FROM {stage_ref}"]
-        if self.from_url:
-            if self.storage_integration:
-                parts.append(f"STORAGE_INTEGRATION = {self.storage_integration}")
-            creds = []
             for key, env in (("AWS_KEY_ID", self.aws_key_id_env_var), ("AWS_SECRET_KEY", self.aws_secret_key_env_var),
                              ("AWS_TOKEN", self.aws_token_env_var), ("AZURE_SAS_TOKEN", self.azure_sas_token_env_var)):
                 if env:
-                    value = "***" if redact else _require_env(env)
-                    creds.append(f"{key} = '" + str(value).replace("'", "''") + "'")
-            if creds:
-                parts.append("CREDENTIALS = (" + " ".join(creds) + ")")
-            if self.encryption:
-                parts.append(f"ENCRYPTION = ({_render_options(self.encryption)})")
-        if self.files:
-            parts.append("FILES = (" + ", ".join(f"'{f}'" for f in self.files) + ")")
-        if self.pattern:
-            escaped_pattern = self.pattern.replace("'", "''")
-            parts.append(f"PATTERN = '{escaped_pattern}'")
-        if self.file_format_name:
-            parts.append(f"FILE_FORMAT = (FORMAT_NAME = '{self.file_format_name}')")
-        elif self.file_format_options:
-            parts.append(f"FILE_FORMAT = ({_render_options(self.file_format_options)})")
-
-        # ON_ERROR and MATCH_BY_COLUMN_NAME (like VALIDATION_MODE below) are rendered UNQUOTED,
-        # not through _render_options -- Snowflake's own reference docs show these keyword-enum
-        # options' values bare (ON_ERROR = CONTINUE, not ON_ERROR = 'CONTINUE'; the one quoted
-        # ON_ERROR form, 'SKIP_FILE_<num>%', is a string literal because of the trailing '%', not
-        # evidence that quoting is a general alternative syntax here). Quoting them anyway isn't
-        # a hard SQL error, but it's not the documented form either, so this avoids depending on
-        # Snowflake's parser being lenient about it.
-        if self.on_error is not None:
-            parts.append(f"ON_ERROR = {self.on_error}")
-        copy_opts: Dict[str, Any] = {}
-        if self.purge is not None:
-            copy_opts["PURGE"] = self.purge
-        if self.force is not None:
-            copy_opts["FORCE"] = self.force
-        if self.size_limit is not None:
-            copy_opts["SIZE_LIMIT"] = self.size_limit
-        if self.truncatecolumns is not None:
-            copy_opts["TRUNCATECOLUMNS"] = self.truncatecolumns
-        if copy_opts:
-            parts.append(_render_options(copy_opts))
-        if self.match_by_column_name is not None:
-            parts.append(f"MATCH_BY_COLUMN_NAME = {self.match_by_column_name}")
-        if self.validation_mode:
-            parts.append(f"VALIDATION_MODE = {self.validation_mode}")
-
-        return "\n".join(parts)
+                    credentials[key] = "***" if redact else _require_env(env)
+        return build_copy_into_sql(
+            f"{self.database}.{self.schema_name}.{self.table}",
+            stage=None if self.from_url else self.stage, from_url=self.from_url, stage_path=stage_path,
+            storage_integration=self.storage_integration, credentials=credentials, encryption=self.encryption,
+            files=self.files, pattern=self.pattern, file_format_name=self.file_format_name,
+            file_format_options=self.file_format_options, on_error=self.on_error, purge=self.purge,
+            force=self.force, size_limit=self.size_limit, truncatecolumns=self.truncatecolumns,
+            match_by_column_name=self.match_by_column_name, validation_mode=self.validation_mode,
+        )
 
     @classmethod
     def get_form_config(cls):
@@ -586,6 +688,10 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     escaped_pk = str(partition_key).replace("'", "''")
                     delete_sql = f"DELETE FROM {fqn} WHERE {component.replace_partition_column} = '{escaped_pk}'"
 
+                load_action_sql = build_load_action_sql(
+                    f"{component.database}.{component.schema_name}.{component.table}",
+                    component.load_action, component.column_definitions,
+                )
                 stack = contextlib.ExitStack()
                 if resource_key:
                     conn = stack.enter_context(getattr(context.resources, resource_key).get_connection())
@@ -594,6 +700,9 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 cursor = conn.cursor()
                 try:
                     deleted_rows = None
+                    for stmt in load_action_sql:
+                        context.log.info(stmt)
+                        cursor.execute(stmt)
                     if delete_sql:
                         context.log.info(delete_sql)
                         cursor.execute(delete_sql)
@@ -624,6 +733,8 @@ class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "errors_seen": dg.MetadataValue.int(errors_seen),
                 "files": dg.MetadataValue.json(rows),
             }
+            if component.load_action != "append":
+                metadata["load_action"] = dg.MetadataValue.text(component.load_action)
             if delete_sql:
                 metadata["replace_partition_delete_sql"] = dg.MetadataValue.text(delete_sql)
                 metadata["replace_partition_rows_deleted"] = dg.MetadataValue.int(deleted_rows if deleted_rows is not None else -1)

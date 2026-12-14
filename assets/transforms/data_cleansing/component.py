@@ -681,7 +681,12 @@ group_name=group_name,
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             df = upstream.copy()
 
-            str_cols = columns if columns else df.select_dtypes(include="object").columns.tolist()
+            # Text columns: object (pandas 2) or the str dtype (pandas 3, where
+            # select_dtypes(include="object") no longer picks string columns up).
+            str_cols = columns if columns else [
+                c for c in df.columns
+                if pd.api.types.is_object_dtype(df[c]) or pd.api.types.is_string_dtype(df[c])
+            ]
 
             if null_handling == "drop":
                 # Drop rows with nulls only in the listed columns (or all columns if unset)

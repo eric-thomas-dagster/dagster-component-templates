@@ -290,6 +290,21 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "dropna_groups": {
+      "type": "boolean",
+      "label": "Drop Null Groups",
+      "description": "true (default): rows whose group_by value is null are dropped, as pandas does. false: null group keys form their own group (Alteryx Summarize keeps a Null group).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "concat_separator": {
+      "type": "string",
+      "label": "Concat Separator",
+      "description": "Separator for the concat / concat_unique aggregations (default ', '). Alteryx Concatenate's default is ','.",
+      "required": false,
+      "default": ", "
     }
   },
   "tags": [

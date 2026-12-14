@@ -689,20 +689,27 @@ group_name=group_name,
                 else:
                     g = df[col]
 
+                def _rolling(how, _g=g, _w=window, _m=min_p):
+                    # A grouped .rolling() returns a (group keys, row) MultiIndex that does not
+                    # align with df's index (every value came out NaN): roll per group instead.
+                    if group_by:
+                        return _g.transform(lambda s: getattr(s.rolling(_w, min_periods=_m), how)())
+                    return getattr(_g.rolling(_w, min_periods=_m), how)()
+
                 if operation == "lag":
                     df[out] = g.shift(periods)
                 elif operation == "lead":
                     df[out] = g.shift(-periods)
                 elif operation == "rolling_mean":
-                    df[out] = g.rolling(window, min_periods=min_p).mean()
+                    df[out] = _rolling("mean")
                 elif operation == "rolling_sum":
-                    df[out] = g.rolling(window, min_periods=min_p).sum()
+                    df[out] = _rolling("sum")
                 elif operation == "rolling_min":
-                    df[out] = g.rolling(window, min_periods=min_p).min()
+                    df[out] = _rolling("min")
                 elif operation == "rolling_max":
-                    df[out] = g.rolling(window, min_periods=min_p).max()
+                    df[out] = _rolling("max")
                 elif operation == "rolling_std":
-                    df[out] = g.rolling(window, min_periods=min_p).std()
+                    df[out] = _rolling("std")
                 elif operation == "diff":
                     df[out] = g.diff(periods)
                 elif operation == "pct_change":

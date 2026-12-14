@@ -687,11 +687,11 @@ group_name=group_name,
             # object-dtype column (common when upstream came from a stub /
             # CSV without dtypes) crashes with 'unsupported operand type(s)
             # for +: int and str'.
-            if value_column in df.columns and df[value_column].dtype == "object" and agg_function in ("sum", "mean"):
+            if value_column in df.columns and (pd.api.types.is_object_dtype(df[value_column]) or pd.api.types.is_string_dtype(df[value_column])) and agg_function in ("sum", "mean"):
                 df[value_column] = pd.to_numeric(df[value_column], errors="coerce")
                 context.log.warning(
                     f"running_total: coerced {value_column!r} to numeric "
-                    f"(was object dtype) before {agg_function}."
+                    f"(was a text column) before {agg_function}."
                 )
 
             if sort_by:

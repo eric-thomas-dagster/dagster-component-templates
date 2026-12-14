@@ -91,13 +91,17 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
-def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any], timeout_seconds: float):
+def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any], timeout_seconds: float, log: Any = None):
     """Runs `code` in ONE real OS subprocess -- invokes THIS SAME FILE as a standalone
     script (`python3 <this file> --python-asset-worker`), feeding the payload as pickle
     bytes over stdin and reading the result as pickle bytes from stdout. Mirrors
     transforms/script_evaluator's `_execute_isolated` subprocess-dispatch pattern
     exactly, with pickle in place of JSON so `inputs` can carry arbitrary Python
-    objects (DataFrames, etc.), not just JSON-safe values."""
+    objects (DataFrames, etc.), not just JSON-safe values.
+
+    Anything the user code prints (print(), or a library writing to fd 1) goes to the
+    worker's stderr, never into the pickled result; on success it is passed to
+    `log.info` when a logger is given."""
     payload = pickle.dumps({"code": code, "inputs": inputs, "params": params})
     try:
         proc = subprocess.run(
@@ -118,6 +122,9 @@ def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any],
         ) from e
     if not out["ok"]:
         raise RuntimeError(f"python_asset: {out['error']}")
+    printed = proc.stderr.decode("utf-8", errors="replace").strip()
+    if printed and log is not None:
+        log.info(f"python_asset: code output:\n{printed[-8000:]}")
     return out["result"]
 
 
@@ -129,15 +136,24 @@ def _worker_main():
     stdout. Never imported for this path; only reached via
     `python3 component.py --python-asset-worker`."""
     payload = pickle.loads(sys.stdin.buffer.read())
+    # Keep fd 1 for the pickled result only: anything the user code prints (print(), or C
+    # code writing to fd 1) goes to stderr instead, so it can't corrupt the result.
+    sys.stdout.flush()
+    result_out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
     try:
         # Each input is also bound under its own name (`copy`, not only `inputs['copy']`), unless that would
         # shadow inputs/params/result.
         globals_ns: Dict[str, Any] = {k: v for k, v in (payload["inputs"] or {}).items() if k not in ("inputs", "params", "result")}
         globals_ns.update({"inputs": payload["inputs"], "params": payload["params"], "result": None})
         exec(compile(payload["code"], "<python_asset>", "exec"), globals_ns)  # noqa: S102 -- see module docstring security model
-        sys.stdout.buffer.write(pickle.dumps({"ok": True, "result": globals_ns.get("result")}))
+        out = pickle.dumps({"ok": True, "result": globals_ns.get("result")})
     except Exception as e:  # noqa: BLE001
-        sys.stdout.buffer.write(pickle.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
+        out = pickle.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"})
+    sys.stderr.flush()
+    result_out.write(out)
+    result_out.flush()
 
 
 if __name__ == "__main__":
@@ -218,7 +234,7 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(self.kinds) if self.kinds else {"python"},
         )
         def _python_asset(context: dg.AssetExecutionContext, **upstream_kwargs) -> Any:
-            result = _execute_isolated(code, upstream_kwargs, params, timeout_seconds)
+            result = _execute_isolated(code, upstream_kwargs, params, timeout_seconds, log=context.log)
             context.log.info("python_asset: code executed successfully")
             return result
 

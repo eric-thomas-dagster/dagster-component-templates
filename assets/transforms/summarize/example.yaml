@@ -12,3 +12,6 @@ attributes:
     min_order: min
     max_order: max
   group_name: transforms
+  # Alteryx Summarize parity (optional):
+  # dropna_groups: false      # null group_by values form their own group
+  # concat_separator: ","     # separator for concat / concat_unique

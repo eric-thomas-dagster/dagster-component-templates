@@ -99,3 +99,21 @@ def test_default_kind_is_python(mod):
     (assets_def,) = defs.assets
     spec = next(iter(assets_def.specs))
     assert "python" in spec.kinds
+
+
+def test_print_in_user_code_does_not_corrupt_the_result(mod):
+    code = "print('hello from user code')\nimport os\nos.write(1, b'raw fd write\\n')\nresult = {'n': 3}\nprint(result)"
+    lines = []
+
+    class _Log:
+        def info(self, msg):
+            lines.append(msg)
+
+    out = mod._execute_isolated(code, {}, {}, 30, log=_Log())
+    assert out == {"n": 3}
+    assert any("hello from user code" in m and "raw fd write" in m for m in lines)
+
+
+def test_print_then_error_still_reports_the_error(mod):
+    with pytest.raises(RuntimeError, match="ZeroDivisionError"):
+        mod._execute_isolated("print('before')\nresult = 1 / 0", {}, {}, 30)

@@ -61,6 +61,19 @@ polls its channel and writes the token itself.
 4. Notices tokens written by another channel (Slack, Teams, a file) and marks the request *answered in another
    channel* with who decided, so the queue stays clean. Whatever answers first wins.
 
+**No shared disk (Dagster+ Serverless without a bucket)?** Sensors and runs run in different containers there, so a
+token the watcher writes to a local folder never reaches the gate. Set `deliver: run`: the watcher launches one run
+of `{asset_name}_decision` and the gate (`rerun_asset_key`) for that partition, and `{asset_name}_decision` writes
+the token inside the run, just before the gate reads it. Give the gate `deps: [{asset_name}_decision]` so it runs
+second. The run key is the request and its decision time, so each decision launches once.
+
+```yaml
+# hitl_site_gate                                   # human_approval_gate
+deliver: run                                       deps: [report_review_decision]
+rerun_asset_key: report_gate                       approval_dir: /tmp/approvals/report
+approval_dir: /tmp/approvals/report
+```
+
 A re-materialized request that is still pending gets its content refreshed; once a decision is applied and the token
 is deleted (to ask again), the next materialization reopens it, with earlier votes kept in the audit trail.
 
@@ -133,6 +146,7 @@ attributes:
 | `approvers` | anyone signed in | Emails or `@domain` who may vote on these requests. |
 | `timeout_hours`, `on_timeout` | —, `reject` | Deadline, then `reject`, `approve` or `pending` (keep waiting). |
 | `rerun_asset_key` | — | The gate to re-run once a token is written. |
+| `deliver` | `sensor` | `run`: write the token inside a run of `{asset_name}_decision` + the gate (see below). |
 | `run_url_base` | — | Links each request to the run that filed it. |
 | `site_url` | — | Put in the posted asset's metadata and logs. |
 | `context_max_chars` | `20000` | Most characters of upstream content stored. |
@@ -142,4 +156,4 @@ attributes:
 
 ## Requirements
 
-`sqlalchemy`, `psycopg2-binary`; `fsspec` plus a driver when `approval_dir` is a cloud URI.
+`sqlalchemy`, and `psycopg2-binary` or `psycopg` (v3; used when psycopg2 isn't installed); `fsspec` plus a driver when `approval_dir` is a cloud URI.

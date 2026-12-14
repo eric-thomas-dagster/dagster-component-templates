@@ -141,6 +141,17 @@
       "required": false,
       "description": "target human_approval_gate: the gate asset to re-run (same partition) once a token is written, so downstream moves on without a click."
     },
+    "deliver": {
+      "type": "string",
+      "label": "Deliver",
+      "required": false,
+      "default": "sensor",
+      "enum": [
+        "sensor",
+        "run"
+      ],
+      "description": "Where the token is written. 'sensor' (default): the watcher writes it to approval_dir. 'run': the watcher launches a run of `{asset_name}_decision` + rerun_asset_key, and `{asset_name}_decision` writes the token inside that run, just before the gate reads it. Use 'run' when sensors and runs don't share a disk and approval_dir is a local folder (Dagster+ Serverless without a bucket). Needs rerun_asset_key, and the gate needs `deps: [{asset_name}_decision]` so it runs second."
+    },
     "run_url_base": {
       "type": "string",
       "label": "Run URL Base",

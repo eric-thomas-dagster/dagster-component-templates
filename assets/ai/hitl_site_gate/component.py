@@ -134,6 +134,15 @@ def _engine(url: str):
     from sqlalchemy import create_engine
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):          # no driver named: psycopg2 if installed, else psycopg (v3)
+        try:
+            import psycopg2  # noqa: F401
+        except ImportError:
+            try:
+                import psycopg  # noqa: F401
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            except ImportError:
+                pass
     return create_engine(url, pool_pre_ping=True)
 
 
@@ -363,6 +372,13 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                                                "an approve token, or keep waiting.")
     rerun_asset_key: Optional[str] = Field(default=None, description="target human_approval_gate: the gate asset to re-run (same partition) "
                                                                       "once a token is written, so downstream moves on without a click.")
+    deliver: Literal["sensor", "run"] = Field(
+        default="sensor",
+        description="Where the token is written. 'sensor' (default): the watcher writes it to approval_dir. 'run': the watcher "
+                    "launches a run of `{asset_name}_decision` + rerun_asset_key, and `{asset_name}_decision` writes the token "
+                    "inside that run, just before the gate reads it. Use 'run' when sensors and runs don't share a disk and "
+                    "approval_dir is a local folder (Dagster+ Serverless without a bucket). Needs rerun_asset_key, and the gate "
+                    "needs `deps: [{asset_name}_decision]` so it runs second.")
     run_url_base: Optional[str] = Field(default=None, description="Dagster UI base URL, e.g. https://<org>.dagster.cloud/<deployment>: "
                                                                   "each request links the run that filed it.")
     site_url: Optional[str] = Field(default=None, description="The review site's URL, put in the posted asset's metadata and logs.")
@@ -390,6 +406,8 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
         _check_table(self.events_table)
         if self.target == "human_approval_gate" and not self.upstream_asset_key:
             raise ValueError("target human_approval_gate needs upstream_asset_key (the asset reviewers look at)")
+        if self.deliver == "run" and (self.target != "human_approval_gate" or not self.rerun_asset_key):
+            raise ValueError("deliver: run works with target human_approval_gate and needs rerun_asset_key (the gate)")
         if self.required_approvers < 1:
             raise ValueError("required_approvers must be at least 1")
         if self.approvers and not any(a.startswith("@") for a in self.approvers) and self.required_approvers > len(self.approvers):
@@ -437,13 +455,53 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
             "partition_key": None, "run_id": None, "run_url": None,
         }
 
+    def write_token(self, engine, r: Dict[str, Any], fs: "_ApprovalFS") -> tuple:
+        """Writes the token for a decided request row and marks it applied. Returns (written, message)."""
+        key, rid = r["approval_key"], r["id"]
+        tok_path = fs.path(f"{key}.json")
+        approved = r["status"] == "approved"
+        with engine.begin() as c:
+            votes = _votes(c, self.events_table, rid)
+        try:
+            if r["kind"] == "agentic":
+                pend_path = fs.path("pending", f"{key}.json")
+                pend = fs.read_json(pend_path) if fs.exists(pend_path) else None
+                if pend is None or pend.get("fingerprint") != r.get("fingerprint"):
+                    with engine.begin() as c:
+                        _set_status(c, self.requests_table, rid, status="stale", applied_at=_now_iso())
+                        record_event(c, self.events_table, rid, "dagster", "stale",
+                                     reason="what was reviewed changed before the decision was written; it will be asked again")
+                    return False, f"{key}: stale (not written)"
+                tok = _approve_pending_record(self.approval_dir, key, approved=approved, approver=r["decided_by"] or "unknown",
+                                              reason=r["reason"] or "")
+                extra = {k: r[k] for k in ("answer", "edited_output") if r.get(k)}
+                if extra:
+                    fs.write_json(fs.path(f"{key}.json"), {**tok, **extra})
+            else:
+                tok = {"approved": approved, "approver": r["decided_by"] or "unknown", "reason": r["reason"] or "",
+                       "timestamp": r["decided_at"] or _now_iso(), "source": "hitl_site_gate", "request_id": rid,
+                       "votes": [{"by": v["actor"], "vote": v["action"], "at": v["at"]} for v in votes]}
+                for k in ("answer", "edited_output"):
+                    if r.get(k):
+                        tok[k] = r[k]
+                fs.write_json(tok_path, tok)
+        except Exception as e:  # noqa: BLE001
+            return False, f"{key}: token not written ({e}); retrying next tick"
+        if not r.get("applied_at"):
+            with engine.begin() as c:
+                _set_status(c, self.requests_table, rid, applied_at=_now_iso())
+                record_event(c, self.events_table, rid, "dagster", "applied", reason=f"token written to {tok_path}")
+        return True, f"{key}: {'approved' if approved else 'rejected'} by {r['decided_by']} -> token written"
+
     # ── the watcher's work, one tick (a plain method so tests can call it) ──
     def tick(self, engine) -> Dict[str, Any]:
         """Files new agentic records, writes tokens for decided requests, applies timeouts and notices answers from
-        other channels. Returns {"actions": [...], "rerun": [keys whose token was written]}."""
+        other channels. Returns {"actions": [...], "rerun": [partition keys whose token was written],
+        "runs": [{partition_key, run_key}] (deliver: run -- decisions to write inside a run)}."""
         fs = _ApprovalFS(self.approval_dir)
         actions: List[str] = []
         rerun: List[str] = []
+        runs: List[Dict[str, str]] = []                 # deliver: run -- {partition_key, run_key} to launch
         if self.target == "agentic_pipeline":
             for p in sorted(fs.glob("pending/*.json")):
                 key = (p.replace("\\", "/").rsplit("/", 1)[-1])[: -len(".json")]
@@ -507,43 +565,16 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
                 else:
                     continue
-            # decided, not applied yet: write the token
-            approved = r["status"] == "approved"
-            with engine.begin() as c:
-                votes = _votes(c, self.events_table, rid)
-            try:
-                if r["kind"] == "agentic":
-                    pend_path = fs.path("pending", f"{key}.json")
-                    pend = fs.read_json(pend_path) if fs.exists(pend_path) else None
-                    if pend is None or pend.get("fingerprint") != r.get("fingerprint"):
-                        with engine.begin() as c:
-                            _set_status(c, self.requests_table, rid, status="stale", applied_at=_now_iso())
-                            record_event(c, self.events_table, rid, "dagster", "stale",
-                                         reason="what was reviewed changed before the decision was written; it will be asked again")
-                        actions.append(f"{key}: stale (not written)")
-                        continue
-                    tok = _approve_pending_record(self.approval_dir, key, approved=approved, approver=r["decided_by"] or "unknown",
-                                                  reason=r["reason"] or "")
-                    extra = {k: r[k] for k in ("answer", "edited_output") if r.get(k)}
-                    if extra:
-                        fs.write_json(fs.path(f"{key}.json"), {**tok, **extra})
-                else:
-                    tok = {"approved": approved, "approver": r["decided_by"] or "unknown", "reason": r["reason"] or "",
-                           "timestamp": r["decided_at"] or _now_iso(), "source": "hitl_site_gate", "request_id": rid,
-                           "votes": [{"by": v["actor"], "vote": v["action"], "at": v["at"]} for v in votes]}
-                    for k in ("answer", "edited_output"):
-                        if r.get(k):
-                            tok[k] = r[k]
-                    fs.write_json(tok_path, tok)
-            except Exception as e:  # noqa: BLE001
-                actions.append(f"{key}: token not written ({e}); retrying next tick")
+            # decided, not applied yet
+            if self.deliver == "run" and r["kind"] == "gate":
+                runs.append({"partition_key": r.get("partition_key") or "", "run_key": f"{rid}:{r.get('decided_at') or ''}"})
+                actions.append(f"{key}: {r['status']} by {r['decided_by']} -> delivering in a run")
                 continue
-            with engine.begin() as c:
-                _set_status(c, self.requests_table, rid, applied_at=_now_iso())
-                record_event(c, self.events_table, rid, "dagster", "applied", reason=f"token written to {tok_path}")
-            actions.append(f"{key}: {'approved' if approved else 'rejected'} by {r['decided_by']} -> token written")
-            rerun.append(r.get("partition_key") or "")
-        return {"actions": actions, "rerun": rerun}
+            ok, msg = self.write_token(engine, r, fs)
+            actions.append(msg)
+            if ok:
+                rerun.append(r.get("partition_key") or "")
+        return {"actions": actions, "rerun": rerun, "runs": runs}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self._validate()
@@ -581,15 +612,48 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.MaterializeResult(metadata=md)
             assets.append(_posted)
 
+        if self.deliver == "run":
+            @dg.asset(
+                name=f"{self.asset_name}_decision", partitions_def=partitions_def, group_name=self.group_name, owners=self.owners,
+                kinds=set(self.kinds or ["hitl"]), tags=self.tags or None,
+                description=f"Writes the review site's decision for {self.upstream_asset_key} to {self.approval_dir} inside the "
+                            f"run, so the gate that runs next in the same run reads it (deliver: run).",
+            )
+            def _decision(context: dg.AssetExecutionContext):
+                raw = context.partition_key if context.has_partition_key else "default"
+                key = _safe_partition_key(raw)
+                eng = comp._db()
+                with eng.begin() as c:
+                    r = get_request(c, comp.requests_table, f"{comp.asset_name}:{key}")
+                if r is None or r["status"] not in DECIDED:
+                    context.log.info(f"No decision yet for {key!r} ({r['status'] if r else 'no request'}); no token written.")
+                    return dg.MaterializeResult(metadata={"status": r["status"] if r else "no_request", "approval_key": key})
+                ok, msg = comp.write_token(eng, r, _ApprovalFS(comp.approval_dir))
+                context.log.info(msg)
+                if not ok:
+                    raise dg.Failure(msg)
+                return dg.MaterializeResult(metadata={"status": r["status"], "approval_key": key, "decided_by": r["decided_by"] or "",
+                                                      "reason": r["reason"] or "", "answer": r["answer"] or "",
+                                                      "edited": bool(r.get("edited_output"))})
+            assets.append(_decision)
+
         rerun_key = dg.AssetKey.from_user_string(self.rerun_asset_key) if self.rerun_asset_key else None
 
         @dg.sensor(name=f"{self.asset_name}_watcher", minimum_interval_seconds=self.poll_interval_seconds,
-                   default_status=dg.DefaultSensorStatus.RUNNING, asset_selection=[rerun_key] if rerun_key else None,
+                   default_status=dg.DefaultSensorStatus.RUNNING,
+                   asset_selection=([dg.AssetKey(f"{self.asset_name}_decision")] if self.deliver == "run" else []) + [rerun_key]
+                   if rerun_key else None,
                    description=f"Polls the HITL site's store and writes decisions to {self.approval_dir}.")
         def _watcher(context: dg.SensorEvaluationContext):
             out = comp.tick(comp._db())
             for a in out["actions"]:
                 context.log.info(a)
+            if out["runs"]:
+                for d in out["runs"]:
+                    pk = d["partition_key"]
+                    yield dg.RunRequest(run_key=d["run_key"], asset_selection=[dg.AssetKey(f"{comp.asset_name}_decision"), rerun_key],
+                                        partition_key=pk or None, tags={"hitl_site_gate/request": f"{comp.asset_name}:{pk or 'default'}"})
+                return
             if rerun_key and out["rerun"]:
                 for pk in out["rerun"]:
                     yield dg.RunRequest(run_key=f"{comp.asset_name}:{pk or 'default'}:{_now_iso()}", asset_selection=[rerun_key],

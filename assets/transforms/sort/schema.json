@@ -327,6 +327,22 @@
       "label": "Na Position Per Column",
       "description": "Per-column na_position ('first'/'last') as a list matching the length of 'by' (ADF's Sort transform: an independent null-handling flag per sort condition, not one for the whole sort). When set, overrides the 'na_position' field.",
       "required": false
+    },
+    "stable": {
+      "type": "boolean",
+      "label": "Stable",
+      "description": "true (default): rows with equal sort keys keep their input order (stable sort, as Alteryx and SQL ORDER BY with a tiebreak expect). false: pandas' default quicksort for a single key, where tie order is arbitrary.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "dictionary_order": {
+      "type": "boolean",
+      "label": "Dictionary Order",
+      "description": "true: text keys sort in Alteryx dictionary order -- case-blind, with runs of digits compared as numbers ('item2' before 'Item10'). false (default): plain code-point order ('B' before 'a', 'item10' before 'item2').",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

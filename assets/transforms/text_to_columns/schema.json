@@ -324,6 +324,29 @@
       "label": "On Insufficient Parts",
       "description": "Only checked when `output_columns` is set (it defines the expected part count). 'pad' (default, backward-compatible): a value with fewer parts than `output_columns` gets NaN in the missing trailing columns — pandas' own `str.split(expand=True)` behavior. 'error': raise instead, listing the offending row(s) — matches StreamSets' Splitter stage, which treats a too-short value as a record error rather than padding it.",
       "required": false
+    },
+    "delimiter_mode": {
+      "type": "string",
+      "enum": [
+        "literal",
+        "regex",
+        "characters"
+      ],
+      "label": "Delimiter Mode",
+      "description": "How `separator` is read. Unset (default): pandas' rule -- one character is literal, a longer separator is a regular expression. 'literal': the whole string, as typed. 'regex': a regular expression. 'characters': every character is a delimiter on its own (Alteryx Text To Columns: ',;' splits on ',' or ';'; two delimiters in a row give an empty part).",
+      "required": false,
+      "default": null
+    },
+    "column_naming": {
+      "type": "string",
+      "enum": [
+        "zero_based",
+        "one_based"
+      ],
+      "label": "Column Naming",
+      "description": "Names of auto-named split columns: 'zero_based' (default) gives <column>_0, <column>_1, ...; 'one_based' gives <column>1, <column>2, ... (Alteryx Text To Columns).",
+      "required": false,
+      "default": "zero_based"
     }
   },
   "tags": [

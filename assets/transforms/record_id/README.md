@@ -93,6 +93,8 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `sort_ascending` | `bool` | `true` | Sort direction when sort_by is specified |
 | `group_by` | `List[str]` | — | Assign IDs within groups, restarting at 'start' per group |
 | `id_prefix` | `str` | — | String prefix for IDs, e.g. 'REC-' produces 'REC-1', 'REC-2' |
+| `position` | `Literal['last', 'first']` | `"last"` | Where the ID column goes: 'last' (default, appended) or 'first' (Alteryx Record ID's default position). |
+| `pad_width` | `int` | — | Zero-pad IDs to this many digits as strings (5 -> '00001'), like Alteryx Record ID with a String type. Unset (default): integer IDs. Applied before id_prefix. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

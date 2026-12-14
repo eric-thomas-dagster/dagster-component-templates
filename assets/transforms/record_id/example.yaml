@@ -9,3 +9,5 @@ attributes:
   sort_ascending: true
   id_prefix: "ORD-"
   group_name: enrichment
+  # position: first   # Alteryx Record ID puts the column first
+  # pad_width: 6      # string IDs: 000001, 000002, ...

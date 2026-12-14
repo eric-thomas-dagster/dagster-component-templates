@@ -350,6 +350,18 @@ class RecordIdComponent(Component, Model, Resolvable):
         default=None,
         description="String prefix for IDs, e.g. 'REC-' produces 'REC-1', 'REC-2'",
     )
+    position: Literal["last", "first"] = Field(
+        default="last",
+        description="Where the ID column goes: 'last' (default, appended) or 'first' (Alteryx Record ID's default position).",
+    )
+    pad_width: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Zero-pad IDs to this many digits as strings (5 -> '00001'), like Alteryx Record ID "
+            "with a String type. Unset (default): integer IDs. Applied before id_prefix."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -563,6 +575,8 @@ class RecordIdComponent(Component, Model, Resolvable):
         sort_ascending = self.sort_ascending
         group_by = self.group_by
         id_prefix = self.id_prefix
+        position = self.position
+        pad_width = self.pad_width
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -688,8 +702,12 @@ group_name=group_name,
             else:
                 df[output_column] = range(start, start + len(df) * step, step)
 
+            if pad_width:
+                df[output_column] = df[output_column].astype(str).str.zfill(pad_width)
             if id_prefix:
                 df[output_column] = id_prefix + df[output_column].astype(str)
+            if position == "first":
+                df = df[[output_column] + [c for c in df.columns if c != output_column]]
 
             context.log.info(
                 f"Assigned '{output_column}' to {len(df)} rows "

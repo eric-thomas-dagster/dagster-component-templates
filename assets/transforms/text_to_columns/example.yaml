@@ -13,3 +13,5 @@ attributes:
   expand_to_rows: false
   strip_whitespace: true
   group_name: transforms
+  # delimiter_mode: characters   # every character of separator is a delimiter (Alteryx)
+  # column_naming: one_based     # <column>1, <column>2, ... (Alteryx)

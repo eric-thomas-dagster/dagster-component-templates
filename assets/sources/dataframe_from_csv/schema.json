@@ -314,6 +314,25 @@
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
       "required": false
+    },
+    "on_missing_file": {
+      "type": "string",
+      "enum": [
+        "empty",
+        "fail"
+      ],
+      "label": "On Missing File",
+      "description": "When no file matches file_path: 'empty' (default) returns an empty DataFrame and logs a warning; 'fail' fails the run (Alteryx Input Data errors on a missing file).",
+      "required": false,
+      "default": "empty"
+    },
+    "keep_default_na": {
+      "type": "boolean",
+      "label": "Keep Default Na",
+      "description": "true (default): pandas' default null markers ('', 'NA', 'NULL', 'NaN', ...) become null. false: cells are kept as written, so an empty cell stays an empty string (Alteryx keeps empty strings).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

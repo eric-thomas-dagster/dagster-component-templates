@@ -196,8 +196,25 @@ def _ingest_warehouse_query(source_config: dict, context) -> "pd.DataFrame":
     raise ValueError("source requires 'resource_key' OR 'database_url_env_var'")
 
 
+def _dictionary_order_key(s: "pd.Series") -> "pd.Series":
+    """Alteryx dictionary order for a sort key: case-blind, and runs of digits compare as
+    numbers ("item2" < "Item10"). Non-text columns are returned unchanged; nulls stay null
+    so na_position still places them."""
+    import re as _re
+    if not (pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)):
+        return s
+
+    def _k(v):
+        if v is None or (isinstance(v, float) and v != v) or v is pd.NA:
+            return None
+        parts = _re.split(r"(\d+)", str(v).casefold())
+        return tuple(int(p) if i % 2 else p for i, p in enumerate(parts))
+
+    return s.map(_k).astype(object)
+
+
 def _sort_with_per_column_na_position(
-    df: "pd.DataFrame", by: List, ascending: List[bool], na_position: List[str],
+    df: "pd.DataFrame", by: List, ascending: List[bool], na_position: List[str], key=None,
 ) -> "pd.DataFrame":
     """Multi-key sort with an independent na_position per key (ADF's Sort transform: a
     null-handling flag per sort condition, not one for the whole sort). pandas'
@@ -210,7 +227,7 @@ def _sort_with_per_column_na_position(
     result = df
     for col, asc, na_pos in reversed(list(zip(by, ascending, na_position))):
         is_na = result[col].isna()
-        non_na = result[~is_na].sort_values(by=col, ascending=asc, kind="mergesort")
+        non_na = result[~is_na].sort_values(by=col, ascending=asc, kind="mergesort", key=key)
         na_rows = result[is_na]
         result = pd.concat([na_rows, non_na]) if na_pos == "first" else pd.concat([non_na, na_rows])
     return result
@@ -363,6 +380,22 @@ class SortComponent(Component, Model, Resolvable):
             "Per-column na_position ('first'/'last') as a list matching the length of 'by' "
             "(ADF's Sort transform: an independent null-handling flag per sort condition, "
             "not one for the whole sort). When set, overrides the 'na_position' field."
+        ),
+    )
+    stable: bool = Field(
+        default=True,
+        description=(
+            "true (default): rows with equal sort keys keep their input order (stable sort, as "
+            "Alteryx and SQL ORDER BY with a tiebreak expect). false: pandas' default quicksort "
+            "for a single key, where tie order is arbitrary."
+        ),
+    )
+    dictionary_order: bool = Field(
+        default=False,
+        description=(
+            "true: text keys sort in Alteryx dictionary order -- case-blind, with runs of digits "
+            "compared as numbers ('item2' before 'Item10'). false (default): plain code-point "
+            "order ('B' before 'a', 'item10' before 'item2')."
         ),
     )
     reset_index: bool = Field(default=True, description="Reset the index after sorting")
@@ -587,6 +620,8 @@ class SortComponent(Component, Model, Resolvable):
         ascending_per_column = self.ascending_per_column
         na_position = self.na_position
         na_position_per_column = self.na_position_per_column
+        sort_kind = "stable" if self.stable else "quicksort"
+        sort_key = _dictionary_order_key if self.dictionary_order else None
         do_reset_index = self.reset_index
         row_limit = self.limit
         group_name = self.group_name
@@ -747,9 +782,9 @@ group_name=group_name,
                         f"({len(na_position_per_column)}) must match `by` length ({len(by)})."
                     )
                 asc_list = asc if isinstance(asc, list) else [asc] * len(by)
-                result = _sort_with_per_column_na_position(upstream, by, asc_list, na_position_per_column)
+                result = _sort_with_per_column_na_position(upstream, by, asc_list, na_position_per_column, key=sort_key)
             else:
-                result = upstream.sort_values(by=by, ascending=asc, na_position=na_position)
+                result = upstream.sort_values(by=by, ascending=asc, na_position=na_position, kind=sort_kind, key=sort_key)
             if do_reset_index:
                 result = result.reset_index(drop=True)
             if row_limit is not None and len(result) > row_limit:

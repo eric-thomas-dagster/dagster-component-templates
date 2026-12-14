@@ -333,6 +333,14 @@ class FilterComponent(Component, Model, Resolvable):
         description="Rows in the preview when include_preview_metadata=True.",
     )
 
+    strict: bool = Field(
+        default=False,
+        description=(
+            "false (default): a condition that references a missing column passes every row "
+            "through. true: any condition error fails the run, and the condition must give a "
+            "boolean per row (Alteryx Filter stops with an error)."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -523,6 +531,7 @@ class FilterComponent(Component, Model, Resolvable):
         if backend not in ("pandas", "polars"):
             raise ValueError(f"backend must be 'pandas' or 'polars', got {self.backend!r}")
         negate = self.negate
+        strict = self.strict
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -714,11 +723,18 @@ group_name=group_name,
                     # Series — pandas .loc rejects scalar booleans.
                     if isinstance(mask, (bool, int)):
                         mask = pd.Series([bool(mask)] * len(upstream), index=upstream.index)
+                    if strict and not (isinstance(mask, pd.Series) and pd.api.types.is_bool_dtype(mask)):
+                        raise ValueError(
+                            f"Filter: condition {condition!r} did not give a boolean per row "
+                            f"(got {getattr(mask, 'dtype', type(mask).__name__)})."
+                        )
                     if negate:
                         mask = ~mask
                     try:
                         result = upstream.loc[mask].copy()
                     except KeyError as _ke:
+                        if strict:
+                            raise
                         context.log.warning(
                             f"filter: condition references missing column ({_ke}); "
                             "passing upstream through unchanged."

@@ -9,3 +9,5 @@ attributes:
   na_position: last
   reset_index: true
   group_name: order_processing
+  # stable: true             # default: ties keep input order
+  # dictionary_order: true   # Alteryx dictionary order: case-blind, digits as numbers

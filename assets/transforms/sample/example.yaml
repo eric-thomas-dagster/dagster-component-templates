@@ -6,3 +6,4 @@ attributes:
   random_state: 42
   replace: false
   group_name: data_exploration
+  # group_by: [region]   # sample within each group (Alteryx Sample Group By)

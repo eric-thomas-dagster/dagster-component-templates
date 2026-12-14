@@ -5,3 +5,4 @@ attributes:
   condition: "age > 18 and status == 'active' and country == 'US'"
   negate: false
   group_name: customer_segments
+  # strict: true   # a condition error fails the run (Alteryx Filter) instead of passing rows through

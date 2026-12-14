@@ -323,6 +323,16 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "group_by": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Group By",
+      "description": "Sample within each group of these columns (Alteryx Sample's Group By): e.g. method head + sample_size 2 keeps the first 2 rows of every group. Rows keep their input order. Unset (default): sample the whole frame.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

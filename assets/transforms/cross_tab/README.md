@@ -85,7 +85,10 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `agg_func` | `Union[str, Dict[str, str]]` | `"sum"` | Aggregation function to apply. A single string applies the same function to every value_column. A dict of {value_column: agg_func} applies an independent aggregation per value column (requires value_column to be a list)… _(full docs in schema.json + component README)_ |
-| `fill_value` | `float` | `0` | Value to fill NaN cells with after pivoting |
+| `fill_value` | `float` | `0` | Value for cells with no rows (default 0). Set null to leave them null, as Alteryx Cross Tab does. |
+| `concat_separator` | `str` | `","` | Separator for the concat aggregation (default ',', Alteryx Cross Tab's Concatenate). |
+| `merge_case_insensitive_headers` | `bool` | `false` | true: pivot values that differ only by case ('East', 'EAST') become one column, named after the first spelling seen (Alteryx merges such headers). false (default): one column per distinct value. |
+| `sanitize_headers` | `bool` | `false` | true: characters other than letters, digits and '_' in the new pivot column names become '_' ('New York' -> 'New_York'), as Alteryx Cross Tab names its fields. false (default): names are the pivot values as-is. |
 | `pivot_values` | `List[Any]` | — | Restrict pivot_column's unique values that become output columns to exactly this list (ADF Pivot transform's declared-schema value restriction), instead of every unique value in the data becoming a column. A listed value… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

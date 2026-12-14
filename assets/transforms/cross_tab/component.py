@@ -352,7 +352,31 @@ class CrossTabComponent(Component, Model, Resolvable):
         ),
     )
     fill_value: Optional[float] = Field(
-        default=0, description="Value to fill NaN cells with after pivoting"
+        default=0,
+        description=(
+            "Value for cells with no rows (default 0). Set null to leave them null, as "
+            "Alteryx Cross Tab does."
+        ),
+    )
+    concat_separator: str = Field(
+        default=",",
+        description="Separator for the concat aggregation (default ',', Alteryx Cross Tab's Concatenate).",
+    )
+    merge_case_insensitive_headers: bool = Field(
+        default=False,
+        description=(
+            "true: pivot values that differ only by case ('East', 'EAST') become one column, "
+            "named after the first spelling seen (Alteryx merges such headers). false (default): "
+            "one column per distinct value."
+        ),
+    )
+    sanitize_headers: bool = Field(
+        default=False,
+        description=(
+            "true: characters other than letters, digits and '_' in the new pivot column names "
+            "become '_' ('New York' -> 'New_York'), as Alteryx Cross Tab names its fields. "
+            "false (default): names are the pivot values as-is."
+        ),
     )
     pivot_values: Optional[List[Any]] = Field(
         default=None,
@@ -577,6 +601,9 @@ class CrossTabComponent(Component, Model, Resolvable):
         agg_func = self.agg_func
         fill_value = self.fill_value
         pivot_values = self.pivot_values
+        concat_separator = self.concat_separator
+        merge_case_insensitive_headers = self.merge_case_insensitive_headers
+        sanitize_headers = self.sanitize_headers
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -704,12 +731,28 @@ group_name=group_name,
             _AGG_ALIASES = {
                 "avg": "mean", "average": "mean", "stddev": "std", "variance": "var",
                 "countdistinct": "nunique", "distinct_count": "nunique",
-                "concat": "first",
             }
+            # concat joins the cell's non-null values (it used to fall back to 'first').
+            def _concat(s, _sep=concat_separator):
+                return _sep.join(str(v) for v in s if not pd.isna(v))
+            _concat.__name__ = "concat"
+            def _resolve_agg(v):
+                if str(v).lower() == "concat":
+                    return _concat
+                return _AGG_ALIASES.get(str(v).lower(), v)
             if isinstance(agg_func, dict):
-                _agg = {k: _AGG_ALIASES.get(str(v).lower(), v) for k, v in agg_func.items()}
+                _agg = {k: _resolve_agg(v) for k, v in agg_func.items()}
             else:
-                _agg = _AGG_ALIASES.get(str(agg_func).lower(), agg_func)
+                _agg = _resolve_agg(agg_func)
+            if merge_case_insensitive_headers:
+                _first_spelling: Dict[str, Any] = {}
+                for _v in upstream[pivot_column].dropna():
+                    if isinstance(_v, str):
+                        _first_spelling.setdefault(_v.casefold(), _v)
+                upstream = upstream.copy()
+                upstream[pivot_column] = upstream[pivot_column].map(
+                    lambda v: _first_spelling.get(v.casefold(), v) if isinstance(v, str) else v
+                )
 
             _pivot_kwargs = dict(
                 index=index_column,
@@ -748,6 +791,12 @@ group_name=group_name,
                 else (str(c) if not isinstance(c, str) else c)
                 for c in result.columns
             ]
+            if sanitize_headers:
+                import re as _re
+                _keep = {str(c) for c in _as_list(index_column)}
+                result.columns = [
+                    c if c in _keep else _re.sub(r"[^0-9A-Za-z_]", "_", c) for c in result.columns
+                ]
 
             context.log.info(
                 f"Cross-tabulated {len(upstream)} rows into {len(result)} rows "

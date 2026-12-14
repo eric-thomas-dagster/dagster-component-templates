@@ -8,3 +8,8 @@ attributes:
   agg_func: sum
   fill_value: 0
   group_name: transforms
+  # Alteryx Cross Tab parity (optional):
+  # fill_value: null                      # leave empty cells null
+  # merge_case_insensitive_headers: true
+  # sanitize_headers: true                # 'New York' -> New_York
+  # concat_separator: ","                 # for agg_func: concat

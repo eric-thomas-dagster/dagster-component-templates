@@ -320,6 +320,14 @@ class FormulaComponent(Component, Model, Resolvable):
         default=None,
         description="Columns to drop after applying formulas",
     )
+    strict: bool = Field(
+        default=False,
+        description=(
+            "false (default): an expression that fails on a missing column or bad type sets the "
+            "output column to NaN and the run continues. true: any expression error fails the run "
+            "(Alteryx Formula stops with an error)."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -527,6 +535,7 @@ class FormulaComponent(Component, Model, Resolvable):
         preview_rows = self.preview_rows
         upstream_asset_key = self.upstream_asset_key
         expressions = self.expressions
+        strict = self.strict
         drop_source_columns = self.drop_source_columns
         group_name = self.group_name
 
@@ -691,6 +700,8 @@ group_name=group_name,
                             },
                         )
                     except (KeyError, NameError, ValueError, TypeError, AttributeError) as e2:
+                        if strict:
+                            raise ValueError(f"Formula: expression for '{col}' failed: {e2}") from e2
                         # Permissive path: when a formula references a column
                         # that doesn't exist (upstream dropped it, fuzzy join
                         # renamed it, etc.), can't coerce ('x' stub data

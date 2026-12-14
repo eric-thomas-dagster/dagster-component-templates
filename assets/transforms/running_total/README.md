@@ -92,6 +92,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `group_by` | `List[str]` | — | Reset running total per group |
 | `sort_ascending` | `bool` | `true` | Sort direction when sort_by is set |
 | `agg_function` | `str` | `"sum"` | Cumulative function to apply: 'sum', 'count', or 'mean' |
+| `null_as_zero` | `bool` | `false` | true: null values count as 0 (Alteryx Running Total), so a null row carries the running total forward. false (default): pandas skips nulls and the null row's running total is null. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

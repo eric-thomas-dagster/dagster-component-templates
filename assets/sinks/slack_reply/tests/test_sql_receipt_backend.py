@@ -86,3 +86,37 @@ def test_rejects_unset_env_var(mod):
         mod.record_message_links(
             None, ["r1"], platform="slack", channel="C1", message_ts="1", sql_url_env_var="_TEST_SLACK_REPLY_SQL_URL_UNSET",
         )
+
+
+def test_record_answer_writes_and_replaces_one_row_per_run(mod, tmp_path):
+    db_file = tmp_path / "answers.sqlite3"
+    env_var = "_TEST_SLACK_REPLY_SQL_URL_ANSWERS"
+    os.environ[env_var] = f"sqlite:///{db_file}"
+    try:
+        kw = dict(asked_by="jane@co.com", receipt_ids=["r1", "r2"], channel_ref="C1/1.2", run_id="run-a", sql_url_env_var=env_var)
+        mod.record_answer(question="How do I partition?", answer="first try", **kw)
+        mod.record_answer(question="How do I partition?", answer="Use a partitions_def.", **kw)  # re-executed run
+        conn = sqlite3.connect(str(db_file))
+        rows = conn.execute("SELECT answer_id, channel, asked_by, question, answer, receipt_ids, source_ref FROM answer_log").fetchall()
+        conn.close()
+        assert rows == [("slack-run-a", "slack", "jane@co.com", "How do I partition?", "Use a partitions_def.", '["r1", "r2"]', "C1/1.2")]
+    finally:
+        os.environ.pop(env_var, None)
+
+
+def test_question_read_back_from_root_or_thread_reply(mod):
+    class Client:
+        def conversations_history(self, **kw):
+            return {"messages": [{"ts": kw["latest"], "text": "root question"}]}
+
+        def conversations_replies(self, **kw):  # Slack always returns the thread's parent first
+            return {"messages": [{"ts": kw["ts"], "text": "root question"}, {"ts": kw["latest"], "text": "follow-up"}]}
+
+    assert mod._slack_message_text(Client(), "C1", "1.0", "1.0") == "root question"
+    assert mod._slack_message_text(Client(), "C1", "1.0", "2.0") == "follow-up"
+    assert mod._slack_message_text(Client(), "C1", "1.0", None) is None
+
+
+def test_log_answers_needs_a_sql_store(mod):
+    with pytest.raises(Exception, match="log_answers needs"):
+        mod.SlackReplyComponent(asset_name="r", upstream_asset_key="a", log_answers=True)

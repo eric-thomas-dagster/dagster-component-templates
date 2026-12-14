@@ -194,3 +194,154 @@ def test_caches_live_under_the_run_dir(mod, setup, tmp_path):
     assert res.success
     rep = res.asset_materializations_for_node("demo_tool")[0].metadata["report"].value
     assert all(v.startswith(str(tmp_path)) for v in rep.values()), rep
+
+
+# --- agent mode: a fake Anthropic client plays Claude's turns; the shell and editor calls run for real ---------------
+
+class _Block(types.SimpleNamespace):
+    pass
+
+
+def _tool(name, inp, i):
+    return _Block(type="tool_use", name=name, input=inp, id=f"t{i}")
+
+
+def _text(t):
+    return _Block(type="text", text=t)
+
+
+class FakeAnthropic:
+    """Each turn is a function of the messages so far, returning (content, stop_reason)."""
+    calls = []
+
+    def __init__(self, turns):
+        self.turns = list(turns)
+        test = self
+
+        class _Stream:
+            def __init__(self, kw):
+                self.kw = kw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def get_final_message(self):
+                test.calls.append(self.kw)
+                content, stop = test.turns.pop(0)(self.kw["messages"])
+                return types.SimpleNamespace(content=content, stop_reason=stop,
+                                             usage=types.SimpleNamespace(input_tokens=100, output_tokens=10,
+                                                                         cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+        self.beta = types.SimpleNamespace(messages=types.SimpleNamespace(stream=lambda **kw: _Stream(kw)))
+
+
+def _install_fake(monkeypatch, turns):
+    FakeAnthropic.calls = []
+    fake = types.ModuleType("anthropic")
+    fake.Anthropic = lambda **kw: FakeAnthropic(turns)
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+
+
+def _results(messages):
+    return {r["tool_use_id"]: r for r in messages[-1]["content"]}
+
+
+@pytest.fixture()
+def skill_md(setup, tmp_path):
+    (tmp_path / "skillrepo" / "skills" / "demo" / "SKILL.md").write_text("# Demo skill\nWrite a report.\n")
+    return setup
+
+
+def test_agent_mode_follows_the_skill(mod, skill_md, monkeypatch):
+    if not shutil.which("bash"):
+        pytest.skip("bash not installed")
+    seen = {}
+
+    def turn1(msgs):
+        seen["task"] = msgs[0]["content"]
+        return [_text("Reading the skill."),
+                _tool("bash", {"command": "cd sub 2>/dev/null || mkdir sub && cd sub; pwd; env | grep -c ANTHROPIC || true"}, 1),
+                _tool("str_replace_based_edit_tool", {"command": "view", "path": "../../etc/passwd"}, 2)], "tool_use"
+
+    def turn2(msgs):
+        r = _results(msgs)
+        seen["bash"], seen["escape"] = r["t1"]["content"], r["t2"]
+        return [_tool("bash", {"command": "pwd"}, 3),
+                _tool("str_replace_based_edit_tool", {"command": "create", "path": "work/report.json",
+                                                      "file_text": json.dumps({"counts": {"done": 1}, "rows": [{"name": "x", "status": "done"}]})}, 4)], "tool_use"
+
+    def turn3(msgs):
+        seen["pwd2"] = _results(msgs)["t3"]["content"]
+        return [_text("Done: wrote the report.")], "end_turn"
+
+    _install_fake(monkeypatch, [turn1, turn2, turn3])
+    comp = _component(mod, mode="agent", commands=[], result_file=None)
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip", "fields": json.dumps({"tool": "airflow"})})
+    assert res.success
+    md = res.asset_materializations_for_node("demo_tool")[0].metadata
+    assert "SKILL.md" in seen["task"] and '"tool": "airflow"' in seen["task"]
+    assert seen["bash"].splitlines()[-1].strip() == "0"                 # the API key never reaches the shell
+    assert seen["escape"].get("is_error") and "outside" in seen["escape"]["content"]
+    assert seen["pwd2"].strip().endswith("/sub")                         # the shell keeps its state between commands
+    assert md["report"].value["counts"]["done"] == 1 and md["count_done"].value == 1
+    agent = md["agent"].value
+    assert agent["stop"] == "end_turn" and agent["turns"] == 3 and agent["summary"] == "Done: wrote the report."
+    kw = FakeAnthropic.calls[0]
+    assert kw["model"] == "claude-opus-5-5" and {t["name"] for t in kw["tools"]} == {"bash", "str_replace_based_edit_tool"}
+    assert kw["extra_body"]["fallbacks"] == "default" and kw["output_config"] == {"effort": "high"}
+    assert "sk-test" not in json.dumps(kw["messages"][0]) and "sk-test" not in kw["system"]
+
+
+def test_script_then_agent_gets_the_scripts_results(mod, skill_md, monkeypatch):
+    seen = {}
+
+    def turn1(msgs):
+        seen["task"] = msgs[0]["content"]
+        return [_text("Nothing left to finish.")], "end_turn"
+
+    _install_fake(monkeypatch, [turn1])
+    comp = _component(mod, mode="script_then_agent", agent_tools=["editor"])
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert res.success
+    assert "already ran" in seen["task"] and "report.json" in seen["task"] and '"exit_code": 0' in seen["task"]
+    md = res.asset_materializations_for_node("demo_tool")[0].metadata
+    assert md["count_converted"].value == 1 and md["agent"].value["stop"] == "end_turn"
+
+
+def test_agent_toggle_field_off_skips_the_agent(mod, skill_md, monkeypatch):
+    _install_fake(monkeypatch, [])
+    comp = _component(mod, mode="script_then_agent", agent_toggle_field="use_claude")
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip", "fields": json.dumps({"use_claude": "false"})})
+    assert res.success and FakeAnthropic.calls == []
+    assert "agent" not in res.asset_materializations_for_node("demo_tool")[0].metadata
+
+
+def test_agent_without_key_keeps_the_script_result(mod, skill_md, monkeypatch):
+    _install_fake(monkeypatch, [])
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    res = _materialize(mod, _component(mod, mode="script_then_agent"), {"input": "tool/in/me/1/dags.zip"})
+    assert res.success
+    md = res.asset_materializations_for_node("demo_tool")[0].metadata
+    assert md["agent"].value["stop"] == "error" and "ANTHROPIC_API_KEY" in md["agent"].value["error"]
+    assert md["result_pathname"].value.endswith("result.zip")
+
+
+def test_agent_budget_stops_the_loop(mod, skill_md, monkeypatch):
+    loop = lambda msgs: ([_tool("str_replace_based_edit_tool", {"command": "view", "path": "."}, len(msgs))], "tool_use")
+    _install_fake(monkeypatch, [loop] * 10)
+    comp = _component(mod, mode="script_then_agent", agent_max_turns=3)
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert res.success and res.asset_materializations_for_node("demo_tool")[0].metadata["agent"].value["stop"] == "max_turns"
+    assert len(FakeAnthropic.calls) == 3
+
+
+def test_agent_mode_config_checks(mod):
+    with pytest.raises(ValueError):
+        mod.SkillRunComponent(asset_name="a", mode="script").build_defs(None)
+    with pytest.raises(ValueError):
+        mod.SkillRunComponent(asset_name="a", mode="agent").build_defs(None)
+    mod.SkillRunComponent(asset_name="a", mode="agent", skill_repo="o/r").build_defs(None)

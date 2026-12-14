@@ -15595,7 +15595,9 @@
         "outputs": "{recorded: true, correction_id} per call; the promotion sensor opens a PR per newly-corroborated cluster via a configured github_pr_tools resource.",
         "side_effects": "The sensor opens real GitHub PRs via github_pr_tools_resource_key's propose_fix -- never merges one. record_correction itself only appends to the ledger.",
         "anti_uses": "Not an instant-write context updater -- a correction becomes a PR candidate only once corroborated across multiple distinct threads or users, never from one person's say-so.",
-        "requires_resources": ["github_pr_tools (by github_pr_tools_resource_key)"],
+        "requires_resources": [
+          "github_pr_tools (by github_pr_tools_resource_key)"
+        ],
         "output_type": "none",
         "requires_pip": [
           "mcp",
@@ -33334,7 +33336,7 @@
       "component_type": "dagster_community_components.FreshnessCheckComponent",
       "name": "Freshness Check",
       "category": "check",
-      "description": "FreshnessCheckComponent — warehouse-agnostic DATA freshness check.",
+      "description": "FreshnessCheckComponent \u2014 warehouse-agnostic DATA freshness check.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "asset_checks/freshness_check",
@@ -61479,8 +61481,7 @@
         "script",
         "infra"
       ],
-      "icon": "Function",
-      "component_type": "dagster_community_components.PythonAssetComponent"
+      "icon": "Function"
     },
     {
       "id": "python_callable_asset",
@@ -67853,7 +67854,7 @@
       "component_type": "dagster_community_components.SeedDataAssetComponent",
       "name": "Seed Data Asset",
       "category": "source",
-      "description": "SeedDataAssetComponent — deterministic, idempotent seed/fixture data for demos and tests.",
+      "description": "SeedDataAssetComponent \u2014 deterministic, idempotent seed/fixture data for demos and tests.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/source/seed_data_asset",
@@ -73047,7 +73048,7 @@
       "featured": true,
       "icon": "si:snowflake"
     },
-        {
+    {
       "id": "sns_publish_asset",
       "name": "SNS Publish Asset",
       "category": "sink",
@@ -73105,7 +73106,7 @@
         "fifo"
       ]
     },
-{
+    {
       "id": "soda_check",
       "component_type": "dagster_community_components.SodaCheckComponent",
       "name": "Soda Check",
@@ -87565,8 +87566,8 @@
       "component_type": "dagster_community_components.SkillRunComponent",
       "name": "Skill Run",
       "category": "ai",
-      "description": "Run a skill's own script -- or any script or CLI (a converter, an analyzer, a downloader) -- (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result put in a private Vercel Blob store. Pairs with static_site's site_type: tool page.",
-      "version": "1.0.0",
+      "description": "Run a skill on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request. Three modes: script (the skill's own script or any CLI, no model), agent (Claude follows the skill's SKILL.md itself with a shell and a file editor confined to the run's folder, so any Agent Skill works, scripted or not) and script_then_agent (the script runs first, then Claude finishes what it flagged). A fresh uv virtualenv and a scrubbed environment per run (the Anthropic key stays in the Dagster process), progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back.",
+      "version": "1.1.0",
       "author": "Eric Thomas",
       "path": "assets/ai/skill_run",
       "tags": [
@@ -87577,7 +87578,10 @@
         "migration",
         "uv",
         "vercel blob",
-        "long running"
+        "long running",
+        "claude",
+        "agent",
+        "llm"
       ],
       "dependencies": {
         "pip": [
@@ -87595,15 +87599,30 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/skill_run/requirements.txt",
       "validation": {
         "level": "unit",
-        "last_validated": "2026-12-12",
-        "evidence": "tests/ in the component dir: a full dg.materialize with GitHub and the Blob store faked -- the skill fetched, the upload downloaded then deleted, fields and decrypted secrets as SKILL_FIELD_/SKILL_SECRET_ env with the run's own env withheld, report and counts as metadata, result uploaded under out/<run_id>/; failed command, missing key and non-http input rejected. The migration runner it drives was run end to end on 10 Airflow DAGs (dg check defs passed, and again in a fresh uv sync of the download)."
+        "last_validated": "2026-12-14",
+        "evidence": "tests/ in the component dir: a full dg.materialize with GitHub and the Blob store faked -- the skill fetched, the upload downloaded then deleted, fields and decrypted secrets as SKILL_FIELD_/SKILL_SECRET_ env with the run's own env withheld, report and counts as metadata, result uploaded under out/<run_id>/; failed command, missing key and non-http input rejected. The migration runner it drives was run end to end on 10 Airflow DAGs (dg check defs passed, and again in a fresh uv sync of the download). Agent modes: tests drive the loop with a fake model client while the shell and editor run for real (the API key absent from the shell, shell state kept between commands, editor paths outside the run refused, script results passed to Claude in script_then_agent, the toggle field, the turn cap, a missing key keeping the script's result); and one real run of mode agent against the Anthropic API (claude-opus-5-5, a SKILL.md-only skill: Claude read the skill, wrote the result file and the report the page draws)."
       },
       "produces": [
         "asset"
       ],
       "agent_hints": {
-        "when_to_use": "User wants people to hand a file, repo URL or credentials to a skill's script (migration converter, transcoder, translator, report builder) and get a result back, with the work running as a Dagster run (long jobs, history, retries). Pair with static_site site_type: tool for the form and download page.",
-        "not_for": "Calling an LLM agent (use the *_agent components or agentic_pipeline); skills with no script."
+        "when_to_use": "User wants people to hand a file, repo URL or credentials to an Agent Skill and get a result back, with the work running as a Dagster run (long jobs, history, retries). Works with ANY skill: mode script runs its script or a CLI (no model); mode agent has Claude follow the skill's SKILL.md with a shell and file editor (skills with no script too); mode script_then_agent runs the script, then Claude finishes what it flagged (stubbed or failed units). Pair with static_site site_type: tool for the form and download page.",
+        "inputs": "Run config per request: input (Blob pathname the tool page uploaded, or an http(s)/GitHub URL), fields (JSON), secrets (encrypted by the page), requested_by.",
+        "outputs": "One materialization per request with metadata: report (JSON the page draws), count_<status>, skill_commit, result_pathname in the private Blob store; in agent modes also agent (turns, tool calls, stop reason, summary) and agent_*_tokens.",
+        "side_effects": "Fetches the skill repo from GitHub; creates a uv virtualenv; runs commands and/or a Claude agent with bash + file editor inside the run's folder; reads and deletes the upload and writes the result in a Vercel Blob store; agent modes call the Anthropic API (the key stays in the Dagster process, never in the agent's shell).",
+        "anti_uses": "Not a chat assistant or a one-shot LLM call inside a pipeline (use anthropic_agent, agentic_pipeline or the *_agent components); not for work with no person handing over an input (use a plain asset). Config shape: skill_repo (owner/name) + skill_path; mode script|agent|script_then_agent; commands are argv lists with {python} {repo} {skill} {input} {work} placeholders (required unless mode: agent); for Claude set agent_api_key_env_var to an env var NAME (ANTHROPIC_API_KEY), agent_extra_skills for companion skills (e.g. skills/dagster-expert), agent_toggle_field to make Claude a per-request checkbox (add a checkbox field of that name on the tool page and say in privacy_note that the upload goes to Anthropic), agent_token_budget / agent_max_turns to cap cost; blob_token_env_var and secret_key_env_var are env var names too.",
+        "requires_pip": [
+          "anthropic>=0.75 (agent modes only)"
+        ],
+        "output_type": "dict"
+      },
+      "option_requirements": {
+        "mode=agent": [
+          "anthropic>=0.75"
+        ],
+        "mode=script_then_agent": [
+          "anthropic>=0.75"
+        ]
       }
     },
     {

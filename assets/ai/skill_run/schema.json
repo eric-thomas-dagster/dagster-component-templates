@@ -1,8 +1,8 @@
 {
   "name": "Skill Run",
   "component_type": "dagster_community_components.SkillRunComponent",
-  "description": "Run a skill's own script -- or any script or CLI (ffmpeg, yt-dlp, an analyzer) -- (a folder with SKILL.md and scripts, fetched from GitHub at its latest commit) on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request: a fresh uv virtualenv, a scrubbed environment, progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back. Works for any skill with a script: migration converters, transcoders, translators, report builders.",
-  "summary": "Run any skill's script on an upload or URL as a Dagster run; result to a private Blob store.",
+  "description": "Run a skill on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request. Three modes: script (the skill's own script or any CLI, no model), agent (Claude follows the skill's SKILL.md itself with a shell and a file editor confined to the run's folder, so any Agent Skill works, scripted or not) and script_then_agent (the script runs first, then Claude finishes what it flagged). A fresh uv virtualenv and a scrubbed environment per run (the Anthropic key stays in the Dagster process), progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back.",
+  "summary": "Run any Agent Skill on an upload or URL as a Dagster run: its script, Claude following SKILL.md, or both; result to a private Blob store.",
   "category": "ai",
   "icon": "Sparkles",
   "tags": [
@@ -13,7 +13,10 @@
     "migration",
     "uv",
     "vercel blob",
-    "long running"
+    "long running",
+    "claude",
+    "agent",
+    "llm"
   ],
   "x-dagster-io": {
     "inputs": {
@@ -74,11 +77,24 @@
       "required": false,
       "default": "3.12"
     },
+    "mode": {
+      "type": "string",
+      "label": "Mode",
+      "description": "script: run `commands` (no model). agent: Claude follows the skill's SKILL.md itself with a shell and a file editor confined to the run's folder (any skill, no commands needed). script_then_agent: `commands` run first, then Claude finishes what they flagged (stubs, failures) and updates the report and result.",
+      "required": false,
+      "default": "script",
+      "enum": [
+        "script",
+        "agent",
+        "script_then_agent"
+      ]
+    },
     "commands": {
       "type": "array",
       "label": "Commands",
-      "description": "Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {input_url} (the request's URL, if it gave one), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
-      "required": true
+      "description": "Commands run in order, as argument lists (required unless mode is agent). Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {input_url} (the request's URL, if it gave one), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
+      "required": false,
+      "default": []
     },
     "env": {
       "type": "object",
@@ -170,6 +186,103 @@
       "type": "boolean",
       "label": "Fetch Url Input",
       "description": "Download a URL input into {input} before the commands run. False: the commands get the URL itself as {input_url} (and env SKILL_INPUT_URL) and fetch it their own way, e.g. yt-dlp for a video page, or an API client. Uploads are always downloaded.",
+      "required": false,
+      "default": true
+    },
+    "agent_model": {
+      "type": "string",
+      "label": "Agent Model",
+      "description": "Claude model for the agent step (mode agent or script_then_agent).",
+      "required": false,
+      "default": "claude-opus-5-5"
+    },
+    "agent_effort": {
+      "type": "string",
+      "label": "Agent Effort",
+      "description": "Effort for the agent step: low, medium, high, xhigh or max. Unset: the model's default.",
+      "required": false,
+      "default": "high",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "agent_api_key_env_var": {
+      "type": "string",
+      "label": "Agent API Key Env Var",
+      "description": "Env var with the Anthropic API key. Read by the Dagster process only: the shell Claude's commands run in never gets it. Give it its own key with a spend limit.",
+      "required": false,
+      "default": "ANTHROPIC_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "agent_prompt": {
+      "type": "string",
+      "label": "Agent Prompt",
+      "description": "Extra instructions for the agent, added after the request (placeholders as in commands).",
+      "required": false,
+      "default": ""
+    },
+    "agent_extra_skills": {
+      "type": "array",
+      "label": "Agent Extra Skills",
+      "description": "Companion skills the main skill points to: a path in skill_repo (skills/dagster-expert) or owner/repo:path[@ref] from another repo. Fetched into the run's folder.",
+      "required": false,
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "agent_toggle_field": {
+      "type": "string",
+      "label": "Agent Toggle Field",
+      "description": "A form field that turns the agent step on for one request (a checkbox: true/1/yes/on). Unset: the agent step runs on every request when mode includes it.",
+      "required": false
+    },
+    "agent_tools": {
+      "type": "array",
+      "label": "Agent Tools",
+      "description": "The agent's tools. Drop bash for a skill that only reads and writes files.",
+      "required": false,
+      "default": [
+        "bash",
+        "editor"
+      ],
+      "items": {
+        "type": "string",
+        "enum": [
+          "bash",
+          "editor"
+        ]
+      }
+    },
+    "agent_max_turns": {
+      "type": "integer",
+      "label": "Agent Max Turns",
+      "description": "Most model calls in one agent step.",
+      "required": false,
+      "default": 80
+    },
+    "agent_token_budget": {
+      "type": "integer",
+      "label": "Agent Token Budget",
+      "description": "Stop the agent step after this many tokens (input + output; cached input counts a tenth). A cost cap per request.",
+      "required": false,
+      "default": 3000000
+    },
+    "agent_command_timeout": {
+      "type": "integer",
+      "label": "Agent Command Timeout",
+      "description": "Longest one agent shell command may run, in seconds.",
+      "required": false,
+      "default": 600
+    },
+    "agent_fallbacks": {
+      "type": "boolean",
+      "label": "Agent Fallbacks",
+      "description": "If the model declines a request, let the API retry it on a fallback model it picks (server-side fallbacks).",
       "required": false,
       "default": true
     },

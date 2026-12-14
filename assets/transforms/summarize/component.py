@@ -407,6 +407,20 @@ class SummarizeComponent(Component, Model, Resolvable):
             "(e.g. avg_rating=(rating, mean) AND num_ratings=(rating, count))."
         )
     )
+    dropna_groups: bool = Field(
+        default=True,
+        description=(
+            "true (default): rows whose group_by value is null are dropped, as pandas does. "
+            "false: null group keys form their own group (Alteryx Summarize keeps a Null group)."
+        ),
+    )
+    concat_separator: str = Field(
+        default=", ",
+        description=(
+            "Separator for the concat / concat_unique aggregations (default ', '). "
+            "Alteryx Concatenate's default is ','."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -615,6 +629,8 @@ class SummarizeComponent(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         group_by = self.group_by
         aggregations = self.aggregations
+        dropna_groups = self.dropna_groups
+        concat_separator = self.concat_separator
         group_name = self.group_name
         backend = (self.backend or "pandas").lower()
         if backend not in ("pandas", "polars"):
@@ -884,9 +900,9 @@ group_name=group_name,
                         return f
                     key = f.lower()
                     if key == "concat":
-                        return lambda s: ", ".join(str(v) for v in s.dropna())
+                        return lambda s: concat_separator.join(str(v) for v in s.dropna())
                     if key == "concat_unique":
-                        return lambda s: ", ".join(sorted({str(v) for v in s.dropna()}))
+                        return lambda s: concat_separator.join(sorted({str(v) for v in s.dropna()}))
                     if key == "mode":
                         return lambda s: (s.mode().iloc[0] if not s.mode().empty else None)
                     if key == "list":
@@ -932,6 +948,10 @@ group_name=group_name,
                 # pandas raises "agg function failed [how->mean,dtype->object]"
                 # whenever the upstream column came in as strings (CSV reads,
                 # passthrough from a tool that didn't infer dtype, etc.).
+                # Text columns are object dtype on pandas 2 and the str dtype on pandas 3
+                # (where a sum over numeric-looking strings would concatenate them).
+                # min/max are only coerced when every value is numeric-looking, so a
+                # min/max over real text (names) keeps working alphabetically.
                 _NUMERIC_AGG_NAMES = {
                     "sum", "mean", "avg", "average", "min", "max",
                     "std", "stddev", "var", "variance", "median",
@@ -940,12 +960,23 @@ group_name=group_name,
                     if isinstance(fn, str):
                         return fn.lower() in _NUMERIC_AGG_NAMES
                     return getattr(fn, "__name__", "").lower() in _NUMERIC_AGG_NAMES
+                def _is_text(col) -> bool:
+                    import pandas as _pd
+                    s = upstream[col]
+                    return _pd.api.types.is_object_dtype(s) or _pd.api.types.is_string_dtype(s)
+                def _coercible(col, fn) -> bool:
+                    import pandas as _pd
+                    name = fn.lower() if isinstance(fn, str) else getattr(fn, "__name__", "").lower()
+                    if name not in ("min", "max"):
+                        return True
+                    s = upstream[col]
+                    return bool(_pd.to_numeric(s, errors="coerce").notna().sum() == s.notna().sum())
                 _to_coerce: set = set()
                 for _out, _spec in _simple.items():
-                    if _needs_numeric(_spec) and _out in upstream.columns and upstream[_out].dtype == "object":
+                    if _needs_numeric(_spec) and _out in upstream.columns and _is_text(_out) and _coercible(_out, _spec):
                         _to_coerce.add(_out)
                 for _out, (_src, _func) in _named.items():
-                    if _needs_numeric(_func) and _src in upstream.columns and upstream[_src].dtype == "object":
+                    if _needs_numeric(_func) and _src in upstream.columns and _is_text(_src) and _coercible(_src, _func):
                         _to_coerce.add(_src)
                 if _to_coerce:
                     import pandas as _pd
@@ -953,7 +984,7 @@ group_name=group_name,
                     for _c in _to_coerce:
                         upstream[_c] = _pd.to_numeric(upstream[_c], errors="coerce")
                     context.log.warning(
-                        f"Summarize: coerced object-dtype source columns to "
+                        f"Summarize: coerced text source columns to "
                         f"numeric for arithmetic aggregations: {sorted(_to_coerce)}"
                     )
 
@@ -963,6 +994,15 @@ group_name=group_name,
                 # per simple aggregation or a DataFrame per named.
                 if not group_by:
                     import pandas as _pd
+                    # Series.agg("first"/"last") raises (Series.first wants a date offset):
+                    # whole-frame first/last take the first/last non-null value, as groupby does.
+                    def _whole(f: Any) -> Any:
+                        if isinstance(f, str) and f in ("first", "last"):
+                            _pick = 0 if f == "first" else -1
+                            return lambda s: (s.dropna().iloc[_pick] if s.notna().any() else None)
+                        return f
+                    _simple = {k: _whole(v) for k, v in _simple.items()}
+                    _named = {k: (src, _whole(fn)) for k, (src, fn) in _named.items()}
                     rows: Dict[str, Any] = {}
                     for _out, _spec in _simple.items():
                         # `size` is row-count of the whole frame, not a column op.
@@ -984,7 +1024,7 @@ group_name=group_name,
                         f"(no group_by, whole-frame aggregation)."
                     )
                 else:
-                    _grouped = upstream.groupby(group_by)
+                    _grouped = upstream.groupby(group_by, dropna=dropna_groups)
                     # `size` is a row-count-per-group transform — pandas
                     # treats it specially (`groupby.size()` returns a Series
                     # without per-column dispatch). Pop any `size` entries

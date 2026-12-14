@@ -537,7 +537,9 @@ class DataframeUnion(Component, Model, Resolvable):
                 import polars as pl
             except Exception:
                 pl = None  # type: ignore
-            dfs = list(kwargs.values())
+            # Inputs in upstream_asset_keys order: input_0, input_1, ..., input_10 (not
+            # Dagster's name-sorted kwargs, which put input_10 before input_2).
+            dfs = [kwargs[f"input_{i}"] for i in range(len(upstream_asset_keys))]
             # Normalize all inputs to pandas first (covers mixed inputs)
             if pl is not None:
                 dfs = [d.to_pandas() if isinstance(d, pl.DataFrame) else d for d in dfs]

@@ -705,7 +705,7 @@ group_name=group_name,
             # (an ID column the user split by '-' might be int64 in pandas).
             # Coerce to object/string so `.str.*` accessors work — without
             # this, an int / datetime source column raises AttributeError.
-            if df[column].dtype != "object":
+            if not (pd.api.types.is_object_dtype(df[column]) or pd.api.types.is_string_dtype(df[column])):
                 df[column] = df[column].astype(str)
 
             if expand_to_rows:
@@ -735,7 +735,8 @@ group_name=group_name,
 
                 if strip_whitespace:
                     split_df = split_df.apply(
-                        lambda col: col.str.strip() if col.dtype == object else col
+                        lambda col: col.str.strip()
+                        if (pd.api.types.is_object_dtype(col) or pd.api.types.is_string_dtype(col)) else col
                     )
 
                 if output_columns:

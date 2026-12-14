@@ -223,6 +223,13 @@
       "required": false,
       "default": ""
     },
+    "log_answers": {
+      "type": "boolean",
+      "label": "Log Answers",
+      "description": "Keep every answer: after posting, write one row to <receipts_sql_schema>.<receipts_sql_table_prefix>answer_log (created if missing) with who asked (the slack/user tag), the question (read back from Slack: needs channels:history / groups:history), the answer as generated and the run's receipt ids. static_site's web chat writes the same table (chat.direct.receipts.log_answers). Needs receipts_sql_url_env_var or receipts_sql_connection. Rows are kept until you delete them; a failed write never fails the posted reply.",
+      "required": false,
+      "default": false
+    },
     "receipts_sql_connection": {
       "type": "object",
       "label": "Receipts Sql Connection",

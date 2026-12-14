@@ -335,6 +335,57 @@ def _qualify_reply_table(name: str, schema: str, prefix: str, dialect: str) -> s
     return ".".join(parts)  # snowflake: unquoted, case-insensitive
 
 
+_LONG_TEXT = {"mysql": "LONGTEXT"}  # every other dialect's string type above already holds long text
+
+
+def record_answer(
+    *, question: Optional[str], answer: str, asked_by: Optional[str], receipt_ids, channel_ref: str, run_id: str,
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
+) -> str:
+    """One row per posted answer in <prefix>answer_log -- the same table static_site's web chat writes with
+    receipts.log_answers -- so answers from every channel can be read back, graded and joined to their receipts."""
+    import sqlalchemy as sa
+
+    engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
+    S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
+    L = _LONG_TEXT.get(dialect, S)
+    table = _qualify_reply_table("answer_log", sql_schema, sql_table_prefix, dialect)
+    answer_id = f"slack-{run_id}"
+    with engine.begin() as conn:
+        try:
+            conn.execute(sa.text(
+                f"CREATE TABLE IF NOT EXISTS {table} (answer_id {S} NOT NULL, created_at {T} NOT NULL, channel {S} NOT NULL, "
+                f"asked_by {S}, question {L}, answer {L}, receipt_ids {L}, model {S}, error {L}, latency_ms INTEGER, source_ref {S})"
+            ))
+        except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
+            msg = _missing_schema_message(sql_schema, exc)
+            if msg:
+                raise ValueError(msg) from exc
+            raise
+        conn.execute(sa.text(f"DELETE FROM {table} WHERE answer_id = :id"), {"id": answer_id})  # a re-executed run replaces its row
+        conn.execute(sa.text(
+            f"INSERT INTO {table} (answer_id, created_at, channel, asked_by, question, answer, receipt_ids, source_ref) "
+            "VALUES (:id, :created_at, 'slack', :asked_by, :question, :answer, :receipt_ids, :source_ref)"
+        ), {"id": answer_id, "created_at": datetime.now(timezone.utc).isoformat(), "asked_by": asked_by,
+            "question": question, "answer": answer, "receipt_ids": json.dumps(list(receipt_ids or [])), "source_ref": channel_ref})
+    return answer_id
+
+
+def _slack_message_text(client, channel: str, thread_ts: str, message_ts: Optional[str]) -> Optional[str]:
+    """The text of the message that asked (the sensor never puts it in a tag), read back from Slack."""
+    if not message_ts:
+        return None
+    if message_ts == thread_ts:
+        resp = client.conversations_history(channel=channel, latest=message_ts, oldest=message_ts, inclusive=True, limit=1)
+    else:
+        resp = client.conversations_replies(channel=channel, ts=thread_ts, latest=message_ts, oldest=message_ts, inclusive=True, limit=2)
+    for m in (resp.get("messages") or []):
+        if m.get("ts") == message_ts:
+            return m.get("text")
+    return None
+
+
 def record_message_links(
     db_path: Optional[str], receipt_ids, *, platform: str, channel: str, message_ts: str,
     sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
@@ -904,6 +955,17 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the receipt tables. Must already exist: this writer only ever runs CREATE TABLE IF NOT EXISTS, never CREATE SCHEMA (a role that can create tables often cannot create schemas) -- a missing schema fails with a clear, named error instead of a raw driver traceback.")
     receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the receipt table names.")
+    log_answers: bool = Field(
+        default=False,
+        description=(
+            "Keep every answer: after posting, write one row to <receipts_sql_schema>.<receipts_sql_table_prefix>answer_log "
+            "(created with CREATE TABLE IF NOT EXISTS) with who asked (the slack/user tag: an email, or the Slack user id), "
+            "the question (read back from Slack: needs channels:history / groups:history), the answer as generated, and the "
+            "run's receipt ids. static_site's web chat writes the same table (chat.direct.receipts.log_answers), so one "
+            "nightly grader can read every channel. Needs receipts_sql_url_env_var or receipts_sql_connection. Rows are "
+            "kept until you delete them. Best-effort: a failed write never fails the posted reply."
+        ),
+    )
     report_files_dir: Optional[str] = Field(
         default=None,
         description=(
@@ -973,6 +1035,8 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                 "receipts_sql_url_env_var, or receipts_sql_connection -- they are mutually exclusive "
                 "alternatives for the same receipt store."
             )
+        if self.log_answers and not (self.receipts_sql_url_env_var or self.receipts_sql_connection):
+            raise ValueError(f"SlackReplyComponent {self.asset_name!r}: log_answers needs receipts_sql_url_env_var or receipts_sql_connection")
         return self
 
     @classmethod
@@ -996,6 +1060,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         receipts_sql_url_env_var = self.receipts_sql_url_env_var
         receipts_sql_connection = self.receipts_sql_connection
         receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
+        log_answers = self.log_answers
         report_files_dir = self.report_files_dir
         update_reaction_on_completion = self.update_reaction_on_completion
         ack_reaction = self.ack_reaction
@@ -1024,6 +1089,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     "ever be materialized as part of that chain, not run standalone."
                 )
             text = _redact(_extract_answer(agent_output, answer_field))
+            answer_as_generated = text
             if convert_markdown:
                 text = _convert_markdown_to_mrkdwn(text)
             parts = _split_or_truncate(text, max_chars, on_long_answer)
@@ -1079,6 +1145,25 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                             )
                 except Exception as e:  # noqa: BLE001 -- linking receipts must never fail an already-posted reply
                     context.log.warning(f"slack_reply: could not link receipts to the posted message(s): {e}")
+            if log_answers:
+                try:
+                    try:
+                        question = _slack_message_text(client, channel, thread_ts, message_ts)
+                    except Exception as e:  # noqa: BLE001 -- the answer is still worth keeping without its question
+                        question = None
+                        context.log.warning(f"slack_reply: could not read the question back from Slack: {e}")
+                    run_receipts = receipt_ids_for_run(
+                        None, context.run.run_id, sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                        sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
+                    )
+                    record_answer(
+                        question=question, answer=answer_as_generated, asked_by=tags.get("slack/user"), receipt_ids=run_receipts,
+                        channel_ref=f"{channel}/{message_ts or thread_ts}", run_id=context.run.run_id,
+                        sql_url_env_var=receipts_sql_url_env_var, sql_connection=receipts_sql_connection,
+                        sql_schema=receipts_sql_schema, sql_table_prefix=receipts_sql_table_prefix,
+                    )
+                except Exception as e:  # noqa: BLE001 -- logging must never fail an already-posted reply
+                    context.log.warning(f"slack_reply: could not log the answer: {e}")
             files_posted: List[str] = []
             if report_files_dir:
                 try:

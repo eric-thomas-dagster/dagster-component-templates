@@ -41,7 +41,7 @@ def test_direct_chat_writes_functions_and_keeps_keys_on_the_host(mod, tmp_path, 
     kb = (site / "api/_kb.js").read_text(encoding="utf-8")
     cfg = json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
     assert cfg["table"] == ["public", "askdagster_docs_kb"] and cfg["db_url_env_var"] == "KB_DATABASE_URL"
-    assert cfg["model"] == "claude-opus-5-5" and cfg["receipts"] == {"schema": "public", "prefix": "askdagster_", "context_name": "docs_kb", "contexts": ["docs_kb"]}
+    assert cfg["model"] == "claude-opus-5-5" and cfg["receipts"] == {"schema": "public", "prefix": "askdagster_", "context_name": "docs_kb", "log_answers": False, "contexts": ["docs_kb"]}
     html = (site / "index.html").read_text(encoding="utf-8")
     page = json.loads(html.split('id="chatcfg">', 1)[1].split("</script>", 1)[0])
     assert page["backend"] == "direct" and page["feedback"] is True and "api/feedback" in html
@@ -427,3 +427,57 @@ const expired = { headers: { cookie: cookie("ann@example.com", 1), "x-real-ip": 
     assert out["whoAnn"] == "ann@example.com"
     assert out["whoForged"].startswith("ip:") and "9.9.9.9" not in out["whoForged"]
     assert out["whoExpired"].startswith("ip:") and out["whoExpired"] != out["whoForged"]
+
+
+def test_answer_log_keeps_question_answer_and_who_asked(mod, tmp_path):
+    """api/ask.js in node, with Claude, the embedding API and Postgres faked: one answer_log row per question."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    assert "api/_who.js" not in _site(mod, tmp_path / "off", DIRECT).direct_chat_files()
+    chat = {**DIRECT, "direct": {**DIRECT["direct"], "receipts": {**DIRECT["direct"]["receipts"], "log_answers": True}}}
+    files = _site(mod, tmp_path, chat).direct_chat_files()
+    fn = tmp_path / "fn"
+    for k, v in files.items():
+        (fn / k).parent.mkdir(parents=True, exist_ok=True)
+        (fn / k).write_text(v, encoding="utf-8")
+    sdk = fn / "node_modules" / "@anthropic-ai" / "sdk"
+    sdk.mkdir(parents=True)
+    (sdk / "index.js").write_text(r"""
+module.exports = class { constructor() { this.beta = { messages: { stream: () => {
+  const evs = ["Use a ", "partitions_def."].map((t) => ({ type: "content_block_delta", delta: { type: "text_delta", text: t } }));
+  return { [Symbol.asyncIterator]: async function* () { yield* evs; }, finalMessage: async () => ({ model: "claude-x", stop_reason: "end_turn" }) };
+} } }; } };
+""", encoding="utf-8")
+    script = r"""
+const crypto = require("crypto");
+const writes = [];
+const kb = require("./api/_kb.js");
+const fake = { query: async (sql, params) => {
+  writes.push([sql.replace(/\s+/g, " ").trim(), params || []]);
+  if (/embedding <=>/.test(sql)) return { rows: [{ chunk_id: "c1", document: "doc", metadata: { url: "u" }, distance: 0.1 }] };
+  return { rows: [] };
+}, connect: async () => ({ query: fake.query, release: () => {} }) };
+kb.db = () => fake;
+global.fetch = async () => ({ ok: true, json: async () => ({ data: [{ embedding: [0.1, 0.2] }] }) });
+process.env.OPENAI_API_KEY = "k"; process.env.SIGNIN_SESSION_SECRET = "s".repeat(40);
+const p = Buffer.from(JSON.stringify({ e: "Ann@Example.com", x: Math.floor(Date.now() / 1000) + 600 })).toString("base64url");
+const cookie = "__Host-signin=" + p + "." + crypto.createHmac("sha256", process.env.SIGNIN_SESSION_SECRET).update(p).digest("base64url");
+const req = { method: "POST", headers: { cookie, origin: "https://chat.example.com" }, body: { question: "How do I partition?" } };
+const res = { out: "", setHeader() {}, writeHead() {}, write(s) { this.out += s; }, end() { this.ended = true; },
+  status() { return { json: (o) => { throw new Error(JSON.stringify(o)); } }; } };
+require("./api/ask.js")(req, res).then(() => {
+  const row = writes.find(([sql]) => /INSERT INTO "public"."askdagster_answer_log"/.test(sql));
+  console.log(JSON.stringify({ ended: res.ended, created: writes.some(([sql]) => /CREATE TABLE IF NOT EXISTS "public"."askdagster_answer_log"/.test(sql)),
+    params: row && row[1] }));
+});
+"""
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    assert out["ended"] and out["created"]
+    answer_id, asked_by, question, answer, receipt_ids, model, error, ms, ref = out["params"]
+    assert answer_id.startswith("web-") and asked_by == "ann@example.com"
+    assert (question, answer, model, error, ref) == ("How do I partition?", "Use a partitions_def.", "claude-x", None, "https://chat.example.com")
+    assert len(json.loads(receipt_ids)) == 1 and isinstance(ms, int)

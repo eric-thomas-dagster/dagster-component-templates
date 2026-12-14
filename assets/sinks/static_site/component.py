@@ -115,6 +115,11 @@ class DirectReceiptsConfig(dg.Model):
     table_prefix: str = Field(default="", description="Prefix of the receipt tables (knowledge_search_server's receipts_sql_table_prefix).")
     context_name: str = Field(description="Knowledge base name the receipts belong to: the context_engineering_pipeline asset_name, "
                                           "e.g. docs_kb (knowledge_search_server's knowledge_base).")
+    log_answers: bool = Field(default=False, description="Keep every answer: one row per question in <schema>.<table_prefix>answer_log "
+                              "(created if missing) with who asked (the vercel_signin email, else a hash of their IP address), "
+                              "the question, the answer as streamed, its receipt ids, model, latency and any error. slack_reply "
+                              "writes the same table (log_answers), so one nightly grader reads every channel. Rows are kept "
+                              "until you delete them; say so in your site's privacy notice.")
 
 
 class DirectKnowledgeBase(dg.Model):
@@ -1535,6 +1540,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                       .replace("an outage doesn't stop chat", "an outage doesn't stop the tool")
                                       .replace("`You've used your ${L.per_person} questions for today.", "`You've used your ${L.per_person} runs for today.")
                                       .replace("This site has answered all the questions it can today.", "This site has started all the runs it can today."))
+            files["api/_who.js"] = DIRECT_WHO_JS
         return files
 
     def chat_function(self) -> str:
@@ -1575,6 +1581,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "title_key": d.title_key, "url_key": d.url_key, "system_prompt": d.system_prompt or DIRECT_SYSTEM_PROMPT,
                "max_question_chars": ch.max_question_chars, "history_turns": ch.history_turns, "max_history_chars": 6000,
                "receipts": ({"schema": rc.schema_name, "prefix": rc.table_prefix, "context_name": rc.context_name,
+                             "log_answers": rc.log_answers,
                              "contexts": [rc.context_name] + [kb.context_name for kb in (d.knowledge_bases or []) if kb.context_name]}
                             if rc else None),
                "knowledge_bases": [{"name": kb.name, "tables": [t.strip().split(".") for t in kb.table.split(",") if t.strip()], "description": kb.description,
@@ -1612,6 +1619,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             files["api/share.js"] = DIRECT_SHARE_JS
         if cfg["limits"]:
             files["api/_limit.js"] = DIRECT_LIMIT_JS
+        if cfg["limits"] or (rc and rc.log_answers):
+            files["api/_who.js"] = DIRECT_WHO_JS
         return files
 
     def _dashboard_columns(self) -> List[str]:
@@ -3290,7 +3299,17 @@ async function handler(req, res) {
   }
   const receipt = CFG.receipts ? recordReceipt(question, hits).catch((e) => { console.error("receipt not recorded:", e.message); return null; }) : null;
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
-  const send = (o) => res.write(JSON.stringify(o) + "\n");
+  const log = { answer: "", error: null, done: null };
+  const send = (o) => {
+    if (o.type === "delta") log.answer += o.text || "";
+    else if (o.type === "error") log.error = o.error;
+    else if (o.type === "done") log.done = o;
+    res.write(JSON.stringify(o) + "\n");
+  };
+  const finish = async () => {
+    if (CFG.receipts && CFG.receipts.log_answers) await logAnswer(req, question, log, t0).catch((e) => console.error("answer not logged:", e.message));
+    res.end();
+  };
   if (CFG.agent) {
     // Agent tools configured: the docs passages above still go in first (one Claude call answers most questions),
     // and Claude may search more knowledge bases, read the skill, ask Dagster+ or draw charts.
@@ -3301,7 +3320,7 @@ async function handler(req, res) {
     } catch (e) {
       send({ type: "error", error: String((e && e.message) || e).slice(0, 300) });
     }
-    return res.end();
+    return finish();
   }
   try {
     messages.push({ role: "user", content: `Documentation passages:\n\n${passages(hits)}\n\nQuestion: ${question}` });
@@ -3319,7 +3338,25 @@ async function handler(req, res) {
   } catch (e) {
     send({ type: "error", error: String((e && e.message) || e).slice(0, 300) });
   }
-  res.end();
+  await finish();
+}
+
+// One row per question in <prefix>answer_log -- the table slack_reply's log_answers writes too.
+let logReady = null;
+async function logAnswer(req, question, log, t0) {
+  const table = receiptTable("answer_log");
+  if (!logReady) {
+    logReady = db().query(`CREATE TABLE IF NOT EXISTS ${table} (answer_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+        channel TEXT NOT NULL, asked_by TEXT, question TEXT, answer TEXT, receipt_ids TEXT, model TEXT, error TEXT,
+        latency_ms INTEGER, source_ref TEXT)`).catch((e) => { logReady = null; throw e; });
+  }
+  await logReady;
+  const d = log.done || {};
+  const ids = d.receipt_ids || (d.receipt_id ? [d.receipt_id] : []);
+  await db().query(`INSERT INTO ${table} (answer_id, created_at, channel, asked_by, question, answer, receipt_ids, model, error, latency_ms, source_ref)
+      VALUES ($1, now(), 'web', $2, $3, $4, $5, $6, $7, $8, $9)`,
+    ["web-" + newReceiptId(), require("./_who.js").who(req), question, log.answer, JSON.stringify(ids), d.model || null,
+     log.error, Date.now() - t0, String((req.headers && (req.headers.origin || req.headers.referer)) || "") || null]);
 }
 
 module.exports = handler;
@@ -5449,8 +5486,8 @@ DIRECT_LIMIT_JS = r"""// api/_limit.js -- written by the static_site component (
 // Counts each question against today's (UTC) allowance before any model is called. A person is the email in a valid
 // vercel_signin session cookie (checked with SIGNIN_SESSION_SECRET), else a hash of their IP address. If the count
 // can't be recorded (database down) the question is let through and the error logged, so an outage doesn't stop chat.
-const crypto = require("crypto");
 const { CFG, db, tableName } = require("./_kb.js");
+const { who, signedInEmail } = require("./_who.js");
 
 const TABLE = tableName(CFG.limits.table);
 let ready = null;
@@ -5461,28 +5498,6 @@ function ensureTable() {
       .catch((e) => { ready = null; throw e; });
   }
   return ready;
-}
-
-function signedInEmail(req) {
-  const secret = process.env.SIGNIN_SESSION_SECRET;
-  const m = /(?:^|;\s*)__Host-signin=([^;]+)/.exec(String((req.headers && req.headers.cookie) || ""));
-  if (!secret || !m) return null;
-  const [payload, sig] = m[1].split(".");
-  if (!payload || !sig) return null;
-  const want = crypto.createHmac("sha256", secret).update(payload).digest();
-  let got; try { got = Buffer.from(sig, "base64url"); } catch (e) { return null; }
-  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try {
-    const s = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return s && typeof s.e === "string" && s.x > Date.now() / 1000 ? s.e.toLowerCase() : null;
-  } catch (e) { return null; }
-}
-
-function who(req) {
-  const email = signedInEmail(req);
-  if (email) return email;
-  const ip = String((req.headers && (req.headers["x-real-ip"] || req.headers["x-forwarded-for"])) || "").split(",")[0].trim() || "unknown";
-  return "ip:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
 const bump = (c, key) => c.query(`INSERT INTO ${TABLE} (who, day, questions) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
@@ -5516,6 +5531,36 @@ async function charge(req) {
 }
 
 module.exports = { charge, who, signedInEmail };
+"""
+
+
+DIRECT_WHO_JS = r"""// api/_who.js -- written by the static_site component. Who is asking: the email in a valid vercel_signin
+// session cookie (checked with SIGNIN_SESSION_SECRET), else a hash of their IP address.
+const crypto = require("crypto");
+
+function signedInEmail(req) {
+  const secret = process.env.SIGNIN_SESSION_SECRET;
+  const m = /(?:^|;\s*)__Host-signin=([^;]+)/.exec(String((req.headers && req.headers.cookie) || ""));
+  if (!secret || !m) return null;
+  const [payload, sig] = m[1].split(".");
+  if (!payload || !sig) return null;
+  const want = crypto.createHmac("sha256", secret).update(payload).digest();
+  let got; try { got = Buffer.from(sig, "base64url"); } catch (e) { return null; }
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try {
+    const s = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return s && typeof s.e === "string" && s.x > Date.now() / 1000 ? s.e.toLowerCase() : null;
+  } catch (e) { return null; }
+}
+
+function who(req) {
+  const email = signedInEmail(req);
+  if (email) return email;
+  const ip = String((req.headers && (req.headers["x-real-ip"] || req.headers["x-forwarded-for"])) || "").split(",")[0].trim() || "unknown";
+  return "ip:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 32);
+}
+
+module.exports = { who, signedInEmail };
 """
 
 

@@ -1,0 +1,15 @@
+type: dagster_community_components.DbtDocsSiteComponent
+attributes:
+  asset_name: dbt_docs_site
+  project_dir: "{{ project_root }}/dbt"
+  profiles_dir: "{{ project_root }}/dbt"
+  target: prod
+  site_url: s3://acme-dbt-docs/prod          # an S3 static-website bucket
+  public_url: https://dbt-docs.acme.com      # recorded as docs_url
+  storage_options:
+    region_name: us-east-1
+  env:
+    DBT_ENV_SECRET_PASSWORD: "{{ env.DBT_PASSWORD }}"
+  deps:
+    - marts/orders                           # rebuild the docs after the models
+  group_name: dbt

@@ -122,6 +122,16 @@ include = [
 #   pip install dagster-community-components[gateway]              # KnowledgeSearch + ReceiptMiddleware, free/local default
 #   pip install dagster-community-components[sitemap_crawler]      # sitemap_crawler_ingestion's own deps (bs4 + its default duckdb destination)
 #   pip install dagster-community-components[knowledge-graph]      # knowledge_graph_builder's default config (extract method='llm' + write_graph provider='networkx')
+#
+# Per-component extras: an extra named after a component id installs that component's hard (uncommented)
+# requirements.txt lines, so a project that uses it gets them with the package instead of failing at run
+# time (tests/test_pyproject_extras.py keeps them in step). Light dependencies only -- heavy ones (cloud
+# SDKs, dbt adapters) stay out of the base install as before.
+#   pip install dagster-community-components[sql_asset]                # sqlalchemy + sqlparse (split_statements)
+#   pip install dagster-community-components[object_store_copy_asset]  # fsspec (+ the s3fs/gcsfs/adlfs driver you use)
+#   pip install dagster-community-components[sftp]                     # fsspec + paramiko, for sftp:// URLs
+#   pip install dagster-community-components[dbt_artifacts_store]
+#   pip install dagster-community-components[dbt_docs_site]            # (+ dbt-core and your adapter)
 [project.optional-dependencies]
 splunk = ["requests>=2.28"]
 otlp = ["requests>=2.28"]
@@ -139,6 +149,11 @@ gateway = ["fastmcp>=2.0", "sentence-transformers", "chromadb"]
 # ModuleNotFoundError until this extra existed.
 sitemap_crawler = ["beautifulsoup4>=4.12.0", "duckdb>=0.9.0"]
 knowledge-graph = ["networkx>=2.8", "litellm>=1.30.0"]
+sql_asset = ["sqlalchemy>=2.0", "sqlparse>=0.4"]
+object_store_copy_asset = ["fsspec>=2023.1.0"]
+sftp = ["fsspec>=2023.1.0", "paramiko>=3.0"]
+dbt_artifacts_store = ["fsspec>=2023.1.0"]
+dbt_docs_site = ["fsspec>=2023.1.0"]
 
 [tool.pytest.ini_options]
 # Durable fix for a real, repeatedly-hit class of bug: with pytest's default "prepend"

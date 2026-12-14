@@ -102,3 +102,35 @@ def test_null_alternate_key_skipped_by_default(mod):
     md = result.asset_materializations_for_node("out")[0].metadata
     assert md["rows_skipped_no_key"].value == 1
     assert [c["key_value"] for c in resource.calls] == ["1", "3"]
+
+
+def test_dry_run_reads_no_sql_source_with_env_var_unset(mod, monkeypatch):
+    """dry_run reads nothing: an unset database_url_env_var (no database reachable) still succeeds,
+    reporting the entity, key, columns and query it would use."""
+    monkeypatch.delenv("DYN_DRY_RUN_UNSET_DB_URL", raising=False)
+    comp = mod.DynamicsCrmRecordUpsertComponent(
+        asset_name="out", entity_set_name="accounts", alternate_key_field="accountnumber",
+        fields_map={"acct": "accountnumber", "nm": "name"}, dry_run=True,
+        source={"kind": "sql", "database_url_env_var": "DYN_DRY_RUN_UNSET_DB_URL", "query": "SELECT acct, nm FROM t"},
+    )
+    result = dg.materialize(comp.build_defs(context=None).assets)  # no dynamics_crm resource either
+    assert result.success
+    md = {k: v.value for k, v in result.asset_materializations_for_node("out")[0].metadata.items()}
+    assert md["dry_run"] is True and md["dry_run_source_read"] is False
+    assert md["dynamics_entity_set"] == "accounts" and md["alternate_key_field"] == "accountnumber"
+    assert md["columns"] == ["accountnumber", "name"]
+    assert md["source"] == {"kind": "sql", "query": "SELECT acct, nm FROM t",
+                            "database_url_env_var": "DYN_DRY_RUN_UNSET_DB_URL"}
+
+
+def test_dry_run_does_not_require_or_open_source_resource(mod):
+    """A sql source's resource_key isn't required (or opened) in dry_run."""
+    comp = mod.DynamicsCrmRecordUpsertComponent(
+        asset_name="out", entity_logical_name="account", alternate_key_name="cr_ExtKey", dry_run=True,
+        source={"kind": "sql", "resource_key": "warehouse", "query": "SELECT * FROM t"},
+    )
+    result = dg.materialize(comp.build_defs(context=None).assets)  # neither 'warehouse' nor 'dynamics_crm'
+    assert result.success
+    md = {k: v.value for k, v in result.asset_materializations_for_node("out")[0].metadata.items()}
+    assert md["dry_run_unresolved"] == {"entity_set": "account", "alternate_key_name": "cr_ExtKey"}
+    assert md["columns"] is None and md["source"]["resource_key"] == "warehouse"

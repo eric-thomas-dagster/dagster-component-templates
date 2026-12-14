@@ -311,8 +311,9 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
     alternate_key_name: Optional[str] = Field(
         default=None,
         description=(
-            "Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked "
-            "up from Dataverse metadata at run time. Requires entity_logical_name."
+            "Name (LogicalName or SchemaName, matched case-insensitively as ADF does) of the table's "
+            "alternate key; its columns are looked up from Dataverse metadata at run time. Requires "
+            "entity_logical_name."
         ),
     )
     fields_map: Optional[Dict[str, str]] = Field(
@@ -358,7 +359,9 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Build every row's request (key + body) and report counts plus a sample in metadata, "
             "without contacting Dataverse at all: the Dynamics resource isn't required or opened, and "
-            "nothing is looked up. When the entity set (entity_logical_name without entity_set_name) or "
+            "nothing is looked up. A sql or csv source isn't read either (nor its database resource "
+            "required): the run reports the entity, key, columns and query or path it would use and "
+            "succeeds with no database reachable. When the entity set (entity_logical_name without entity_set_name) or "
             "the key columns (alternate_key_name) would need a metadata lookup, they're logged and "
             "reported as unresolved, and the null-key check is skipped for a looked-up key."
         ),
@@ -509,7 +512,11 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
         use_source = self.source is not None
         extra_rks: set = set()
-        if use_source and (self.source.get("kind") or "").lower() == "sql":
+        source_kind = (self.source.get("kind") or "").lower() if use_source else ""
+        # dry_run reads nothing: a sql/csv source is described, not read, so its database
+        # resource isn't required either (an inline source's rows are config, built as usual).
+        skip_source_read = self.dry_run and source_kind in ("sql", "csv")
+        if source_kind == "sql" and not skip_source_read:
             _rk = self.source.get("resource_key")
             if _rk:
                 extra_rks.add(_rk)
@@ -555,6 +562,48 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             if kind == "inline":
                 return pd.DataFrame(src.get("rows") or [])
             raise ValueError(f"DynamicsCrmRecordUpsertComponent source kind={kind!r} not supported (sql / csv / inline)")
+
+        def _dry_run_unread_source(context):
+            """dry_run with a sql/csv source: report the plan without reading the source."""
+            src = _self.source or {}
+            if _self.alternate_key_field:
+                key_label = _self.alternate_key_field
+            elif _self.alternate_key_fields:
+                key_label = ",".join(_self.alternate_key_fields)
+            else:
+                key_label = f"<alternate key {_self.alternate_key_name!r}, unresolved in dry_run>"
+            entity_set = _self.entity_set_name or f"<entity set of {_self.entity_logical_name!r}, unresolved in dry_run>"
+            if source_kind == "sql":
+                source_desc = {
+                    "kind": "sql",
+                    "query": src.get("query"),
+                    "resource_key": src.get("resource_key"),
+                    "database_url_env_var": src.get("database_url_env_var"),
+                }
+            else:
+                source_desc = {"kind": "csv", "path": src.get("path")}
+            source_desc = {k: v for k, v in source_desc.items() if v is not None}
+            columns = sorted(set(_self.fields_map.values())) if _self.fields_map is not None else None
+            what = f"query {src.get('query')!r}" if source_kind == "sql" else f"csv {src.get('path')!r}"
+            context.log.info(
+                f"[dry_run] source not read (offline): would upsert the rows of {what} into {entity_set}, "
+                f"matched on {key_label}; columns: "
+                f"{', '.join(columns) if columns is not None else 'every source column (identity mapping)'}."
+            )
+            key_known = bool(_self.alternate_key_field or _self.alternate_key_fields)
+            return dg.MaterializeResult(metadata={
+                "dry_run": dg.MetadataValue.bool(True),
+                "dry_run_source_read": dg.MetadataValue.bool(False),
+                "dry_run_unresolved": dg.MetadataValue.json({
+                    "entity_set": None if _self.entity_set_name else _self.entity_logical_name,
+                    "alternate_key_name": None if key_known else _self.alternate_key_name,
+                }),
+                "source": dg.MetadataValue.json(source_desc),
+                "dynamics_entity_set": dg.MetadataValue.text(entity_set),
+                "alternate_key_field": dg.MetadataValue.text(key_label),
+                "fields_map": dg.MetadataValue.json(dict(_self.fields_map) if _self.fields_map is not None else None),
+                "columns": dg.MetadataValue.json(columns),
+            })
 
         def _run_upsert(context, upstream):
             # dry_run is fully offline: the Dynamics resource is neither required nor touched.
@@ -782,6 +831,8 @@ class DynamicsCrmRecordUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
             @dg.asset(required_resource_keys=required_rks, **common_kwargs)
             def _asset(context: dg.AssetExecutionContext):
+                if skip_source_read:
+                    return _dry_run_unread_source(context)
                 df = _resolve_source_df(context)
                 df = _filter_df_to_partition(df, context, _self.partition_date_column, _self.partition_static_column)
                 return _run_upsert(context, df)

@@ -31162,6 +31162,63 @@
       ]
     },
     {
+      "id": "fabric_lakehouse_warehouse_copy",
+      "name": "Fabric Lakehouse <-> Warehouse Copy",
+      "category": "ingestion",
+      "description": "Copy a Fabric Lakehouse table (Delta on OneLake, via deltalake) to a SQL / Fabric Warehouse table (SQLAlchemy URL from an env var), or a SQL table / query into a Lakehouse table, as one asset: the Fabric Copy activity's LakehouseTableSource -> DataWarehouseSink and back, with tableOption autoCreate, append / overwrite, a pre-copy script and dry_run.",
+      "path": "assets/ingestion/fabric_lakehouse_warehouse_copy",
+      "tags": [
+        "fabric",
+        "lakehouse",
+        "onelake",
+        "delta",
+        "warehouse",
+        "sql",
+        "copy",
+        "azure"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/fabric_lakehouse_warehouse_copy/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/fabric_lakehouse_warehouse_copy/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/fabric_lakehouse_warehouse_copy/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/fabric_lakehouse_warehouse_copy/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/fabric_lakehouse_warehouse_copy/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "pyarrow",
+          "deltalake",
+          "sqlalchemy>=2.0"
+        ]
+      },
+      "icon": "ArrowLeftRight",
+      "agent_hints": {
+        "when_to_use": "User wants to copy a Microsoft Fabric Lakehouse table (Delta on OneLake) into a SQL / Fabric Warehouse table, or a SQL table / query into a Lakehouse table, as one step: a Fabric Copy activity with LakehouseTableSource -> DataWarehouseSink (or the reverse), tableOption autoCreate, append or overwrite.",
+        "inputs": "None (root copy step); the source is the Lakehouse Delta table or the SQL table / query.",
+        "outputs": "A materialization with rows_copied and whether the target table was created; the data lands in the target table.",
+        "side_effects": "Writes the target table (creates it with table_option auto_create; overwrite deletes its rows first).",
+        "anti_uses": "To write an upstream DataFrame asset into a Lakehouse use dataframe_to_fabric_lakehouse; for asset outputs stored in a Lakehouse use fabric_lakehouse_io_manager; for file copies use cloud_storage_copy_asset.",
+        "typical_upstream": "A pipeline or notebook that fills the source table (as deps).",
+        "typical_downstream": "semantic_model_refresh_asset, SQL transforms on the Warehouse table.",
+        "output_type": "None (materialization metadata only)"
+      },
+      "keywords": [
+        "fabric",
+        "lakehouse",
+        "warehouse",
+        "onelake",
+        "delta",
+        "copy activity",
+        "lakehouse to warehouse"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "consumes": []
+    },
+    {
       "id": "fabric_pipeline_trigger_job",
       "name": "Fabric Pipeline Trigger Job",
       "category": "jobs",
@@ -88717,5 +88774,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1612
+  "total": 1616
 }

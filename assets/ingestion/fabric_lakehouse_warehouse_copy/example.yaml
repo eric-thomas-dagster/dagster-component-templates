@@ -1,0 +1,26 @@
+type: dagster_community_components.FabricLakehouseWarehouseCopyComponent
+attributes:
+  asset_key: fabric/sales_to_warehouse
+  direction: lakehouse_to_sql
+  workspace: 9b5c1a2e-0d4f-4c3b-8a7e-1f2d3c4b5a60
+  lakehouse: SalesLakehouse
+  lakehouse_table: sales
+  database_url_env_var: FABRIC_WAREHOUSE_URL
+  sql_schema: dbo
+  sql_table: sales
+  table_option: auto_create
+  write_mode: append
+  tenant_id_env_var: AZURE_TENANT_ID
+  client_id_env_var: AZURE_CLIENT_ID
+  client_secret_env_var: AZURE_CLIENT_SECRET
+  group_name: fabric
+---
+type: dagster_community_components.FabricLakehouseWarehouseCopyComponent
+attributes:
+  asset_key: fabric/customers_to_lakehouse
+  direction: sql_to_lakehouse
+  lakehouse_table_path: abfss://9b5c1a2e-0d4f-4c3b-8a7e-1f2d3c4b5a60@onelake.dfs.fabric.microsoft.com/SalesLakehouse.Lakehouse/Tables/customers
+  database_url_env_var: FABRIC_WAREHOUSE_URL
+  sql_query: SELECT id, name, region FROM dbo.customers WHERE active = 1
+  write_mode: overwrite
+  use_azure_identity: true

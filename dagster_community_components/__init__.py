@@ -643,6 +643,7 @@ _CLASS_PATHS: dict[str, str] = {
     "FabricLakehouseIOManagerComponent": "io_managers/fabric_lakehouse_io_manager/component.py",
     "FabricLakehouseResource": "resources/fabric_lakehouse_resource/component.py",
     "FabricLakehouseResourceComponent": "resources/fabric_lakehouse_resource/component.py",
+    "FabricLakehouseWarehouseCopyComponent": "assets/ingestion/fabric_lakehouse_warehouse_copy/component.py",
     "FabricPipelineTriggerJobComponent": "jobs/fabric_pipeline_trigger_job/component.py",
     "FabricWorkspaceComponent": "integrations/fabric_workspace/component.py",
     "FabricWorkspaceResource": "resources/fabric_workspace_resource/component.py",

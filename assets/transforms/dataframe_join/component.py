@@ -193,6 +193,10 @@ def _str_list_item(v):
     """
     if isinstance(v, list):
         return [str(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x for x in v]
+    if isinstance(v, str):
+        return [v]  # `on: customer_id` -- one column, as the field descriptions say "Column(s)"
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return [str(v)]
     return v
 
 

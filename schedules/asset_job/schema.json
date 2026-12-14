@@ -40,6 +40,26 @@
       "label": "Asset Check Keys",
       "description": "Asset check keys included in the job, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirmed to execute with zero re-materialization of the parent asset -- for a one-button 'just re-run this check' job. Combine with asset_keys to also materialize assets in the same job.",
       "required": false
+    },
+    "tags_from_env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "label": "Tags From Env",
+      "description": "Run tags whose VALUES come from environment variables, as {tag_name: ENV_VAR_NAME}: read from the deployment's environment when the code location loads, so one YAML gives each Dagster deployment its own value and the value is never written into YAML. An unset variable leaves its tag off (with a warning). Tags are visible in the UI: never name a variable that holds a secret. Overrides `tags` on a clash.",
+      "required": false
+    },
+    "asset_checks": {
+      "type": "string",
+      "enum": [
+        "all",
+        "listed"
+      ],
+      "default": "all",
+      "label": "Asset Checks",
+      "description": "'all' (default): the job also runs every asset check defined on the selected assets. 'listed': it runs the selected assets WITHOUT their checks (AssetSelection.assets(...).without_checks()) plus exactly the checks in asset_check_keys.",
+      "required": false
     }
   },
   "tags": [

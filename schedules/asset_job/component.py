@@ -80,11 +80,57 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     description: Optional[str] = Field(default=None, description="Description shown in the UI.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Tags applied to runs of this job.")
+    tags_from_env: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Run tags whose VALUES come from environment variables, as {tag_name: ENV_VAR_NAME}: "
+            "read from the deployment's environment when the code location loads, so one YAML "
+            "gives each Dagster deployment its own value and the value is never written into "
+            "YAML. An unset variable leaves its tag off (with a warning). Tags are visible in "
+            "the UI: never name a variable that holds a secret. Overrides `tags` on a clash."
+        ),
+    )
+    asset_checks: str = Field(
+        default="all",
+        description=(
+            "'all' (default, today's behaviour): the job also runs every asset check defined "
+            "on the selected assets. 'listed': it runs the selected assets WITHOUT their "
+            "checks (AssetSelection.assets(...).without_checks()) plus exactly the checks in "
+            "asset_check_keys -- e.g. to leave out a test whose other parent is excluded "
+            "from the job."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=(), csv=(), tags=('tags',))
+
+    @model_validator(mode="after")
+    def _validate_asset_checks(self):
+        if self.asset_checks not in ("all", "listed"):
+            raise ValueError(f"asset_checks must be 'all' or 'listed'; got {self.asset_checks!r}.")
+        for tag, var in (self.tags_from_env or {}).items():
+            if not str(var).strip():
+                raise ValueError(f"tags_from_env[{tag!r}]: name an environment variable.")
+        return self
+
+    def _resolved_tags(self) -> Dict[str, str]:
+        """`tags` plus tags_from_env values read from the environment now (load time)."""
+        import logging
+        import os
+
+        out: Dict[str, Any] = dict(self.tags) if isinstance(self.tags, dict) else {}
+        for tag, var in (self.tags_from_env or {}).items():
+            value = os.environ.get(str(var).strip())
+            if value is None:
+                logging.getLogger(__name__).warning(
+                    f"asset_job {self.job_name!r}: tags_from_env[{tag!r}] -- environment variable "
+                    f"{var!r} is not set; the tag is left off."
+                )
+                continue
+            out[tag] = value
+        return out
 
     @classmethod
     def get_form_config(cls):
@@ -111,6 +157,8 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
         _self = self
         targets = [AssetKey.from_user_string(k) for k in (self.asset_keys or [])]
         selection = AssetSelection.assets(*targets) if targets else None
+        if selection is not None and self.asset_checks == "listed":
+            selection = selection.without_checks()
         if self.asset_check_keys:
             check_keys = [self._parse_check_key(k) for k in self.asset_check_keys]
             check_selection = AssetSelection.checks(*check_keys)
@@ -121,7 +169,7 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
             name=self.job_name,
             selection=selection,
             description=self.description,
-            tags=self.tags or {},
+            tags=self._resolved_tags() if (self.tags_from_env or isinstance(self.tags, dict)) else (self.tags or {}),
         )
         return Definitions(jobs=[job])
 

@@ -698,6 +698,8 @@ class DashboardTile(dg.Model):
     sort: Optional[Literal["asc", "desc"]] = Field(default=None, description="Category / table order (default: biggest first).")
     links: Optional[Dict[str, str]] = Field(default=None, description="table: make a column's cells links, {column: URL template}. "
                                             "{name} is replaced with that row's value of column name (URL-encoded), e.g. "
+                                            "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}; a template that is only {url} "
+                                            "uses a column of full URLs as they are. Also e.g. "
                                             "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}. Raw rows can use any column; "
                                             "with x only {x's column}. http(s) only; opens in a new tab.")
     sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
@@ -843,7 +845,8 @@ class WorkbookConfig(dg.Model):
     sort: Literal["asc", "desc"] = Field(default="desc", description="Sort direction.")
     chart: Optional[WorkbookChart] = Field(default=None, description="A chart above the table, from the same filtered rows.")
     links: Optional[Dict[str, str]] = Field(default=None, description="Make a column's cells links, {column: URL template}; {name} is that "
-                                                                    "row's value of column name, URL-encoded. http(s) only.")
+                                                                    "row's value of column name, URL-encoded. A template that is only "
+                                                                    "{url} links to a column of full URLs as they are. http(s) only.")
     profile: bool = Field(default=True, description="Show a profile strip under the headers (histogram or top values, empty share); "
                                                     "viewers can toggle it.")
     max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
@@ -1070,8 +1073,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if len(set(names)) != len(names):
                 raise ValueError("workbook.formulas: names must be unique")
             for lc, tpl in (wb.links or {}).items():
-                if not re.match(r"^https?://", str(tpl)):
-                    raise ValueError(f"workbook.links.{lc} must be an http(s) URL template")
+                if not (re.match(r"^https?://", str(tpl)) or re.fullmatch(r"\{[^{}]+\}", str(tpl))):
+                    raise ValueError(f"workbook.links.{lc} must be an http(s) URL template, or {{column}} for a column of URLs")
         elif self.site_type == "dashboard":
             db = self.dashboard
             if not db or not db.tiles:
@@ -1118,8 +1121,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 if gone:
                     raise ValueError(f"dashboard tile {t.title!r}: kind {t.kind} needs {', '.join(gone)}")
                 for lc, tpl in (t.links or {}).items():
-                    if not re.match(r"^https?://", str(tpl)):
-                        raise ValueError(f"dashboard tile {t.title!r}: links.{lc} must be an http(s) URL template")
+                    if not (re.match(r"^https?://", str(tpl)) or re.fullmatch(r"\{[^{}]+\}", str(tpl))):
+                        raise ValueError(f"dashboard tile {t.title!r}: links.{lc} must be an http(s) URL template, or {{column}} for a column of URLs")
                     if t.x and any(k != t.x for k in re.findall(r"\{([^{}]+)\}", tpl)):
                         raise ValueError(f"dashboard tile {t.title!r}: links.{lc} can only use {{{t.x}}} on a grouped table (x is set)")
                 if t.kind == "map":
@@ -3975,6 +3978,11 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       // A column with a links template: {name} -> that row's value (raw rows: any column; grouped: the x column only).
       function linkFor(c, i, r) {
         var t = s.links && s.links[c]; if (!t) return null;
+        var whole = /^\{([^{}]+)\}$/.exec(String(t));  // {url}: the column already holds the link
+        if (whole) {
+          var w = rowIdx ? cell(rowIdx[i], whole[1]) : (whole[1] === s.x ? r[0] : null);
+          w = w == null ? "" : String(w); return /^https?:\/\//i.test(w) ? w : null;
+        }
         var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) {
           var v = rowIdx ? cell(rowIdx[i], k) : (k === s.x ? r[0] : null);
           if (v == null || v === "") { ok = false; return ""; }
@@ -7114,6 +7122,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   }
   function linkFor(c, row) {
     var t = CFG.links && CFG.links[c]; if (!t) return null;
+    var whole = /^\{([^{}]+)\}$/.exec(String(t));  // {url}: the column already holds the link
+    if (whole) { var w = row[whole[1]]; w = w == null ? "" : String(plain(w, K(whole[1]))); return /^https?:\/\//i.test(w) ? w : null; }
     var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) { var v = row[k]; if (v == null || v === "") { ok = false; return ""; } return encodeURIComponent(plain(v, K(k))); });
     return ok && /^https?:\/\//i.test(u) ? u : null;
   }

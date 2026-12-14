@@ -56,11 +56,19 @@ def test_writes_parquet_and_page(mod, tmp_path):
     ({"chart": {"x": "missing"}}, "missing"),
     ({"links": {"runId": "javascript:alert(1)"}}, "http"),
     ({"links": {"runId": "https://x/{nope}"}}, "nope"),
+    ({"links": {"runId": "{nope}"}}, "nope"),
     ({"max_rows": 3}, "max_rows"),
 ])
 def test_rejects_bad_config(mod, tmp_path, workbook, msg):
     with pytest.raises(ValueError, match=msg):
         _wb(mod, tmp_path, **workbook).write(_runs())
+
+
+def test_link_to_a_column_of_urls(mod, tmp_path):
+    """links: {title: '{url}'} links each cell to that row's URL as it is (not URL-encoded into a template)."""
+    _wb(mod, tmp_path, links={"jobName": "{runId}"}).write(_runs())
+    html, cfg = _cfg(tmp_path)
+    assert cfg["links"] == {"jobName": "{runId}"} and "the column already holds the link" in html
 
 
 def test_formula_may_use_another_formula(mod, tmp_path):

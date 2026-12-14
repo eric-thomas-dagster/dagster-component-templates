@@ -30,7 +30,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `operations` | `List[Dict[str, Any]]` | List of operation dicts. Each dict requires: output_column (str), column (str), operation (str: lag\|lead\|rolling_mean\|rolling_sum\|rolling_min\|rolling_max\|rolling_std\|diff\|pct_change\|cumsum\|cummax\|cummin). Opti… _(full docs in schema.json + component README)_ |
+| `operations` | `List[Dict[str, Any]]` | List of operation dicts. Each dict requires: output_column (str), column (str), operation (str: lag\|lead\|rolling_mean\|rolling_sum\|rolling_min\|rolling_max\|rolling_std\|diff\|pct_change\|cumsum\|cummax\|cummin\|expre… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 

@@ -70,6 +70,8 @@ Join two upstream DataFrame assets using pandas merge. Supports all standard joi
 | `right_on` | `List[str]` | — | Right join columns (when column names differ) |
 | `suffixes` | `List[str]` | `['_x', '_y']` | Suffixes for overlapping column names |
 | `right_prefix` | `str` | — | If set, the post-merge `rename` and `drop_columns` will fuzzy-match keys that start with this prefix against the actual merged column names: try `prefix + col`, then `col`, then `col + suffixes[1]`. Useful when the renam… _(full docs in schema.json + component README)_ |
+| `join_output` | `Literal['inner', 'left_only', 'right_only']` | — | Alteryx Join's three outputs, one per component instance (overrides `how`): 'inner' = J (matched rows, both sides' fields), 'left_only' = L (left rows with no match, left fields only), 'right_only' = R (right rows with n… _(full docs in schema.json + component README)_ |
+| `keep_right_keys` | `bool` | `false` | With join_output 'inner': keep the right side's join keys as their own columns instead of collapsing same-name keys into one. Every right field whose name is also a left field (keys included) is renamed `<right_prefix><n… _(full docs in schema.json + component README)_ |
 | `rename` | `Dict[str, Union[str, int]]` | — | Post-merge rename map, e.g. {'Right_Age': 'Age At Win'}. Missing keys are ignored. |
 | `drop_columns` | `List[str]` | — | Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored. |
 | `keep_only_columns` | `List[str]` | — | If set, keep only these columns post-merge (applied AFTER `rename` and `drop_columns`). Missing columns are ignored. |

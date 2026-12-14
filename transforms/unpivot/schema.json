@@ -195,6 +195,17 @@
       "label": "Dynamic Partition Name",
       "required": false,
       "type": "string"
+    },
+    "order": {
+      "type": "string",
+      "enum": [
+        "column_major",
+        "row_major"
+      ],
+      "label": "Order",
+      "description": "Output row order. 'column_major' (default, pandas melt): every row's first value column, then every row's second, ... 'row_major': all of input row 1's values, then row 2's, ... (Alteryx Transpose).",
+      "required": false,
+      "default": "column_major"
     }
   }
 }

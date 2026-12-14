@@ -5,3 +5,6 @@ attributes:
   index_column: metric_name
   reset_column_name: field
   group_name: transforms
+  # Alteryx Transpose (key fields kept, data fields as Name/Value rows, row by row):
+  # output: name_value
+  # key_columns: [id]

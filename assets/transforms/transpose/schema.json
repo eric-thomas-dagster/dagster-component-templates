@@ -275,6 +275,51 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "output": {
+      "type": "string",
+      "enum": [
+        "matrix",
+        "name_value"
+      ],
+      "label": "Output",
+      "description": "'matrix' (default): a matrix transpose (rows become columns). 'name_value': Alteryx Transpose -- key_columns are kept and every data column becomes a Name/Value row, row by row (all of input row 1's fields, then row 2's, ...).",
+      "required": false,
+      "default": "matrix"
+    },
+    "key_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Key Columns",
+      "description": "output name_value: columns kept on every output row (Alteryx Key Fields).",
+      "required": false,
+      "default": null
+    },
+    "data_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Data Columns",
+      "description": "output name_value: columns turned into Name/Value rows (default: every non-key column).",
+      "required": false,
+      "default": null
+    },
+    "name_column": {
+      "type": "string",
+      "label": "Name Column",
+      "description": "output name_value: name of the field-name column.",
+      "required": false,
+      "default": "Name"
+    },
+    "value_column": {
+      "type": "string",
+      "label": "Value Column",
+      "description": "output name_value: name of the value column.",
+      "required": false,
+      "default": "Value"
     }
   },
   "tags": [

@@ -302,6 +302,25 @@ class DataframeJoin(Component, Model, Resolvable):
             "suffixes on collision."
         ),
     )
+    join_output: Optional[Literal["inner", "left_only", "right_only"]] = Field(
+        default=None,
+        description=(
+            "Alteryx Join's three outputs, one per component instance (overrides `how`): "
+            "'inner' = J (matched rows, both sides' fields), 'left_only' = L (left rows with no "
+            "match, left fields only), 'right_only' = R (right rows with no match, right fields "
+            "only). Missing join keys fail the run (no positional-concat fallback). Needs `on` "
+            "or `left_on`/`right_on`; pandas backend, two inputs."
+        ),
+    )
+    keep_right_keys: bool = Field(
+        default=False,
+        description=(
+            "With join_output 'inner': keep the right side's join keys as their own columns "
+            "instead of collapsing same-name keys into one. Every right field whose name is "
+            "also a left field (keys included) is renamed `<right_prefix><name>` "
+            "(right_prefix defaults to 'Right_'), as Alteryx Join names them."
+        ),
+    )
     rename: Optional[Dict[str, Union[str, int]]] = Field(
         default=None,
         description="Post-merge rename map, e.g. {'Right_Age': 'Age At Win'}. Missing keys are ignored.",
@@ -513,6 +532,16 @@ class DataframeJoin(Component, Model, Resolvable):
         group_name = self.group_name
 
         additional_asset_keys = list(self.additional_asset_keys or [])
+        join_output = self.join_output
+        keep_right_keys = self.keep_right_keys
+        if join_output and additional_asset_keys:
+            raise ValueError("join_output works on a two-input join; remove additional_asset_keys.")
+        if join_output and (self.backend or "pandas").lower() != "pandas":
+            raise ValueError("join_output needs backend: pandas.")
+        if join_output and not (on or (left_on and right_on)):
+            raise ValueError("join_output needs `on`, or both `left_on` and `right_on`.")
+        if keep_right_keys and join_output != "inner":
+            raise ValueError("keep_right_keys applies with join_output: inner.")
         if additional_asset_keys and (left_on or right_on):
             raise ValueError(
                 "additional_asset_keys (N-way join) requires `on=`; `left_on`/`right_on` "
@@ -842,7 +871,31 @@ class DataframeJoin(Component, Model, Resolvable):
                 elif left_on and _right_on_local:
                     left, right = _align_join_dtypes(left, right, left_on, _right_on_local)
 
-                if how in ("semi", "anti"):
+                if join_output:
+                    # Alteryx J / L / R output. No positional fallback: a missing key fails.
+                    _lk = list(on or left_on)
+                    _rk = list(on or _right_on_local)
+                    _miss = [c for c in _lk if c not in left.columns] + [c for c in _rk if c not in right.columns]
+                    if _miss:
+                        raise KeyError(f"dataframe_join: join keys not found: {_miss}")
+                    if join_output == "left_only":
+                        merged = _semi_anti_join(left, right, "anti", None, _lk, _rk)
+                    elif join_output == "right_only":
+                        merged = _semi_anti_join(right, left, "anti", None, _rk, _lk)
+                    else:
+                        _pfx = right_prefix or "Right_"
+                        if keep_right_keys:
+                            _ren = {c: f"{_pfx}{c}" for c in right.columns if c in left.columns}
+                        else:
+                            _same = {r for l_, r in zip(_lk, _rk) if l_ == r}
+                            _ren = {c: f"{_pfx}{c}" for c in right.columns if c in left.columns and c not in _same}
+                        _r2 = right.rename(columns=_ren)
+                        _r2_keys = [_ren.get(c, c) for c in _rk]
+                        if not keep_right_keys and _lk == _r2_keys:
+                            merged = left.merge(_r2, how="inner", on=_lk)
+                        else:
+                            merged = left.merge(_r2, how="inner", left_on=_lk, right_on=_r2_keys)
+                elif how in ("semi", "anti"):
                     # dtype alignment already happened above (same `on`/`left_on`/
                     # `_right_on_local` pair), regardless of `how`.
                     merged = _semi_anti_join(left, right, how, on, left_on, _right_on_local)

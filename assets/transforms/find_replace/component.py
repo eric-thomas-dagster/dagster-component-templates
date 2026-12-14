@@ -309,6 +309,35 @@ class FindReplace(Component, Model, Resolvable):
     target_column: Union[str, int] = Field(description="Column in main DataFrame to look up")
     output_column: Optional[Union[str, int]] = Field(default=None, description="Output column name (defaults to overwriting target_column)")
     default_value: Optional[str] = Field(default=None, description="Value when no match found (defaults to original value)")
+    match: Literal["whole", "any_part", "beginning"] = Field(
+        default="whole",
+        description=(
+            "Where a lookup key must be found in target_column (Alteryx Find Replace 'Find'): "
+            "'whole' (default) = the entire value; 'any_part' = anywhere in the value; "
+            "'beginning' = at the start. With any_part / beginning, mode replace swaps only the "
+            "found text for the lookup value. The first key (in lookup row order) that matches wins."
+        ),
+    )
+    case_sensitive: bool = Field(default=True, description="false: keys match regardless of case.")
+    replace_multiple: bool = Field(
+        default=False,
+        description=(
+            "match any_part + mode replace: false (default) replaces the first found key once; "
+            "true replaces every occurrence of every key found (Alteryx 'Replace Multiple Found Items')."
+        ),
+    )
+    mode: Literal["replace", "append"] = Field(
+        default="replace",
+        description=(
+            "'replace' (default): write the replacement into output_column. 'append': keep the "
+            "row as is and append the matching lookup row's append_columns (null when no key "
+            "matches), as Alteryx 'Append Field(s) to Record'."
+        ),
+    )
+    append_columns: Optional[List[str]] = Field(
+        default=None,
+        description="mode append: lookup columns to append (default: [lookup_value_column]).",
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -646,9 +675,59 @@ class FindReplace(Component, Model, Resolvable):
                 )
                 return df
 
+            _match = self.match
+            _cs = self.case_sensitive
+            _simple = _match == "whole" and _cs and self.mode == "replace"
+            if not _simple:
+                import re as _re
+                _keys = [(i, str(k)) for i, k in enumerate(lookup[lookup_key_column].tolist())
+                         if not pd.isna(k) and str(k) != ""]
+                _fold = (lambda x: x) if _cs else (lambda x: x.casefold())
+
+                def _find(v):
+                    """Position (in lookup) of the first key that matches v, or None."""
+                    if pd.isna(v):
+                        return None
+                    sv = _fold(str(v))
+                    for i, k in _keys:
+                        fk = _fold(k)
+                        if (_match == "whole" and sv == fk) or (_match == "beginning" and sv.startswith(fk)) \
+                                or (_match == "any_part" and fk in sv):
+                            return i
+                    return None
+
+                _hits = df[target_column].map(_find)
+                if self.mode == "append":
+                    _cols = list(self.append_columns or [lookup_value_column])
+                    _lk = lookup.reset_index(drop=True)
+                    for _c in _cols:
+                        df[_c] = [(_lk.at[int(h), _c] if h is not None and not pd.isna(h) else None) for h in _hits]
+                else:
+                    _vals = lookup[lookup_value_column].tolist()
+                    _flags = 0 if _cs else _re.IGNORECASE
+
+                    def _replace(v, h):
+                        if h is None or pd.isna(h):
+                            return default_value if default_value is not None else v
+                        s = str(v)
+                        if _match == "whole":
+                            return _vals[int(h)]
+                        if _match == "beginning":
+                            return f"{_vals[int(h)]}{s[len(_keys_by_pos[int(h)]):]}"
+                        if self.replace_multiple:
+                            for i, k in _keys:
+                                s = _re.sub(_re.escape(k), lambda _m, _r=str(_vals[i]): _r, s, flags=_flags)
+                            return s
+                        k = _keys_by_pos[int(h)]
+                        return _re.sub(_re.escape(k), lambda _m, _r=str(_vals[int(h)]): _r, s, count=1, flags=_flags)
+
+                    _keys_by_pos = dict(_keys)
+                    df[out_col] = [_replace(v, h) for v, h in zip(df[target_column].tolist(), _hits.tolist())]
             mapping = dict(zip(lookup[lookup_key_column], lookup[lookup_value_column]))
 
-            if default_value is not None:
+            if not _simple:
+                pass
+            elif default_value is not None:
                 df[out_col] = df[target_column].map(mapping).fillna(default_value)
             else:
                 df[out_col] = df[target_column].map(mapping).fillna(df[target_column])

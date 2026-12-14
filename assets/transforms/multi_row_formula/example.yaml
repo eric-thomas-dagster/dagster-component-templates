@@ -23,3 +23,8 @@ attributes:
       column: revenue
       operation: cumsum
   group_name: time_series
+  # Alteryx Multi-Row Formula: an `operations` entry can be an expression, e.g.
+  #   - output_column: running_revenue
+  #     operation: expression
+  #     expression: "[Row-1:running_revenue] + [revenue]"
+  #     missing_value: 0

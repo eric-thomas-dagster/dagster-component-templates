@@ -4,7 +4,7 @@ Unpivot a DataFrame from wide to long — melt N value columns into 2 columns (v
 """
 
 import os
-from typing import Any, Optional, Dict
+from typing import Any, Dict, Literal, Optional
 
 import dagster as dg
 import pandas as pd
@@ -178,6 +178,14 @@ class UnpivotComponent(dg.Component, dg.Model, dg.Resolvable):
     var_name: str = Field(default="variable", description="Name for the new 'variable' column")
     value_name: str = Field(default="value", description="Name for the new 'value' column")
     drop_null_values: bool = Field(default=False, description="Drop rows where the melted value is NaN")
+    order: Literal["column_major", "row_major"] = Field(
+        default="column_major",
+        description=(
+            "Output row order. 'column_major' (default, pandas melt): every row's first value "
+            "column, then every row's second, ... 'row_major': all of input row 1's values, "
+            "then row 2's, ... (Alteryx Transpose)."
+        ),
+    )
 
     description: Optional[str] = Field(default=None)
     group_name: str = Field(default="transforms")
@@ -398,14 +406,23 @@ class UnpivotComponent(dg.Component, dg.Model, dg.Resolvable):
             id_present = [c for c in (self.id_columns or []) if c in df.columns]
             if val_present is not None:
                 val_present = [c for c in self.value_columns if c in df.columns]
+            if val_present is None:
+                # melt's default (every non-id column), fixed before the row-order helper is added
+                val_present = [c for c in df.columns if c not in id_present]
+            _row_major = self.order == "row_major"
+            if _row_major:
+                df = df.reset_index(drop=True).assign(__unpivot_row__=lambda d: range(len(d)))
             out = df.melt(
-                id_vars=id_present,
+                id_vars=id_present + (["__unpivot_row__"] if _row_major else []),
                 value_vars=val_present,
                 var_name=var_name_final,
                 value_name=value_name_final,
             )
+            if _row_major:
+                out = (out.sort_values("__unpivot_row__", kind="stable")
+                       .drop(columns="__unpivot_row__").reset_index(drop=True))
             if self.drop_null_values:
-                out = out.dropna(subset=[self.value_name])
+                out = out.dropna(subset=[value_name_final])
             df = out
             context.add_output_metadata({
                 "dagster/row_count": dg.MetadataValue.int(len(df)),

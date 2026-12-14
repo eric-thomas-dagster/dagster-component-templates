@@ -11,3 +11,7 @@ attributes:
     - _order
     - _customer
   group_name: transforms
+  # Alteryx Join J / L / R (one instance per output; overrides how):
+  # join_output: inner        # inner (J) | left_only (L) | right_only (R)
+  # keep_right_keys: true     # J only: right keys kept as Right_<key>
+  # right_prefix: Right_

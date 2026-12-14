@@ -23,6 +23,14 @@
       "type": "string",
       "label": "Resource Key",
       "required": true
+    },
+    "resource_type": {
+      "description": "dagster_msteams (default): dagster-msteams's MSTeamsResource. webhook: TeamsWebhookResource, whose post_message(text, title=..., theme_color=..., payload=...) posts one message with requests alone (dagster-msteams not needed).",
+      "type": "string",
+      "enum": ["dagster_msteams", "webhook"],
+      "default": "dagster_msteams",
+      "label": "Resource Type",
+      "required": false
     }
   },
   "tags": [

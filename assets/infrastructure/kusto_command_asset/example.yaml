@@ -1,0 +1,14 @@
+type: dagster_community_components.KustoCommandAssetComponent
+attributes:
+  asset_name: kql/daily_sales_rollup
+  cluster_url: https://mycluster.eastus.kusto.windows.net
+  database: Sales
+  command: |
+    .set-or-append DailySales <| Sales | summarize total = sum(amount) by day = bin(ts, 1d)
+  command_timeout: "00:20:00"
+  tenant_id_env_var: AZURE_TENANT_ID
+  client_id_env_var: AZURE_CLIENT_ID
+  client_secret_env_var: AZURE_CLIENT_SECRET
+  deps:
+    - kql/sales_ingest
+  group_name: kusto

@@ -23,3 +23,7 @@ attributes:
   # row_delimiter: "\r"  # CSV only, single character -- for a non-standard row/line terminator
   # encoding: latin-1
   # compression: gzip    # CSV/JSON only, e.g. for a .csv.gz blob; or 'infer' from blob_name's extension
+  # json_path_mappings:  # JSON only: per-column paths (ADF TabularTranslator); '$...' = document root,
+  #   - {path: "$['customer']['id']", column: customer_id}   # other paths = current collection element
+  #   - {path: "['sku']", column: sku}
+  # collection_reference: "$['orders']"  # one row per element of this array

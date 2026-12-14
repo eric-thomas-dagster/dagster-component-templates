@@ -46,3 +46,37 @@ attributes:
     if_exists: append
   partition_type: daily
   partition_start: "2024-01-01"
+---
+# JSON path mappings (ADF TabularTranslator): one row per order, customer fields from the document root
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: copy/orders_flat
+  source_path: abfss://raw@acct.dfs.core.windows.net/customers/{partition_key}.json
+  sink_path: abfss://curated@acct.dfs.core.windows.net/orders/{partition_key}.parquet
+  copy_mode: dataframe
+  sink_format: parquet
+  json_path_mappings:
+    - {path: "$['customer']['id']", column: customer_id}
+    - {path: "$['customer']['Contact']['Email']", column: email}
+    - {path: "['sku']", column: sku}
+    - {path: "['qty']", column: qty}
+  collection_reference: "$['orders']"
+  partition_type: daily
+  partition_start: "2026-01-01"
+---
+# SSIS File System Task: move files to an archive folder, then create the next day's folder
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: files/move_to_archive
+  source_path: 'D:\exports\outbox'
+  wildcard: "*.csv"
+  sink_path: 'D:\exports\archive'
+  copy_mode: move
+---
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: files/create_archive_dir
+  source_path: 'D:\exports\archive\{partition_key}'
+  file_operation: create_directory
+  partition_type: daily
+  partition_start: "2026-01-01"

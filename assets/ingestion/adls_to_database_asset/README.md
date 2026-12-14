@@ -53,6 +53,27 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
   With `read_as_text`, Excel text such as `NA` or `null` stays text (`keep_default_na=False`, as for CSV); empty cells and `null_value` matches stay null.
 - `json_native_types: true` with `file_format: json` keeps JSON's own types instead of `pandas.read_json`'s guesses: `"001"` stays text (not `1`), an integer stays an integer when other rows have null or lack the key (not `2.0`), floats stay floats. Nested objects become `parent.child` columns (as `json_normalize` does), lists are written as JSON text. With `read_as_text`, each value is the text JSON wrote (`3` -> `'3'`, not `'3.0'`). Default `false`: `pandas.read_json`, as before.
 
+## JSON path mappings (`json_path_mappings`, `collection_reference`)
+
+Per-column JSON paths, as ADF's Copy activity TabularTranslator maps a JSON source: only the
+mapped columns are read, in the order given. `collection_reference` names the array iterated for
+rows (one row per element; a document whose array is missing or empty gives no row). A path
+starting with `$` is read from the document root; any other path from the current element.
+Without `collection_reference` there is one row per document, and a file holding a top-level
+array is one document per element. Paths may be written `$['a']['b']`, `$.a.b`, `['a']`, `a.b`
+or with an index (`$.items[0].sku`). Objects and arrays are written as their JSON text;
+`read_as_text` makes every value text; integers with nulls stay integers (nullable Int64).
+
+```yaml
+  file_format: json
+  json_path_mappings:
+    - {path: "$['customer']['id']", column: customer_id}
+    - {path: "$['customer']['Contact']['Email']", column: email}
+    - {path: "['sku']", column: sku}
+    - {path: "['qty']", column: qty}
+  collection_reference: "$['orders']"
+```
+
 ## Reading text-heavy, oddly-encoded, or compressed files
 
 - `read_as_text: true` -- read every column (CSV or JSON) as a plain string (pandas `dtype=str, keep_default_na=False`), so values like zip codes or account numbers that look numeric, and the literal text `NA`, survive unchanged instead of being coerced to a number or to null. Overrides `dtype_mapping`. `null_value` is still honored when this is set -- a cell matching it becomes null; every other cell stays plain text, unretyped.
@@ -149,6 +170,8 @@ Precedence when more than one resolves: `azure_account_url_env_var` > `connectio
 | `file_format` | `str` | `"auto"` | csv, json, parquet, excel, or auto (auto: .parquet -> parquet, .json -> json, .xlsx/.xls -> excel, anything else -> csv) |
 | `json_lines` | `Union[bool, Literal['auto']]` | `false` | JSON only: the file is JSON Lines (one JSON object per line, .jsonl/.ndjson) rather than a single JSON array. Use with file_format: json. 'auto': decide per file from its content (ADF's setOfObjects / arrayOfObjects): a… _(full docs in schema.json + component README)_ |
 | `json_native_types` | `bool` | `false` | JSON only: keep JSON's own types instead of pandas.read_json's inference. A string stays a string ('001' stays '001', not 1); an integer stays an integer when other rows have null or lack the key (nullable Int64, not 2.0… _(full docs in schema.json + component README)_ |
+| `json_path_mappings` | `List[Dict[str, str]]` | — | JSON only: per-column JSON paths, [{path, column}, ...] (ADF's TabularTranslator mappings). Only the mapped columns are read, in this order. A path starting with '$' ("$['Contact']['Email']", '$.id') is read from the doc… _(full docs in schema.json + component README)_ |
+| `collection_reference` | `str` | — | JSON only, with json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. "$['orders']"): one row per element, a document whose array is missing or empty gives no row. Unset: one row per document (… _(full docs in schema.json + component README)_ |
 | `sheet_name` | `Union[str, int]` | — | Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet). |
 | `csv_delimiter` | `str` | `","` | CSV delimiter |
 | `header_row` | `int` | `0` | CSV only: row number to use as column names (0-indexed, None for no header -- columns come out named 0, 1, 2, ...). Same field name/semantics as file_ingestion's header_row. |

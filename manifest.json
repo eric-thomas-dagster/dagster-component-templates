@@ -42968,6 +42968,50 @@
       ]
     },
     {
+      "id": "join_multiple",
+      "component_type": "dagster_community_components.JoinMultipleComponent",
+      "name": "Join Multiple",
+      "category": "transformation",
+      "description": "Join N DataFrame assets on key fields in one step (Alteryx Join Multiple): full outer or inner, per-input key columns, clashing fields renamed Input_#n_<name>.",
+      "path": "assets/transforms/join_multiple",
+      "tags": [
+        "transformation",
+        "dataframe",
+        "join",
+        "alteryx"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/join_multiple/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/join_multiple/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/join_multiple/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/join_multiple/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/join_multiple/requirements.txt",
+      "icon": "GitMerge",
+      "agent_hints": {
+        "inputs": "Two or more DataFrames via `upstream_asset_keys` (in order: input #1, #2, ...), keyed by `on` (same names) or `join_keys` (one key list per input).",
+        "outputs": "One DataFrame with every input's columns, keys included; a clashing name from input n becomes `Input_#n_<name>`.",
+        "side_effects": "how: outer keeps every record from every input (keys coalesced as inputs are added); how: inner keeps records found in all inputs. Keys repeated on both sides multiply rows (on_many_to_many warns by default).",
+        "anti_uses": "For two inputs with left/right/semi/anti joins use dataframe_join. For stacking rows (UNION) use dataframe_union."
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "transform",
+        "join",
+        "alteryx",
+        "join multiple",
+        "full outer join"
+      ]
+    },
+    {
       "id": "json_flatten",
       "name": "Json Flatten",
       "category": "transformation",
@@ -88309,5 +88353,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1608
+  "total": 1609
 }

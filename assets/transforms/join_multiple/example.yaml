@@ -1,0 +1,15 @@
+type: dagster_community_components.JoinMultipleComponent
+attributes:
+  asset_name: customer_profile
+  upstream_asset_keys:
+    - crm_customers
+    - billing_accounts
+    - support_contacts
+  join_keys:
+    - [customer_id]
+    - [account_customer_id]
+    - [customer_id]
+  how: outer                    # outer (every record) | inner (only records in all inputs)
+  clash_prefix: "Input_#{n}_"   # a clashing field from input 3 becomes Input_#3_<name>
+  on_many_to_many: warn
+  group_name: transforms

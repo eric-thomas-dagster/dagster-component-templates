@@ -892,6 +892,7 @@ _CLASS_PATHS: dict[str, str] = {
     "JiraServiceManagementRequestUpsertComponent": "assets/reverse_etl/jira_service_management_request_upsert/component.py",
     "JiraServiceManagementResourceComponent": "resources/jira_service_management_resource/component.py",
     "JobPostingExtractorComponent": "assets/ai/job_posting_extractor/component.py",
+    "JoinMultipleComponent": "assets/transforms/join_multiple/component.py",
     "JsonFlattenComponent": "assets/transforms/json_flatten/component.py",
     "JsonPathExtractorComponent": "assets/transforms/json_path_extractor/component.py",
     "JupyterNotebookAssetComponent": "assets/analytics/jupyter_notebook_asset/component.py",

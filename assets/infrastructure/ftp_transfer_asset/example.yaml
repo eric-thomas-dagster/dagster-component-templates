@@ -1,0 +1,16 @@
+# The FTP server connection lives on an ftp_resource (resources/ftp_resource), e.g.:
+#   type: dagster_community_components.FTPResourceComponent
+#   attributes: {resource_key: ftp_resource, host: ftp.vendor.example.com, username_env_var: VENDOR_FTP_USER, password_env_var: VENDOR_FTP_PASSWORD, use_tls: true}
+type: dagster_community_components.FtpTransferAssetComponent
+attributes:
+  asset_name: vendor_files_received
+  resource_key: ftp_resource
+  operation: receive
+  remote_path: "/outbound/vendor_*.csv"
+  local_dir: "/data/inbox/vendor"
+  overwrite: true
+  transfer_mode: binary
+  retry_policy_max_retries: 2
+  retry_policy_delay_seconds: 60
+  group_name: infrastructure
+  description: "Download the vendor's daily CSV drop from their FTPS server."

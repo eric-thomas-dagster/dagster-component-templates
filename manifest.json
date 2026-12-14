@@ -33837,6 +33837,78 @@
       }
     },
     {
+      "id": "ftp_transfer_asset",
+      "component_type": "dagster_community_components.FtpTransferAssetComponent",
+      "name": "FTP Transfer Asset",
+      "category": "infrastructure",
+      "description": "Send, receive or delete files over FTP / FTPS as a Dagster asset, through ftp_resource (the SSIS FTP Task, Airflow's FTPFileTransmitOperator): wildcards for mget / mput / mdelete, overwrite control, binary or ASCII transfer mode, dry_run.",
+      "path": "assets/infrastructure/ftp_transfer_asset",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "ArrowLeftRight",
+      "tags": [
+        "infrastructure",
+        "ftp",
+        "ftps",
+        "file-transfer"
+      ],
+      "keywords": [
+        "ftp",
+        "ftps",
+        "file transfer",
+        "mget",
+        "mput",
+        "ssis ftp task",
+        "send files",
+        "receive files",
+        "ascii transfer"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/ftp_transfer_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/ftp_transfer_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/ftp_transfer_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/ftp_transfer_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/ftp_transfer_asset/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User wants a pipeline step that sends files to, receives files from, or deletes files on an FTP or FTPS server (legacy FTP, not SFTP): the SSIS FTP Task, Airflow FTPFileTransmitOperator, a nightly vendor file drop. Supports wildcards, overwrite control and ASCII mode over the connection an ftp_resource holds.",
+        "typical_upstream": "An asset that writes the local file(s) to send (sql_to_file_asset, a reformat), or nothing (receive on a schedule).",
+        "typical_downstream": "An asset that reads the received files from local_dir (a CSV reader, sql_asset load), or a cleanup step.",
+        "anti_uses": "SFTP / SSH servers (use object_store_copy_asset with sftp:// or sftp_to_database_asset); cloud object stores (object_store_copy_asset).",
+        "side_effects": "Uploads, downloads or deletes files on the FTP server and the local disk.",
+        "requires_resources": [
+          "ftp_resource"
+        ],
+        "outputs": "Metadata: operation, files, file_count, bytes_transferred, transfer_mode, dry_run.",
+        "example_prompts": [
+          "Download the vendor's CSV files from their FTPS server every morning",
+          "Upload yesterday's extract to the partner FTP site",
+          "Delete the processed files from the FTP outbound folder"
+        ],
+        "requires_pip": [
+          "dagster"
+        ]
+      },
+      "requires_resources": [
+        {
+          "component_id": "ftp_resource",
+          "config_path": "resource_key",
+          "reason": "holds the FTP host, credentials, TLS and passive mode the transfer connects with"
+        }
+      ],
+      "validation": {
+        "level": "infra",
+        "evidence": "Unit tests against a local pyftpdlib FTP server through FTPResource: send / receive / delete_remote, wildcards (directories skipped), overwrite on both sides, ASCII CRLF conversion, no-match handling, dry_run with no resource.",
+        "last_validated": "2026-12-14"
+      }
+    },
+    {
       "id": "fullstory_ingestion",
       "component_type": "dagster_community_components.FullstoryIngestionComponent",
       "name": "Fullstory Ingestion",
@@ -39223,6 +39295,77 @@
         "external system"
       ],
       "icon": "Link"
+    },
+    {
+      "id": "http_file_download_asset",
+      "component_type": "dagster_community_components.HttpFileDownloadAssetComponent",
+      "name": "HTTP File Download Asset",
+      "category": "infrastructure",
+      "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy, Airflow HttpToS3Operator); template_vars and dry_run.",
+      "path": "assets/infrastructure/http_file_download_asset",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "Download",
+      "tags": [
+        "infrastructure",
+        "http",
+        "download",
+        "fsspec"
+      ],
+      "keywords": [
+        "http download",
+        "download url",
+        "download file",
+        "url to s3",
+        "http to storage",
+        "adf httpserver",
+        "binary copy",
+        "fsspec"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests>=2.28",
+          "fsspec>=2023.1"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/http_file_download_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/http_file_download_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/http_file_download_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/http_file_download_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/http_file_download_asset/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User wants to download a file from a URL (an export, a public dataset, an API that returns a file) into local disk or object storage as a pipeline step: ADF Copy with an HttpServer source and binary sink, Airflow HttpToS3Operator. Method, headers, query, body, timeout, certificate check and optional http_resource auth; the bytes are streamed to dest_url unchanged.",
+        "typical_upstream": "Nothing (scheduled), or an asset that decides the URL.",
+        "typical_downstream": "A reader of the downloaded file (csv/parquet reader, reformat, sql_asset / database load) pointed at dest_url.",
+        "anti_uses": "Paginated JSON APIs whose records should become a DataFrame (use rest_api / http ingestion components); triggering a remote job and polling it (http_external_asset).",
+        "side_effects": "Sends one HTTP request; writes one file at dest_url.",
+        "outputs": "Metadata: url, method, status_code, destination, bytes_written, content_type, dry_run.",
+        "example_prompts": [
+          "Download the daily COVID case CSV from the public site into our S3 landing bucket",
+          "Fetch the export file from the vendor API with a bearer token and save it to ADLS",
+          "Copy this URL to gs://raw/ every morning"
+        ],
+        "requires_pip": [
+          "requests",
+          "fsspec"
+        ]
+      },
+      "requires_resources": [
+        {
+          "component_id": "http_resource",
+          "config_path": "resource_key",
+          "reason": "optional: supplies auth and base_url for the request"
+        }
+      ],
+      "validation": {
+        "level": "infra",
+        "evidence": "Unit tests against a local http.server: GET streamed to a local path, POST with JSON body / headers / query, raw string body, error status writes nothing, overwrite=false checked before the request, template_vars, http_resource bearer auth + base_url, memory:// destination with env-var storage options, verify_ssl / ca_bundle_path passed to requests, dry_run.",
+        "last_validated": "2026-12-14"
+      }
     },
     {
       "id": "http_poll_sensor",
@@ -88353,5 +88496,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1609
+  "total": 1611
 }

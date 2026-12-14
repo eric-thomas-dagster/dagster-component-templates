@@ -1,0 +1,20 @@
+type: dagster_community_components.HttpFileDownloadAssetComponent
+attributes:
+  asset_name: covid_cases_raw
+  url: "https://data.example.org/exports/cases_{ds_nodash}.csv"
+  method: GET
+  headers:
+    Accept: text/csv
+  timeout_seconds: 120
+  verify_ssl: true
+  dest_url: "s3://landing-bucket/covid/{ds}/cases.csv"
+  dest_storage_options:
+    region_name: us-east-1
+  dest_storage_options_env_vars:
+    key: AWS_ACCESS_KEY_ID
+    secret: AWS_SECRET_ACCESS_KEY
+  template_vars: true
+  retry_policy_max_retries: 3
+  retry_policy_delay_seconds: 30
+  group_name: infrastructure
+  description: "Download the daily case export into the S3 landing bucket."

@@ -1,0 +1,229 @@
+{
+  "component_type": "dagster_community_components.HttpFileDownloadAssetComponent",
+  "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy, Airflow HttpToS3Operator); template_vars and dry_run.",
+  "category": "infrastructure",
+  "icon": "Download",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "file",
+      "description": "Writes the response body to dest_url. Materialization metadata: url, method, status_code, destination, bytes_written, content_type, dry_run."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "url": {
+      "type": "string",
+      "label": "Url",
+      "description": "The URL to download, e.g. 'https://data.example.com/exports/covid.csv'. With resource_key set, a relative path (e.g. '/exports/covid.csv') is joined to the http_resource's base_url.",
+      "required": true
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "label": "Method",
+      "description": "HTTP method.",
+      "required": false,
+      "default": "GET"
+    },
+    "headers": {
+      "type": "object",
+      "label": "Headers",
+      "description": "Extra request headers (non-secret; secrets belong on the http_resource's auth fields).",
+      "required": false
+    },
+    "query_params": {
+      "type": "object",
+      "label": "Query Params",
+      "description": "Query-string parameters added to the URL.",
+      "required": false
+    },
+    "body": {
+      "type": "any",
+      "label": "Body",
+      "description": "Request body: a mapping or list is sent as JSON (Content-Type: application/json); a string is sent as-is (set Content-Type in headers). Unset: no body.",
+      "required": false,
+      "default": null
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Seconds to wait for the server to connect and for each read of the response (requests' timeout). The whole download is not bounded by this; see max_duration_seconds.",
+      "required": false
+    },
+    "max_duration_seconds": {
+      "type": "number",
+      "label": "Max Duration Seconds",
+      "description": "Fail the step if the whole download hasn't finished after this many seconds (a background-thread bound on the step's wait, as on object_store_copy_asset's timeout_seconds). Unset: no overall limit.",
+      "required": false
+    },
+    "verify_ssl": {
+      "type": "boolean",
+      "label": "Verify Ssl",
+      "description": "Check the server's TLS certificate (default true). false turns the check off -- ADF's enableServerCertificateValidation: false; only for a trusted server with a self-signed certificate.",
+      "required": false
+    },
+    "ca_bundle_path": {
+      "type": "string",
+      "label": "Ca Bundle Path",
+      "description": "verify_ssl true only: path to a PEM CA bundle to check the server certificate against (a private CA) instead of the default bundle.",
+      "required": false
+    },
+    "success_status_codes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "label": "Success Status Codes",
+      "description": "Status codes that count as success. Unset: any 2xx. Any other status fails the run and nothing is written.",
+      "required": false,
+      "default": null
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Optional key of an http_resource (HTTPResource) whose session supplies auth (basic / bearer / OAuth2 / Azure managed identity / client certificate / raw header) and whose base_url resolves a relative `url`. Unset: a plain request with only `headers`.",
+      "required": false
+    },
+    "dest_url": {
+      "type": "string",
+      "label": "Dest Url",
+      "description": "Where the response bytes are written: any fsspec URL or local path, e.g. 's3://landing/covid/{ds}/cases.csv' or '/data/in/cases.csv'. Parent directories are created on a local filesystem.",
+      "required": true
+    },
+    "dest_storage_options": {
+      "type": "object",
+      "label": "Dest Storage Options",
+      "description": "Non-secret fsspec storage_options for dest_url (endpoint_url, client_kwargs, ...). A bare region_name is mapped into client_kwargs.region_name.",
+      "required": false
+    },
+    "dest_storage_options_env_vars": {
+      "type": "object",
+      "label": "Dest Storage Options Env Vars",
+      "description": "Destination credentials without putting them in YAML: maps a storage_option key to the NAME of the env var holding its value, e.g. {'key': 'AWS_ACCESS_KEY_ID', 'secret': 'AWS_SECRET_ACCESS_KEY'} (same as object_store_copy_asset's). Read at run time; merged over dest_storage_options.",
+      "required": false
+    },
+    "overwrite": {
+      "type": "boolean",
+      "label": "Overwrite",
+      "description": "If false, fail (before any request is sent) when a file already exists at dest_url.",
+      "required": false
+    },
+    "chunk_size_bytes": {
+      "type": "integer",
+      "label": "Chunk Size Bytes",
+      "description": "Streaming chunk size (default 1 MiB).",
+      "required": false
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Opt-in: substitute run-time values written as `{name}` (shell_command_asset's names: {ds}, {ds_nodash}, {ts}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {partition_key}, {partition_date}, {run_id}, ... and {name:strftime}) into url, headers values, query_params values, a string or JSON body and dest_url. Default False: used as written.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the request and destination and materialize with dry_run: true -- no request is sent, no auth resource is used, nothing is written.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The slot count is configured at the deployment level, not here.",
+      "required": false
+    }
+  },
+  "tags": [
+    "infrastructure",
+    "http",
+    "download",
+    "fsspec"
+  ],
+  "name": "HTTP File Download Asset"
+}

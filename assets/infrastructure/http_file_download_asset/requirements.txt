@@ -1,0 +1,8 @@
+dagster
+requests>=2.28
+fsspec>=2023.1
+# Optional -- the fsspec driver for a non-local dest_url:
+#   pip install s3fs    # s3://
+#   pip install gcsfs   # gs://
+#   pip install adlfs   # az:// / abfs://
+#   pip install paramiko  # sftp://

@@ -1,0 +1,185 @@
+{
+  "component_type": "dagster_community_components.FtpTransferAssetComponent",
+  "description": "Send, receive or delete files over FTP / FTPS as a Dagster asset, through ftp_resource (the SSIS FTP Task, Airflow's FTPFileTransmitOperator): wildcards for mget / mput / mdelete, overwrite control, binary or ASCII transfer mode, dry_run.",
+  "category": "infrastructure",
+  "icon": "ArrowLeftRight",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "file",
+      "description": "Materialization metadata: operation, files (names), file_count, bytes_transferred, transfer_mode, dry_run. Side effect: files sent to / received from / deleted on the FTP server."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key.",
+      "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key of the ftp_resource (FTPResource) to connect with -- host, port, credentials, use_tls and passive_mode come from it.",
+      "required": false
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "send",
+        "receive",
+        "delete_remote"
+      ],
+      "label": "Operation",
+      "description": "'send': upload local_path's file(s) into the remote directory remote_dir. 'receive': download remote_path's file(s) into the local directory local_dir. 'delete_remote': delete remote_path's file(s) on the server.",
+      "required": true
+    },
+    "local_path": {
+      "type": "string",
+      "label": "Local Path",
+      "description": "operation='send' only (required then): the local file to upload, or a wildcard in its last part (e.g. '/data/out/*.csv') for every matching file.",
+      "required": false
+    },
+    "remote_dir": {
+      "type": "string",
+      "label": "Remote Dir",
+      "description": "operation='send' only (required then): the remote directory the file(s) are uploaded into (e.g. '/inbound').",
+      "required": false
+    },
+    "remote_path": {
+      "type": "string",
+      "label": "Remote Path",
+      "description": "operation='receive' / 'delete_remote' only (required then): the remote file, or a wildcard in its last part (e.g. '/outbound/orders_*.csv') for every matching file in that directory.",
+      "required": false
+    },
+    "local_dir": {
+      "type": "string",
+      "label": "Local Dir",
+      "description": "operation='receive' only (required then): the local directory the file(s) are downloaded into (created if missing).",
+      "required": false
+    },
+    "overwrite": {
+      "type": "boolean",
+      "label": "Overwrite",
+      "description": "If false (default, SSIS's OverwriteDestination default), the asset fails before transferring anything when a destination file already exists. If true, existing files are replaced.",
+      "required": false
+    },
+    "transfer_mode": {
+      "type": "string",
+      "enum": [
+        "binary",
+        "ascii"
+      ],
+      "label": "Transfer Mode",
+      "description": "'binary' (default): bytes are transferred unchanged (TYPE I). 'ascii': the FTP ASCII transfer type (TYPE A) -- send converts local line endings to CRLF on the wire; receive writes each line with `newline`. For text files only.",
+      "required": false
+    },
+    "newline": {
+      "type": "string",
+      "enum": [
+        "lf",
+        "crlf"
+      ],
+      "label": "Newline",
+      "description": "transfer_mode='ascii' with operation='receive' only: the line ending written to the local files -- 'lf' (default) or 'crlf'.",
+      "required": false
+    },
+    "fail_if_no_files": {
+      "type": "boolean",
+      "label": "Fail If No Files",
+      "description": "A wildcard that matches no file: false (default) materializes with files: 0; true fails the run. A path without a wildcard that does not exist always fails.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the planned operation (paths, wildcard, overwrite, mode) and materialize with dry_run: true -- no connection is made, nothing is listed, transferred or deleted.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap concurrent sessions on one FTP server. The slot count is configured at the deployment level, not here.",
+      "required": false
+    }
+  },
+  "tags": [
+    "infrastructure",
+    "ftp",
+    "ftps",
+    "file-transfer"
+  ],
+  "name": "FTP Transfer Asset"
+}

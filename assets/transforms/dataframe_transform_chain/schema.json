@@ -1,0 +1,157 @@
+{
+  "component_type": "dagster_community_components.DataframeTransformChainComponent",
+  "description": "Run an ordered list of transform steps (derived column, filter, conditional split, multicast, convert, row count, sort, lookup, union, aggregate, select) on one upstream DataFrame inside one asset; split and multicast outputs can be emitted as extra assets.",
+  "summary": "An SSIS-style data flow as one asset: chained in-memory transforms with named outputs.",
+  "category": "transformation",
+  "icon": "Workflow",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "pd.DataFrame",
+      "description": "The upstream DataFrame (plus reference DataFrames)"
+    },
+    "outputs": {
+      "type": "pd.DataFrame",
+      "description": "The chain's final frame; named outputs as extra assets"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Main output asset key: the frame the chain ends with.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream asset providing the DataFrame the steps run on.",
+      "required": true
+    },
+    "reference_asset_keys": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Reference Asset Keys",
+      "description": "Other upstream DataFrame assets steps can read by alias, {alias: asset_key}: a lookup step's reference, or a union step's inputs.",
+      "required": false,
+      "default": null
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "ui:widget": "code",
+      "label": "Steps",
+      "description": "Ordered steps; each is {type: ..., name: optional label, ...options}. Types: derived_column (column + expression | callable 'module:function', or columns: {name: expression}), filter (condition | callable; rejected_output), conditional_split (cases: [{output, condition}], default_output, continue_with), multicast (outputs: [names]), convert (dtypes: {col: dtype}, errors: raise|coerce), row_count (variable: name -> metadata, and @name in later expressions), sort (by, ascending, drop_duplicates), lookup (reference, on | left_on + right_on, columns, no_match: ignore|fail|output, no_match_output), union (inputs: [output or reference names]), aggregate (group_by, aggregations: {out: {column, function}}), select (columns, rename). Any step can also take output_as: name to keep a copy of its result as a named output.",
+      "required": true
+    },
+    "branches": {
+      "type": "object",
+      "label": "Branches",
+      "description": "Steps run on a named output after the main steps, {output name: [steps]} -- the transforms on an SSIS path after a conditional split or multicast. The branch's result replaces that output.",
+      "required": false,
+      "default": null,
+      "ui:widget": "code"
+    },
+    "outputs": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Outputs",
+      "description": "Named outputs to emit as additional assets, {output name: asset key}. With any set, the component is a multi_asset (the main asset plus these). Named outputs not listed here are only counted in metadata.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name",
+      "required": false,
+      "default": "transforms"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Owners",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags applied to the asset(s).",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog. Default ['pandas'].",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Add a markdown preview of each emitted frame to its metadata.",
+      "required": false,
+      "default": false
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows in the preview when include_preview_metadata is true.",
+      "required": false,
+      "default": 10
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "transformation",
+    "pipeline",
+    "chain",
+    "ssis",
+    "data-flow",
+    "multi-asset"
+  ],
+  "name": "DataFrame Transform Chain"
+}

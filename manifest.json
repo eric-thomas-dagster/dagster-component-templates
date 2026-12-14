@@ -22800,6 +22800,64 @@
       "icon": "si:victoriametrics"
     },
     {
+      "id": "dataframe_transform_chain",
+      "component_type": "dagster_community_components.DataframeTransformChainComponent",
+      "name": "DataFrame Transform Chain",
+      "category": "transformation",
+      "description": "Run an ordered list of transform steps (derived column, filter, conditional split, multicast, convert, row count, sort, lookup, union, aggregate, select) on one upstream DataFrame inside one asset; split and multicast outputs can be emitted as extra assets.",
+      "path": "assets/transforms/dataframe_transform_chain",
+      "tags": [
+        "transformation",
+        "pipeline",
+        "chain",
+        "ssis",
+        "data-flow",
+        "multi-asset"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dataframe_transform_chain/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dataframe_transform_chain/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dataframe_transform_chain/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dataframe_transform_chain/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dataframe_transform_chain/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas>=1.5.0"
+        ]
+      },
+      "icon": "Workflow",
+      "produces": [
+        "multi_asset"
+      ],
+      "emitted_assets": {
+        "pattern": "The main asset (asset_name) is the frame the steps end with; each entry of `outputs` adds one asset holding that named output (conditional_split / multicast / filter rejected rows / lookup no-match rows). With no `outputs` it is a single asset.",
+        "source_field": "outputs",
+        "key_template": "{asset_name} + {outputs[name]}"
+      },
+      "keywords": [
+        "data flow",
+        "transform chain",
+        "derived column",
+        "conditional split",
+        "multicast",
+        "row count",
+        "lookup",
+        "union all",
+        "aggregate",
+        "ssis"
+      ],
+      "agent_hints": {
+        "inputs": "One upstream DataFrame (upstream_asset_key) plus optional reference DataFrames (reference_asset_keys: {alias: asset_key}).",
+        "outputs": "The final DataFrame as asset_name; named outputs listed in `outputs` as extra assets.",
+        "side_effects": "None (pure in-memory transforms).",
+        "anti_uses": "steps is a list of {type: ...} dicts; expressions are pandas DataFrame.eval expressions (python engine), not SSIS syntax -- use callable: 'module:function' for translated SSIS expressions. Use separate transform components when each step should be its own asset.",
+        "chains_with": "dataframe_to_table / dataframe_to_excel / sql sinks after the main and named-output assets.",
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame"
+      }
+    },
+    {
       "id": "dataframe_transformer",
       "component_type": "dagster_community_components.DataFrameTransformerComponent",
       "name": "DataFrame Transformer",
@@ -32072,6 +32130,59 @@
         "load"
       ],
       "vertical": "cloud-storage"
+    },
+    {
+      "id": "file_to_database_asset",
+      "component_type": "dagster_community_components.FileToDatabaseAssetComponent",
+      "name": "File to Database",
+      "category": "ingestion",
+      "description": "Read a flat file (or every file a glob matches) and write the rows to a database table in one step.",
+      "path": "assets/ingestion/file_to_database_asset",
+      "tags": [
+        "ingestion",
+        "file",
+        "csv",
+        "flat-file",
+        "database",
+        "asset"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/file_to_database_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/file_to_database_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/file_to_database_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/file_to_database_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/file_to_database_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas>=1.3.0",
+          "sqlalchemy>=2.0.0",
+          "fsspec>=2023.1.0"
+        ]
+      },
+      "icon": "FileText",
+      "vertical": "database",
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "flat file",
+        "csv to database",
+        "load file into table",
+        "bulk load",
+        "delimited",
+        "fixed width",
+        "code page",
+        "ssis flat file"
+      ],
+      "agent_hints": {
+        "inputs": "None (root ingestion) -- reads a local or fsspec file path / glob.",
+        "outputs": "None (sink-like): rows written to destination_table; MaterializeResult with num_rows, num_files, files.",
+        "side_effects": "Writes to the destination database (if_exists fail / replace / append). dry_run lists files and writes nothing.",
+        "anti_uses": "Not for upserts (load to staging, then sql_asset / sql_to_database_asset). For a file as a DataFrame asset use file_ingestion.",
+        "chains_with": "sql_asset after it to merge staging into the target; sftp_monitor / filesystem sensors to trigger it.",
+        "output_type": "MaterializeResult"
+      }
     },
     {
       "id": "file_transformer",

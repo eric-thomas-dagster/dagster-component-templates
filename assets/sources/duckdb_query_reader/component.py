@@ -254,7 +254,8 @@ class DuckDBQueryReaderComponent(Component, Model, Resolvable):
 
     database_path: str = Field(
         default="data.duckdb",
-        description="Path to the DuckDB database file"
+        description="Path to the DuckDB database file, or ':memory:' for no file: query Parquet, CSV or JSON straight from "
+                    "paths or https:// URLs, e.g. SELECT * FROM read_parquet('https://.../trips.parquet')."
     )
 
     query: str = Field(
@@ -554,7 +555,8 @@ group_name=group_name,
 
             # Check if database exists
             db_path = Path(database_path)
-            if not db_path.exists():
+            in_memory = database_path == ":memory:"
+            if not in_memory and not db_path.exists():
                 raise FileNotFoundError(
                     f"DuckDB database not found at {database_path}. "
                     f"Make sure a DuckDB Table Writer has run first."
@@ -563,7 +565,7 @@ group_name=group_name,
             context.log.info(f"Connecting to DuckDB at {database_path}")
 
             # Connect to DuckDB
-            con = duckdb.connect(str(db_path), read_only=True)
+            con = duckdb.connect(":memory:") if in_memory else duckdb.connect(str(db_path), read_only=True)
 
             try:
                 context.log.info(f"Executing query: {query[:100]}...")

@@ -619,6 +619,11 @@
       // A column with a links template: {name} -> that row's value (raw rows: any column; grouped: the x column only).
       function linkFor(c, i, r) {
         var t = s.links && s.links[c]; if (!t) return null;
+        var whole = /^\{([^{}]+)\}$/.exec(String(t));  // {url}: the column already holds the link
+        if (whole) {
+          var w = rowIdx ? cell(rowIdx[i], whole[1]) : (whole[1] === s.x ? r[0] : null);
+          w = w == null ? "" : String(w); return /^https?:\/\//i.test(w) ? w : null;
+        }
         var ok = true, u = String(t).replace(/\{([^{}]+)\}/g, function (_, k) {
           var v = rowIdx ? cell(rowIdx[i], k) : (k === s.x ? r[0] : null);
           if (v == null || v === "") { ok = false; return ""; }

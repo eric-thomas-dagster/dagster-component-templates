@@ -22143,7 +22143,12 @@
       ],
       "keywords": [
         "write to",
-        "output"
+        "output",
+        "hdfs",
+        "webhdfs",
+        "fsspec",
+        "partition directories",
+        "hadoop fs destination"
       ]
     },
     {
@@ -88164,9 +88169,89 @@
       ],
       "icon": "si:apachehive",
       "vendor": "Apache Hive"
+    },
+    {
+      "id": "hive_table_sync",
+      "component_type": "dagster_community_components.HiveTableSyncComponent",
+      "name": "Hive Table Sync",
+      "category": "infrastructure",
+      "description": "Keeps a Hive external table in step with an upstream DataFrame, as StreamSets' Hive Metadata processor + Hive Metastore destination do: CREATE EXTERNAL TABLE when missing (partition columns, storage format, location), DESCRIBE vs the frame -> ALTER TABLE ADD COLUMNS (types mapped from the dtypes), ALTER TABLE ADD IF NOT EXISTS PARTITION ... LOCATION for each new partition value. dry_run logs the HQL. Connects to HiveServer2 like hive_query_asset (PyHive or impyla). Returns the DataFrame unchanged.",
+      "path": "assets/infrastructure/hive_table_sync",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "si:apachehive",
+      "vendor": "Apache Hive",
+      "tags": [
+        "hive",
+        "hadoop",
+        "hdfs",
+        "metastore",
+        "schema-drift",
+        "partitions",
+        "streamsets-migration"
+      ],
+      "keywords": [
+        "hive",
+        "hive metastore",
+        "external table",
+        "add partition",
+        "schema drift",
+        "drift synchronization",
+        "hive metadata",
+        "hadoop",
+        "hdfs",
+        "streamsets migration",
+        "alter table add columns"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "pyhive[hive]"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_table_sync/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_table_sync/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_table_sync/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_table_sync/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/hive_table_sync/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "A DataFrame is written as files under a Hive external table's location (e.g. dataframe_to_parquet to webhdfs:// with {row.<column>} directories) and the table must exist and keep its columns and partitions in step with the data -- StreamSets Hive Metadata + Hive Metastore. Creates the table if missing, ALTER TABLE ADD COLUMNS for new frame columns, ADD IF NOT EXISTS PARTITION ... LOCATION for new partition values.",
+        "inputs": "upstream_asset_key: the DataFrame written (or about to be written).",
+        "outputs": "The upstream DataFrame unchanged (passthrough), with DDL metadata.",
+        "side_effects": "Runs DDL on HiveServer2 (none with dry_run).",
+        "typical_upstream": "The frame a dataframe_to_parquet (webhdfs://) sink writes; set deps to that sink so partitions are registered after the files exist.",
+        "typical_downstream": "hive_query_asset (e.g. INVALIDATE METADATA / ANALYZE TABLE) with deps on this asset.",
+        "anti_uses": "Not for running fixed HiveQL (hive_query_asset); does not write data files; does not change existing column types.",
+        "output_type": "passthrough",
+        "example_prompts": [
+          "Register new daily partitions in Hive after writing Parquet to HDFS",
+          "Migrate a StreamSets Drift Synchronization pipeline to Hive",
+          "Add new DataFrame columns to a Hive table automatically"
+        ],
+        "requires_pip": [
+          "pyhive[hive]"
+        ]
+      },
+      "option_requirements": {
+        "driver=impyla": [
+          "impyla"
+        ]
+      },
+      "consumes": [
+        "resource:hive"
+      ],
+      "validation": {
+        "level": "code",
+        "evidence": "Unit tests against a fake HiveServer2 cursor (pyhive/impyla stubbed) holding a table's state: CREATE EXTERNAL TABLE with mapped types, ADD COLUMNS from DESCRIBE, only-new partitions from SHOW PARTITIONS (escaped values), partition_location templates, dry_run, connection kwargs.",
+        "last_validated": "2026-12-14"
+      }
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1600
+  "total": 1601
 }

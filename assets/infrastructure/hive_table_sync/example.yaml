@@ -1,0 +1,33 @@
+# The Hadoop half of a StreamSets Drift Synchronization pipeline (Hive Metadata -> Hadoop FS + Hive Metastore):
+#
+#   orders_clean ──> orders_hdfs (dataframe_to_parquet, one directory per dt on HDFS)
+#        └─────────> orders_hive_sync (this component: table, new columns, new partitions) -- runs after the write
+#
+# Two component instances, one per file in your project (shown together here, separated by ---).
+
+type: dagster_community_components.DataframeToParquetComponent
+attributes:
+  asset_name: orders_hdfs
+  upstream_asset_key: orders_clean
+  file_path: webhdfs://namenode:9870/warehouse/sales.db/orders/dt={row.dt}/part-0.parquet
+  storage_options: {user: etl}
+  drop_routing_columns: true          # Hive reads dt from the directory name
+---
+type: dagster_community_components.HiveTableSyncComponent
+attributes:
+  asset_name: orders_hive_sync
+  upstream_asset_key: orders_clean    # the same frame the sink wrote
+  deps: [orders_hdfs]                 # run once the files are there
+  host: hive.internal
+  auth: LDAP
+  username: etl
+  password_env_var: HIVE_PASSWORD
+  database: sales
+  table: orders
+  partition_columns: [dt]
+  storage_format: PARQUET
+  location: hdfs://namenode:8020/warehouse/sales.db/orders
+  partition_location: hdfs://namenode:8020/warehouse/sales.db/orders/dt={row.dt}   # the sink's directories
+  column_types:
+    amount: DECIMAL(18,2)
+  dry_run: false                      # true: read the table's state, log the DDL, change nothing

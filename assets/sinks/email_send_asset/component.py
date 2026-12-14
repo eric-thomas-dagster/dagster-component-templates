@@ -374,12 +374,19 @@ def _run_template_vars(context):
       data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
       prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
       run_id                   the Dagster run id [{{ run_id }}]
+      retry_number / try_number  0-based retry of this step / 1-based attempt [{{ ti.try_number }}]
     Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
-    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`).
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`), and/or an offset
+    of days, hours or weeks: `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` (Airflow's `macros.ds_add`).
     Logical date: the start of the partition's time window. A partition key that isn't time-based
     but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
-    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
-    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    unpartitioned run uses, in order: the `template_vars/logical_date` run tag (ISO date or datetime,
+    to pin the business date of a manual rerun), its schedule tick (the dagster/scheduled_execution_time
+    tag), else the current UTC time, with data_interval_start == data_interval_end; it has no
+    partition_* names. With the run tag `template_vars/interval_cron` (and optionally
+    `template_vars/interval_timezone`, default UTC) an unpartitioned run reproduces Airflow 2's data
+    interval: data_interval_end = that time, data_interval_start = the cron's previous tick, and
+    ds / ts / logical_date = data_interval_start. Set it with cron_schedule's `tags`."""
     import re as _re
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 
@@ -388,6 +395,12 @@ def _run_template_vars(context):
     except Exception:
         run_id = getattr(context, "run_id", "")
     tokens = {"run_id": str(run_id or "")}
+    try:
+        retry = int(getattr(context, "retry_number", 0) or 0)
+    except Exception:
+        retry = 0
+    tokens["retry_number"] = str(retry)
+    tokens["try_number"] = str(retry + 1)
     keys = []
     try:
         partitioned = bool(context.has_partition_key or context.has_partition_key_range)
@@ -430,17 +443,32 @@ def _run_template_vars(context):
             tags = dict(context.run.tags or {})
         except Exception:
             pass
-        raw =tags.get("dagster/scheduled_execution_time")
-        if raw:
+        for tag in ("template_vars/logical_date", "dagster/scheduled_execution_time"):
+            raw = tags.get(tag)
+            if not raw:
+                continue
             try:
-                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
-                if start.tzinfo is None:
-                    start = start.replace(tzinfo=_tz.utc)
+                start = _dt.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
             except ValueError:
+                if tag == "template_vars/logical_date":
+                    raise ValueError(f"template_vars: run tag {tag}={raw!r} is not an ISO date or datetime.") from None
                 start = None
+                continue
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=_tz.utc)
+            break
         if start is None:
             start = _dt.now(_tz.utc).replace(microsecond=0)
         end = start
+        cron = tags.get("template_vars/interval_cron")
+        if cron:
+            zone = tags.get("template_vars/interval_timezone") or "UTC"
+            try:
+                from dagster._utils.schedules import reverse_cron_string_iterator as _rev
+            except ImportError as exc:  # pragma: no cover - older/newer Dagster without the helper
+                raise ValueError("template_vars/interval_cron needs dagster._utils.schedules.reverse_cron_string_iterator") from exc
+            previous = next(_rev(end.timestamp() - 1, str(cron), str(zone)))
+            start = previous.astimezone(end.tzinfo) if end.tzinfo else previous
     tokens.update({
         "ds": start.strftime("%Y-%m-%d"),
         "ds_nodash": start.strftime("%Y%m%d"),
@@ -462,10 +490,36 @@ def _render_run_template(value, tokens):
     `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
     `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
     or a dimension the partition doesn't have) raises instead of silently running with it.
-    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`; using it
-    on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`;
+    `{name:+Nd}` / `{name:-Nh}` / `{name:+Nw}` shifts it by days, hours or weeks first, keeping the
+    name's own layout (`{ds_nodash:-3d}` is YYYYMMDD) unless a format follows: `{ds:-3d:%Y%m%d}`.
+    Using either on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
     import re as _re
-    from datetime import datetime as _dt
+    from datetime import datetime as _dt, timedelta as _td
+
+    def _parse(name, raw):
+        text = str(raw).replace("Z", "+00:00")
+        for layout in ("%Y%m%dT%H%M%S", "%Y%m%d"):
+            try:
+                return _dt.strptime(text, layout)
+            except ValueError:
+                pass
+        try:
+            return _dt.fromisoformat(text)
+        except ValueError:
+            return None
+
+    def _layout(name, raw):
+        text = str(raw)
+        if _re.fullmatch(r"\d{8}T\d{6}", text):
+            return "%Y%m%dT%H%M%S"
+        if _re.fullmatch(r"\d{8}", text):
+            return "%Y%m%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return "%Y-%m-%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", text):
+            return "%Y-%m-%dT%H:%M:%S"
+        return None
 
     if isinstance(value, str):
         def _one(match):
@@ -473,15 +527,23 @@ def _render_run_template(value, tokens):
             if name in tokens:
                 if fmt is None:
                     return tokens[name]
-                try:
-                    when = _dt.fromisoformat(str(tokens[name]).replace("Z", "+00:00"))
-                except ValueError:
+                offset = _re.fullmatch(r"([+-]\d+)([dhw])(?::(.+))?", fmt)
+                when = _parse(name, tokens[name])
+                if when is None:
                     raise ValueError(
                         f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
-                        f"({tokens[name]!r}); a :format applies to ds, ts, logical_date, data_interval_start/_end, "
-                        "prev_ds/next_ds and a time-based partition's partition_date/_start/_end."
-                    ) from None
-                return when.strftime(fmt)
+                        f"({tokens[name]!r}); a :format or :offset applies to ds, ts, logical_date, "
+                        "data_interval_start/_end, prev_ds/next_ds (+ _nodash) and a time-based partition's "
+                        "partition_date/_start/_end."
+                    )
+                if offset is None:
+                    return when.strftime(fmt)
+                amount, unit, out = int(offset.group(1)), offset.group(2), offset.group(3)
+                when = when + {"d": _td(days=amount), "h": _td(hours=amount), "w": _td(weeks=amount)}[unit]
+                if out:
+                    return when.strftime(out)
+                layout = _layout(name, tokens[name])
+                return when.strftime(layout) if layout else when.isoformat()
             if name.startswith("partition_"):
                 raise ValueError(
                     f"template_vars: {{{name}}} has no value in this run ("

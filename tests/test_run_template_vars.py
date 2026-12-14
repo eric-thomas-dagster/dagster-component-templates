@@ -60,7 +60,7 @@ def test_time_window_partition(ns):
     utc = timezone.utc
     tokens = ns["_run_template_vars"](_ctx(["2026-01-03"], (datetime(2026, 1, 3, tzinfo=utc), datetime(2026, 1, 4, tzinfo=utc))))
     assert tokens == {
-        "run_id": "r1", "partition_key": "2026-01-03", "partition_start": "2026-01-03T00:00:00",
+        "run_id": "r1", "retry_number": "0", "try_number": "1", "partition_key": "2026-01-03", "partition_start": "2026-01-03T00:00:00",
         "partition_end": "2026-01-04T00:00:00", "partition_date": "2026-01-03", "ds": "2026-01-03",
         "ds_nodash": "20260103", "ts": "2026-01-03T00:00:00+00:00", "ts_nodash": "20260103T000000",
         "logical_date": "2026-01-03T00:00:00+00:00",
@@ -106,3 +106,68 @@ def test_strftime_format_token(ns):
         render("{partition_key:%Y}", tokens)
     with pytest.raises(ValueError, match="not a date/time"):
         render("{run_id:%Y}", tokens)
+
+
+# --- retry / try number, day offsets, logical-date override, Airflow-2 data interval (Control-M row 19, Airflow row 20)
+
+def test_retry_and_try_number(ns):
+    ctx = _ctx()
+    ctx.retry_number = 2
+    tokens = ns["_run_template_vars"](ctx)
+    assert tokens["retry_number"] == "2" and tokens["try_number"] == "3"
+    assert ns["_run_template_vars"](_ctx())["try_number"] == "1"
+
+
+def test_day_hour_week_offsets_keep_the_names_layout(ns):
+    utc = timezone.utc
+    tokens = ns["_run_template_vars"](_ctx(["2026-01-03"], (datetime(2026, 1, 3, tzinfo=utc), datetime(2026, 1, 4, tzinfo=utc))))
+    render = ns["_render_run_template"]
+    assert render("{ds:-3d}", tokens) == "2025-12-31"
+    assert render("{ds_nodash:-3d}", tokens) == "20251231"
+    assert render("{ds:+1w:%Y%m%d}", tokens) == "20260110"
+    assert render("{ts:-2h:%H}", tokens) == "22"
+    assert render("{ts:+1d}", tokens) == "2026-01-04T00:00:00+00:00"
+    assert render("{partition_date:-1d}", tokens) == "2026-01-02"
+    assert render("{ds_nodash:%Y/%m}", tokens) == "2026/01"
+    with pytest.raises(ValueError):
+        render("{run_id:-1d}", tokens)
+
+
+def test_logical_date_run_tag_pins_an_unpartitioned_run(ns):
+    tokens = ns["_run_template_vars"](_ctx(tags={
+        "template_vars/logical_date": "2026-03-01",
+        "dagster/scheduled_execution_time": "2026-05-01T00:00:00+00:00",
+    }))
+    assert tokens["ds"] == "2026-03-01" and tokens["ds_nodash"] == "20260301"
+    with pytest.raises(ValueError):
+        ns["_run_template_vars"](_ctx(tags={"template_vars/logical_date": "yesterday"}))
+
+
+def test_interval_cron_tag_gives_airflow2_data_interval(ns):
+    pytest.importorskip("dagster")
+    # A weekday 04:30 schedule: Monday's tick covers Friday 04:30 -> Monday 04:30, ds = Friday.
+    tokens = ns["_run_template_vars"](_ctx(tags={
+        "dagster/scheduled_execution_time": "2026-12-14T04:30:00+00:00",
+        "template_vars/interval_cron": "30 4 * * 1-5",
+    }))
+    assert tokens["ds"] == "2026-12-11"
+    assert tokens["data_interval_start"] == "2026-12-11T04:30:00+00:00"
+    assert tokens["data_interval_end"] == "2026-12-14T04:30:00+00:00"
+    assert tokens["ts"] == "2026-12-11T04:30:00+00:00"
+    # Hourly: ts is the previous hour.
+    hourly = ns["_run_template_vars"](_ctx(tags={
+        "dagster/scheduled_execution_time": "2026-12-14T10:00:00+00:00",
+        "template_vars/interval_cron": "0 * * * *",
+    }))
+    assert hourly["ts"] == "2026-12-14T09:00:00+00:00"
+
+
+def test_interval_cron_tag_with_timezone(ns):
+    pytest.importorskip("dagster")
+    tokens = ns["_run_template_vars"](_ctx(tags={
+        "dagster/scheduled_execution_time": "2026-12-15T05:00:00+00:00",  # 06:00 Berlin
+        "template_vars/interval_cron": "0 6 * * *",
+        "template_vars/interval_timezone": "Europe/Berlin",
+    }))
+    assert tokens["data_interval_start"] == "2026-12-14T05:00:00+00:00"
+    assert tokens["ds"] == "2026-12-14"

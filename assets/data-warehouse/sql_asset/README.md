@@ -81,6 +81,8 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `{{ logical_date.strftime("%H") }}`, `{{ ts \| ... }}` | `{logical_date:%H}`, `{ts:%Y/%m/%d}`, `{data_interval_end:%Y%m%d%H}` | any date/time name with a strftime format after a colon (`ds`, `ts`, `logical_date`, `data_interval_start/_end`, `prev_ds`/`next_ds`, a time-based `partition_date`/`_start`/`_end`); on a non-date value (`run_id`, a non-date partition key) the run fails |
 | `{{ data_interval_start }}` / `{{ data_interval_end }}` | `{data_interval_start}` / `{data_interval_end}` | ISO datetimes of the partition window |
 | `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
+| `{{ ti.try_number }}` | `{try_number}` / `{retry_number}` | 1-based attempt / 0-based retry of this step (Control-M `%%RUNCOUNT`-style counters) |
+| `{{ macros.ds_add(ds, -3) }}` | `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` | a date/time name shifted by days (`d`), hours (`h`) or weeks (`w`), keeping the name's own layout unless a strftime format follows (`{ds:-3d:%Y%m%d}`) |
 | `{{ run_id }}` | `{run_id}` | the Dagster run id |
 | `{{ params.x }}` / `{{ dag_run.conf }}` | — | use run config / env vars instead |
 | — | `{partition_key}` | the partition key (comma-joined for a single-run backfill range) |
@@ -94,6 +96,12 @@ string) by the time the run starts; `{ds}` survives to run time.
   data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
   asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
   run fails the run with a clear error instead of running with an empty value.
+- **Pinning the logical date / Airflow 2 intervals (unpartitioned runs):** the run tag
+  `template_vars/logical_date` (ISO date or datetime) overrides the schedule tick, e.g. to rerun a past
+  business date by hand. The run tags `template_vars/interval_cron` (+ `template_vars/interval_timezone`,
+  default UTC) reproduce Airflow 2's data interval: `data_interval_end` is the tick,
+  `data_interval_start` the cron's previous tick, and `ds` / `ts` / `logical_date` = `data_interval_start`.
+  Set them through `cron_schedule`'s `tags`, e.g. `tags: {"template_vars/interval_cron": "30 4 * * 1-5"}`.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
   `2026-01-03-05:00`) is used as the logical date.
 

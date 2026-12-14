@@ -117,6 +117,11 @@ as `shell_command_asset`'s `template_vars` (`{ds}`, `{ds_nodash}`, `{ts}`, `{ts_
 and `azure_path`. They are rendered once, at the start of the step. An unpartitioned run's `ds` is its
 schedule tick (else now, UTC). Default `false`: strings are used as written.
 
+Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
+run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
+`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+schedule's cron); see shell_command_asset's README for the full table.
+
 ```yaml
 condition: file_exists
 file_pattern: "/data/inbox/gl_extract_{ds_nodash}.csv"

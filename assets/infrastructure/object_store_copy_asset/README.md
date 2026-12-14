@@ -65,6 +65,11 @@ template_vars: true
 `{partition_<dimension>}`, `{run_id}`, and `{name:strftime}`). An unpartitioned run's `ds` is its
 schedule tick (else now, UTC). Default `false`: everything is used as written.
 
+Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
+run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
+`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+schedule's cron); see shell_command_asset's README for the full table.
+
 ## `pre_command` / `post_command`
 
 Shell commands run **on the machine running the Dagster step** (the code location / run worker),

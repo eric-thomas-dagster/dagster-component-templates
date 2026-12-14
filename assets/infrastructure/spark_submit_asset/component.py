@@ -14,7 +14,8 @@ application and its arguments. Output is streamed into the Dagster log; a non-ze
 import os
 import shlex
 import time
-from typing import Any, Dict, List, Optional, Union
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -113,13 +114,15 @@ def _build_spark_submit_command(component, master: Optional[str]) -> List[str]:
     return cmd
 
 
-def _run_subprocess(cmd: List[str], cwd: Optional[str], env: Dict[str, str], timeout_seconds: Optional[float], log) -> Dict[str, Any]:
-    """Run cmd, streaming each output line into the Dagster log; kill it after timeout_seconds."""
+def _run_subprocess(cmd, cwd: Optional[str], env: Dict[str, str], timeout_seconds: Optional[float], log, shell: bool = False) -> Dict[str, Any]:
+    """Run cmd (an argv list, or a shell command line with shell=True), streaming each output line into the
+    Dagster log; kill it after timeout_seconds."""
     import subprocess
     import threading
 
+    extra = {"shell": True} if shell else {}
     proc = subprocess.Popen(
-        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **extra,
     )
     timed_out = {"flag": False}
     timer = None
@@ -431,6 +434,335 @@ def _render_run_template(value, tokens):
 # END run-template vars
 
 
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+
+# BEGIN run_window (inlined per component; keep copies identical — ported verbatim from
+# sensors/event_automation's own business_hours_only parser/checker, same format and same
+# fail-open-on-malformed-input behavior, just renamed for this field's own name; extended with
+# calendar rules: run_window_only_on, holiday-aware business days, day_of_month:N, weekday names)
+_WEEKDAY_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_WEEKDAY_FULL_NAMES = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+    "friday": "fri", "saturday": "sat", "sunday": "sun",
+}
+_NAMED_EXCLUDE_RULES = frozenset(
+    {"last_business_day", "first_business_day", "month_end", "month_start", "weekend"}
+)
+# Full calendar-rule vocabulary accepted by both run_window_only_on and run_window_exclude_dates
+# (plus 'day_of_month:N' and literal ISO 'YYYY-MM-DD' dates).
+_RUN_WINDOW_NAMED_RULES = frozenset(
+    _NAMED_EXCLUDE_RULES | {"business_day", "holiday"} | set(_WEEKDAY_MAP)
+)
+_RUN_WINDOW_VOCABULARY = (
+    "month_start, month_end, first_business_day, last_business_day, business_day, weekend, "
+    "holiday, mon..sun (or monday..sunday), day_of_month:N (1..31, or -1..-31 counted from the "
+    "month end: -1 = last day), or a literal ISO 'YYYY-MM-DD' date"
+)
+# run_window_only_on with no run_window: the whole day, every day, in UTC (only the date rules apply).
+_RUN_WINDOW_IMPLIED_SPEC = "00:00-24:00 UTC"
+
+
+def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
+    """Parse 'HH:MM-HH:MM tz [day,day,...]' into (start_min, end_min, tz, weekdays). Raises
+    ValueError on malformed input."""
+    parts = spec.strip().split()
+    if len(parts) < 2:
+        raise ValueError(f"run_window needs 'HH:MM-HH:MM tz [days]', got '{spec}'")
+    window, tz_name = parts[0], parts[1]
+    start_str, _, end_str = window.partition("-")
+    sh, _, sm = start_str.partition(":")
+    eh, _, em = end_str.partition(":")
+    start_min = int(sh) * 60 + int(sm or 0)
+    end_min = int(eh) * 60 + int(em or 0)
+    weekdays: Optional[List[int]] = None
+    if len(parts) >= 3:
+        weekdays = []
+        for day in parts[2].split(","):
+            key = day.strip().lower()[:3]
+            if key in _WEEKDAY_MAP:
+                weekdays.append(_WEEKDAY_MAP[key])
+    return start_min, end_min, tz_name, weekdays
+
+
+def _normalize_run_window_rule(entry: str) -> str:
+    """Lower-case a named rule (and map monday..sunday to mon..sun); ISO dates pass through."""
+    key = entry.strip().lower()
+    key = _WEEKDAY_FULL_NAMES.get(key, key)
+    if key.startswith("day_of_month:"):
+        key = "day_of_month:" + key.split(":", 1)[1].strip()
+    return key
+
+
+def _load_run_window_holiday_calendar(name: str, years):
+    """Build the holiday calendar named by run_window_holiday_calendar via the optional
+    `holidays` package (imported lazily): an ISO country code with an optional subdivision
+    ('US', 'DE-BY', 'GB-ENG'; subdivision matched case-insensitively) or a financial market
+    ('NYSE'). Raises ImportError if the package is missing, ValueError for an unknown code."""
+    import holidays as _holidays_pkg
+
+    code, _, subdiv = name.strip().partition("-")
+    code, subdiv = code.strip().upper(), (subdiv.strip() or None)
+    if code in _holidays_pkg.list_supported_financial():
+        if subdiv:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: financial market calendars take no subdivision."
+            )
+        return _holidays_pkg.financial_holidays(code, years=years)
+    countries = _holidays_pkg.list_supported_countries()
+    if code not in countries:
+        raise ValueError(
+            f"run_window_holiday_calendar={name!r}: unknown country/market code {code!r} -- use "
+            f"an ISO country code with an optional subdivision (e.g. 'US', 'DE-BY', 'GB-ENG') "
+            f"or a financial market (e.g. 'NYSE')."
+        )
+    if subdiv:
+        by_upper = {s.upper(): s for s in countries[code]}
+        if subdiv.upper() not in by_upper:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: unknown subdivision {subdiv!r} for "
+                f"{code}; known: {', '.join(countries[code])}."
+            )
+        subdiv = by_upper[subdiv.upper()]
+    return _holidays_pkg.country_holidays(code, subdiv=subdiv, years=years)
+
+
+def _run_window_holiday_set(local_date, holidays=None, holiday_calendar=None) -> set:
+    """ISO date strings that count as holidays for local_date's year: run_window_holidays plus
+    the named holiday calendar (via the optional `holidays` package, imported lazily). A
+    calendar that fails at run time (package missing, unknown code) is skipped -- fail open --
+    and only the explicit dates are used."""
+    result = set(holidays or [])
+    if holiday_calendar:
+        try:
+            cal = _load_run_window_holiday_calendar(holiday_calendar, [local_date.year])
+            result.update(d.isoformat() for d in cal.keys())
+        except Exception:
+            pass
+    return result
+
+
+def _run_window_is_business_day(d, holiday_set) -> bool:
+    return d.weekday() < 5 and d.isoformat() not in holiday_set
+
+
+def _date_matches_named_exclude_rule(local: datetime, rule: str, holiday_set=None) -> bool:
+    """True if local's resolved-tz calendar date matches a recurring named rule (evaluated fresh
+    every call against local's own year/month -- never a one-off date). With a non-empty
+    holiday_set, business_day / first_business_day / last_business_day skip those holidays."""
+    import calendar
+
+    holiday_set = holiday_set or set()
+    d = local.date() if isinstance(local, datetime) else local
+    rule = _normalize_run_window_rule(rule)
+    if rule == "weekend":
+        return d.weekday() >= 5  # Sat=5, Sun=6
+    if rule in _WEEKDAY_MAP:
+        return d.weekday() == _WEEKDAY_MAP[rule]
+    if rule == "holiday":
+        return d.isoformat() in holiday_set
+    if rule == "business_day":
+        return _run_window_is_business_day(d, holiday_set)
+    last_day = calendar.monthrange(d.year, d.month)[1]
+    if rule == "month_start":
+        return d.day == 1
+    if rule == "month_end":
+        return d.day == last_day
+    if rule.startswith("day_of_month:"):
+        n = int(rule.split(":", 1)[1])
+        target = n if n > 0 else last_day + 1 + n
+        return d.day == target
+    if rule == "first_business_day":
+        for day in range(1, last_day + 1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
+    if rule == "last_business_day":
+        for day in range(last_day, 0, -1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
+    return False
+
+
+def _run_window_rule_matches(local: datetime, entry: str, holiday_set) -> bool:
+    """One run_window_only_on / run_window_exclude_dates entry against local's date."""
+    key = _normalize_run_window_rule(entry)
+    if key in _RUN_WINDOW_NAMED_RULES or key.startswith("day_of_month:"):
+        return _date_matches_named_exclude_rule(local, key, holiday_set)
+    return entry.strip() == local.strftime("%Y-%m-%d")
+
+
+def _is_in_run_window(
+    now_ts: float,
+    spec: str,
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
+    """True if now_ts falls in the daily window (and optional day-of-week list), and its
+    resolved-tz calendar date passes the calendar rules. Order, all on the date in run_window's
+    own timezone: (1) only_on set -> the date must match at least one entry; (2) the date must
+    not match any exclude_dates entry (exclude wins over only_on); (3) the existing day-of-week
+    and HH:MM window. Each rule entry is a literal ISO 'YYYY-MM-DD' date or a named recurring
+    rule (_RUN_WINDOW_VOCABULARY), re-evaluated against the current month/week. The holiday set
+    is holidays plus holiday_calendar's dates; when it's empty everything behaves exactly as
+    before (business day = Mon-Fri). Fails open (returns True -- never blocks) on a malformed
+    spec or any unexpected error."""
+    try:
+        start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
+    except Exception:
+        return True
+    try:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(tz_name) if tz_name.upper() != "UTC" else timezone.utc
+        except Exception:
+            tz = timezone.utc
+        local = datetime.fromtimestamp(now_ts, tz=tz)
+        if only_on or exclude_dates:
+            holiday_set = (
+                _run_window_holiday_set(local.date(), holidays, holiday_calendar)
+                if (holidays or holiday_calendar) else set()
+            )
+            if only_on and not any(_run_window_rule_matches(local, e, holiday_set) for e in only_on):
+                return False
+            for entry in exclude_dates or []:
+                if _run_window_rule_matches(local, entry, holiday_set):
+                    return False
+        cur_min = local.hour * 60 + local.minute
+        if weekdays is not None and local.weekday() not in weekdays:
+            return False
+        if start_min <= end_min:
+            return start_min <= cur_min < end_min
+        return cur_min >= start_min or cur_min < end_min  # overnight window, e.g. 22:00-06:00
+    except Exception:
+        return True
+
+
+def _run_window_closed(
+    now_ts: float,
+    spec: Optional[str],
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
+    """True when the asset should skip (not fail) right now. run_window unset and only_on unset
+    -> never closed (the other calendar fields are ignored, as before). run_window unset but
+    only_on set -> run_window is implied as '00:00-24:00 UTC' (whole day; set run_window
+    explicitly, e.g. '00:00-24:00 Europe/Berlin', to judge dates in another timezone)."""
+    if not spec:
+        if not only_on:
+            return False
+        spec = _RUN_WINDOW_IMPLIED_SPEC
+    return not _is_in_run_window(
+        now_ts, spec, exclude_dates=exclude_dates, only_on=only_on,
+        holidays=holidays, holiday_calendar=holiday_calendar,
+    )
+
+
+def _assert_valid_run_window_rules(entries, field_name: str):
+    for d in entries or []:
+        if not isinstance(d, str):
+            raise ValueError(
+                f"{field_name} entries must be strings: one of {_RUN_WINDOW_VOCABULARY}; got {d!r}"
+            )
+        key = _normalize_run_window_rule(d)
+        if key in _RUN_WINDOW_NAMED_RULES:
+            continue
+        if key.startswith("day_of_month:"):
+            raw = key.split(":", 1)[1]
+            try:
+                n = int(raw)
+            except ValueError:
+                n = 0
+            if n == 0 or not -31 <= n <= 31:
+                raise ValueError(
+                    f"{field_name}: {d!r} -- day_of_month:N needs N in 1..31 or -1..-31 "
+                    f"(-1 = last day of the month)."
+                )
+            continue
+        try:
+            datetime.strptime(d.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(
+                f"{field_name}: {d!r} is not a supported rule. Use one of: {_RUN_WINDOW_VOCABULARY}."
+            )
+
+
+def _assert_valid_run_window_exclude_dates(exclude_dates):
+    """Rejects a run_window_exclude_dates entry that isn't a real, parseable 'YYYY-MM-DD'
+    date or one of the supported named recurring rules (e.g. a typo'd rule name) -- confirmed
+    real-world gap: an unrecognized value was silently ACCEPTED at config time and then
+    matched nothing in _is_in_run_window's checks, so it silently excluded nothing at runtime
+    -- no error, no warning. Named/relative calendar rules (see _RUN_WINDOW_VOCABULARY) ARE
+    supported -- each is resolved fresh every run against the asset's current month/week,
+    recurring, not a one-off date."""
+    _assert_valid_run_window_rules(exclude_dates, "run_window_exclude_dates")
+
+
+def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None, holiday_calendar=None):
+    """Model-validation check for all the run_window calendar fields: rule names, holiday ISO
+    dates, and the holiday calendar code (which needs the optional `holidays` package)."""
+    _assert_valid_run_window_exclude_dates(exclude_dates)
+    _assert_valid_run_window_rules(only_on, "run_window_only_on")
+    for h in holidays or []:
+        try:
+            datetime.strptime(str(h).strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"run_window_holidays: {h!r} is not an ISO 'YYYY-MM-DD' date.")
+    if holiday_calendar:
+        try:
+            _load_run_window_holiday_calendar(holiday_calendar, [datetime.now().year])
+        except ImportError:
+            raise ValueError(
+                f"run_window_holiday_calendar={holiday_calendar!r} needs the optional `holidays` "
+                f"package: pip install holidays (or list the dates in run_window_holidays instead)."
+            )
+    uses_holiday = any(
+        isinstance(e, str) and _normalize_run_window_rule(e) == "holiday"
+        for e in list(only_on or []) + list(exclude_dates or [])
+    )
+    if uses_holiday and not (holidays or holiday_calendar):
+        raise ValueError(
+            "the 'holiday' rule needs run_window_holidays and/or run_window_holiday_calendar -- "
+            "with neither set it would match no date."
+        )
+# END run_window
+
+
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
 class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run `spark-submit` (application, class, master, deploy mode, conf, packages, jars, py files, args) as a
     Dagster asset; a non-zero exit fails it.
@@ -485,7 +817,7 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     working_dir: Optional[str] = Field(default=None, description="Working directory for spark-submit (default: the code location's).")
     success_exit_codes: Optional[List[int]] = Field(default=None, description="Exit codes treated as success besides 0.")
     log_tail_lines: int = Field(default=200, description="How many trailing output lines to keep in the spark_log_tail metadata.")
-    dry_run: bool = Field(default=False, description="Log and record the spark-submit command without running it.")
+    dry_run: bool = Field(default=False, description="Log and record the spark-submit command (and pre_commands / post_commands) without running anything. A master_env_var that is unset does not fail a dry run: the command is rendered without --master and metadata `master_unresolved` names the env var.")
 
     group_name: str = Field(default="spark", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -580,6 +912,96 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(default="fixed", description="Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.")
     pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool (slots configured at the deployment level).")
     timeout_seconds: Optional[float] = Field(default=None, description="Kill spark-submit and fail the asset after this many seconds.")
+    pre_commands: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Shell commands run in order before spark-submit (Control-M / Hadoop PreCommands, e.g. "
+            "`hdfs dfs -rm -r -f /out/{ds}`), each through the system shell (/bin/sh -c; cmd on "
+            "Windows) with the same env and working_dir as spark-submit. A nonzero exit fails the "
+            "asset and spark-submit is not run. Templated like application_args with template_vars. "
+            "Logged, not run, under dry_run."
+        ),
+    )
+    post_commands: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Shell commands run in order after spark-submit succeeded (Hadoop PostCommands); not run "
+            "when spark-submit fails or times out. A nonzero exit fails the asset. Same shell, env, "
+            "working_dir and templating as pre_commands."
+        ),
+    )
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
+    run_window: Optional[str] = Field(
+        default=None,
+        description=(
+            "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York "
+            "mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of "
+            "running or failing -- the command does not run, and real downstream dependents "
+            "skip too (not fail). Checked once per materialization, before dry_run or the "
+            "command itself. A malformed spec fails open (never blocks). Unset (default): "
+            "always runs."
+        ),
+    )
+    run_window_exclude_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Dates excluded from run_window even if the time-of-day/day-of-week otherwise "
+            "matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a "
+            "named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', "
+            "'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or "
+            "'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- "
+            "re-evaluated every run against the current month/week. Matched against "
+            "run_window's own timezone; wins over run_window_only_on. Ignored if run_window and "
+            "run_window_only_on are both unset."
+        ),
+    )
+    run_window_only_on: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Calendar days the asset may run on at all: the date (in run_window's timezone) "
+            "must match at least one entry, else the run skips (not fails). Same vocabulary as "
+            "run_window_exclude_dates: 'month_start', 'month_end', 'first_business_day', "
+            "'last_business_day', 'business_day', 'weekend', 'holiday', 'mon'..'sun', "
+            "'day_of_month:N', or a literal ISO date (only that date). Checked first, then "
+            "run_window_exclude_dates (exclude wins), then run_window's days/hours. With "
+            "run_window unset, this alone implies run_window '00:00-24:00 UTC' (the whole day, "
+            "dates judged in UTC) -- set run_window (e.g. '00:00-24:00 Europe/Berlin') to judge "
+            "dates in another timezone. E.g. ['last_business_day'] for a month-end close job."
+        ),
+    )
+    run_window_holidays: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with "
+            "run_window_holiday_calendar's dates they make 'business_day', "
+            "'first_business_day' and 'last_business_day' skip holidays, and are what the "
+            "'holiday' rule matches. Unset (and no calendar) -> business day = Mon-Fri, as "
+            "before. Ignored if run_window and run_window_only_on are both unset."
+        ),
+    )
+    run_window_holiday_calendar: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public-holiday calendar by name, from the optional `holidays` package (pip install "
+            "holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', "
+            "'GB-ENG') or a financial market ('NYSE'). Its dates are added to "
+            "run_window_holidays. Checked when the component loads (clear error if the package "
+            "is missing or the code is unknown); if it fails at run time, only "
+            "run_window_holidays is used."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -606,6 +1028,10 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("SparkSubmitAssetComponent: set principal and keytab together.")
         if self.log_tail_lines < 0:
             raise ValueError("SparkSubmitAssetComponent: log_tail_lines must be >= 0.")
+        _assert_valid_run_window_calendar(
+            self.run_window_exclude_dates, self.run_window_only_on,
+            self.run_window_holidays, self.run_window_holiday_calendar,
+        )
         return self
 
     @classmethod
@@ -630,6 +1056,7 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 max_partitions_per_run=component.backfill_policy_max_partitions_per_run or 1
             )
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
+        _has_run_window = bool(component.run_window or component.run_window_only_on)
 
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
@@ -653,21 +1080,48 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
+            freshness_policy=(
+                _freshness_policy_compat(component.freshness_max_lag_minutes, component.freshness_cron)
+                if component.freshness_max_lag_minutes is not None else None
+            ),
+            # Only with a window configured: lets on_window_closed='skip_downstream' skip (no
+            # materialization, downstream skips). Unset -> required output, as before.
+            output_required=not _has_run_window,
         )
-        def _spark_submit(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+        def _spark_submit(context: dg.AssetExecutionContext):
+            if _run_window_closed(
+                time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates,
+                only_on=component.run_window_only_on, holidays=component.run_window_holidays,
+                holiday_calendar=component.run_window_holiday_calendar,
+            ):
+                context.log.info(
+                    f"run_window={component.run_window!r} run_window_only_on={component.run_window_only_on!r}: outside the "
+                    f"configured window -- skipping (not failing)."
+                )
+                if component.on_window_closed == "continue":
+                    context.log.info("on_window_closed='continue': materializing with no spark-submit run, so downstream assets run.")
+                    yield dg.MaterializeResult(metadata=_window_closed_metadata(component.run_window, component.run_window_only_on))
+                return  # skip_downstream: no output -> not materialized, downstream skips
+            yield _spark_submit_run(context)
+
+        def _spark_submit_run(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             run = component
             if component.template_vars:
                 tokens = _run_template_vars(context)
                 context.log.info(f"template_vars: {tokens}")
                 run = component.model_copy(update={
                     f: _render_run_template(getattr(component, f), tokens)
-                    for f in ("application", "application_args", "conf", "env", "name", "extra_args")
+                    for f in ("application", "application_args", "conf", "env", "name", "extra_args", "pre_commands", "post_commands")
                 })
             master = component.master
+            master_unresolved = None
             if master is None and component.master_env_var:
                 master = os.environ.get(component.master_env_var)
                 if not master:
-                    raise dg.Failure(description=f"Env var {component.master_env_var!r} (master_env_var) is not set.")
+                    if not component.dry_run:
+                        raise dg.Failure(description=f"Env var {component.master_env_var!r} (master_env_var) is not set.")
+                    master_unresolved = component.master_env_var
+                    master = None
             cmd = _build_spark_submit_command(run, master)
             shown = _redact(cmd)
             metadata: Dict[str, Any] = {
@@ -676,14 +1130,42 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             }
             if master:
                 metadata["master"] = dg.MetadataValue.text(master)
+            if run.pre_commands:
+                metadata["pre_commands"] = dg.MetadataValue.json(list(run.pre_commands))
+            if run.post_commands:
+                metadata["post_commands"] = dg.MetadataValue.json(list(run.post_commands))
             if component.dry_run:
+                if master_unresolved:
+                    metadata["master_unresolved"] = dg.MetadataValue.text(master_unresolved)
+                    context.log.warning(
+                        f"[dry_run] master_env_var {master_unresolved!r} is not set: rendering without --master "
+                        "(a real run fails until it is set)."
+                    )
+                for c in run.pre_commands or []:
+                    context.log.info(f"[dry_run] pre_command: $ {c}")
                 context.log.info(f"[dry_run] would run: {shown}")
+                for c in run.post_commands or []:
+                    context.log.info(f"[dry_run] post_command: $ {c}")
                 return dg.MaterializeResult(metadata=metadata)
 
-            context.log.info(f"$ {shown}")
             env = {**os.environ, **{k: str(v) for k, v in (run.env or {}).items()}}
             if component.spark_home:
                 env.setdefault("SPARK_HOME", component.spark_home)
+
+            def _shell_commands(commands, label):
+                for c in commands or []:
+                    context.log.info(f"[{label}] $ {c}")
+                    res = _run_subprocess(c, component.working_dir, env, component.timeout_seconds, context.log, shell=True)
+                    if res["timed_out"] or res["exit_code"] != 0:
+                        what = f"timed out after {component.timeout_seconds}s" if res["timed_out"] else f"exited with code {res['exit_code']}"
+                        metadata[f"{label}_failed"] = dg.MetadataValue.text(c)
+                        tail = "\n".join(res["lines"][-component.log_tail_lines:]) if component.log_tail_lines else ""
+                        if tail:
+                            metadata[f"{label}_log_tail"] = dg.MetadataValue.text(tail)
+                        raise dg.Failure(description=f"{label} {c!r} {what}.", metadata=metadata)
+
+            _shell_commands(run.pre_commands, "pre_command")
+            context.log.info(f"$ {shown}")
             started = time.time()
             outcome = _run_subprocess(cmd, component.working_dir, env, component.timeout_seconds, context.log)
             metadata["exit_code"] = dg.MetadataValue.int(int(outcome["exit_code"] if outcome["exit_code"] is not None else -1))
@@ -695,6 +1177,7 @@ class SparkSubmitAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise dg.Failure(description=f"spark-submit timed out after {component.timeout_seconds}s and was killed.", metadata=metadata)
             if outcome["exit_code"] not in ({0} | set(component.success_exit_codes or [])):
                 raise dg.Failure(description=f"spark-submit exited with code {outcome['exit_code']}.", metadata=metadata)
+            _shell_commands(run.post_commands, "post_command")
             return dg.MaterializeResult(metadata=metadata)
 
         return dg.Definitions(assets=[_spark_submit])

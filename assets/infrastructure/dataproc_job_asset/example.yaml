@@ -8,7 +8,10 @@ attributes:
   cluster_name: etl-cluster
   job_type: pyspark
   main_python_file_uri: gs://my-bucket/jobs/sessions.py
-  args: ["--date", "2026-12-12"]
+  args: ["--date", "{ds}"]
+  template_vars: true
+  partition_type: daily
+  partition_start: "2026-01-01"
   properties:
     spark.executor.memory: 4g
   group_name: dataproc

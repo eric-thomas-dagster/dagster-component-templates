@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PARTITION_ROWS = [
     "assets/data-warehouse/sql_asset", "assets/sinks/email_send_asset",
     "assets/infrastructure/sap_job_trigger_asset", "jobs/dbt_cloud_trigger_job",
+    "assets/infrastructure/shell_command_asset", "assets/infrastructure/task_chain_asset",
 ]
 
 

@@ -445,6 +445,88 @@
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
       "required": false
+    },
+    "pre_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Pre Commands",
+      "description": "Shell commands run in order before spark-submit (Control-M / Hadoop PreCommands, e.g. `hdfs dfs -rm -r -f /out/{ds}`), each through the system shell (/bin/sh -c; cmd on Windows) with the same env and working_dir as spark-submit. A nonzero exit fails the asset and spark-submit is not run. Templated like application_args with template_vars. Logged, not run, under dry_run.",
+      "required": false
+    },
+    "post_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Post Commands",
+      "description": "Shell commands run in order after spark-submit succeeded (Hadoop PostCommands); not run when spark-submit fails or times out. A nonzero exit fails the asset. Same shell, env, working_dir and templating as pre_commands.",
+      "required": false
+    },
+    "freshness_max_lag_minutes": {
+      "default": null,
+      "description": "Maximum acceptable lag in minutes before this asset is considered stale.",
+      "label": "Freshness Max Lag (minutes)",
+      "required": false,
+      "type": "integer"
+    },
+    "freshness_cron": {
+      "default": null,
+      "description": "Cron schedule for the freshness policy, e.g. '0 9 * * 1-5' (weekdays 9am).",
+      "label": "Freshness Cron Schedule",
+      "required": false,
+      "type": "string",
+      "x-dagster-widget": "cron"
+    },
+    "on_window_closed": {
+      "type": "string",
+      "enum": [
+        "skip_downstream",
+        "continue"
+      ],
+      "label": "On Window Closed",
+      "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
+      "required": false
+    },
+    "run_window": {
+      "type": "string",
+      "label": "Run Window",
+      "description": "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- the command does not run, and real downstream dependents skip too (not fail). Checked once per materialization, before dry_run or the command itself. A malformed spec fails open (never blocks). Unset (default): always runs.",
+      "required": false
+    },
+    "run_window_exclude_dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Exclude Dates",
+      "description": "Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', 'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or 'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- re-evaluated every run against the current month/week. Matched against run_window's own timezone; wins over run_window_only_on. Ignored if run_window and run_window_only_on are both unset.",
+      "required": false
+    },
+    "run_window_only_on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Only On",
+      "description": "Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend', 'holiday', 'mon'..'sun', 'day_of_month:N', or a literal ISO date (only that date). Checked first, then run_window_exclude_dates (exclude wins), then run_window's days/hours. With run_window unset, this alone implies run_window '00:00-24:00 UTC' (the whole day, dates judged in UTC) -- set run_window (e.g. '00:00-24:00 Europe/Berlin') to judge dates in another timezone. E.g. ['last_business_day'] for a month-end close job.",
+      "required": false
+    },
+    "run_window_holidays": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Holidays",
+      "description": "Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holiday' rule matches. Unset (and no calendar) -> business day = Mon-Fri, as before. Ignored if run_window and run_window_only_on are both unset.",
+      "required": false
+    },
+    "run_window_holiday_calendar": {
+      "type": "string",
+      "label": "Run Window Holiday Calendar",
+      "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
+      "required": false
     }
   }
 }

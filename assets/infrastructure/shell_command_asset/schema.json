@@ -153,6 +153,16 @@
       "required": false,
       "type": "string"
     },
+    "partition_rows": {
+      "label": "Partition Rows",
+      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in command, script, cwd and env_vars values (`{partition.key}` is the key). Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "required": false,
+      "default": null,
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
     "backfill_policy": {
       "type": "string",
       "enum": [
@@ -368,6 +378,18 @@
       ],
       "label": "On Window Closed",
       "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
+      "required": false
+    },
+    "succeed_on_output_pattern": {
+      "type": "string",
+      "label": "Succeed On Output Pattern",
+      "description": "Regular expression searched (Python `re`, multiline) in the command's stdout and stderr. A match makes a nonzero exit a success (metadata `succeeded_on_output_pattern: true`) -- Control-M's 'On output <pattern> -> Set To OK'. fail_on_output_pattern, a timeout and skip_on_exit_code are checked first and win. Unset (default): only the exit code decides.",
+      "required": false
+    },
+    "run_as_user": {
+      "type": "string",
+      "label": "Run As User",
+      "description": "Run the command (or script) as this OS user: POSIX only, wrapped as `sudo -n -u <user> -- <interpreter> ...`. sudoers must let the code location's user run the interpreter as that user without a password (NOPASSWD); `-n` makes a missing rule fail at once instead of prompting. sudo resets the environment, so env_vars are passed with `--preserve-env=<names>` (sudoers needs SETENV or env_keep for them). A `script` temp file is made readable by that user. Fails the run on Windows or when sudo is not installed. Unset (default): runs as the current user.",
       "required": false
     }
   },

@@ -17,3 +17,7 @@ attributes:
     HADOOP_CONF_DIR: /etc/hadoop/conf
   group_name: spark
   description: "Sessionizes yesterday's events (was a SparkSubmitOperator)."
+  pre_commands: ["hdfs dfs -rm -r -f /out/sessions"]
+  post_commands: ["hdfs dfs -touchz /out/sessions/_DONE"]
+  run_window: "01:00-06:00 UTC"
+  freshness_max_lag_minutes: 1440

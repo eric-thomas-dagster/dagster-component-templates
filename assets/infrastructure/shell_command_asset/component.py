@@ -771,6 +771,84 @@ def _kill_process_tree(proc) -> None:
 # END interpreter support
 
 
+# BEGIN partition_rows (inlined per component; keep copies identical, see tests/test_partition_rows_drift.py)
+def _partition_rows_def(partition_rows, partition_type=None, partition_values=None, partition_dimensions=None):
+    """partition_rows: [{key: ..., <column>: <value>, ...}] -> a StaticPartitionsDefinition over the
+    rows' keys (None when partition_rows is unset). Raises on a row without a key, a duplicate key, or
+    partition_rows set together with another partition shape (partition_type other than 'static',
+    partition_values, partition_dimensions)."""
+    if not partition_rows:
+        return None
+    if partition_type not in (None, "", "static") or partition_values or partition_dimensions:
+        raise ValueError(
+            "partition_rows defines static partitions itself (one per row's `key`): leave partition_type "
+            "unset (or 'static') and partition_values / partition_dimensions unset."
+        )
+    keys = []
+    for i, row in enumerate(partition_rows):
+        if not isinstance(row, dict) or row.get("key") is None or str(row.get("key")).strip() == "":
+            raise ValueError(f"partition_rows[{i}] needs a non-empty `key` (the partition key), got {row!r}.")
+        key = str(row["key"]).strip()
+        if key in keys:
+            raise ValueError(f"partition_rows: duplicate key {key!r}.")
+        keys.append(key)
+    from dagster import StaticPartitionsDefinition as _Static
+
+    return _Static(keys)
+
+
+def _partition_row(partition_rows, context):
+    """The partition_rows row of the run's partition key, as {column: str(value)} (None when
+    partition_rows is unset). A run of several partitions at once (a single-run backfill) raises:
+    each partition's row is its own set of values."""
+    if not partition_rows:
+        return None
+    keys = []
+    for read in (lambda: list(context.partition_keys), lambda: [context.partition_key]):
+        try:
+            keys = [str(k) for k in read() if k is not None]
+        except Exception:
+            continue
+        if keys:
+            break
+    if len(keys) != 1:
+        raise ValueError(
+            f"partition_rows: a run must target exactly one partition (got {keys or 'none'}) -- each "
+            "partition's row carries its own values."
+        )
+    for row in partition_rows:
+        if str(row.get("key")).strip() == keys[0]:
+            return {str(c): ("" if v is None else str(v)) for c, v in row.items()}
+    raise ValueError(f"partition_rows: no row with key {keys[0]!r}.")
+
+
+def _render_partition_row(value, row):
+    """Replace `{partition.<column>}` with that column of the run's partition_rows row, recursively
+    through dicts and lists (`{partition.key}` is the key). A column the row doesn't have raises.
+    row None (partition_rows unset): value returned unchanged."""
+    import re as _re
+
+    if row is None:
+        return value
+    if isinstance(value, str):
+        def _one(match):
+            column = match.group(1)
+            if column not in row:
+                raise ValueError(
+                    f"{{partition.{column}}}: partition_rows row {row.get('key')!r} has no column "
+                    f"{column!r} (columns: {', '.join(sorted(row))})."
+                )
+            return row[column]
+
+        return _re.sub(r"\{partition\.([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_partition_row(v, row) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_partition_row(v, row) for v in value)
+    return value
+# END partition_rows
+
+
 # BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
 def _window_closed_metadata(run_window, only_on=None) -> dict:
     """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
@@ -838,6 +916,22 @@ def _tolerated_failure_check(asset_key):
 
     return _check
 # END failure_check
+
+
+def _wrap_run_as_user(popen_args, popen_kwargs, user: str, env_names, sudo: str = "sudo"):
+    """run_as_user: (argv, popen kwargs) running popen_args as `user` via `sudo -n -u <user> -- ...`.
+    The default `shell=True` form becomes `<bash> -c <command>`; env_vars names are kept with
+    --preserve-env (sudo resets the environment otherwise)."""
+    if isinstance(popen_args, str):
+        if not popen_kwargs.get("shell"):
+            raise ValueError("run_as_user cannot wrap a cmd.exe command line (run_as_user is POSIX only).")
+        argv = [popen_kwargs["executable"], "-c", popen_args]
+    else:
+        argv = list(popen_args)
+    prefix = [sudo, "-n", "-u", user]
+    if env_names:
+        prefix.append("--preserve-env=" + ",".join(sorted(env_names)))
+    return prefix + ["--"] + argv, {}
 
 
 class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -936,6 +1030,28 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "stderr. A match fails the run even when the exit code is 0 (or a success/skip "
             "code) -- for legacy scripts that print ERROR but exit 0. Unset (default): only the "
             "exit code decides."
+        ),
+    )
+    succeed_on_output_pattern: Optional[str] = Field(
+        default=None,
+        description=(
+            "Regular expression searched (Python `re`, multiline) in the command's stdout and "
+            "stderr. A match makes a nonzero exit a success (metadata "
+            "`succeeded_on_output_pattern: true`) -- Control-M's 'On output <pattern> -> Set To "
+            "OK'. fail_on_output_pattern, a timeout and skip_on_exit_code are checked first and "
+            "win. Unset (default): only the exit code decides."
+        ),
+    )
+    run_as_user: Optional[str] = Field(
+        default=None,
+        description=(
+            "Run the command (or script) as this OS user: POSIX only, wrapped as "
+            "`sudo -n -u <user> -- <interpreter> ...`. sudoers must let the code location's user "
+            "run the interpreter as that user without a password (NOPASSWD); `-n` makes a "
+            "missing rule fail at once instead of prompting. sudo resets the environment, so "
+            "env_vars are passed with `--preserve-env=<names>` (sudoers needs SETENV or env_keep "
+            "for them). A `script` temp file is made readable by that user. Fails the run on "
+            "Windows or when sudo is not installed. Unset (default): runs as the current user."
         ),
     )
     continue_on_failure: bool = Field(
@@ -1077,6 +1193,18 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (partition_type='dynamic').")
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
     partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
+    partition_rows: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Row-valued static partitions (a RunMyJobs loop over a table): a list of rows, each "
+            "`{key: <partition key>, <column>: <value>, ...}`. The row keys become a static "
+            "partitions definition (leave partition_type unset or 'static', and partition_values / "
+            "partition_dimensions unset). On a run of one partition, `{partition.<column>}` is "
+            "replaced by that row's value in command, script, cwd and env_vars values (wherever "
+            "`{partition_key}` works; `{partition.key}` is the key). A column the row lacks, or a run of "
+            "several keys at once (a single-run backfill), fails the run. Unset (default): no change."
+        ),
+    )
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None, description="Backfill execution strategy for a partitioned asset.")
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None, description="For backfill_policy='multi_run' only.")
 
@@ -1135,6 +1263,15 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 _re.compile(self.fail_on_output_pattern)
             except _re.error as e:
                 raise ValueError(f"fail_on_output_pattern is not a valid regular expression: {e}") from e
+        if self.succeed_on_output_pattern:
+            try:
+                _re.compile(self.succeed_on_output_pattern)
+            except _re.error as e:
+                raise ValueError(f"succeed_on_output_pattern is not a valid regular expression: {e}") from e
+        if self.run_as_user is not None and not _re.match(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\$?$", self.run_as_user):
+            raise ValueError(f"run_as_user={self.run_as_user!r} is not a valid OS user name.")
+        if self.partition_rows:
+            _partition_rows_def(self.partition_rows, self.partition_type, self.partition_values, self.partition_dimensions)
         return self
 
     @classmethod
@@ -1157,6 +1294,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         interpreter = self.interpreter
         static_script = self.script
         fail_on_output_pattern = self.fail_on_output_pattern
+        succeed_on_output_pattern = self.succeed_on_output_pattern
         continue_on_failure = self.continue_on_failure
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (self.deps or [])]
 
@@ -1164,7 +1302,8 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.command_asset_key:
             ins = {"_command_upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.command_asset_key))}
 
-        partitions_def = _build_partitions_def(
+        partition_rows = self.partition_rows
+        partitions_def = _partition_rows_def(partition_rows) if partition_rows else _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
             self.dynamic_partition_name, self.partition_dimensions,
             cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
@@ -1266,17 +1405,27 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     cwd_resolved = cwd
             else:
                 cwd_resolved = cwd
+            if partition_rows:
+                try:
+                    row = _partition_row(partition_rows, context)
+                    cmd, script_body, cwd_resolved, run_env_vars = _render_partition_row(
+                        [cmd, script_body, cwd_resolved, dict(run_env_vars)], row,
+                    )
+                except ValueError as e:
+                    raise dg.Failure(description=str(e)) from e
             if self.template_vars:
                 tokens = _run_template_vars(context)
                 cmd, script_body, cwd_resolved, run_env_vars = _render_run_template(
-                    [cmd, script_body, cwd_resolved, dict(env_vars)], tokens,
+                    [cmd, script_body, cwd_resolved, dict(run_env_vars)], tokens,
                 )
+            run_as_user = self.run_as_user
+            as_user = f" as user {run_as_user!r} (sudo -n -u)" if run_as_user else ""
 
             if dry_run:
                 if script_body:
-                    context.log.info(f"[dry_run] would run script with interpreter={interpreter or '(default)'}:\n{script_body}")
+                    context.log.info(f"[dry_run] would run script{as_user} with interpreter={interpreter or '(default)'}:\n{script_body}")
                 else:
-                    context.log.info(f"[dry_run] would run: $ {cmd}")
+                    context.log.info(f"[dry_run] would run{as_user}: $ {cmd}")
                 metadata = {"dry_run": dg.MetadataValue.bool(True)}
                 if return_last_stdout_line:
                     yield dg.Output(None, metadata=metadata)
@@ -1285,6 +1434,18 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return
 
             merged_env = {**os.environ, **run_env_vars}
+            sudo_path = None
+            if run_as_user:
+                import shutil as _shutil
+
+                if os.name == "nt":
+                    raise dg.Failure(description=(
+                        f"run_as_user={run_as_user!r} is POSIX only (it runs the command through sudo); "
+                        "it is not supported on Windows."
+                    ))
+                sudo_path = _shutil.which("sudo")
+                if not sudo_path:
+                    raise dg.Failure(description=f"run_as_user={run_as_user!r} needs sudo, which is not installed (not on PATH).")
             try:
                 flavor, executable = _resolve_interpreter(interpreter)
             except _InterpreterNotFound as e:
@@ -1292,9 +1453,11 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             script_path = None
             if script_body:
                 script_path = _write_script_file(flavor, script_body)
-                print(f"$ {interpreter or flavor} <script {script_path}>", flush=True)
+                if run_as_user:
+                    os.chmod(script_path, 0o644)  # the other user must be able to read it
+                print(f"$ {interpreter or flavor} <script {script_path}>{as_user}", flush=True)
             else:
-                print(f"$ {cmd}", flush=True)
+                print(f"$ {cmd}{as_user}", flush=True)
             if script_path is None and not interpreter and os.name != "nt":
                 # Unchanged default: executable="/bin/bash" (not the shell=True default of
                 # /bin/sh, which on many Linux distros is dash and rejects bashisms like [[ ]] /
@@ -1302,6 +1465,15 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 popen_args, popen_kwargs = cmd, {"shell": True, "executable": executable}
             else:
                 popen_args, popen_kwargs = _build_interpreter_argv(flavor, executable, command=cmd, script_path=script_path), {}
+            if run_as_user:
+                try:
+                    popen_args, popen_kwargs = _wrap_run_as_user(
+                        popen_args, popen_kwargs, run_as_user, list(run_env_vars), sudo=sudo_path,
+                    )
+                except ValueError as e:
+                    if script_path:
+                        os.unlink(script_path)
+                    raise dg.Failure(description=str(e)) from e
             try:
                 proc = subprocess.Popen(
                     popen_args, cwd=cwd_resolved, env=merged_env,
@@ -1405,14 +1577,30 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 else:
                     yield dg.MaterializeResult(metadata=metadata)
                 return
+            succeeded_on_pattern = False
             if proc.returncode != 0 and not (success_exit_codes and proc.returncode in success_exit_codes):
-                yield _failure_outcome(f"Shell command exited {proc.returncode}")
-                return
+                if succeed_on_output_pattern:
+                    import re as _re
+
+                    match = _re.search(succeed_on_output_pattern, "".join(stdout_lines) + "\n" + stderr_data, _re.MULTILINE)
+                    if match:
+                        succeeded_on_pattern = True
+                        context.log.info(
+                            f"Exit code {proc.returncode}, but the output matched succeed_on_output_pattern="
+                            f"{succeed_on_output_pattern!r} ({match.group(0)[:200]!r}) -- treated as success."
+                        )
+                if not succeeded_on_pattern:
+                    yield _failure_outcome(f"Shell command exited {proc.returncode}")
+                    return
             metadata = {
                 "exit_code": dg.MetadataValue.int(proc.returncode),
                 "dry_run": dg.MetadataValue.bool(False),
                 "stdout_preview": dg.MetadataValue.text("".join(stdout_lines)[:2000]),
             }
+            if succeeded_on_pattern:
+                metadata["succeeded_on_output_pattern"] = dg.MetadataValue.bool(True)
+            if run_as_user:
+                metadata["run_as_user"] = dg.MetadataValue.text(run_as_user)
             if return_last_stdout_line:
                 yield dg.Output(_last_line_value(), metadata=metadata)
             else:

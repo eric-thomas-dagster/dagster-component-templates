@@ -13,3 +13,8 @@ attributes:
   on_window_closed: continue     # other days: no SQL runs, the asset still materializes (skipped: true)
   freshness_max_lag_minutes: 1440
   # freshness_cron: "0 6 * * *"  # with freshness_cron, a cron deadline policy
+  # return_rows: single           # the last statement's first row becomes the asset value (all: every row)
+  # script_variables: {schema: ANALYTICS, period: "{ds:%Y%m}"}   # &schema / &&schema / ${schema} in the SQL text
+  # partition_rows: [{key: "1", region: EU}, {key: "2", region: US}]   # {partition.region} in the SQL
+  # continue_on_failure: true     # a failing statement still materializes (failed: true, failure_reason)
+  # failure_check: warn           # asset check tolerated_failure (WARN) when it did

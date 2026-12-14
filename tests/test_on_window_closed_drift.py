@@ -10,7 +10,11 @@ ON_WINDOW_CLOSED = [
     "assets/infrastructure/task_chain_asset", "assets/infrastructure/sap_job_trigger_asset",
     "assets/sinks/email_send_asset", "jobs/dbt_cloud_trigger_job", "assets/ingestion/sql_to_file_asset",
 ]
-FAILURE_CHECK = ["assets/infrastructure/shell_command_asset", "assets/infrastructure/task_chain_asset"]
+FAILURE_CHECK = [
+    "assets/infrastructure/shell_command_asset", "assets/infrastructure/task_chain_asset",
+    "assets/data-warehouse/sql_asset", "assets/sinks/email_send_asset",
+    "assets/infrastructure/sap_job_trigger_asset", "jobs/dbt_cloud_trigger_job",
+]
 
 
 def _component_files():

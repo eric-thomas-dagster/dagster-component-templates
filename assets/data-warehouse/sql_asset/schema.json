@@ -220,7 +220,13 @@
       "label": "Paramstyle",
       "description": "With named_parameters: the driver's DBAPI paramstyle ('qmark', 'numeric', 'named', 'format', 'pyformat'), for a driver whose module doesn't expose one. Unset: detected.",
       "required": false,
-      "enum": ["qmark", "numeric", "named", "format", "pyformat"]
+      "enum": [
+        "qmark",
+        "numeric",
+        "named",
+        "format",
+        "pyformat"
+      ]
     },
     "run_window_only_on": {
       "type": "array",
@@ -366,6 +372,53 @@
       "label": "On Window Closed",
       "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
       "required": false
+    },
+    "return_rows": {
+      "label": "Return Rows",
+      "description": "Result capture (SSIS Execute SQL Task's ResultSet). 'single': the first row of the LAST statement's result set, as a dict ({column: value}), becomes this asset's value -- None when it returned no rows (logged as a warning). 'all': every row, as a list of dicts. Either way the value goes through the IO manager so a downstream asset receives it, and metadata gets `row_count`, `columns` and `rows_preview` (first 20 rows). The last statement must return a result set, else the run fails. A dry run or a closed window (on_window_closed: continue) yields None / []. Run config can supply `parameters` (ops: {<op>: {config: {parameters: ...}}}): a dict is merged over the YAML `parameters` (run config wins), a list replaces them. Invalid together with expose_rows_as_output. 'none' (default): no rows are fetched, as before.",
+      "required": false,
+      "default": "none",
+      "type": "string",
+      "enum": [
+        "none",
+        "single",
+        "all"
+      ]
+    },
+    "script_variables": {
+      "label": "Script Variables",
+      "description": "Script variables substituted into the SQL TEXT (pre_sql and the main statements) before it runs -- Control-M SQLScript `Parameters` / sqlplus substitution variables, unlike `parameters`, which only binds. {name: value}; each listed name is replaced where written as sqlplus `&name` or `&&name` (an optional `.` straight after the name ends it and is removed, as in sqlplus: '&schema..orders' -> 'SALES.orders') or as `${name}`. Names match case-insensitively; a name not listed is left alone (so 'AT&T' in a literal survives). Values may use the template_vars run tokens ({ds}, {partition_key}, {run_id}, ...; rendered whether or not template_vars is on) and {partition.<column>}. The substituted text is not quoted or escaped -- it is SQL. Unset (default): the SQL runs as written.",
+      "required": false,
+      "default": null,
+      "type": "object"
+    },
+    "partition_rows": {
+      "label": "Partition Rows",
+      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in pre_sql, the main SQL, `parameters` values and `script_variables` values (`{partition.key}` is the key), whether or not template_vars is on. Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "required": false,
+      "default": null,
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "continue_on_failure": {
+      "label": "Continue On Failure",
+      "description": "If True, a failing run of the SQL (a statement error, a connection error, a timeout) still materializes the asset successfully, with metadata `failed: true` and `failure_reason`, so downstream assets keep running (RunMyJobs 'mark completed on error'). Statements not yet committed are not committed. With return_rows / expose_rows_as_output the value is None ('single') or []. Off by default (a failure fails the run).",
+      "required": false,
+      "default": false,
+      "type": "boolean"
+    },
+    "failure_check": {
+      "label": "Failure Check",
+      "description": "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN severity when its latest materialization recorded a failure that continue_on_failure tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. 'none' (default): no check.",
+      "required": false,
+      "default": "none",
+      "type": "string",
+      "enum": [
+        "none",
+        "warn"
+      ]
     }
   }
 }

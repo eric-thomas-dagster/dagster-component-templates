@@ -364,6 +364,46 @@
       "label": "On Window Closed",
       "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
       "required": false
+    },
+    "priority": {
+      "label": "Priority",
+      "description": "Message priority (SSIS Send Mail Task's Priority). 'high' sets the headers `X-Priority: 1 (Highest)`, `X-MSMail-Priority: High`, `Importance: High`; 'low' sets `X-Priority: 5 (Lowest)`, `X-MSMail-Priority: Low`, `Importance: Low`. Sent through the resource's `custom_headers` (smtp_resource has it); a resource whose send_email takes no custom_headers sends without them, logs a warning and records `priority_applied: false`. 'normal' (default): no priority headers, as before.",
+      "required": false,
+      "default": "normal",
+      "type": "string",
+      "enum": [
+        "high",
+        "normal",
+        "low"
+      ]
+    },
+    "partition_rows": {
+      "label": "Partition Rows",
+      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in to / cc / bcc, subject, body, html_body and attachment_paths (`{partition.key}` is the key), whether or not template_vars is on. Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "required": false,
+      "default": null,
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "continue_on_failure": {
+      "label": "Continue On Failure",
+      "description": "If True, a failed send (the resource raised: SMTP/SendGrid error, unreadable attachment, ...) still materializes the asset successfully, with metadata `failed: true` and `failure_reason`, so downstream assets keep running (RunMyJobs 'mark completed on error'). Off by default (a failure fails the run).",
+      "required": false,
+      "default": false,
+      "type": "boolean"
+    },
+    "failure_check": {
+      "label": "Failure Check",
+      "description": "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN severity when its latest materialization recorded a failure that continue_on_failure tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. 'none' (default): no check.",
+      "required": false,
+      "default": "none",
+      "type": "string",
+      "enum": [
+        "none",
+        "warn"
+      ]
     }
   }
 }

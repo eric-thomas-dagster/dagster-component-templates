@@ -429,6 +429,271 @@ def _window_closed_metadata(run_window, only_on=None) -> dict:
 # END on_window_closed
 
 
+# BEGIN failure_check (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _tolerated_failure_check(asset_key):
+    """failure_check='warn': an asset check that fails (WARN) when the asset's latest materialization
+    recorded a failure that continue_on_failure tolerated -- metadata `failed: true` (a command) or a
+    non-empty `failed_steps` (a task chain)."""
+    import dagster as _dg
+
+    @_dg.asset_check(
+        asset=asset_key,
+        name="tolerated_failure",
+        blocking=False,
+        description=(
+            "Fails with WARN severity when the latest materialization recorded a failure that "
+            "continue_on_failure carried on after (metadata `failed` / `failed_steps`)."
+        ),
+    )
+    def _check(context):
+        event = context.instance.get_latest_materialization_event(asset_key)
+        materialization = event.asset_materialization if event is not None else None
+        if materialization is None:
+            return _dg.AssetCheckResult(
+                passed=True, severity=_dg.AssetCheckSeverity.WARN,
+                description="No materialization recorded yet.",
+            )
+        metadata = materialization.metadata or {}
+
+        def _value(key):
+            v = metadata.get(key)
+            return getattr(v, "value", v)
+
+        failed = bool(_value("failed"))
+        failed_steps = list(_value("failed_steps") or [])
+        check_metadata = {"failed": _dg.MetadataValue.bool(failed or bool(failed_steps))}
+        if failed_steps:
+            check_metadata["failed_steps"] = _dg.MetadataValue.json(failed_steps)
+        reason = _value("failure_reason")
+        if reason:
+            check_metadata["failure_reason"] = _dg.MetadataValue.text(str(reason))
+        if failed or failed_steps:
+            what = f"steps {failed_steps}" if failed_steps else f"the command ({reason or 'failed'})"
+            description = f"The latest materialization carried on after a failure of {what} (continue_on_failure)."
+        else:
+            description = "The latest materialization recorded no tolerated failure."
+        return _dg.AssetCheckResult(
+            passed=not (failed or failed_steps), severity=_dg.AssetCheckSeverity.WARN,
+            description=description, metadata=check_metadata,
+        )
+
+    return _check
+# END failure_check
+
+
+# BEGIN partition_rows (inlined per component; keep copies identical, see tests/test_partition_rows_drift.py)
+def _partition_rows_def(partition_rows, partition_type=None, partition_values=None, partition_dimensions=None):
+    """partition_rows: [{key: ..., <column>: <value>, ...}] -> a StaticPartitionsDefinition over the
+    rows' keys (None when partition_rows is unset). Raises on a row without a key, a duplicate key, or
+    partition_rows set together with another partition shape (partition_type other than 'static',
+    partition_values, partition_dimensions)."""
+    if not partition_rows:
+        return None
+    if partition_type not in (None, "", "static") or partition_values or partition_dimensions:
+        raise ValueError(
+            "partition_rows defines static partitions itself (one per row's `key`): leave partition_type "
+            "unset (or 'static') and partition_values / partition_dimensions unset."
+        )
+    keys = []
+    for i, row in enumerate(partition_rows):
+        if not isinstance(row, dict) or row.get("key") is None or str(row.get("key")).strip() == "":
+            raise ValueError(f"partition_rows[{i}] needs a non-empty `key` (the partition key), got {row!r}.")
+        key = str(row["key"]).strip()
+        if key in keys:
+            raise ValueError(f"partition_rows: duplicate key {key!r}.")
+        keys.append(key)
+    from dagster import StaticPartitionsDefinition as _Static
+
+    return _Static(keys)
+
+
+def _partition_row(partition_rows, context):
+    """The partition_rows row of the run's partition key, as {column: str(value)} (None when
+    partition_rows is unset). A run of several partitions at once (a single-run backfill) raises:
+    each partition's row is its own set of values."""
+    if not partition_rows:
+        return None
+    keys = []
+    for read in (lambda: list(context.partition_keys), lambda: [context.partition_key]):
+        try:
+            keys = [str(k) for k in read() if k is not None]
+        except Exception:
+            continue
+        if keys:
+            break
+    if len(keys) != 1:
+        raise ValueError(
+            f"partition_rows: a run must target exactly one partition (got {keys or 'none'}) -- each "
+            "partition's row carries its own values."
+        )
+    for row in partition_rows:
+        if str(row.get("key")).strip() == keys[0]:
+            return {str(c): ("" if v is None else str(v)) for c, v in row.items()}
+    raise ValueError(f"partition_rows: no row with key {keys[0]!r}.")
+
+
+def _render_partition_row(value, row):
+    """Replace `{partition.<column>}` with that column of the run's partition_rows row, recursively
+    through dicts and lists (`{partition.key}` is the key). A column the row doesn't have raises.
+    row None (partition_rows unset): value returned unchanged."""
+    import re as _re
+
+    if row is None:
+        return value
+    if isinstance(value, str):
+        def _one(match):
+            column = match.group(1)
+            if column not in row:
+                raise ValueError(
+                    f"{{partition.{column}}}: partition_rows row {row.get('key')!r} has no column "
+                    f"{column!r} (columns: {', '.join(sorted(row))})."
+                )
+            return row[column]
+
+        return _re.sub(r"\{partition\.([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_partition_row(v, row) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_partition_row(v, row) for v in value)
+    return value
+# END partition_rows
+
+
+# BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from dagster import (  # noqa: E402,F401
+    DailyPartitionsDefinition,
+    DynamicPartitionsDefinition,
+    HourlyPartitionsDefinition,
+    MonthlyPartitionsDefinition,
+    MultiPartitionsDefinition,
+    StaticPartitionsDefinition,
+    WeeklyPartitionsDefinition,
+)
+
+
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END scaffold partitions-def builder
+
+
 class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Start an SAP background job or BW process chain and wait for it to finish.
 
@@ -664,6 +929,85 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "run_window_holidays is used."
         ),
     )
+    partition_type: Optional[str] = Field(
+        default=None,
+        description=(
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
+            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
+            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
+            "partitioned schedule over unpartitioned assets. A run of a partition substitutes "
+            "`{partition_key}` in job_name, program_name, variant_name, copy_target_job_name, "
+            "process_chain_id and trigger_params values."
+        ),
+    )
+    partition_cron_schedule: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required when partition_type='cron'. A cron expression restricting the date axis to a "
+            "custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on "
+            "Dagster's TimeWindowPartitionsDefinition(cron_schedule=...)."
+        ),
+    )
+    partition_cron_fmt: Optional[str] = Field(
+        default="%Y-%m-%d",
+        description="strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description=(
+            "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron "
+            "partitions definition. 0 (the Dagster default) means a time-based "
+            "partition set only ever holds COMPLETED windows -- e.g. a daily set "
+            "never includes today until tomorrow. Set to 1 to include the "
+            "current, still-in-progress window."
+        ),
+    )
+    partition_timezone: Optional[str] = Field(
+        default=None,
+        description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+    )
+    partition_start: Optional[str] = Field(
+        default=None,
+        description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+    )
+    partition_values: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+    )
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
+    )
+    partition_rows: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: "
+            "<value>, ...}]. One static partition per row's `key`; a run of a partition substitutes "
+            "`{partition.<column>}` with that row's value in job_name, program_name, variant_name, "
+            "copy_target_job_name, process_chain_id and trigger_params values (`{partition.key}` is the "
+            "key) -- e.g. a RunMyJobs loop of SAP_AbapRun over rows of program + variant. "
+            "Leave partition_type unset (or 'static') and partition_values / partition_dimensions "
+            "unset. A run must target one partition. Unset (default): no row values."
+        ),
+    )
+    backfill_policy: Optional[str] = Field(
+        default=None,
+        description=(
+            "Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill "
+            "range in one run; {partition_key} is then the comma-joined keys and {ds} / "
+            "{data_interval_start} / {data_interval_end} span the range) or 'multi_run' (one run "
+            "per partition, optionally capped by backfill_policy_max_partitions_per_run). Unset: "
+            "Dagster's default (one run per partition)."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
     pool: Optional[str] = Field(
         default=None,
         description=(
@@ -692,6 +1036,24 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
             "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
             "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
+    continue_on_failure: bool = Field(
+        default=False,
+        description=(
+            "If True, a failed SAP run (a failure status, a BAPI error, a timeout, a manual abort) "
+            "still materializes the asset successfully, with metadata `failed: true` and "
+            "`failure_reason` (the job log included), so downstream assets keep running (RunMyJobs "
+            "'mark completed on error'). Off by default (a failure fails the run)."
+        ),
+    )
+    failure_check: Literal["none", "warn"] = Field(
+        default="none",
+        description=(
+            "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN "
+            "severity when its latest materialization recorded a failure that continue_on_failure "
+            "tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. "
+            "'none' (default): no check."
         ),
     )
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
@@ -751,6 +1113,14 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return self
 
     @model_validator(mode="after")
+    def _validate_partitions(self):
+        if self.partition_rows:
+            _partition_rows_def(self.partition_rows, self.partition_type, self.partition_values, self.partition_dimensions)
+        if self.backfill_policy is not None and self.backfill_policy not in ("single_run", "multi_run"):
+            raise ValueError(f"SapJobTriggerAssetComponent: backfill_policy must be 'single_run' or 'multi_run', got {self.backfill_policy!r}.")
+        return self
+
+    @model_validator(mode="after")
     def _apply_status_defaults(self):
         if self.status_field is None:
             self.status_field = "STATUS" if self.target_type == "background_job" else "E_STATUS"
@@ -772,6 +1142,20 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         run_window = component.run_window
         rk = component.sap_rfc_resource_key
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
+        partitions_def = _partition_rows_def(component.partition_rows) if component.partition_rows else _build_partitions_def(
+            component.partition_type, component.partition_start, component.partition_values,
+            component.dynamic_partition_name, component.partition_dimensions,
+            cron_schedule=component.partition_cron_schedule,
+            cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=component.partition_end_offset, timezone=component.partition_timezone,
+        )
+        backfill_policy = None
+        if partitions_def is not None and component.backfill_policy == "single_run":
+            backfill_policy = dg.BackfillPolicy.single_run()
+        elif partitions_def is not None and component.backfill_policy == "multi_run":
+            backfill_policy = dg.BackfillPolicy.multi_run(
+                max_partitions_per_run=component.backfill_policy_max_partitions_per_run or 1
+            )
 
         _retry_policy = None
         if component.retry_policy_max_retries is not None:
@@ -809,6 +1193,8 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys={rk} if not dry_run else None,
             retry_policy=_retry_policy,
             pool=component.pool,
+            partitions_def=partitions_def,
+            backfill_policy=backfill_policy,
         )
         def _sap_job_trigger_asset(context: dg.AssetExecutionContext):
             if _run_window_closed(
@@ -824,12 +1210,52 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.info("on_window_closed='continue': materializing with no work done, so downstream assets run.")
                     yield dg.MaterializeResult(metadata=_window_closed_metadata(run_window, component.run_window_only_on))
                 return
+            run_component = _for_partition(context)
             if dry_run:
-                yield _dry_run_preview(context)
+                yield _dry_run_preview(context, run_component)
                 return
-            yield _execute(context)
+            try:
+                result = _execute(context, run_component)
+            except Exception as e:
+                if not component.continue_on_failure:
+                    raise
+                reason = (getattr(e, "description", None) or f"{type(e).__name__}: {e}")[:2000]
+                context.log.warning(f"SAP run failed: {reason} -- continue_on_failure=True, materializing anyway.")
+                yield dg.MaterializeResult(metadata={
+                    "sap/target_type": dg.MetadataValue.text(run_component.target_type),
+                    "sap/job_name": dg.MetadataValue.text(run_component.job_name or ""),
+                    "sap/process_chain_id": dg.MetadataValue.text(run_component.process_chain_id or ""),
+                    "dry_run": dg.MetadataValue.bool(False),
+                    "failed": dg.MetadataValue.bool(True),
+                    "failure_reason": dg.MetadataValue.text(reason),
+                })
+                return
+            yield result
 
-        def _dry_run_preview(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+        def _for_partition(context: dg.AssetExecutionContext):
+            """The component with this run's partition substituted into its SAP names:
+            `{partition_key}` (a partitioned run) and `{partition.<column>}` (partition_rows)."""
+            if partitions_def is None:
+                return component
+            row = _partition_row(component.partition_rows, context)
+            try:
+                key = context.partition_key
+            except Exception:
+                key = None
+
+            def _render(value):
+                value = _render_partition_row(value, row)
+                return _replace_partition_key(value, key) if key is not None else value
+
+            update = {
+                name: _render(getattr(component, name))
+                for name in _PARTITION_RENDERED_FIELDS if getattr(component, name) is not None
+            }
+            if row is not None:
+                context.log.info(f"partition_rows: row {row}")
+            return component.model_copy(update=update)
+
+        def _dry_run_preview(context: dg.AssetExecutionContext, component) -> dg.MaterializeResult:
             if component.target_type == "background_job":
                 action = (
                     f"copy job_count={component.job_count} (BAPI_XBP_JOB_COPY) and start the copy immediately"
@@ -841,12 +1267,17 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.info(f"[dry_run] would XMI-logon then {action} for job_name={component.job_name}")
             else:
                 context.log.info(f"[dry_run] would start process_chain_id={component.process_chain_id}")
-            return dg.MaterializeResult(metadata={
+            metadata = {
                 "dry_run": dg.MetadataValue.bool(True),
                 "sap/target_type": dg.MetadataValue.text(component.target_type),
-            })
+            }
+            if partitions_def is not None:
+                metadata["sap/job_name"] = dg.MetadataValue.text(component.job_name or "")
+                metadata["sap/program_name"] = dg.MetadataValue.text(component.program_name or "")
+                metadata["sap/variant_name"] = dg.MetadataValue.text(component.variant_name or "")
+            return dg.MaterializeResult(metadata=metadata)
 
-        def _execute(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+        def _execute(context: dg.AssetExecutionContext, component) -> dg.MaterializeResult:
             resource = getattr(context.resources, rk)
             with resource.connection() as conn:
                 run_id = None
@@ -1043,4 +1474,24 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         except Exception as e:
                             context.log.warning(f"BAPI_XMI_CLOSE failed (non-fatal): {e}")
 
-        return dg.Definitions(assets=[_sap_job_trigger_asset])
+        defs_kwargs: Dict[str, Any] = {"assets": [_sap_job_trigger_asset]}
+        if component.failure_check == "warn":
+            defs_kwargs["asset_checks"] = [_tolerated_failure_check(dg.AssetKey(component.asset_key.split("/")))]
+        return dg.Definitions(**defs_kwargs)
+
+
+# the fields a partitioned run substitutes `{partition_key}` / `{partition.<column>}` into
+_PARTITION_RENDERED_FIELDS = (
+    "job_name", "program_name", "variant_name", "copy_target_job_name", "process_chain_id", "trigger_params",
+)
+
+
+def _replace_partition_key(value, key):
+    """`{partition_key}` -> the run's partition key, recursively through dicts and lists."""
+    if isinstance(value, str):
+        return value.replace("{partition_key}", str(key))
+    if isinstance(value, dict):
+        return {k: _replace_partition_key(v, key) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_replace_partition_key(v, key) for v in value)
+    return value

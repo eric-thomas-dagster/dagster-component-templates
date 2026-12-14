@@ -727,6 +727,136 @@ def _window_closed_metadata(run_window, only_on=None) -> dict:
 # END on_window_closed
 
 
+# BEGIN failure_check (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _tolerated_failure_check(asset_key):
+    """failure_check='warn': an asset check that fails (WARN) when the asset's latest materialization
+    recorded a failure that continue_on_failure tolerated -- metadata `failed: true` (a command) or a
+    non-empty `failed_steps` (a task chain)."""
+    import dagster as _dg
+
+    @_dg.asset_check(
+        asset=asset_key,
+        name="tolerated_failure",
+        blocking=False,
+        description=(
+            "Fails with WARN severity when the latest materialization recorded a failure that "
+            "continue_on_failure carried on after (metadata `failed` / `failed_steps`)."
+        ),
+    )
+    def _check(context):
+        event = context.instance.get_latest_materialization_event(asset_key)
+        materialization = event.asset_materialization if event is not None else None
+        if materialization is None:
+            return _dg.AssetCheckResult(
+                passed=True, severity=_dg.AssetCheckSeverity.WARN,
+                description="No materialization recorded yet.",
+            )
+        metadata = materialization.metadata or {}
+
+        def _value(key):
+            v = metadata.get(key)
+            return getattr(v, "value", v)
+
+        failed = bool(_value("failed"))
+        failed_steps = list(_value("failed_steps") or [])
+        check_metadata = {"failed": _dg.MetadataValue.bool(failed or bool(failed_steps))}
+        if failed_steps:
+            check_metadata["failed_steps"] = _dg.MetadataValue.json(failed_steps)
+        reason = _value("failure_reason")
+        if reason:
+            check_metadata["failure_reason"] = _dg.MetadataValue.text(str(reason))
+        if failed or failed_steps:
+            what = f"steps {failed_steps}" if failed_steps else f"the command ({reason or 'failed'})"
+            description = f"The latest materialization carried on after a failure of {what} (continue_on_failure)."
+        else:
+            description = "The latest materialization recorded no tolerated failure."
+        return _dg.AssetCheckResult(
+            passed=not (failed or failed_steps), severity=_dg.AssetCheckSeverity.WARN,
+            description=description, metadata=check_metadata,
+        )
+
+    return _check
+# END failure_check
+
+
+# BEGIN partition_rows (inlined per component; keep copies identical, see tests/test_partition_rows_drift.py)
+def _partition_rows_def(partition_rows, partition_type=None, partition_values=None, partition_dimensions=None):
+    """partition_rows: [{key: ..., <column>: <value>, ...}] -> a StaticPartitionsDefinition over the
+    rows' keys (None when partition_rows is unset). Raises on a row without a key, a duplicate key, or
+    partition_rows set together with another partition shape (partition_type other than 'static',
+    partition_values, partition_dimensions)."""
+    if not partition_rows:
+        return None
+    if partition_type not in (None, "", "static") or partition_values or partition_dimensions:
+        raise ValueError(
+            "partition_rows defines static partitions itself (one per row's `key`): leave partition_type "
+            "unset (or 'static') and partition_values / partition_dimensions unset."
+        )
+    keys = []
+    for i, row in enumerate(partition_rows):
+        if not isinstance(row, dict) or row.get("key") is None or str(row.get("key")).strip() == "":
+            raise ValueError(f"partition_rows[{i}] needs a non-empty `key` (the partition key), got {row!r}.")
+        key = str(row["key"]).strip()
+        if key in keys:
+            raise ValueError(f"partition_rows: duplicate key {key!r}.")
+        keys.append(key)
+    from dagster import StaticPartitionsDefinition as _Static
+
+    return _Static(keys)
+
+
+def _partition_row(partition_rows, context):
+    """The partition_rows row of the run's partition key, as {column: str(value)} (None when
+    partition_rows is unset). A run of several partitions at once (a single-run backfill) raises:
+    each partition's row is its own set of values."""
+    if not partition_rows:
+        return None
+    keys = []
+    for read in (lambda: list(context.partition_keys), lambda: [context.partition_key]):
+        try:
+            keys = [str(k) for k in read() if k is not None]
+        except Exception:
+            continue
+        if keys:
+            break
+    if len(keys) != 1:
+        raise ValueError(
+            f"partition_rows: a run must target exactly one partition (got {keys or 'none'}) -- each "
+            "partition's row carries its own values."
+        )
+    for row in partition_rows:
+        if str(row.get("key")).strip() == keys[0]:
+            return {str(c): ("" if v is None else str(v)) for c, v in row.items()}
+    raise ValueError(f"partition_rows: no row with key {keys[0]!r}.")
+
+
+def _render_partition_row(value, row):
+    """Replace `{partition.<column>}` with that column of the run's partition_rows row, recursively
+    through dicts and lists (`{partition.key}` is the key). A column the row doesn't have raises.
+    row None (partition_rows unset): value returned unchanged."""
+    import re as _re
+
+    if row is None:
+        return value
+    if isinstance(value, str):
+        def _one(match):
+            column = match.group(1)
+            if column not in row:
+                raise ValueError(
+                    f"{{partition.{column}}}: partition_rows row {row.get('key')!r} has no column "
+                    f"{column!r} (columns: {', '.join(sorted(row))})."
+                )
+            return row[column]
+
+        return _re.sub(r"\{partition\.([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_partition_row(v, row) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_partition_row(v, row) for v in value)
+    return value
+# END partition_rows
+
+
 class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Send one email through a registered `smtp_resource` or `sendgrid_resource`.
 
@@ -808,6 +938,17 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     reply_to: Optional[str] = Field(default=None, description="Reply-To address.")
+    priority: Literal["high", "normal", "low"] = Field(
+        default="normal",
+        description=(
+            "Message priority (SSIS Send Mail Task's Priority). 'high' sets the headers "
+            "`X-Priority: 1 (Highest)`, `X-MSMail-Priority: High`, `Importance: High`; 'low' sets "
+            "`X-Priority: 5 (Lowest)`, `X-MSMail-Priority: Low`, `Importance: Low`. Sent through the "
+            "resource's `custom_headers` (smtp_resource has it); a resource whose send_email takes "
+            "no custom_headers sends without them, logs a warning and records "
+            "`priority_applied: false`. 'normal' (default): no priority headers, as before."
+        ),
+    )
     from_addr: Optional[str] = Field(
         default=None,
         description="Sender address. For provider='smtp', defaults to the resource's own configured username when unset. For provider='sendgrid', required (SendGrid has no notion of a default sender tied to API-key auth).",
@@ -926,6 +1067,24 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "semantics, where a step whose window is closed is passed over and the chain goes on."
         ),
     )
+    continue_on_failure: bool = Field(
+        default=False,
+        description=(
+            "If True, a failed send (the resource raised: SMTP/SendGrid error, unreadable "
+            "attachment, ...) still materializes the asset successfully, with metadata `failed: "
+            "true` and `failure_reason`, so downstream assets keep running (RunMyJobs 'mark "
+            "completed on error'). Off by default (a failure fails the run)."
+        ),
+    )
+    failure_check: Literal["none", "warn"] = Field(
+        default="none",
+        description=(
+            "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN "
+            "severity when its latest materialization recorded a failure that continue_on_failure "
+            "tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. "
+            "'none' (default): no check."
+        ),
+    )
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-includes 'email' if empty.")
 
@@ -981,6 +1140,17 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
     )
+    partition_rows: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: "
+            "<value>, ...}]. One static partition per row's `key`; a run of a partition substitutes "
+            "`{partition.<column>}` with that row's value in to / cc / bcc, subject, body, html_body "
+            "and attachment_paths (`{partition.key}` is the key), whether or not template_vars is on. "
+            "Leave partition_type unset (or 'static') and partition_values / partition_dimensions "
+            "unset. A run must target one partition. Unset (default): no row values."
+        ),
+    )
     backfill_policy: Optional[str] = Field(
         default=None,
         description=(
@@ -1029,6 +1199,12 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_partition_rows(self):
+        if self.partition_rows:
+            _partition_rows_def(self.partition_rows, self.partition_type, self.partition_values, self.partition_dimensions)
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -1036,7 +1212,7 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
-        partitions_def = _build_partitions_def(
+        partitions_def = _partition_rows_def(component.partition_rows) if component.partition_rows else _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
             component.dynamic_partition_name, component.partition_dimensions,
             cron_schedule=component.partition_cron_schedule,
@@ -1126,7 +1302,21 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.info("on_window_closed='continue': materializing with no work done, so downstream assets run.")
                     yield dg.MaterializeResult(metadata=_window_closed_metadata(run_window, component.run_window_only_on))
                 return
-            yield _execute(context)
+            try:
+                result = _execute(context)
+            except Exception as e:
+                if not component.continue_on_failure:
+                    raise
+                reason = (getattr(e, "description", None) or f"{type(e).__name__}: {e}")[:2000]
+                context.log.warning(f"Email send failed: {reason} -- continue_on_failure=True, materializing anyway.")
+                yield dg.MaterializeResult(metadata={
+                    "dry_run": dg.MetadataValue.bool(False),
+                    "provider": dg.MetadataValue.text(component.provider),
+                    "failed": dg.MetadataValue.bool(True),
+                    "failure_reason": dg.MetadataValue.text(reason),
+                })
+                return
+            yield result
 
         def _read_attachments(paths: List[str]) -> List[Tuple[str, bytes, str]]:
             attachments = []
@@ -1146,6 +1336,12 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 subject, body, html_body, attachment_paths = _render_run_template(
                     [subject, body, html_body, attachment_paths], tokens,
                 )
+            row = _partition_row(component.partition_rows, context)
+            if row is not None:
+                to, cc, bcc, subject, body, html_body, attachment_paths = _render_partition_row(
+                    [to, cc, bcc, subject, body, html_body, attachment_paths], row,
+                )
+            priority_headers = _PRIORITY_HEADERS.get(component.priority) or {}
 
             if dry_run:
                 context.log.info(
@@ -1153,15 +1349,36 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"cc={cc or []} bcc={bcc or []} subject={subject!r} "
                     f"attachments={attachment_paths}"
                 )
-                return dg.MaterializeResult(metadata={
+                dry_metadata = {
                     "dry_run": dg.MetadataValue.bool(True),
                     "provider": dg.MetadataValue.text(component.provider),
                     "to": dg.MetadataValue.json(to),
                     "subject": dg.MetadataValue.text(subject),
-                })
+                }
+                if priority_headers:
+                    dry_metadata["priority"] = dg.MetadataValue.text(component.priority)
+                return dg.MaterializeResult(metadata=dry_metadata)
 
             resource = getattr(context.resources, rk)
             attachments = _read_attachments(attachment_paths)
+            send_kwargs: Dict[str, Any] = {}
+            priority_applied = None
+            if priority_headers:
+                import inspect
+
+                try:
+                    accepts = "custom_headers" in inspect.signature(resource.send_email).parameters
+                except (TypeError, ValueError):
+                    accepts = False
+                if accepts:
+                    send_kwargs["custom_headers"] = dict(priority_headers)
+                    priority_applied = True
+                else:
+                    priority_applied = False
+                    context.log.warning(
+                        f"priority={component.priority!r}: {type(resource).__name__}.send_email takes no "
+                        "custom_headers -- sending without priority headers."
+                    )
             resource.send_email(
                 to=", ".join(to),
                 subject=subject,
@@ -1172,6 +1389,7 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 html_body=html_body,
                 reply_to=component.reply_to,
                 attachments=attachments or None,
+                **send_kwargs,
             )
             context.log.info(f"Email sent via {component.provider}: to={to} subject={subject!r}")
             return dg.MaterializeResult(metadata={
@@ -1182,6 +1400,18 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "bcc_count": dg.MetadataValue.int(len(bcc or [])),
                 "subject": dg.MetadataValue.text(subject),
                 "attachment_count": dg.MetadataValue.int(len(attachments)),
+                **({"priority": dg.MetadataValue.text(component.priority),
+                    "priority_applied": dg.MetadataValue.bool(priority_applied)} if priority_headers else {}),
             })
 
-        return dg.Definitions(assets=[_email_send_asset])
+        defs_kwargs: Dict[str, Any] = {"assets": [_email_send_asset]}
+        if component.failure_check == "warn":
+            defs_kwargs["asset_checks"] = [_tolerated_failure_check(dg.AssetKey(component.asset_key.split("/")))]
+        return dg.Definitions(**defs_kwargs)
+
+
+# priority: the headers Outlook, Thunderbird and Gmail read (X-Priority 1 = highest, 5 = lowest)
+_PRIORITY_HEADERS = {
+    "high": {"X-Priority": "1 (Highest)", "X-MSMail-Priority": "High", "Importance": "High"},
+    "low": {"X-Priority": "5 (Lowest)", "X-MSMail-Priority": "Low", "Importance": "Low"},
+}

@@ -64,6 +64,11 @@ Any date/time name takes a strftime format after a colon: `{ts:%H}`, `{logical_d
 `{partition_*}` name fails it. Quote a YAML value that starts with `{` (`"{ds}"`), or YAML reads it as a
 mapping.
 
+Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
+run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
+`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+schedule's cron); see shell_command_asset's README for the full table.
+
 The standard partition fields (`partition_type`, `partition_start`, `partition_values`,
 `partition_cron_schedule`, `partition_end_offset`, `partition_timezone`, `dynamic_partition_name`,
 `partition_dimensions`, `backfill_policy`) make the asset partitioned, so it can share a ds-partitioned

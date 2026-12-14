@@ -896,6 +896,7 @@ _CLASS_PATHS: dict[str, str] = {
     "JobPostingExtractorComponent": "assets/ai/job_posting_extractor/component.py",
     "JoinMultipleComponent": "assets/transforms/join_multiple/component.py",
     "JsonFlattenComponent": "assets/transforms/json_flatten/component.py",
+    "JsonParseLongComponent": "assets/transforms/json_parse_long/component.py",
     "JsonPathExtractorComponent": "assets/transforms/json_path_extractor/component.py",
     "JupyterNotebookAssetComponent": "assets/analytics/jupyter_notebook_asset/component.py",
     "JupyterNotebookComponent": "assets/transforms/jupyter_notebook/component.py",

@@ -1,0 +1,9 @@
+type: dagster_community_components.JsonParseLongComponent
+attributes:
+  asset_name: order_payload_values
+  upstream_asset_key: raw_order_events
+  json_column: payload
+  typed_values: true        # JSON_ValueString + JSON_ValueInt / Float / Bool
+  drop_json_column: true
+  on_invalid: fail          # fail | skip | error_column
+  group_name: transforms

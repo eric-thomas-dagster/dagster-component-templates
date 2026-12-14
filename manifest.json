@@ -43205,6 +43205,51 @@
       ]
     },
     {
+      "id": "json_parse_long",
+      "component_type": "dagster_community_components.JsonParseLongComponent",
+      "name": "JSON Parse (Long Format)",
+      "category": "transformation",
+      "description": "Parse a JSON string column into one row per leaf value: JSON_Name (dotted path) and JSON_ValueString, or typed value columns (Alteryx JSON Parse).",
+      "path": "assets/transforms/json_parse_long",
+      "tags": [
+        "transformation",
+        "dataframe",
+        "json",
+        "alteryx"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/json_parse_long/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/json_parse_long/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/json_parse_long/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/json_parse_long/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/json_parse_long/requirements.txt",
+      "icon": "Braces",
+      "agent_hints": {
+        "inputs": "One DataFrame (`upstream_asset_key`) with a JSON text column (`json_column`).",
+        "outputs": "One row per JSON leaf value: input columns + JSON_Name (dotted path, array items by index) + JSON_ValueString (+ JSON_ValueInt / JSON_ValueFloat / JSON_ValueBool with typed_values).",
+        "side_effects": "Row count grows to the number of leaf values; empty objects/arrays give no rows; invalid JSON fails the run unless on_invalid is skip or error_column.",
+        "anti_uses": "To get named JSON fields as columns use json_path_extractor or json_flatten instead."
+      },
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "transform",
+        "json",
+        "parse",
+        "alteryx",
+        "long format",
+        "json parse"
+      ]
+    },
+    {
       "id": "json_path_extractor",
       "name": "Json Path Extractor",
       "category": "transformation",
@@ -88496,5 +88541,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1611
+  "total": 1612
 }

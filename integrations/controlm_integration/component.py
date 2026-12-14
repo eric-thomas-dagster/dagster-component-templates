@@ -58,7 +58,18 @@ class ControlMJobSpec(dg.Model, dg.Resolvable):
     folder: str = Field(default="", description="Control-M folder that owns the job.")
     application: str = Field(default="", description="Control-M application tag (e.g. CORE_BANKING).")
     sub_application: str = Field(default="", description="Control-M sub-application tag (e.g. SETTLEMENT).")
-    host: str = Field(default="", description="Control-M agent / server host that runs the job.")
+    host: str = Field(
+        default="",
+        description=(
+            "Control-M agent host that runs the job (shown as metadata). Sent as the order's "
+            "`ctm` (Control-M server) only when neither this job's nor the component's "
+            "ctm_server is set, which keeps older YAML working."
+        ),
+    )
+    ctm_server: str = Field(
+        default="",
+        description="Control-M server (the order's `ctm`) for this job; overrides the component-level ctm_server.",
+    )
     run_as: str = Field(default="svc_dagster", description="OS user Control-M runs the job as.")
     deps: List[str] = Field(
         default_factory=list,
@@ -87,16 +98,69 @@ class ControlMSourceTableSpec(dg.Model, dg.Resolvable):
 
 
 # ═════════════════════════════════════════════════════════════════════
+# Order helpers
+# ═════════════════════════════════════════════════════════════════════
+
+def _run_logical_date(context):
+    """The run's logical date (a datetime.date) from its 'logical_date' tag (cron_schedule's
+    add_logical_date_tag) or the schedule's 'dagster/scheduled_execution_time' tag; None
+    when the run has neither (a manual launch)."""
+    import re
+    from datetime import date
+
+    run = getattr(context, "run", None) or getattr(context, "dagster_run", None)
+    tags = getattr(run, "tags", None) or {}
+    for key in ("logical_date", "dagster/scheduled_execution_time"):
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(tags.get(key) or ""))
+        if m:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return None
+
+
+def _order_date(context, odate_format: str = "%Y%m%d") -> str:
+    """The order's ODATE: the partition's date when the asset is partitioned, else the run's
+    logical date, else today (local time, like Control-M's own order date). Formatted with
+    odate_format (the Automation API takes YYYYMMDD)."""
+    from datetime import date, datetime
+
+    if context.has_partition_key:
+        d = datetime.strptime(context.partition_key[:10], "%Y-%m-%d").date()
+    else:
+        d = _run_logical_date(context) or date.today()
+    return d.strftime(odate_format)
+
+
+def _ctm_for(job, default_ctm_server: str = "") -> str:
+    """The order's `ctm` (Control-M server): job.ctm_server, else the component's ctm_server,
+    else job.host (the old behaviour, when host held the server name)."""
+    return job.ctm_server or default_ctm_server or job.host
+
+
+def _verify_arg(verify_ssl: bool = True, ca_bundle_path: Optional[str] = None):
+    """requests' verify= value: a CA bundle path, True, or False."""
+    if ca_bundle_path:
+        return ca_bundle_path
+    return bool(verify_ssl)
+
+
+def _quiet_insecure_warning(verify) -> None:
+    if verify is False:
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+# ═════════════════════════════════════════════════════════════════════
 # Demo simulator
 # ═════════════════════════════════════════════════════════════════════
 
-def _simulate_controlm(context: AssetExecutionContext, job: ControlMJobSpec, endpoint: str) -> dict:
+def _simulate_controlm(context: AssetExecutionContext, job: ControlMJobSpec, endpoint: str,
+                       odate_format: str = "%Y%m%d", ctm_server: str = "") -> dict:
     """Simulate the full Automation API lifecycle to stdout — zero external deps."""
     job_id = f"CTM-{uuid.uuid4().hex[:8].upper()}"
-    odate = context.partition_key if context.has_partition_key else time.strftime("%Y%m%d")
+    odate = _order_date(context, odate_format)
 
     payload = {
-        "ctm": job.host, "folder": job.folder, "jobs": job.job_name,
+        "ctm": _ctm_for(job, ctm_server), "folder": job.folder, "jobs": job.job_name,
         "hold": "false", "odate": odate,
     }
     context.log.info(f"[LOGIN]    POST {endpoint}/session/login")
@@ -139,25 +203,27 @@ def _execute_controlm(
     poll_interval: int,
     poll_timeout: int,
     spool_retrieval: bool,
+    odate_format: str = "%Y%m%d",
+    ctm_server: str = "",
+    verify=True,
 ) -> dict:
     """Real Automation API v2 lifecycle. Ref: automation-api-quickstart."""
     import os
     import requests
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    _quiet_insecure_warning(verify)
 
     user = os.environ.get(user_env)
     password = os.environ.get(password_env)
     if not user or not password:
         raise RuntimeError(f"Missing {user_env} and/or {password_env} environment variables")
 
-    odate = context.partition_key if context.has_partition_key else time.strftime("%Y%m%d")
+    odate = _order_date(context, odate_format)
 
     context.log.info(f"[LOGIN]  POST {endpoint}/session/login")
     login_resp = requests.post(
         f"{endpoint}/session/login",
         json={"username": user, "password": password},
-        verify=False, timeout=30,
+        verify=verify, timeout=30,
     )
     login_resp.raise_for_status()
     login_data = login_resp.json()
@@ -172,11 +238,11 @@ def _execute_controlm(
 
     try:
         order_payload = {
-            "ctm": job.host, "folder": job.folder,
+            "ctm": _ctm_for(job, ctm_server), "folder": job.folder,
             "jobs": job.job_name, "hold": "false", "odate": odate,
         }
         context.log.info(f"[SUBMIT] POST {endpoint}/run/order — {job.job_name} (ODATE: {odate})")
-        resp = requests.post(f"{endpoint}/run/order", json=order_payload, headers=headers, verify=False, timeout=30)
+        resp = requests.post(f"{endpoint}/run/order", json=order_payload, headers=headers, verify=verify, timeout=30)
         resp.raise_for_status()
         run_id = resp.json().get("runId", resp.json().get("jobId", "unknown"))
         context.log.info(f"  runId: {run_id}")
@@ -189,7 +255,7 @@ def _execute_controlm(
         while time.time() - start < poll_timeout:
             resp = requests.get(
                 f"{endpoint}/run/jobs/status", params={"runId": run_id},
-                headers=headers, verify=False, timeout=30,
+                headers=headers, verify=verify, timeout=30,
             )
             resp.raise_for_status()
             for s in resp.json().get("statuses", []):
@@ -210,7 +276,7 @@ def _execute_controlm(
         output_lines = 0
         if output_uri and spool_retrieval:
             context.log.info(f"[OUTPUT] GET {output_uri}")
-            out_resp = requests.get(output_uri, headers=headers, verify=False, timeout=30)
+            out_resp = requests.get(output_uri, headers=headers, verify=verify, timeout=30)
             if out_resp.ok:
                 output_lines = len(out_resp.text.split("\n"))
                 context.log.info(f"  {output_lines} lines")
@@ -223,14 +289,14 @@ def _execute_controlm(
             "status": "SUCCESS", "odate": odate,
             "dagsterRunId": context.run_id,
         }
-        requests.post(f"{endpoint}/run/event/{run_id}", json=feedback, headers=headers, verify=False, timeout=30)
+        requests.post(f"{endpoint}/run/event/{run_id}", json=feedback, headers=headers, verify=verify, timeout=30)
         context.log.info(f"[FEEDBACK] Sent completion event")
 
         return {"run_id": run_id, "status": status, "odate": odate, "output_lines": output_lines, "target": "controlm"}
 
     finally:
         try:
-            requests.post(f"{endpoint}/session/logout", json={"token": token, "username": user}, verify=False, timeout=10)
+            requests.post(f"{endpoint}/session/logout", json={"token": token, "username": user}, verify=verify, timeout=10)
             context.log.info(f"[LOGOUT] Session closed")
         except Exception as e:
             context.log.warning(f"Control-M logout failed: {e}")
@@ -248,15 +314,63 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     tables into Dagster's lineage graph. Operational tasks (restart / hold
     / free / kill / reconcile) ship as Dagster jobs.
 
-    `demo_mode: true` (default) simulates the Automation API on stdout so
-    the whole component runs end-to-end with no Control-M endpoint. Flip
-    to `false` and set `CONTROLM_USER` / `CONTROLM_PASSWORD` to hit a real
-    Automation API server.
+    `demo_mode: true` simulates the Automation API on stdout so the whole
+    component runs end-to-end with no Control-M endpoint (every job "Ends OK").
+    The default is false: set `CONTROLM_USER` / `CONTROLM_PASSWORD` to hit a
+    real Automation API server.
     """
 
     demo_mode: bool = Field(
+        default=False,
+        description=(
+            "Simulate the Automation API on stdout (no external calls; every job reports "
+            "'Ended OK'). For demos and tests only. Default false (it was true before: a bridge "
+            "that silently pretends a job ran is unsafe outside a demo)."
+        ),
+    )
+    ctm_server: str = Field(
+        default="",
+        description=(
+            "Control-M server sent as each order's `ctm` (a job's own ctm_server overrides it). "
+            "Unset: the job's `host` is sent, as before."
+        ),
+    )
+    odate_format: str = Field(
+        default="%Y%m%d",
+        description="strftime format of the order's `odate`. The Automation API takes YYYYMMDD (the default).",
+    )
+    partition_type: str = Field(
+        default="daily",
+        description=(
+            "'daily' (default): each job asset is daily-partitioned and orders with the "
+            "partition's date. 'none': unpartitioned assets that order with the run's logical "
+            "date (its 'logical_date' or 'dagster/scheduled_execution_time' tag), else today -- "
+            "so a bridged job can ride in an unpartitioned scheduled run."
+        ),
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description=(
+            "end_offset of the daily partitions. 0 (default): partitions end yesterday, so a "
+            "schedule orders the previous day's ODATE. 1: today's partition exists, so a "
+            "schedule ordering the latest partition orders today's ODATE."
+        ),
+    )
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_controlm_restart_job'), so two instances in one code location don't collide. "
+            "Unset: the fixed names, as before."
+        ),
+    )
+    verify_ssl: bool = Field(
         default=True,
-        description="Simulate the Automation API on stdout (no external calls).",
+        description="Verify the Automation API's TLS certificate (default true; it was never verified before). Set false only for a lab server.",
+    )
+    ca_bundle_path: Optional[str] = Field(
+        default=None,
+        description="Path to a CA bundle (PEM) used to verify the Automation API's certificate, e.g. an internal CA. Overrides verify_ssl.",
     )
     endpoint: str = Field(
         default="https://controlm.internal:8443/automation-api",
@@ -327,7 +441,16 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         spool_retrieval = self.spool_retrieval
 
         resolved_upstream = [dg.AssetKey(dep.split("/")) for dep in self.upstream_deps]
-        daily_partition = dg.DailyPartitionsDefinition(start_date=self.partition_start_date)
+        if self.partition_type not in ("daily", "none"):
+            raise ValueError(f"partition_type must be 'daily' or 'none'; got {self.partition_type!r}.")
+        daily_partition = (
+            dg.DailyPartitionsDefinition(start_date=self.partition_start_date, end_offset=self.partition_end_offset)
+            if self.partition_type == "daily" else None
+        )
+        odate_format = self.odate_format
+        ctm_server = self.ctm_server
+        _verify = _verify_arg(self.verify_ssl, self.ca_bundle_path)
+        p = self.name_prefix or ""
 
         retry_policy = RetryPolicy(
             max_retries=self.max_retries,
@@ -367,18 +490,21 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                         "scheduler_owner": "Control-M",
                         "controlm_folder": _job.folder,
                         "controlm_application": _job.application,
+                        "controlm_server": _ctm_for(_job, ctm_server),
+                        "controlm_host": _job.host,
                         "deployment_mode": "hybrid",
                     },
                 )
                 def _asset_fn(context: AssetExecutionContext) -> None:
                     start_time = time.time()
                     if _demo:
-                        result = _simulate_controlm(context, _job, _endpoint)
+                        result = _simulate_controlm(context, _job, _endpoint, odate_format, ctm_server)
                     else:
                         result = _execute_controlm(
                             context, _job, _endpoint,
                             user_env, password_env,
                             poll_interval, poll_timeout, spool_retrieval,
+                            odate_format=odate_format, ctm_server=ctm_server, verify=_verify,
                         )
                     duration = round(time.time() - start_time, 2)
                     context.add_output_metadata({
@@ -431,7 +557,7 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="controlm_external_execution_monitor",
+            name=f"{p}controlm_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Control-M for job completions Dagster didn't trigger.",
@@ -466,17 +592,16 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 user = os.environ.get(user_env)
                 pw = os.environ.get(password_env)
                 if user and pw:
                     try:
-                        login = requests.post(f"{_ep}/session/login", json={"username": user, "password": pw}, verify=False, timeout=30)
+                        login = requests.post(f"{_ep}/session/login", json={"username": user, "password": pw}, verify=_verify, timeout=30)
                         login.raise_for_status()
                         token = login.json().get("token")
                         headers = {"Authorization": f"Bearer {token}"}
-                        resp = requests.get(f"{_ep}/run/jobs/status", params={"status": "Ended OK"}, headers=headers, verify=False, timeout=30)
+                        resp = requests.get(f"{_ep}/run/jobs/status", params={"status": "Ended OK"}, headers=headers, verify=_verify, timeout=30)
                         resp.raise_for_status()
                         for s in resp.json().get("statuses", []):
                             observation = dg.AssetObservation(
@@ -489,13 +614,13 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
                             yield dg.SensorResult(asset_events=[observation])
                             return
-                        requests.post(f"{_ep}/session/logout", json={"token": token, "username": user}, verify=False, timeout=10)
+                        requests.post(f"{_ep}/session/logout", json={"token": token, "username": user}, verify=_verify, timeout=10)
                     except Exception as e:
                         context.log.warning(f"Control-M monitor failed: {e}")
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"run_id": dg.Field(str, is_required=False, default_value="CTM-UNKNOWN")})
+        @dg.op(name=f"{p}restart_failed_controlm_job", config_schema={"run_id": dg.Field(str, is_required=False, default_value="CTM-UNKNOWN")})
         def restart_failed_controlm_job(context: dg.OpExecutionContext):
             """Restart a failed Control-M job. Config: {run_id: "CTM-ABC"}."""
             run_id = context.op_config.get("run_id", "CTM-UNKNOWN")
@@ -505,19 +630,18 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests as _req
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 u, p = os.environ.get(user_env), os.environ.get(password_env)
-                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=False, timeout=30)
+                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=_verify, timeout=30)
                 login.raise_for_status()
                 tk = login.json()["token"]
                 try:
-                    _req.post(f"{_ep}/run/runNow", json={"runId": run_id}, headers={"Authorization": f"Bearer {tk}"}, verify=False, timeout=30).raise_for_status()
+                    _req.post(f"{_ep}/run/runNow", json={"runId": run_id}, headers={"Authorization": f"Bearer {tk}"}, verify=_verify, timeout=30).raise_for_status()
                     context.log.info(f"[RESTART] Job {run_id} resubmitted")
                 finally:
-                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=False, timeout=10)
+                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=_verify, timeout=10)
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{p}hold_controlm_folder", config_schema={
             "folder": dg.Field(str, is_required=False, default_value="DAILY_BATCH"),
             "server": dg.Field(str, is_required=False, default_value="ctm-agent-prod-01"),
         })
@@ -530,18 +654,17 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests as _req
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 u, p = os.environ.get(user_env), os.environ.get(password_env)
-                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=False, timeout=30)
+                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=_verify, timeout=30)
                 login.raise_for_status()
                 tk = login.json()["token"]
                 try:
-                    _req.post(f"{_ep}/run/order", json={"ctm": server, "folder": folder, "hold": "true"}, headers={"Authorization": f"Bearer {tk}"}, verify=False, timeout=30).raise_for_status()
+                    _req.post(f"{_ep}/run/order", json={"ctm": server, "folder": folder, "hold": "true"}, headers={"Authorization": f"Bearer {tk}"}, verify=_verify, timeout=30).raise_for_status()
                 finally:
-                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=False, timeout=10)
+                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=_verify, timeout=10)
 
-        @dg.op(config_schema={"folder": dg.Field(str, is_required=False, default_value="DAILY_BATCH")})
+        @dg.op(name=f"{p}free_held_controlm_jobs", config_schema={"folder": dg.Field(str, is_required=False, default_value="DAILY_BATCH")})
         def free_held_controlm_jobs(context: dg.OpExecutionContext):
             """Release held jobs. Config: {folder}."""
             folder = context.op_config.get("folder", "DAILY_BATCH")
@@ -550,18 +673,17 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests as _req
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 u, p = os.environ.get(user_env), os.environ.get(password_env)
-                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=False, timeout=30)
+                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=_verify, timeout=30)
                 login.raise_for_status()
                 tk = login.json()["token"]
                 try:
-                    _req.post(f"{_ep}/run/order", json={"folder": folder, "hold": "false"}, headers={"Authorization": f"Bearer {tk}"}, verify=False, timeout=30).raise_for_status()
+                    _req.post(f"{_ep}/run/order", json={"folder": folder, "hold": "false"}, headers={"Authorization": f"Bearer {tk}"}, verify=_verify, timeout=30).raise_for_status()
                 finally:
-                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=False, timeout=10)
+                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=_verify, timeout=10)
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="CTM-UNKNOWN")})
+        @dg.op(name=f"{p}kill_controlm_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="CTM-UNKNOWN")})
         def kill_controlm_job(context: dg.OpExecutionContext):
             """Kill a running job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", "CTM-UNKNOWN")
@@ -570,18 +692,17 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests as _req
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 u, p = os.environ.get(user_env), os.environ.get(password_env)
-                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=False, timeout=30)
+                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=_verify, timeout=30)
                 login.raise_for_status()
                 tk = login.json()["token"]
                 try:
-                    _req.delete(f"{_ep}/run/job/{job_id}/kill", headers={"Authorization": f"Bearer {tk}"}, verify=False, timeout=30).raise_for_status()
+                    _req.delete(f"{_ep}/run/job/{job_id}/kill", headers={"Authorization": f"Bearer {tk}"}, verify=_verify, timeout=30).raise_for_status()
                 finally:
-                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=False, timeout=10)
+                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=_verify, timeout=10)
 
-        @dg.op
+        @dg.op(name=f"{p}reconcile_controlm_state")
         def reconcile_controlm_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Control-M's actual state."""
             if _demo:
@@ -593,14 +714,13 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 import os
                 import requests as _req
-                import urllib3
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                _quiet_insecure_warning(_verify)
                 u, p = os.environ.get(user_env), os.environ.get(password_env)
-                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=False, timeout=30)
+                login = _req.post(f"{_ep}/session/login", json={"username": u, "password": p}, verify=_verify, timeout=30)
                 login.raise_for_status()
                 tk = login.json()["token"]
                 try:
-                    resp = _req.get(f"{_ep}/run/jobs/status", headers={"Authorization": f"Bearer {tk}"}, verify=False, timeout=30)
+                    resp = _req.get(f"{_ep}/run/jobs/status", headers={"Authorization": f"Bearer {tk}"}, verify=_verify, timeout=30)
                     resp.raise_for_status()
                     statuses = resp.json().get("statuses", [])
                     by_status: dict = {}
@@ -612,37 +732,37 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     for j in by_status.get("Ended Not OK", []):
                         context.log.warning(f"  ALERT: {j.get('name')} — Ended Not OK")
                 finally:
-                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=False, timeout=10)
+                    _req.post(f"{_ep}/session/logout", json={"token": tk, "username": u}, verify=_verify, timeout=10)
 
-        @dg.job(description="Restart a failed Control-M job.")
+        @dg.job(name=f"{p}controlm_restart_job", description="Restart a failed Control-M job.")
         def controlm_restart_job():
             restart_failed_controlm_job()
 
-        @dg.job(description="Hold all jobs in a Control-M folder.")
+        @dg.job(name=f"{p}controlm_hold_folder", description="Hold all jobs in a Control-M folder.")
         def controlm_hold_folder():
             hold_controlm_folder()
 
-        @dg.job(description="Release held Control-M jobs.")
+        @dg.job(name=f"{p}controlm_free_folder", description="Release held Control-M jobs.")
         def controlm_free_folder():
             free_held_controlm_jobs()
 
-        @dg.job(description="Kill a running Control-M job.")
+        @dg.job(name=f"{p}controlm_kill_job", description="Kill a running Control-M job.")
         def controlm_kill_job():
             kill_controlm_job()
 
-        @dg.job(description="Reconcile Dagster state with Control-M — detect drift.")
+        @dg.job(name=f"{p}controlm_reconciliation", description="Reconcile Dagster state with Control-M — detect drift.")
         def controlm_reconciliation():
             reconcile_controlm_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="controlm_reconciliation_schedule",
+            name=f"{p}controlm_reconciliation_schedule",
             job=controlm_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="controlm_inbound_trigger",
+            name=f"{p}controlm_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

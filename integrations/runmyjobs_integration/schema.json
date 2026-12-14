@@ -120,6 +120,19 @@
       "default": "0 * * * *",
       "description": "Cron for the RunMyJobs vs Dagster state reconciliation job."
     },
+    "api_style": {
+      "type": "string",
+      "enum": ["scheduler_api", "inbound_rest"],
+      "label": "API Style",
+      "required": false,
+      "default": "scheduler_api",
+      "description": "REST path preset for the jobs: assets' submit / status / output / event calls. 'scheduler_api' (default, today's paths) or 'inbound_rest' (Redwood's Inbound REST extension: POST /rest/v1/Job/{job_definition}/submit with parameters under `params`, status GET /rest/v1/Job/{id} -- confirm against your tenant, no output / event call)."
+    },
+    "submit_path": {"type": "string", "label": "Submit Path", "required": false, "description": "Override the preset's submit path; '{job_definition}' is filled in."},
+    "status_path": {"type": "string", "label": "Status Path", "required": false, "description": "Override the preset's status path; '{id}' is the process id from the submit response."},
+    "output_path": {"type": "string", "label": "Output Path", "required": false, "description": "Override the preset's output (stdout) path, with '{id}'. '' turns the call off."},
+    "event_path": {"type": "string", "label": "Event Path", "required": false, "description": "Override the preset's completion-event path, with '{id}'. '' turns the call off."},
+    "api_key_env": {"type": "string", "label": "API Key Env Var", "required": false, "description": "Env var holding an Inbound REST API key, sent as X-API-KEY instead of HTTP Basic auth on the jobs: assets' calls."},
     "business_date_parameter": {
       "type": "string",
       "label": "Business Date Parameter",

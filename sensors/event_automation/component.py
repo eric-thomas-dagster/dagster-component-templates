@@ -42,6 +42,16 @@ class LaunchJobAction(_ActionBase):
     type: Literal["launch_job"] = "launch_job"
     job_name: str = Field(description="Job name to launch.")
     tags: Optional[Dict[str, str]] = Field(default=None, description="Optional tags to attach to the run.")
+    if_running: Literal["allow", "skip", "queue"] = Field(
+        default="allow",
+        description=(
+            "When job_name already has a run queued or in progress: 'allow' (default: launch "
+            "anyway), 'skip' (request nothing), or 'queue' (launch, tagged 'if_running/job: "
+            "<job_name>', so an instance run-queue limit on that tag runs one at a time: "
+            "run_queue.tag_concurrency_limits: [{key: 'if_running/job', value: "
+            "{applyLimitPerUniqueValue: true}, limit: 1}] in dagster.yaml)."
+        ),
+    )
 
 
 class WebhookAction(_ActionBase):
@@ -679,6 +689,36 @@ class _MonitoredJobsMixin(dg.Model):
             "you want a narrower target than a whole location."
         ),
     )
+    monitor_all_code_locations: bool = Field(
+        default=False,
+        description=(
+            "Watch runs of jobs in EVERY code location of the deployment (Dagster's "
+            "run_status_sensor(monitor_all_code_locations=True)); combine with job_name / "
+            "job_name_pattern / run_tags to pick the jobs. Mutually exclusive with "
+            "monitored_locations / monitored_jobs."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_monitor_all(self):
+        if self.monitor_all_code_locations and (self.monitored_locations or self.monitored_jobs):
+            raise ValueError(
+                "monitor_all_code_locations already watches every code location -- unset "
+                "monitored_locations / monitored_jobs (or drop monitor_all_code_locations)."
+            )
+        return self
+
+
+def _monitor_kwargs(trigger) -> Dict[str, Any]:
+    """run_status_sensor kwargs for a _MonitoredJobsMixin trigger: monitored_jobs and/or
+    monitor_all_code_locations (empty = the sensor's own code location)."""
+    out: Dict[str, Any] = {}
+    monitored = _build_monitored_jobs_arg(trigger.monitored_locations, trigger.monitored_jobs)
+    if monitored is not None:
+        out["monitored_jobs"] = monitored
+    if getattr(trigger, "monitor_all_code_locations", False):
+        out["monitor_all_code_locations"] = True
+    return out
 
 
 def _build_monitored_jobs_arg(
@@ -881,6 +921,9 @@ class AssetObservationTrigger(_TriggerBase):
 
 
 class StepErrorTrigger(_RunFilterMixin, _TriggerBase):
+    # asset_keys (below): matched against the assets each failed step produces, read from the
+    # run's execution plan snapshot -- so a component that names its op differently from its
+    # asset (e.g. wait_until_asset's '_wait_until_<asset>') still matches by asset key.
     """Fires when an op step raises an exception (STEP_FAILURE event).
 
     Distinct from `run_status FAILURE` — catches errors at the step level even
@@ -897,6 +940,14 @@ class StepErrorTrigger(_RunFilterMixin, _TriggerBase):
     step_key_pattern: Optional[str] = Field(
         default=None,
         description="Optional regex on step key (e.g. '.*etl.*'). None = any step.",
+    )
+    asset_keys: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Optional asset keys ('a/b' slash form): fire only for a failed step that produces "
+            "one of these assets, whatever the step (op) is named. Resolved per run from the "
+            "run's execution plan. Composes with step_key_pattern (both must match)."
+        ),
     )
     exception_pattern: Optional[str] = Field(
         default=None,
@@ -1548,13 +1599,87 @@ def _default_tokens(event_type: str, **extras) -> Dict[str, Any]:
         "run_id": "",
         "job_name": "",
         "asset_key": "",
+        "step_key": "",
         "partition_key": "",
+        "logical_date": "",
         "status": "",
         "timestamp": int(time.time()),
         "message": "",
         "url": "",
         **extras,
     }
+
+
+def _run_logical_date(run) -> str:
+    """The run's logical date as YYYY-MM-DD: its 'logical_date' tag (cron_schedule's
+    add_logical_date_tag), else the schedule's 'dagster/scheduled_execution_time' tag, else a
+    date-shaped partition key ('2026-03-16', '2026-03-16-06:00', a multi-partition with a date
+    dimension), else ''."""
+    import re as _re
+
+    tags = getattr(run, "tags", None) or {}
+    for key in ("logical_date", "dagster/scheduled_execution_time"):
+        m = _re.match(r"\d{4}-\d{2}-\d{2}", str(tags.get(key) or ""))
+        if m:
+            return m.group(0)
+    part = str(tags.get("dagster/partition") or "")
+    m = _re.search(r"(?<!\d)\d{4}-\d{2}-\d{2}", part)
+    return m.group(0) if m else ""
+
+
+def _run_tokens(run) -> Dict[str, Any]:
+    """Tokens that come from the run itself: job_name, partition_key, logical_date
+    (empty strings when unknown)."""
+    if run is None:
+        return {}
+    tags = getattr(run, "tags", None) or {}
+    return {
+        "job_name": getattr(run, "job_name", "") or "",
+        "partition_key": str(tags.get("dagster/partition") or ""),
+        "logical_date": _run_logical_date(run),
+    }
+
+
+def _step_asset_keys(instance, run, step_key: str) -> List[str]:
+    """Asset keys ('a/b' form) that `step_key` produces in `run`, from the run's execution plan
+    snapshot. [] when unknown (no snapshot, not an asset step)."""
+    try:
+        snap = instance.get_execution_plan_snapshot(run.execution_plan_snapshot_id)
+    except Exception:  # noqa: BLE001
+        return []
+    out: List[str] = []
+    for step in getattr(snap, "steps", None) or []:
+        if getattr(step, "key", None) != step_key:
+            continue
+        for output in getattr(step, "outputs", None) or []:
+            ak = getattr(getattr(output, "properties", None), "asset_key", None)
+            if ak is not None:
+                s = ak.to_user_string()
+                if s not in out:
+                    out.append(s)
+    return out
+
+
+IF_RUNNING_TAG_KEY = "if_running/job"
+
+
+def _job_has_active_run(instance, job_name: str) -> bool:
+    """launch_job if_running='skip': a queued / in-progress run of job_name? Fails open."""
+    if instance is None:
+        return False
+    try:
+        return bool(instance.get_run_records(
+            filters=dg.RunsFilter(
+                job_name=job_name,
+                statuses=[
+                    dg.DagsterRunStatus.NOT_STARTED, dg.DagsterRunStatus.QUEUED,
+                    dg.DagsterRunStatus.STARTING, dg.DagsterRunStatus.STARTED,
+                ],
+            ),
+            limit=1,
+        ))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ── Action executors ───────────────────────────────────────────────────────
@@ -1574,10 +1699,16 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
             tags={"triggered_by": "event_automation", "event_type": tokens.get("event_type", "")},
         )
     if isinstance(action, LaunchJobAction):
+        if action.if_running == "skip" and _job_has_active_run(instance, action.job_name):
+            logger.info(f"launch_job: {action.job_name!r} already has a queued or in-progress run; if_running=skip")
+            return None
+        _tags = {**(action.tags or {}), "triggered_by": "event_automation"}
+        if action.if_running == "queue":
+            _tags[IF_RUNNING_TAG_KEY] = action.job_name
         return dg.RunRequest(
             run_key=f"{tokens.get('run_id', '')}-{action.job_name}"[:120] or None,
             job_name=action.job_name,
-            tags={**(action.tags or {}), "triggered_by": "event_automation"},
+            tags=_tags,
         )
     if isinstance(action, WebhookAction):
         _http_call(
@@ -2600,15 +2731,13 @@ def _build_run_status_sensor(
     name: str, trigger: RunStatusTrigger, actions: List[Action], default_status: dg.DefaultSensorStatus
 ) -> dg.SensorDefinition:
     status_enum = getattr(dg.DagsterRunStatus, trigger.status.upper())
-    monitored = _build_monitored_jobs_arg(trigger.monitored_locations, trigger.monitored_jobs)
 
     decorator_kwargs = {
         "name": name,
         "run_status": status_enum,
         "default_status": default_status,
+        **_monitor_kwargs(trigger),
     }
-    if monitored is not None:
-        decorator_kwargs["monitored_jobs"] = monitored
 
     @dg.run_status_sensor(**decorator_kwargs)
     def _sensor(context: dg.RunStatusSensorContext):
@@ -2620,9 +2749,9 @@ def _build_run_status_sensor(
         tokens = _default_tokens(
             event_type=f"run_{trigger.status.lower()}",
             run_id=run.run_id,
-            job_name=run.job_name or "",
             status=trigger.status,
             message=f"Run {run.run_id} for {run.job_name} → {trigger.status}",
+            **_run_tokens(run),
         )
         requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
         # run_status_sensor supports yielding RunRequests
@@ -2648,12 +2777,17 @@ def _build_asset_materialized_sensor(
                 continue
             fired = True
             partition = getattr(record, "partition_key", None) or getattr(record, "partition", None) or ""
+            _rid = record.run_id if hasattr(record, "run_id") else ""
+            try:
+                _run_tok = _run_tokens(context.instance.get_run_by_id(_rid)) if _rid else {}
+            except Exception:  # noqa: BLE001
+                _run_tok = {}
             tokens = _default_tokens(
                 event_type="asset_materialized",
                 asset_key=asset_key.to_user_string(),
-                run_id=record.run_id if hasattr(record, "run_id") else "",
-                partition_key=str(partition),
+                run_id=_rid,
                 message=f"Asset {asset_key.to_user_string()} materialized",
+                **{**_run_tok, "partition_key": str(partition) or _run_tok.get("partition_key", "")},
             )
             for dim, val in (_split_multi_partition(partition) or {}).items():
                 tokens[f"partition_{dim}"] = val
@@ -2835,13 +2969,9 @@ def _build_run_duration_sensor(
 ) -> dg.SensorDefinition:
     # Watch both SUCCESS + FAILURE terminal states; filter in the fn.
     terminal_statuses = [dg.DagsterRunStatus.SUCCESS, dg.DagsterRunStatus.FAILURE]
-    monitored = _build_monitored_jobs_arg(trigger.monitored_locations, trigger.monitored_jobs)
 
-    success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status}
-    fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status}
-    if monitored is not None:
-        success_kwargs["monitored_jobs"] = monitored
-        fail_kwargs["monitored_jobs"] = monitored
+    success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger)}
+    fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status, **_monitor_kwargs(trigger)}
 
     @dg.run_status_sensor(**success_kwargs)
     def _on_success(context: dg.RunStatusSensorContext):
@@ -2875,7 +3005,7 @@ def _build_run_duration_sensor(
         tokens = _default_tokens(
             event_type="run_duration_exceeded",
             run_id=run.run_id,
-            job_name=run.job_name or "",
+            **_run_tokens(run),
             status=status,
             message=f"Run {run.run_id[:8]} took {duration:.1f}s (limit {trigger.max_duration_seconds}s)",
         )
@@ -4170,6 +4300,10 @@ def _build_step_error_sensor(
     import re as _re
     step_re = _re.compile(trigger.step_key_pattern) if trigger.step_key_pattern else None
     exc_re = _re.compile(trigger.exception_pattern) if trigger.exception_pattern else None
+    wanted_assets = (
+        {dg.AssetKey.from_user_string(k).to_user_string() for k in trigger.asset_keys}
+        if trigger.asset_keys else None
+    )
 
     def _sensor_fn(context: dg.SensorEvaluationContext):
         from dagster._core.events import DagsterEventType
@@ -4195,10 +4329,13 @@ def _build_step_error_sensor(
                 continue
             step_key = getattr(evt, "step_key", None) or ""
             run_id = getattr(entry, "run_id", "") or ""
+            try:
+                run = instance.get_run_by_id(run_id) if run_id else None
+            except Exception:  # noqa: BLE001
+                run = None
             # Filter by run's job_name / job_name_pattern / run_tags
             if trigger.job_name or trigger.job_name_pattern or trigger.run_tags:
                 try:
-                    run = instance.get_run_by_id(run_id)
                     if run is None or not _run_matches_filters(
                         run, trigger.job_name, trigger.job_name_pattern, trigger.run_tags
                     ):
@@ -4208,6 +4345,11 @@ def _build_step_error_sensor(
                 except Exception:
                     continue
             if step_re and not step_re.search(step_key):
+                rid = getattr(rec, "storage_id", 0)
+                max_id = max(max_id, rid)
+                continue
+            step_assets = _step_asset_keys(instance, run, step_key) if run is not None else []
+            if wanted_assets is not None and not (wanted_assets & set(step_assets)):
                 rid = getattr(rec, "storage_id", 0)
                 max_id = max(max_id, rid)
                 continue
@@ -4246,10 +4388,15 @@ def _build_step_error_sensor(
                         f"[step_error:{step_key}] could not verify final status "
                         f"({exc}) — firing anyway"
                     )
+            # asset_key: the asset the step produces (first one, or the first matching
+            # asset_keys entry); falls back to the step key for a non-asset op.
+            _asset = next((a for a in step_assets if wanted_assets is None or a in wanted_assets), None)
             tokens = _default_tokens(
                 event_type="step_error",
                 run_id=run_id,
-                asset_key=step_key,
+                **_run_tokens(run),
+                asset_key=_asset or step_key,
+                step_key=step_key,
                 status="FAILURE",
                 message=(exc_msg or f"Step {step_key} failed")[:500],
             )

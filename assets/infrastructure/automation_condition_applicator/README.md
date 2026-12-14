@@ -402,6 +402,45 @@ The `~any_deps_in_progress()` / `~in_progress()` guards are not optional and are
 
 This differs from `strategy: any_dep_updated` / `all_deps_updated` (under [Shape 3](#shape-3-derive-from-upstreams)): those derive a cadence from each dependency's own metadata and fire relative to "since last fire." `all_deps_updated_since_cron` is anchored to an explicit, independent schedule you choose — the right shape when the thing you're waiting for doesn't run on a Dagster-visible cadence at all.
 
+#### `any_deps_updated_since_cron` — the OR counterpart
+
+```yaml
+- name: either_feed
+  selection: "key:gl_post"
+  any_deps_updated_since_cron: "0 6 * * *"   # run once ANY dependency updated since 06:00
+```
+
+Fires once per tick, as soon as one dependency has updated since the latest tick (Control-M's OR
+between in-conditions). Built as `any_deps_match(newly_updated().since(cron_tick_passed(cron)))
+& cron_tick_passed(cron).since_last_handled() & ~in_progress()`: once the asset is requested it
+waits for the next tick. Takes `allow_selection` / `ignore_selection` to scope which deps count.
+
+### Calendar conditions on cron rules: `calendar_condition` / `holidays`
+
+The three cron-tick shapes (`cron`, `all_deps_updated_since_cron`, `any_deps_updated_since_cron`)
+take `calendar_condition`, with `cron_schedule`'s vocabulary (`business_day`, `first_business_day`,
+`last_business_day`, `month_start`, `month_end`, `weekend`, `holiday`, `mon`..`sun`,
+`day_of_month:N`), optionally holiday-aware via `holidays` (ISO dates) / `holiday_calendar`
+(`US`, `DE-BY`, `NYSE`; needs `pip install holidays`), and `cron_timezone` (default UTC):
+
+```yaml
+- name: gl_close_business_days
+  selection: "group:gl"
+  all_deps_updated_since_cron: "0 6 * * *"
+  cron_timezone: America/New_York
+  calendar_condition: business_day
+  holidays: ["2026-12-25", "2027-01-01"]
+```
+
+The gate checks the date of the cron's **latest tick**, so a tick on a non-matching day stays off
+until the next tick (a Saturday tick does not fire at midnight Monday). A calendar gate is
+arbitrary Python, which Dagster's daemon can't evaluate, so `apply_rules` /
+`defs_with_automation_rules` add an `AutomationConditionSensorDefinition` named
+`automation_condition_applicator_calendar_sensor` with `use_user_code_server: true`, targeting the
+gated assets (RUNNING by default; the default automation sensor no longer covers them). If you
+define your own automation-condition sensor over the same assets, add one named that way instead
+and the applicator will not add another.
+
 ---
 
 ## Modifiers
@@ -644,7 +683,7 @@ Tag your root assets with `metadata: {cron_schedule: "..."}` so the applicator c
 
 ## Wiring (`definitions.py`)
 
-Components in Dagster can't post-process other components' output via `build_defs` alone — you wire the applicator at the project level. **Without one of the flavors below wired in, this component's `rules:` are silently ignored — nothing errors, no `automation_condition` is ever applied.** If you have `rules:` configured, `build_defs` logs a warning naming this exact trap. It stays quiet when the project is loaded through `defs_with_automation_rules(__file__)`, since the rules are applied then; with the `.apply(defs)` flavor it cannot see the wiring, so the warning still shows. Three flavors:
+Components in Dagster can't post-process other components' output via `build_defs` alone — you wire the applicator at the project level. **Without one of the flavors below wired in, this component's `rules:` are silently ignored — nothing errors, no `automation_condition` is ever applied.** If you have `rules:` configured, `build_defs` logs a warning naming this exact trap. It stays quiet when the project is loaded through `defs_with_automation_rules(__file__)`, since the rules are applied then, and when the project's `definitions.py` (the nearest one above the component's folder) calls `.apply(` or `apply_rules` itself. Set `if_not_applied: error` to fail the load instead (so `dg check defs` catches a project assembled with the plain autoloader), or `if_not_applied: ignore` to silence it. Three flavors:
 
 ### One-line (YAML rules, auto-discovered)
 
@@ -834,7 +873,7 @@ If a rule isn't applying:
 
 | Field | Type | Description |
 |---|---|---|
-| `rules` | `List[Dict[str, Any]]` | Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the Airflow-tri… _(full docs in schema.json + component README)_ |
+| `rules` | `List[Dict[str, Any]]` | Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_s… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -842,6 +881,7 @@ If a rule isn't applying:
 |---|---|---|---|
 | `preserve_existing` | `bool` | `true` | If true (default): assets that already have automation_condition set by their own component are NOT overwritten. Like CSS !important — explicit per-asset wins over broad rules. |
 | `precedence` | `str` | `"first_match"` | How overlapping rule selections resolve. 'first_match' (default): list narrow rules first, broad catch-alls last — first match wins. 'last_match': list defaults first, overrides later — like CSS cascade / dbt config laye… _(full docs in schema.json + component README)_ |
+| `if_not_applied` | `str` | `"warn"` | What build_defs does when the rules will not be applied, i.e. the project is not loaded through defs_with_automation_rules(__file__) and its definitions.py does not call .apply(...) / apply_rules: 'warn' (default: log a… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

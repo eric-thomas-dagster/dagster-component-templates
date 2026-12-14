@@ -182,6 +182,7 @@ Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `airflow_d
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `source_tables` | `List[RunMyJobsSourceTableSpec]` | `list()` | Tables loaded by RunMyJobs that Dagster observes (adds to lineage). |
+| `output_path` | `str` | — | Override the preset's output (stdout) path, with '{id}'. '' turns the output call off. |
 
 ### Other
 
@@ -201,6 +202,11 @@ Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `airflow_d
 | `dry_run` | `bool` | `false` | Log the submit payload each `jobs:` asset would send and materialize without any HTTP call (and without the demo simulator). Output metadata includes dry_run. |
 | `verify_ssl` | `bool` | `false` | Verify the RunMyJobs server's TLS certificate on every REST call. Default False keeps the earlier behaviour (verify=False, warnings suppressed) for self-signed on-prem endpoints; set True for any endpoint with a trusted certificate. |
 | `reconciliation_cron` | `str` | `"0 * * * *"` | Cron for the RunMyJobs vs Dagster state reconciliation job. |
+| `api_style` | `Literal['scheduler_api', 'inbound_rest']` | `"scheduler_api"` | REST path preset for the `jobs:` assets' submit / status / output / event calls. 'scheduler_api' (default, today's paths): POST /scheduler/api/submitjob, GET /scheduler/api/processes/{id} (+ /stdout, /events). 'inbound_r… _(full docs in schema.json + component README)_ |
+| `submit_path` | `str` | — | Override the preset's submit path; '{job_definition}' is filled in, e.g. '/rest/v1/Job/{job_definition}/submit'. |
+| `status_path` | `str` | — | Override the preset's status path; '{id}' is the process id from the submit response, '{job_definition}' also works. |
+| `event_path` | `str` | — | Override the preset's completion-event path, with '{id}'. '' turns the event call off. |
+| `api_key_env` | `str` | — | Env var holding an Inbound REST API key, sent as the X-API-KEY header instead of HTTP Basic auth (runmyjobs_user_env / runmyjobs_password_env) on the `jobs:` assets' calls. |
 
 [//]: # (FIELDS:END)
 
@@ -283,6 +289,37 @@ Verify against your RMJ version's REST reference — the JSON surface has evolve
 > Basic auth) and points to its own `rest/swagger.yml` for other operations. That is a different
 > path and payload shape from the `/scheduler/api/...` paths above, so check your instance before
 > setting `demo_mode: false`.
+
+### `api_style` and configurable paths
+
+The `jobs:` assets' four calls (submit, status, output, completion event) take their paths from
+`api_style`, and each can be overridden. `endpoint` is the base the paths are appended to;
+`{job_definition}` and `{id}` (the process id from the submit response: `processId`, `id`,
+`uniqueId` or `jobId`) are filled in, URL-quoted.
+
+| `api_style` | submit | status | output | event |
+|---|---|---|---|---|
+| `scheduler_api` (default) | `POST /scheduler/api/submitjob` | `GET /scheduler/api/processes/{id}` | `/stdout` | `/events` |
+| `inbound_rest` | `POST /rest/v1/Job/{job_definition}/submit` | `GET /rest/v1/Job/{id}` | none | none |
+
+`inbound_rest` sends the definition's `parameters` under `params` (and `queue` when set). Only its
+submit path is from Redwood's published docs: confirm the status path and body against your
+tenant's `rest/swagger.yml` and override what differs. `api_key_env` sends an Inbound REST API key
+as `X-API-KEY` instead of Basic auth. An empty `output_path` / `event_path` turns that call off.
+The operational ops (restart / hold / release / kill / reconcile) keep the `scheduler_api` paths.
+
+```yaml
+attributes:
+  demo_mode: false
+  endpoint: https://mytenant.runmyjobs.cloud/redwood
+  api_style: inbound_rest
+  api_key_env: RMJ_API_KEY
+  status_path: /rest/v1/Job/{id}          # override if your tenant's Swagger differs
+  jobs:
+    - job_definition: GLOBAL.FIN_EOD
+      asset_name: fin_eod
+      parameters: {BusinessDate: "{partition_key}"}
+```
 
 ## Requirements
 

@@ -197,6 +197,79 @@ def _rmj_headers(user: str, password: str) -> dict:
     }
 
 
+# REST path presets for the job assets' submit / status / output / event calls.
+# {job_definition} and {id} are filled in (URL-quoted); a None path skips that call.
+API_STYLE_PATHS = {
+    # The JSON REST surface this component has always used (verified against a mock only).
+    "scheduler_api": {
+        "submit": "/scheduler/api/submitjob",
+        "status": "/scheduler/api/processes/{id}",
+        "output": "/scheduler/api/processes/{id}/stdout",
+        "event": "/scheduler/api/processes/{id}/events",
+    },
+    # Redwood's Inbound REST extension: POST <base>/rest/v1/Job/<JobDefinition>/submit
+    # (documented; a partition-qualified name such as GLOBAL.System_Sleep also works). The
+    # status path is this component's best reading of the extension's Job resource -- confirm it
+    # against your tenant's Swagger page and override status_path if it differs. No output or
+    # event call unless output_path / event_path is set.
+    "inbound_rest": {
+        "submit": "/rest/v1/Job/{job_definition}/submit",
+        "status": "/rest/v1/Job/{id}",
+        "output": None,
+        "event": None,
+    },
+}
+
+
+def _rmj_paths(api_style: str = "scheduler_api", submit_path=None, status_path=None,
+               output_path=None, event_path=None) -> dict:
+    """The api_style preset with any explicit *_path overrides applied."""
+    if api_style not in API_STYLE_PATHS:
+        raise ValueError(f"api_style must be one of {sorted(API_STYLE_PATHS)}; got {api_style!r}.")
+    paths = dict(API_STYLE_PATHS[api_style])
+    for key, val in (("submit", submit_path), ("status", status_path), ("output", output_path), ("event", event_path)):
+        if val is not None:
+            paths[key] = val or None  # "" disables that call
+    if not paths["submit"] or not paths["status"]:
+        raise ValueError("submit_path and status_path can't be empty.")
+    return paths
+
+
+def _render_path(template: str, job_definition: str = "", process_id: str = "") -> str:
+    from urllib.parse import quote
+
+    return (template.replace("{job_definition}", quote(str(job_definition), safe="."))
+                    .replace("{id}", quote(str(process_id), safe="")))
+
+
+def _submit_payload(job, scheduled: str, api_style: str = "scheduler_api") -> dict:
+    """The submit body. scheduler_api: this component's original shape. inbound_rest: the
+    definition's parameters under `params` (plus `queue` when set) -- the shape the Inbound REST
+    extension's submit takes per third-party clients; confirm against your tenant."""
+    params = _resolve_parameters(job.parameters, scheduled)
+    if api_style == "inbound_rest":
+        body: Dict[str, Any] = {"params": params}
+        if job.queue:
+            body["queue"] = job.queue
+        return body
+    return {
+        "jobDefinition": job.job_definition,
+        "application": job.application,
+        "queue": job.queue,
+        "scheduledTime": scheduled,
+        "parameters": params,
+    }
+
+
+def _process_id_from(data) -> str:
+    if not isinstance(data, dict):
+        return "unknown"
+    for key in ("processId", "id", "uniqueId", "jobId", "UniqueId", "JobId"):
+        if data.get(key) not in (None, ""):
+            return str(data[key])
+    return "unknown"
+
+
 def _execute_runmyjobs(
     context: AssetExecutionContext,
     job: RunMyJobsJobSpec,
@@ -207,6 +280,9 @@ def _execute_runmyjobs(
     poll_timeout: int,
     stdout_retrieval: bool,
     verify_ssl: bool = False,
+    paths: Optional[dict] = None,
+    api_style: str = "scheduler_api",
+    api_key_env: Optional[str] = None,
 ) -> dict:
     """Real RunMyJobs REST API v1/v2 lifecycle.
 
@@ -221,28 +297,29 @@ def _execute_runmyjobs(
     if not verify_ssl:
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-    user = os.environ.get(user_env)
-    password = os.environ.get(password_env)
-    if not user or not password:
-        raise RuntimeError(f"Missing {user_env} and/or {password_env} environment variables")
-
-    headers = _rmj_headers(user, password)
+    paths = paths or _rmj_paths(api_style)
+    if api_key_env:
+        api_key = os.environ.get(api_key_env)
+        if not api_key:
+            raise RuntimeError(f"Missing {api_key_env} environment variable")
+        headers = {"X-API-KEY": api_key, "Accept": "application/json", "Content-Type": "application/json"}
+    else:
+        user = os.environ.get(user_env)
+        password = os.environ.get(password_env)
+        if not user or not password:
+            raise RuntimeError(f"Missing {user_env} and/or {password_env} environment variables")
+        headers = _rmj_headers(user, password)
     scheduled = context.partition_key if context.has_partition_key else time.strftime("%Y-%m-%d")
 
-    submit_payload = {
-        "jobDefinition": job.job_definition,
-        "application": job.application,
-        "queue": job.queue,
-        "scheduledTime": scheduled,
-        "parameters": _resolve_parameters(job.parameters, scheduled),
-    }
-    context.log.info(f"[SUBMIT] POST {endpoint}/scheduler/api/submitjob — {job.job_definition}")
+    submit_payload = _submit_payload(job, scheduled, api_style)
+    submit_url = endpoint + _render_path(paths["submit"], job.job_definition)
+    context.log.info(f"[SUBMIT] POST {submit_url} — {job.job_definition}")
     resp = requests.post(
-        f"{endpoint}/scheduler/api/submitjob",
+        submit_url,
         json=submit_payload, headers=headers, verify=verify_ssl, timeout=30,
     )
     resp.raise_for_status()
-    process_id = resp.json().get("processId") or resp.json().get("id", "unknown")
+    process_id = _process_id_from(resp.json())
     context.log.info(f"  processId: {process_id}")
 
     start = time.time()
@@ -251,7 +328,7 @@ def _execute_runmyjobs(
 
     while time.time() - start < poll_timeout:
         resp = requests.get(
-            f"{endpoint}/scheduler/api/processes/{process_id}",
+            endpoint + _render_path(paths["status"], job.job_definition, process_id),
             headers=headers, verify=verify_ssl, timeout=30,
         )
         resp.raise_for_status()
@@ -267,10 +344,10 @@ def _execute_runmyjobs(
         raise RuntimeError(f"{job.job_definition} finished: {status}")
 
     output_lines = 0
-    if stdout_retrieval:
+    if stdout_retrieval and paths.get("output"):
         try:
             out_resp = requests.get(
-                f"{endpoint}/scheduler/api/processes/{process_id}/stdout",
+                endpoint + _render_path(paths["output"], job.job_definition, process_id),
                 headers=headers, verify=verify_ssl, timeout=30,
             )
             if out_resp.ok:
@@ -281,20 +358,21 @@ def _execute_runmyjobs(
         except Exception as e:
             context.log.warning(f"stdout retrieval failed: {e}")
 
-    try:
-        feedback = {
-            "eventName": "DAGSTER_JOB_COMPLETE",
-            "jobDefinition": job.job_definition, "processId": process_id,
-            "status": "Completed", "scheduledTime": scheduled,
-            "dagsterRunId": context.run_id,
-        }
-        requests.post(
-            f"{endpoint}/scheduler/api/processes/{process_id}/events",
-            json=feedback, headers=headers, verify=verify_ssl, timeout=30,
-        )
-        context.log.info(f"[EVENT]  Sent completion event")
-    except Exception as e:
-        context.log.warning(f"event post failed: {e}")
+    if paths.get("event"):
+        try:
+            feedback = {
+                "eventName": "DAGSTER_JOB_COMPLETE",
+                "jobDefinition": job.job_definition, "processId": process_id,
+                "status": "Completed", "scheduledTime": scheduled,
+                "dagsterRunId": context.run_id,
+            }
+            requests.post(
+                endpoint + _render_path(paths["event"], job.job_definition, process_id),
+                json=feedback, headers=headers, verify=verify_ssl, timeout=30,
+            )
+            context.log.info(f"[EVENT]  Sent completion event")
+        except Exception as e:
+            context.log.warning(f"event post failed: {e}")
 
     return {"process_id": process_id, "status": status, "scheduled_time": scheduled, "output_lines": output_lines, "target": "runmyjobs"}
 
@@ -431,6 +509,42 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Cron for the RunMyJobs vs Dagster state reconciliation job.",
     )
 
+    api_style: Literal["scheduler_api", "inbound_rest"] = Field(
+        default="scheduler_api",
+        description=(
+            "REST path preset for the `jobs:` assets' submit / status / output / event calls. "
+            "'scheduler_api' (default, today's paths): POST /scheduler/api/submitjob, GET "
+            "/scheduler/api/processes/{id} (+ /stdout, /events). 'inbound_rest': Redwood's "
+            "Inbound REST extension, POST /rest/v1/Job/{job_definition}/submit with the "
+            "definition's parameters under `params`, status GET /rest/v1/Job/{id} (confirm "
+            "against your tenant; override status_path), no output / event call. `endpoint` is "
+            "the base URL the paths are appended to. The operational ops keep scheduler_api paths."
+        ),
+    )
+    submit_path: Optional[str] = Field(
+        default=None,
+        description="Override the preset's submit path; '{job_definition}' is filled in, e.g. '/rest/v1/Job/{job_definition}/submit'.",
+    )
+    status_path: Optional[str] = Field(
+        default=None,
+        description="Override the preset's status path; '{id}' is the process id from the submit response, '{job_definition}' also works.",
+    )
+    output_path: Optional[str] = Field(
+        default=None,
+        description="Override the preset's output (stdout) path, with '{id}'. '' turns the output call off.",
+    )
+    event_path: Optional[str] = Field(
+        default=None,
+        description="Override the preset's completion-event path, with '{id}'. '' turns the event call off.",
+    )
+    api_key_env: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding an Inbound REST API key, sent as the X-API-KEY header instead of "
+            "HTTP Basic auth (runmyjobs_user_env / runmyjobs_password_env) on the `jobs:` assets' calls."
+        ),
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -447,6 +561,9 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         stdout_retrieval = self.stdout_retrieval
         verify_ssl = self.verify_ssl
         dry_run = self.dry_run
+        api_style = self.api_style
+        api_key_env = self.api_key_env
+        paths = _rmj_paths(self.api_style, self.submit_path, self.status_path, self.output_path, self.event_path)
 
         resolved_upstream = [dg.AssetKey(dep.split("/")) for dep in self.upstream_deps]
         daily_partition = (
@@ -507,12 +624,8 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     start_time = time.time()
                     if dry_run:
                         scheduled = context.partition_key if context.has_partition_key else time.strftime("%Y-%m-%d")
-                        payload = {
-                            "jobDefinition": _job.job_definition, "application": _job.application,
-                            "queue": _job.queue, "scheduledTime": scheduled,
-                            "parameters": _resolve_parameters(_job.parameters, scheduled),
-                        }
-                        context.log.info(f"[dry_run] would POST {_endpoint}/scheduler/api/submitjob {json.dumps(payload)}")
+                        payload = _submit_payload(_job, scheduled, api_style)
+                        context.log.info(f"[dry_run] would POST {_endpoint}{_render_path(paths['submit'], _job.job_definition)} {json.dumps(payload)}")
                         context.add_output_metadata({
                             "dry_run": True, "status": "dry_run", "scheduled_time": scheduled, "demo_mode": _demo,
                         })
@@ -524,7 +637,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                             context, _job, _endpoint,
                             user_env, password_env,
                             poll_interval, _job.timeout_seconds if _job.timeout_seconds is not None else poll_timeout, stdout_retrieval,
-                            verify_ssl=verify_ssl,
+                            verify_ssl=verify_ssl, paths=paths, api_style=api_style, api_key_env=api_key_env,
                         )
                     duration = round(time.time() - start_time, 2)
                     context.add_output_metadata({

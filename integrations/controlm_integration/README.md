@@ -2,7 +2,28 @@
 
 BMC Control-M Automation API integration. Each declared Control-M job becomes a **daily-partitioned Dagster asset** with a retry policy. Ships with 5 operational ops + jobs (restart / hold / free / kill / reconcile), 2 sensors (external-execution monitor + inbound trigger), and an hourly reconciliation schedule.
 
-`demo_mode: true` (default) simulates the whole Automation API lifecycle on stdout — the component runs end-to-end with zero external dependencies. Flip to `false` and set `CONTROLM_USER` / `CONTROLM_PASSWORD` to hit a real Automation API server.
+`demo_mode: true` simulates the whole Automation API lifecycle on stdout — the component runs end-to-end with zero external dependencies, and every job reports "Ended OK". It is for demos and tests: the default is `false` (it used to be `true`), which hits a real Automation API server with `CONTROLM_USER` / `CONTROLM_PASSWORD`.
+
+## Order date, server, partitions, TLS
+
+- **`odate`** is sent as `YYYYMMDD` (the Automation API's format; `odate_format` changes it). Before, the partition key (`YYYY-MM-DD`) was sent as is.
+- **`ctm_server`** (component level, or per job) is the order's `ctm`, the Control-M server; `host` stays the job's agent and shows as `controlm_host` metadata. With no `ctm_server`, `host` is sent as `ctm`, as before.
+- **`partition_type: none`** makes the job assets unpartitioned: the order uses the run's logical date (its `logical_date` tag from `cron_schedule`'s `add_logical_date_tag`, or the schedule's `dagster/scheduled_execution_time` tag), else today. With the default daily partitions, **`partition_end_offset: 1`** makes today's partition exist, so a schedule or `on_cron` rule that orders the latest partition orders today's ODATE instead of yesterday's.
+- **`name_prefix`** prefixes the sensor, job, op and schedule names (`fin_controlm_restart_job`, ...), so two instances can live in one code location.
+- **`verify_ssl`** (default `true`; requests used to go out with `verify=False`) and **`ca_bundle_path`** (an internal CA's PEM bundle) control TLS verification.
+
+```yaml
+attributes:
+  ctm_server: ctm-prod
+  partition_type: none
+  name_prefix: fin_
+  ca_bundle_path: /etc/ssl/certs/corp-ca.pem
+  jobs:
+    - job_name: EOD_BATCH
+      asset_name: eod_batch
+      folder: DAILY
+      host: agent-01
+```
 
 ## What you get
 
@@ -143,6 +164,8 @@ Not a Control-M killer. If you're doing a full migration off Control-M, the `air
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `partition_type` | `str` | `"daily"` | 'daily' (default): each job asset is daily-partitioned and orders with the partition's date. 'none': unpartitioned assets that order with the run's logical date (its 'logical_date' or 'dagster/scheduled_execution_time' t… _(full docs in schema.json + component README)_ |
+| `partition_end_offset` | `int` | `0` | end_offset of the daily partitions. 0 (default): partitions end yesterday, so a schedule orders the previous day's ODATE. 1: today's partition exists, so a schedule ordering the latest partition orders today's ODATE. |
 | `partition_start_date` | `str` | `"2024-01-01"` | Start date for the daily partitioned assets (ODATE origin). |
 
 ### Retry policy
@@ -161,7 +184,12 @@ Not a Control-M killer. If you're doing a full migration off Control-M, the `air
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `demo_mode` | `bool` | `true` | Simulate the Automation API on stdout (no external calls). |
+| `demo_mode` | `bool` | `false` | Simulate the Automation API on stdout (no external calls; every job reports 'Ended OK'). For demos and tests only. Default false (it was true before: a bridge that silently pretends a job ran is unsafe outside a demo). |
+| `ctm_server` | `str` | — | Control-M server sent as each order's `ctm` (a job's own ctm_server overrides it). Unset: the job's `host` is sent, as before. |
+| `odate_format` | `str` | `"%Y%m%d"` | strftime format of the order's `odate`. The Automation API takes YYYYMMDD (the default). |
+| `name_prefix` | `str` | — | Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> 'fin_controlm_restart_job'), so two instances in one code location don't collide. Unset: the fixed names, as before. |
+| `verify_ssl` | `bool` | `true` | Verify the Automation API's TLS certificate (default true; it was never verified before). Set false only for a lab server. |
+| `ca_bundle_path` | `str` | — | Path to a CA bundle (PEM) used to verify the Automation API's certificate, e.g. an internal CA. Overrides verify_ssl. |
 | `jobs` | `List[ControlMJobSpec]` | `list()` | Control-M jobs to wrap as daily-partitioned Dagster assets. |
 | `upstream_deps` | `List[str]` | `list()` | Default upstream asset keys (slash-separated for nested keys) that must complete before jobs run. Applies to every job in `jobs:` EXCEPT a job that sets its own `deps:` list, which overrides this default for that job onl… _(full docs in schema.json + component README)_ |
 | `controlm_user_env` | `str` | `"CONTROLM_USER"` | Env var holding the Automation API username. |

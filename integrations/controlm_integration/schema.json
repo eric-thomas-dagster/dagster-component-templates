@@ -14,8 +14,8 @@
       "type": "boolean",
       "label": "Demo Mode",
       "required": false,
-      "default": true,
-      "description": "Simulate the Automation API on stdout (no external calls).",
+      "default": false,
+      "description": "Simulate the Automation API on stdout (no external calls; every job reports 'Ended OK'). For demos and tests only. Default false (was true).",
       "ui:widget": "checkbox"
     },
     "endpoint": {
@@ -29,7 +29,7 @@
       "type": "array",
       "label": "Jobs",
       "required": false,
-      "description": "Control-M jobs to wrap as daily-partitioned Dagster assets. Each item: {job_name, asset_name, description?, folder?, application?, sub_application?, host?, run_as?, deps?}. Per-job `deps` overrides the component-level `upstream_deps` for that job only."
+      "description": "Control-M jobs to wrap as daily-partitioned Dagster assets. Each item: {job_name, asset_name, description?, folder?, application?, sub_application?, host?, ctm_server?, run_as?, deps?}. Per-job `deps` overrides the component-level `upstream_deps` for that job only; per-job `ctm_server` overrides the component's. `host` is the agent (metadata); it is sent as the order's `ctm` only when no ctm_server is set."
     },
     "source_tables": {
       "type": "array",
@@ -113,6 +113,55 @@
       "required": false,
       "default": "0 * * * *",
       "description": "Cron for the Control-M vs Dagster state reconciliation job."
+    },
+    "ctm_server": {
+      "type": "string",
+      "label": "Control-M Server",
+      "required": false,
+      "default": "",
+      "description": "Control-M server sent as each order's `ctm` (a job's own ctm_server overrides it). Unset: the job's `host` is sent, as before."
+    },
+    "odate_format": {
+      "type": "string",
+      "label": "ODATE Format",
+      "required": false,
+      "default": "%Y%m%d",
+      "description": "strftime format of the order's `odate`. The Automation API takes YYYYMMDD (the default)."
+    },
+    "partition_type": {
+      "type": "string",
+      "enum": ["daily", "none"],
+      "label": "Partition Type",
+      "required": false,
+      "default": "daily",
+      "description": "'daily' (default): daily-partitioned job assets, ordered with the partition's date. 'none': unpartitioned assets ordered with the run's logical date (its 'logical_date' or 'dagster/scheduled_execution_time' tag), else today."
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "required": false,
+      "default": 0,
+      "description": "end_offset of the daily partitions. 0: partitions end yesterday (a schedule orders the previous day's ODATE). 1: today's partition exists (a schedule orders today's ODATE)."
+    },
+    "name_prefix": {
+      "type": "string",
+      "label": "Name Prefix",
+      "required": false,
+      "default": "",
+      "description": "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_'), so two instances in one code location don't collide. Unset: the fixed names, as before."
+    },
+    "verify_ssl": {
+      "type": "boolean",
+      "label": "Verify SSL",
+      "required": false,
+      "default": true,
+      "description": "Verify the Automation API's TLS certificate (default true; it was never verified before). Set false only for a lab server."
+    },
+    "ca_bundle_path": {
+      "type": "string",
+      "label": "CA Bundle Path",
+      "required": false,
+      "description": "Path to a CA bundle (PEM) used to verify the Automation API's certificate (e.g. an internal CA). Overrides verify_ssl."
     }
   },
   "tags": [

@@ -30,9 +30,28 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet. S3 requires pyarrow and s3fs; GCS requires gcsfs.",
+      "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet, and any other fsspec URL such as webhdfs://namenode:9870/warehouse/orders/part.parquet (HDFS over WebHDFS) or abfs://... -- install the filesystem's package (s3fs, gcsfs, adlfs; webhdfs is built into fsspec). Per-row directories: `{row.<column>}` (e.g. webhdfs://nn:9870/warehouse/orders/dt={row.dt}/part.parquet) splits the rows by that column's value and writes one file per value, as dataframe_to_s3 does.",
       "required": true,
       "ui:widget": "file"
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "description": "Non-secret fsspec options for file_path's filesystem, e.g. {user: etl} or {use_https: true} for webhdfs, {kerberos: true} for a Kerberized WebHDFS. Default: none.",
+      "required": false
+    },
+    "storage_options_env_vars": {
+      "type": "object",
+      "label": "Storage Options Env Vars",
+      "description": "Secret fsspec options read from environment variables: {option name: env var name}, e.g. {token: WEBHDFS_TOKEN} or {password: WEBHDFS_PASSWORD}. Merged over storage_options. A named env var that is not set fails the run. Default: none.",
+      "required": false
+    },
+    "drop_routing_columns": {
+      "type": "boolean",
+      "label": "Drop Routing Columns",
+      "description": "Leave the columns named by `{row.<column>}` path placeholders out of the written rows (the value is already in the directory name, as Hive partition columns are). Default false keeps them.",
+      "required": false,
+      "default": false
     },
     "compression": {
       "type": "string",

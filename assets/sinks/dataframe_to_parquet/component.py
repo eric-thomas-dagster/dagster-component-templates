@@ -265,10 +265,10 @@ class _PartitionKeyContext:
 
 
 def _path_is_partition_templated(path):
-    """True when path has a {placeholder} other than {run_id} / ${ENV_VAR}."""
+    """True when path has a {placeholder} other than {run_id} / {row.<column>} / ${ENV_VAR}."""
     import re
 
-    return bool(re.search(r"(?<!\$)\{(?!run_id\})", path or ""))
+    return bool(re.search(r"(?<!\$)\{(?!run_id\}|row\.)", path or ""))
 
 
 def _write_each_partition_key(context, upstream, write_one, can_split_rows):
@@ -309,9 +309,36 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
     file_path: str = Field(
         description=(
             "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. "
-            "Also supports s3://bucket/path.parquet and gs://bucket/path.parquet. "
-            "S3 requires pyarrow and s3fs; GCS requires gcsfs."
+            "Also supports s3://bucket/path.parquet and gs://bucket/path.parquet, and any other fsspec "
+            "URL such as webhdfs://namenode:9870/warehouse/orders/part.parquet (HDFS over WebHDFS) or "
+            "abfs://... -- install the filesystem's package (s3fs, gcsfs, adlfs; webhdfs is built into "
+            "fsspec). Per-row directories: `{row.<column>}` (e.g. "
+            "webhdfs://nn:9870/warehouse/orders/dt={row.dt}/part.parquet) splits the rows by that "
+            "column's value and writes one file per value, as dataframe_to_s3 does."
         )
+    )
+    storage_options: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Non-secret fsspec options for file_path's filesystem, e.g. {user: etl} or "
+            "{use_https: true} for webhdfs, {kerberos: true} for a Kerberized WebHDFS. Default: none."
+        ),
+    )
+    storage_options_env_vars: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Secret fsspec options read from environment variables: {option name: env var name}, e.g. "
+            "{token: WEBHDFS_TOKEN} or {password: WEBHDFS_PASSWORD}. Merged over storage_options. A "
+            "named env var that is not set fails the run. Default: none."
+        ),
+    )
+    drop_routing_columns: bool = Field(
+        default=False,
+        description=(
+            "Leave the columns named by `{row.<column>}` path placeholders out of the written rows (the "
+            "value is already in the directory name, as Hive partition columns are). Default false "
+            "keeps them."
+        ),
     )
     compression: str = Field(
         default="snappy",
@@ -533,6 +560,9 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
         partition_cols = self.partition_cols
         index = self.index
         group_name = self.group_name
+        static_storage_options = dict(self.storage_options or {})
+        storage_options_env_vars = dict(self.storage_options_env_vars or {})
+        drop_routing_columns = self.drop_routing_columns
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -631,7 +661,13 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
             # Format-string templating for file_path with partition placeholders.
             # Users can include {partition_key}, {partition_date}, {partition_date_next}
             # in file_path; they're substituted at run-time when partitioned.
+            import re as _re
             _path_to_resolve = file_path
+            # {row.<column>} placeholders are filled per row group below; park them so the
+            # partition-key .format() can't trip over them.
+            _row_cols = list(dict.fromkeys(_re.findall(r"\{row\.([^}]+)\}", _path_to_resolve)))
+            for _i, _c in enumerate(_row_cols):
+                _path_to_resolve = _path_to_resolve.replace("{row." + _c + "}", f"\x00ROW{_i}\x00")
             if context.has_partition_key and "{" in _path_to_resolve:
                 from datetime import datetime, timedelta
                 _fmt_kwargs = {"partition_key": str(context.partition_key)}
@@ -648,24 +684,52 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
                 except KeyError:
                     pass
             resolved_path = os.path.expandvars(_path_to_resolve)
-            is_remote = resolved_path.startswith("s3://") or resolved_path.startswith("gs://")
-            if not is_remote:
-                os.makedirs(
-                    os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".",
-                    exist_ok=True,
+            _missing_row_cols = [c for c in _row_cols if c not in upstream.columns]
+            if _missing_row_cols:
+                raise ValueError(
+                    f"dataframe_to_parquet: file_path placeholders {['{row.' + c + '}' for c in _missing_row_cols]} "
+                    f"name columns the DataFrame doesn't have."
                 )
-            upstream.to_parquet(
-                resolved_path,
-                compression=compression if compression != "none" else None,
-                partition_cols=partition_cols,
-                index=index,
-            )
-            context.log.info(f"Wrote {len(upstream)} rows to {resolved_path}")
+            _storage_options = dict(static_storage_options)
+            for _opt, _env in storage_options_env_vars.items():
+                _val = os.environ.get(_env)
+                if _val is None:
+                    raise ValueError(f"dataframe_to_parquet: env var {_env!r} (storage_options_env_vars.{_opt}) is not set.")
+                _storage_options[_opt] = _val
+
+            def _write(frame, path):
+                # Any fsspec URL (s3://, gs://, webhdfs://, abfs://, memory://...) is remote;
+                # only a plain local path gets its directory created here.
+                if "://" not in path:
+                    os.makedirs(os.path.dirname(path) if os.path.dirname(path) else ".", exist_ok=True)
+                frame.to_parquet(
+                    path,
+                    compression=compression if compression != "none" else None,
+                    partition_cols=partition_cols,
+                    index=index,
+                    **({"storage_options": _storage_options} if _storage_options and "://" in path else {}),
+                )
+
+            _paths = []
+            if _row_cols:
+                for _vals, _group in upstream.groupby(_row_cols, dropna=False, sort=True):
+                    _vals = _vals if isinstance(_vals, tuple) else (_vals,)
+                    _p = resolved_path
+                    for _i, _v in enumerate(_vals):
+                        _p = _p.replace(f"\x00ROW{_i}\x00", "" if pd.isna(_v) else str(_v))
+                    _write(_group.drop(columns=_row_cols) if drop_routing_columns else _group, _p)
+                    _paths.append(_p)
+                resolved_path = _paths[0] if _paths else resolved_path.replace("\x00", "")
+            else:
+                _write(upstream, resolved_path)
+                _paths.append(resolved_path)
+            context.log.info(f"Wrote {len(upstream)} rows to {len(_paths)} file(s) ({resolved_path})")
             return MaterializeResult(
                 metadata={
                     "row_count": MetadataValue.int(len(upstream)),
                     "column_count": MetadataValue.int(len(upstream.columns)),
                     "file_path": MetadataValue.path(resolved_path),
+                    **({"file_paths": MetadataValue.json(_paths)} if _row_cols else {}),
                     "compression": MetadataValue.text(compression),
                 
                     "dagster/row_count": MetadataValue.int(len(upstream)),

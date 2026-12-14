@@ -1,0 +1,217 @@
+{
+  "component_type": "dagster_community_components.HiveTableSyncComponent",
+  "name": "Hive Table Sync",
+  "description": "Keeps a Hive external table in step with an upstream DataFrame, as StreamSets' Hive Metadata processor + Hive Metastore destination do: CREATE EXTERNAL TABLE when missing (partition columns, storage format, location), DESCRIBE vs the frame -> ALTER TABLE ADD COLUMNS (types mapped from the dtypes), ALTER TABLE ADD IF NOT EXISTS PARTITION ... LOCATION for each new partition value. dry_run logs the HQL. Connects to HiveServer2 like hive_query_asset (PyHive or impyla). Returns the DataFrame unchanged.",
+  "category": "infrastructure",
+  "icon": "si:apachehive",
+  "tags": [
+    "hive",
+    "hadoop",
+    "hdfs",
+    "metastore",
+    "schema-drift",
+    "partitions",
+    "streamsets-migration"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "description": "The DataFrame written (or about to be written) under the table's location."
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "The upstream DataFrame, unchanged."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset key. The asset returns the upstream DataFrame unchanged."
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "required": true,
+      "description": "Upstream asset providing the DataFrame whose columns and partition values the table must hold."
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "required": true,
+      "description": "HiveServer2 host name."
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "required": false,
+      "default": 10000,
+      "description": "HiveServer2 Thrift port."
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "required": false,
+      "default": "default",
+      "description": "Database of the table (also the session's database)."
+    },
+    "table": {
+      "type": "string",
+      "label": "Table",
+      "required": true,
+      "description": "Table name."
+    },
+    "partition_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Partition Columns",
+      "required": false,
+      "default": [],
+      "description": "Frame columns the table is partitioned by, in order (Hive's PARTITIONED BY). They are not data columns of the table. Each distinct combination in the frame is registered as a partition. Default: unpartitioned."
+    },
+    "storage_format": {
+      "type": "string",
+      "label": "Storage Format",
+      "required": false,
+      "default": "PARQUET",
+      "enum": [
+        "PARQUET",
+        "AVRO",
+        "ORC",
+        "TEXTFILE",
+        "SEQUENCEFILE",
+        "RCFILE",
+        "JSONFILE"
+      ],
+      "description": "STORED AS for a created table: PARQUET (default), AVRO, ORC, TEXTFILE, SEQUENCEFILE, RCFILE or JSONFILE."
+    },
+    "location": {
+      "type": "string",
+      "label": "Location",
+      "required": true,
+      "description": "Table root directory, e.g. hdfs://namenode:8020/warehouse/sales.db/orders: the created table's LOCATION and the base of each partition's default location."
+    },
+    "partition_location": {
+      "type": "string",
+      "label": "Partition Location",
+      "required": false,
+      "description": "Where each partition's files are, with `{row.<column>}` for its values, e.g. 'hdfs://nn:8020/warehouse/orders/{row.dt}' -- write the same path dataframe_to_parquet's file_path directory uses. Default: Hive's layout under location, '<location>/<col>=<value>/...'."
+    },
+    "column_types": {
+      "type": "object",
+      "label": "Column Types",
+      "required": false,
+      "description": "Hive types for named columns, overriding the dtype mapping (e.g. {amount: 'DECIMAL(18,2)', dt: DATE}). Mapping: int8/16/32/64 -> TINYINT/SMALLINT/INT/BIGINT, float32 -> FLOAT, float64 -> DOUBLE, bool -> BOOLEAN, datetime -> TIMESTAMP, Decimal -> DECIMAL(p,s), date -> DATE, bytes -> BINARY, else STRING; partition columns are integer types or STRING."
+    },
+    "table_properties": {
+      "type": "object",
+      "label": "Table Properties",
+      "required": false,
+      "description": "TBLPROPERTIES for a created table, e.g. {'parquet.compression': 'SNAPPY'}."
+    },
+    "create_table": {
+      "type": "boolean",
+      "label": "Create Table",
+      "required": false,
+      "default": true,
+      "description": "Create the table when it is missing. False fails the run instead."
+    },
+    "add_columns": {
+      "type": "boolean",
+      "label": "Add Columns",
+      "required": false,
+      "default": true,
+      "description": "Add the frame's columns the table lacks. False logs them as a warning and adds nothing."
+    },
+    "add_partitions": {
+      "type": "boolean",
+      "label": "Add Partitions",
+      "required": false,
+      "default": true,
+      "description": "Register the frame's partition values the table lacks."
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "required": false,
+      "default": false,
+      "description": "Read the table's state (SHOW TABLES / DESCRIBE / SHOW PARTITIONS) but only log the DDL it would run, and record it in the metadata. Default false runs it."
+    },
+    "auth": {
+      "type": "string",
+      "label": "Auth",
+      "required": false,
+      "default": "NONE",
+      "enum": [
+        "NONE",
+        "NOSASL",
+        "LDAP",
+        "KERBEROS",
+        "CUSTOM"
+      ],
+      "description": "HiveServer2 authentication: NONE (SASL plain, the default), NOSASL, LDAP, KERBEROS or CUSTOM."
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "required": false,
+      "description": "User name (LDAP/CUSTOM login, or the user the session runs as)."
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "required": false,
+      "ui:widget": "env_var",
+      "description": "Env var holding the password (LDAP/CUSTOM auth)."
+    },
+    "kerberos_service_name": {
+      "type": "string",
+      "label": "Kerberos Service Name",
+      "required": false,
+      "default": "hive",
+      "description": "Kerberos service name of HiveServer2 (auth KERBEROS; needs a valid ticket in the environment)."
+    },
+    "driver": {
+      "type": "string",
+      "label": "Driver",
+      "required": false,
+      "default": "pyhive",
+      "enum": [
+        "pyhive",
+        "impyla"
+      ],
+      "description": "Client library: 'pyhive' (pip install 'pyhive[hive]') or 'impyla' (pip install impyla)."
+    },
+    "use_ssl": {
+      "type": "boolean",
+      "label": "Use Ssl",
+      "required": false,
+      "default": false,
+      "description": "Connect over TLS (impyla driver)."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description."
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "description": "Lineage-only upstream asset keys, e.g. the sink that writes the files when this runs after it."
+    }
+  }
+}

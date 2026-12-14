@@ -14,7 +14,7 @@ Writes a Pandas DataFrame to a Parquet file. This is a terminal sink component �
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
-| `file_path` | `str` | Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet. S3 requires pyarrow and s3fs; GCS requires gcsfs. |
+| `file_path` | `str` | Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet, and any other fsspec URL such as webhdfs://namenode:9870/wareh… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -44,6 +44,8 @@ Writes a Pandas DataFrame to a Parquet file. This is a terminal sink component �
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -57,12 +59,15 @@ Writes a Pandas DataFrame to a Parquet file. This is a terminal sink component �
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `storage_options` | `Dict[str, Any]` | — | Non-secret fsspec options for file_path's filesystem, e.g. {user: etl} or {use_https: true} for webhdfs, {kerberos: true} for a Kerberized WebHDFS. Default: none. |
+| `storage_options_env_vars` | `Dict[str, str]` | — | Secret fsspec options read from environment variables: {option name: env var name}, e.g. {token: WEBHDFS_TOKEN} or {password: WEBHDFS_PASSWORD}. Merged over storage_options. A named env var that is not set fails the run. Default: none. |
+| `drop_routing_columns` | `bool` | `false` | Leave the columns named by `{row.<column>}` path placeholders out of the written rows (the value is already in the directory name, as Hive partition columns are). Default false keeps them. |
 | `compression` | `str` | `"snappy"` | Compression codec: 'snappy', 'gzip', 'brotli', or 'none' |
 | `index` | `bool` | `false` | Include the DataFrame index in output |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
@@ -92,7 +97,26 @@ attributes:
 
 ### Cloud Storage
 
-For S3 paths (`s3://bucket/path.parquet`), install `s3fs` in addition to `pyarrow`. For GCS paths (`gs://bucket/path.parquet`), install `gcsfs`. The component skips local directory creation for remote paths.
+For S3 paths (`s3://bucket/path.parquet`), install `s3fs` in addition to `pyarrow`. For GCS paths (`gs://bucket/path.parquet`), install `gcsfs`. Any other fsspec URL works too (`abfs://` with `adlfs`, `webhdfs://` built into fsspec). The component skips local directory creation for any `scheme://` path.
+
+Filesystem options go in `storage_options` (non-secret, e.g. `{user: etl}`) and `storage_options_env_vars` (`{option: ENV_VAR_NAME}`, read when the run starts; an unset variable fails the run).
+
+### HDFS, one directory per partition value
+
+`{row.<column>}` in `file_path` splits the rows by that column's value and writes one file per value (any filesystem), like `dataframe_to_s3`'s keys. With `webhdfs://` this is the StreamSets Hadoop FS destination writing each record to its partition's directory; register the partitions with `hive_table_sync`:
+
+```yaml
+type: dagster_community_components.DataframeToParquetComponent
+attributes:
+  asset_name: orders_hdfs
+  upstream_asset_key: orders_clean
+  file_path: webhdfs://namenode:9870/warehouse/sales.db/orders/dt={row.dt}/part-0.parquet
+  storage_options: {user: etl}
+  storage_options_env_vars: {token: WEBHDFS_TOKEN}   # delegation token, if your cluster uses one
+  drop_routing_columns: true                        # Hive reads dt from the directory name
+```
+
+Each run overwrites the file of every partition value it has rows for (use `{partition_key}` in the file name to keep one file per Dagster partition). `drop_routing_columns` leaves the routing columns out of the files (default keeps them). `{row.<column>}` combines with `{partition_key}`; `partition_cols` is pyarrow's own Hive-style alternative (directory names `col=value`, whole dataset under one path).
 
 ### Partitioned Output
 
@@ -108,7 +132,7 @@ The `file_path` supports shell-style environment variable substitution via `os.p
 
 ### Materialization Metadata
 
-This component returns a `MaterializeResult` with `row_count`, `column_count`, `file_path`, and `compression` metadata.
+This component returns a `MaterializeResult` with `row_count`, `column_count`, `file_path`, and `compression` metadata, plus `file_paths` (every file written) with `{row.<column>}`.
 
 ### Requirements
 

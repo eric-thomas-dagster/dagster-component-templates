@@ -804,6 +804,7 @@ _CLASS_PATHS: dict[str, str] = {
     "HexWorkspaceComponent": "integrations/hex_workspace/component.py",
     "HitlSiteGateComponent": "assets/ai/hitl_site_gate/component.py",
     "HiveQueryAssetComponent": "assets/infrastructure/hive_query_asset/component.py",
+    "HiveTableSyncComponent": "assets/infrastructure/hive_table_sync/component.py",
     "Hl7V2ParserComponent": "assets/transforms/hl7_v2_parser/component.py",
     "HoneycombIngestionComponent": "assets/ingestion/honeycomb_ingestion/component.py",
     "HooksAssetComponent": "assets/infrastructure/hooks_asset/component.py",

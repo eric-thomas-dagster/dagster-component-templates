@@ -435,20 +435,40 @@ class DynamicsCrmResource(dg.ConfigurableResource):
 
     def get_alternate_key_attributes(self, logical_name: str, key_name: str) -> List[str]:
         """Column logical names of a table's alternate key, matched by the key's LogicalName or
-        SchemaName, via GET EntityDefinitions(LogicalName='...')/Keys."""
+        SchemaName (case-insensitively, as ADF does), via GET
+        EntityDefinitions(LogicalName='...')/Keys. An exact match wins over a case-insensitive one."""
         body = self.get(
             f"EntityDefinitions(LogicalName={self._quote(logical_name)})/Keys",
             params={"$select": "LogicalName,SchemaName,KeyAttributes"},
         ) or {}
         keys = body.get("value") or []
-        for k in keys:
-            if key_name in (k.get("LogicalName"), k.get("SchemaName")):
-                attrs = list(k.get("KeyAttributes") or [])
-                if not attrs:
-                    raise ValueError(f"alternate key {key_name!r} on {logical_name!r} has no KeyAttributes")
-                return attrs
-        names = [k.get("LogicalName") or k.get("SchemaName") for k in keys]
-        raise ValueError(f"table {logical_name!r} has no alternate key {key_name!r} (keys: {names})")
+        wanted = (key_name or "").casefold()
+        match = next((k for k in keys if key_name in (k.get("LogicalName"), k.get("SchemaName"))), None)
+        if match is None:
+            folded = [
+                k for k in keys
+                if wanted in ((k.get("LogicalName") or "").casefold(), (k.get("SchemaName") or "").casefold())
+            ]
+            if len(folded) > 1:
+                names = [k.get("SchemaName") or k.get("LogicalName") for k in folded]
+                raise ValueError(
+                    f"alternate key {key_name!r} on {logical_name!r} matches more than one key when case "
+                    f"is ignored ({names}); give its exact LogicalName or SchemaName"
+                )
+            match = folded[0] if folded else None
+        if match is not None:
+            attrs = list(match.get("KeyAttributes") or [])
+            if not attrs:
+                raise ValueError(f"alternate key {key_name!r} on {logical_name!r} has no KeyAttributes")
+            return attrs
+        names = [
+            f"{k.get('LogicalName')} ({k.get('SchemaName')})" if k.get("SchemaName") else k.get("LogicalName")
+            for k in keys
+        ]
+        raise ValueError(
+            f"table {logical_name!r} has no alternate key {key_name!r}, matched case-insensitively on "
+            f"LogicalName or SchemaName (keys: {names})"
+        )
 
     # ── Alternate-key upsert ───────────────────────────────────────
     @staticmethod

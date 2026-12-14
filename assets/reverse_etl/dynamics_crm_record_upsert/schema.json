@@ -220,7 +220,7 @@
     "alternate_key_name": {
       "type": "string",
       "label": "Alternate Key Name",
-      "description": "Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name.",
+      "description": "Name (LogicalName or SchemaName, matched case-insensitively as ADF does) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name.",
       "required": false
     },
     "page_batches": {
@@ -247,7 +247,7 @@
     "dry_run": {
       "type": "boolean",
       "label": "Dry Run",
-      "description": "Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. When the entity set (entity_logical_name without entity_set_name) or the key columns (alternate_key_name) would need a metadata lookup, they're logged and reported as unresolved, and the null-key check is skipped for a looked-up key.",
+      "description": "Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. A sql or csv source isn't read either (nor its database resource required): the run reports the entity, key, columns and query or path it would use and succeeds with no database reachable. When the entity set (entity_logical_name without entity_set_name) or the key columns (alternate_key_name) would need a metadata lookup, they're logged and reported as unresolved, and the null-key check is skipped for a looked-up key.",
       "required": false,
       "default": false
     }

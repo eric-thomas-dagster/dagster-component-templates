@@ -93,12 +93,12 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 | `entity_logical_name` | `str` | — | Table logical name (singular, e.g. 'account'). When entity_set_name is unset, the entity set name is looked up from Dataverse metadata at run time (EntityDefinitions(LogicalName=...)). Also required by alternate_key_name. |
 | `alternate_key_field` | `str` | — | Dataverse field logical name used as the upsert match key -- MUST be a pre-defined Alternate Key on the table (maker portal -> table -> Keys). MUST be present in fields_map values. Set exactly one of alternate_key_field… _(full docs in schema.json + component README)_ |
 | `alternate_key_fields` | `List[str]` | — | Composite alternate key: the key's column logical names, e.g. [a, b] -> PATCH entity(a='1',b='2'). Each must be a fields_map value (or an upstream column when fields_map is unset). |
-| `alternate_key_name` | `str` | — | Name (LogicalName or SchemaName) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name. |
+| `alternate_key_name` | `str` | — | Name (LogicalName or SchemaName, matched case-insensitively as ADF does) of the table's alternate key; its columns are looked up from Dataverse metadata at run time. Requires entity_logical_name. |
 | `fields_map` | `Dict[str, str]` | — | Upstream column -> Dataverse field logical name. Unset: identity mapping -- every upstream column is sent under its own name. |
 | `page_batches` | `bool` | `false` | Send every upstream row, in pages of batch_size (12,000 rows with batch_size 5000 = 3 batches), instead of capping the run at batch_size rows. Default False (cap, as before). |
 | `fail_on_row_error` | `bool` | `false` | Fail the run at the first row the Dataverse API rejects, or the first row whose alternate key is null (as an ADF copy fails); rows before it stay written and no further rows are sent. Also applies in dry_run. Default Fal… _(full docs in schema.json + component README)_ |
 | `send_nulls` | `bool` | `false` | Send null/NaN values as JSON null (clearing the Dataverse field). Default False: null values are left out of the body, so the existing field value is kept (ignore_null_values). |
-| `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. When the entity set (enti… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | Build every row's request (key + body) and report counts plus a sample in metadata, without contacting Dataverse at all: the Dynamics resource isn't required or opened, and nothing is looked up. A sql or csv source isn't… _(full docs in schema.json + component README)_ |
 | `prefer_representation` | `bool` | `true` | Send `Prefer: return=representation` on every PATCH so the response status code (201/200) distinguishes created vs. updated and the row's GUID comes back in the same round trip. Set false to skip the extra server-side re… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 
@@ -121,6 +121,9 @@ Without a matching Alternate Key, the upsert PATCH 404s.
 - `dry_run: true` -- build every request, report counts and a sample, send nothing. Fully offline:
   the Dynamics resource isn't required, and nothing is looked up. An entity set or key columns that
   would need a metadata lookup are logged and reported as unresolved (`dry_run_unresolved`).
+  A `source: {kind: sql}` or `{kind: csv}` isn't read either, nor its database resource required:
+  the run reports the entity, key, columns and query or path it would use (`source`, `columns`,
+  `dry_run_source_read: false`) and succeeds where no database is reachable.
 - A `source: {kind: sql}` reads rows as the driver returns them, so an integer column that holds
   NULLs stays integer: Dataverse gets `5`, not `5.0` (`pandas.read_sql` would make it float).
 - A `source: {kind: csv, path: abfss://...}` takes `azure_account_name_env_var`,

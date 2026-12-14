@@ -147,3 +147,29 @@ def test_entity_set_and_key_lookups(mod, fake_azid, monkeypatch):
     assert calls[1]["url"].endswith("/EntityDefinitions(LogicalName='account')/Keys")
     with pytest.raises(ValueError, match="no alternate key"):
         r.get_alternate_key_attributes("account", "missing")
+
+
+def test_alternate_key_matched_case_insensitively(mod, fake_azid, monkeypatch):
+    """ADF exports carry the key name as typed and match it case-insensitively; so does the resource."""
+    r = mod.DynamicsCrmResource(org_url="https://ci.crm.dynamics.com", auth_type="default_credential")
+    keys = {"value": [
+        {"LogicalName": "other", "SchemaName": "Other", "KeyAttributes": ["z"]},
+        {"LogicalName": "cr_extkey", "SchemaName": "cr_ExtKey", "KeyAttributes": ["cr_src", "cr_extid"]},
+    ]}
+    _capture(monkeypatch, [FakeResponse(keys), FakeResponse(keys), FakeResponse(keys)])
+    assert r.get_alternate_key_attributes("account", "CR_EXTKEY") == ["cr_src", "cr_extid"]
+    assert r.get_alternate_key_attributes("account", "Cr_ExtKey") == ["cr_src", "cr_extid"]
+    with pytest.raises(ValueError, match=r"no alternate key 'cr_nokey'.*case-insensitively.*cr_extkey \(cr_ExtKey\)"):
+        r.get_alternate_key_attributes("account", "cr_nokey")
+
+
+def test_alternate_key_exact_match_wins_and_ambiguous_fold_errors(mod, fake_azid, monkeypatch):
+    r = mod.DynamicsCrmResource(org_url="https://ca.crm.dynamics.com", auth_type="default_credential")
+    keys = {"value": [
+        {"LogicalName": "cr_key", "SchemaName": "cr_Key", "KeyAttributes": ["a"]},
+        {"LogicalName": "cr_KEY2", "SchemaName": "cr_KEY", "KeyAttributes": ["b"]},
+    ]}
+    _capture(monkeypatch, [FakeResponse(keys), FakeResponse(keys)])
+    assert r.get_alternate_key_attributes("account", "cr_KEY") == ["b"]
+    with pytest.raises(ValueError, match="more than one key"):
+        r.get_alternate_key_attributes("account", "CR_KEY")

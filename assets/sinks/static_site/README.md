@@ -17,8 +17,9 @@ One component covers these kinds of site, picked with `site_type`:
 | `pages` | **Several of these as one linked site** over the same rows: e.g. a summary at `/`, a dashboard at `/dashboard/`, a workbook at `/workbook/`. A header nav links them, the summary links to the others, and the dashboard gets *Open in workbook* (filter bar and each tile) carrying its filters. One asset, one folder, one publish. | When people should land on a summary and drill into charts or rows. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
 | `tool` | A **form that starts one Dagster run** (file upload, URL, text, select, secret and checkbox fields), then a run page that follows it: progress, a report table (count tiles, status chips, reasons) and a **download** of the result. `api/tool.js` uploads files to a private Vercel Blob store and launches the run; the work happens in the run, usually a [`skill_run`](../../ai/skill_run/README.md) asset. Host it on Vercel. | Upload-and-convert services: a pipeline migration, a transcoder, a translator, a report builder; anything long that should be a run you can open. |
+| `hitl` | A **review queue for human-in-the-loop requests**: each pending request with its question, context, choices and deadline; reviewers signed in with `vercel_signin` approve, reject, answer or edit it, and a *Decided* tab keeps the audit trail (who voted what, when, why). `api/hitl.js` reads and writes the Postgres tables [`hitl_site_gate`](../../ai/hitl_site_gate/README.md) files requests into; that component writes each decision as the same approval token Slack, Teams and file drops write. Host it on Vercel. | Teams that would rather answer approvals in one place than in chat threads: report sign-off, agent tool calls, refunds, schema changes. |
 
-Content comes from two inputs; set at least one (a `chat` or `tool` site needs neither, only a `chat` or `tool` block):
+Content comes from two inputs; set at least one (a `chat`, `tool` or `hitl` site needs neither, only its own block):
 
 - **`upstream_asset_key`**: a DataFrame (or list of dicts) with one row per post / item / change / point. Map your column names with `columns`, e.g. `{title: name, image: photo_url, lat: latitude}`.
 - **`content_asset_key`**: a **site document**, usually an `agentic_pipeline` step with `op: extract`. A dict or JSON string works too. The model writes words, never HTML. A landing page needs this input.
@@ -417,6 +418,47 @@ attributes:
 - Pair it with one `static_site_publish`: the whole folder (all pages) is one deployment.
 
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
+
+**A review site for human-in-the-loop requests (`site_type: hitl`).** One queue for every request your pipelines are
+waiting on, instead of Slack or Teams threads or dropped files. Pipelines file requests with
+[`hitl_site_gate`](../../ai/hitl_site_gate/README.md) (in front of a `human_approval_gate`, or watching an
+`agentic_pipeline` / `durable_openai_agent` approval folder); the site lists them; that component's watcher writes each
+decision back as the same approval token the other channels write, so a pipeline doesn't care which channel answered.
+
+```yaml
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: review_site
+  site_type: hitl
+  output_dir: /tmp/review_site
+  site_title: Acme data reviews
+  hitl:
+    db_url_env_var: HITL_DATABASE_URL     # the Postgres URL hitl_site_gate uses (name only)
+    reviewers: ["@acme.com"]              # who may decide anything here; a request's own approvers narrow it
+    # sources: [report_review]            # only these hitl_site_gate asset_names (default: all)
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: review_site_publish
+  upstream_asset_key: review_site
+  target: vercel
+  vercel_project: acme-reviews
+  vercel_env: {HITL_DATABASE_URL: HITL_DATABASE_URL}
+  vercel_signin: {allowed_email_domains: [acme.com]}   # redirect URI: https://acme-reviews.vercel.app/api/auth/callback
+```
+
+- **Waiting**: each request's title, where it came from (asset and partition), when it was asked, its deadline, votes
+  so far, a link to the run, the question and the context (text, JSON or a DataFrame's first rows). Reviewers pick a
+  choice, type an answer, or edit the content (when the request allows it), add a reason, and approve or reject.
+- **Decided**: the outcome, who decided and when, the answer or edit, whether Dagster has picked it up yet, and the
+  full audit trail, including decisions made in another channel.
+- **Rules, enforced by `api/hitl.js`, not the page**: only a signed-in reviewer can vote (the email in the
+  `vercel_signin` cookie; without sign-in the queue is read-only); `reviewers` and the request's `approvers` (emails or
+  `@domain`) must both allow them; one vote per person; `required_approvers` approvals approve and as many rejections
+  reject (the same rule as the Slack and Teams gates); no votes after the deadline unless `on_timeout: pending`; a
+  required choice or answer must be given to approve. POST takes JSON only, so a cross-site form can't vote.
+- **Store**: two tables, `hitl_requests` and `hitl_events` (votes and status changes), created on first use by either
+  side. Put them in any Postgres both can reach, e.g. a Neon database.
 
 **A tool page: upload something (or give a URL), get a result from a Dagster run (`site_type: tool`).** The page
 is not tied to any one job: a converter (QuickTime to MP4), an analyzer (a data-quality profile of a CSV), a downloader

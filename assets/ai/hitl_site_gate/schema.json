@@ -1,0 +1,268 @@
+{
+  "component_type": "dagster_community_components.HitlSiteGateComponent",
+  "description": "Human-in-the-loop requests answered on a review web site (static_site site_type: hitl, signed in with vercel_signin). Files each request (question, context, choices, deadline, who may answer) into a Postgres table the site reads; reviewers approve, reject, answer or edit it there, with an audit trail; a watcher sensor writes the decision as the same approval token HumanApprovalGateComponent and agentic_pipeline read -- the token Slack, Teams and file drops write -- so a pipeline does not care which channel answered.",
+  "category": "ai",
+  "icon": "CheckCircle",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "any",
+      "description": "{asset_name}_posted (files the request; target human_approval_gate) + {asset_name}_watcher sensor (writes the approval token once the site has a decision)."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Base name. Emits `{asset_name}_posted` + `{asset_name}_watcher` (target: human_approval_gate), or only `{asset_name}_watcher` (target: agentic_pipeline)."
+    },
+    "target": {
+      "type": "string",
+      "label": "Target",
+      "required": false,
+      "default": "human_approval_gate",
+      "enum": [
+        "human_approval_gate",
+        "agentic_pipeline"
+      ],
+      "description": "'human_approval_gate': post the upstream asset as a request; on a decision write the token HumanApprovalGateComponent reads. 'agentic_pipeline': file each `<approval_dir>/pending/*.json` record that agentic_pipeline / durable_openai_agent write, and answer it the way their approve_pending() does."
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "required": false,
+      "description": "target human_approval_gate: the asset reviewers look at (the same one the gate passes through)."
+    },
+    "approval_dir": {
+      "type": "string",
+      "label": "Approval Dir",
+      "required": true,
+      "description": "Where tokens go: the same approval_dir as the gate or pipeline (local path, s3://, gs://, abfs://)."
+    },
+    "db_url_env_var": {
+      "type": "string",
+      "label": "DB URL Env Var",
+      "required": false,
+      "default": "HITL_DATABASE_URL",
+      "description": "Env var with the Postgres URL the site also uses (the site gets it through static_site_publish vercel_env).",
+      "ui:widget": "env_var"
+    },
+    "requests_table": {
+      "type": "string",
+      "label": "Requests Table",
+      "required": false,
+      "default": "hitl_requests",
+      "description": "Table of requests (created on first use). Same name on the site."
+    },
+    "events_table": {
+      "type": "string",
+      "label": "Events Table",
+      "required": false,
+      "default": "hitl_events",
+      "description": "Table of votes and status changes: the audit trail. Same name on the site."
+    },
+    "title": {
+      "type": "string",
+      "label": "Title",
+      "required": false,
+      "description": "Request title on the site. `{partition_key}` and `{asset}` are filled in. Default: 'Approve {asset} ({partition_key})'."
+    },
+    "question": {
+      "type": "string",
+      "label": "Question",
+      "required": false,
+      "description": "What the reviewer is asked (markdown). `{partition_key}` and `{asset}` are filled in."
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Choices",
+      "required": false,
+      "description": "Answer options shown as buttons, 'value' or 'value|Label', e.g. ['ship|Ship it', 'hold|Hold for a week']. The chosen value lands in the token as `answer`."
+    },
+    "answer_mode": {
+      "type": "string",
+      "label": "Answer Mode",
+      "required": false,
+      "default": "none",
+      "enum": [
+        "none",
+        "optional",
+        "required"
+      ],
+      "description": "A free-text answer box: none, optional, or required to approve. Lands in the token as `answer`."
+    },
+    "allow_edit": {
+      "type": "boolean",
+      "label": "Allow Edit",
+      "required": false,
+      "default": false,
+      "description": "Reviewers may edit the content before approving. The edited text lands in the token as `edited_output`, which HumanApprovalGateComponent passes downstream in place of the upstream value."
+    },
+    "required_approvers": {
+      "type": "integer",
+      "label": "Required Approvers",
+      "required": false,
+      "default": 1,
+      "description": "Approve votes needed. The same number of reject votes rejects."
+    },
+    "approvers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Approvers",
+      "required": false,
+      "description": "Who may vote: emails, or '@company.com' for a domain. Empty: anyone who can sign in to the site."
+    },
+    "timeout_hours": {
+      "type": "number",
+      "label": "Timeout Hours",
+      "required": false,
+      "description": "target human_approval_gate: deadline shown on the site; after it, on_timeout applies."
+    },
+    "on_timeout": {
+      "type": "string",
+      "label": "On Timeout",
+      "required": false,
+      "default": "reject",
+      "enum": [
+        "reject",
+        "approve",
+        "pending"
+      ],
+      "description": "After the deadline: write a reject token, an approve token, or keep waiting."
+    },
+    "rerun_asset_key": {
+      "type": "string",
+      "label": "Rerun Asset Key",
+      "required": false,
+      "description": "target human_approval_gate: the gate asset to re-run (same partition) once a token is written, so downstream moves on without a click."
+    },
+    "run_url_base": {
+      "type": "string",
+      "label": "Run URL Base",
+      "required": false,
+      "description": "Dagster UI base URL, e.g. https://<org>.dagster.cloud/<deployment>: each request links the run that filed it."
+    },
+    "site_url": {
+      "type": "string",
+      "label": "Site URL",
+      "required": false,
+      "description": "The review site's URL, put in the posted asset's metadata and logs."
+    },
+    "context_max_chars": {
+      "type": "integer",
+      "label": "Context Max Chars",
+      "required": false,
+      "default": 20000,
+      "description": "Most characters of the upstream content stored with a request."
+    },
+    "poll_interval_seconds": {
+      "type": "integer",
+      "label": "Poll Interval Seconds",
+      "required": false,
+      "default": 30,
+      "description": "How often the watcher checks the site's store."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Asset group."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description."
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "description": "Asset owners."
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "description": "Asset kinds. Default ['hitl']."
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "required": false,
+      "description": "Extra asset tags."
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "required": false,
+      "description": "Same partitions as the gate: daily, weekly, monthly, hourly, cron, static, dynamic, multi."
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "required": false,
+      "description": "ISO date for time-based partition types."
+    },
+    "partition_values": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Partition Values",
+      "required": false,
+      "description": "static / multi: comma-separated or a list."
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "required": false,
+      "description": "partition_type cron: the schedule."
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "required": false,
+      "description": "partition_type cron: key format (default %Y-%m-%d)."
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "required": false,
+      "default": 0,
+      "description": "Extra partitions past the current one."
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "required": false,
+      "description": "Timezone for time-based partitions."
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "description": "partition_type dynamic: the partitions definition name."
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "required": false,
+      "description": "Multi-dimension partitions (same shape as the gate's)."
+    }
+  }
+}

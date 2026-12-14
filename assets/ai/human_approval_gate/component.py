@@ -583,10 +583,14 @@ class HumanApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 return
 
-            # Approved — passthrough of upstream.
+            # Approved — passthrough of upstream, or the reviewer's edit when the token carries one
+            # (`edited_output`, written by hitl_site_gate when the review site allows edits).
             context.log.info(f"Approved by {approver}: {reason}")
+            out_value, out_meta = _apply_token_edit(upstream, token, context.log)
+            if token.get("answer") not in (None, ""):
+                out_meta["answer"] = str(token.get("answer"))
             yield dg.Output(
-                upstream,
+                out_value,
                 metadata={
                     "status": "approved",
                     "approver": approver,
@@ -594,6 +598,7 @@ class HumanApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     "approved_at": approved_at,
                     "token_file": str(token_file),
                     "partition_key": key,
+                    **out_meta,
                 },
             )
             yield dg.AssetCheckResult(
@@ -605,6 +610,27 @@ class HumanApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         return dg.Definitions(assets=[_gate])
+
+
+def _apply_token_edit(upstream, token, log=None):
+    """(value, metadata) passed downstream: the upstream value, or the token's `edited_output` when there is one.
+    A string upstream takes the edit as text; a dict/list upstream takes it parsed as JSON (kept as text if it isn't
+    JSON). Any other upstream (e.g. a DataFrame) is passed through unchanged and the edit is only logged."""
+    if "edited_output" not in token or token.get("edited_output") is None:
+        return upstream, {}
+    edited = token.get("edited_output")
+    if isinstance(upstream, str) or upstream is None:
+        return str(edited), {"edited": True}
+    if isinstance(upstream, (dict, list)):
+        if isinstance(edited, str):
+            try:
+                return json.loads(edited), {"edited": True}
+            except ValueError:
+                return edited, {"edited": True, "edited_as_text": True}
+        return edited, {"edited": True}
+    if log is not None:
+        log.warning("The token carries edited_output, but the upstream value is not text or JSON; passing upstream through unchanged.")
+    return upstream, {"edited": False, "edit_ignored": True}
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

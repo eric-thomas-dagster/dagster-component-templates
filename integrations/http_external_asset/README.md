@@ -58,6 +58,8 @@ Standard Dagster per-asset attributes are at the top level; HTTP-specific config
 | `code_version` | No | Asset code version string. |
 | `partition_type`, `partition_start`, `partition_values`, `dynamic_partition_name`, `partition_dimensions` | No | Canonical registry partition shape. |
 | `pool` | No | Dagster concurrency pool for this asset (overrides the top-level `pool`). |
+| `run_window`, `run_window_only_on`, `run_window_exclude_dates`, `run_window_holidays`, `run_window_holiday_calendar` | No | Run window for this asset, same fields and vocabulary as `shell_command_asset` (e.g. `run_window: "06:00-20:00 Europe/Berlin mon,tue,wed,thu,fri"`). Checked once per materialization, before `dry_run` and the trigger call; outside the window no request is sent. |
+| `on_window_closed` | No | What a closed window does: `skip_downstream` (default) leaves the asset unmaterialized so its downstream assets skip; `continue` materializes it with metadata `skipped: true`, `skip_reason: window_closed` so they run (RunMyJobs semantics). With no window configured the output stays required, as before. |
 | `trigger` | Yes | HTTP request that starts the external run. |
 | `status` | No | Status-poll spec. Omit for a **synchronous call**: the trigger response is the result -- HTTP < 400 succeeds, the status code and response body go into metadata (`http_status_code`, `response_preview`), and `trigger.run_id` is optional. `logs` needs `status`. |
 | `logs` | No | Optional log-fetch + pattern-extraction spec. |

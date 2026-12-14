@@ -20,12 +20,19 @@ source_storage_options/dest_storage_options (`password`, `key_filename`, `port`,
 on ftp://). `wildcard` turns the copy into an mget/mput of every matching file; `after_transfer` deletes,
 renames or archives each source file once every file was transferred; `dry_run` lists without touching.
 
+Credentials can also come from env vars named in `source_storage_options_env_vars` /
+`dest_storage_options_env_vars` (storage-option key -> env var name, read at run time, never at
+load time). `template_vars` puts run-time dates in the URLs (`file_{ds_nodash}.csv`),
+`pre_command` / `post_command` run local shell commands around the transfer, `text_mode` converts
+line endings (an ASCII transfer), and the run-window fields skip the copy outside a window.
+
 `source_storage_options`/`dest_storage_options` each go through the same bare-`region_name` ->
 `client_kwargs.region_name` normalization `checkpoint`'s `_fsspec_storage_options` already fixed (s3fs
 has no top-level `region_name` constructor kwarg; it silently discards one passed directly) -- inlined
 fresh here per this repo's no-shared-helper-files convention.
 """
-from typing import Any, Dict, List, Literal, Optional, Union
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -92,6 +99,477 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
 # END generic timeout wrapper
 
 
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+
+# BEGIN run_window (inlined per component; keep copies identical — ported verbatim from
+# sensors/event_automation's own business_hours_only parser/checker, same format and same
+# fail-open-on-malformed-input behavior, just renamed for this field's own name; extended with
+# calendar rules: run_window_only_on, holiday-aware business days, day_of_month:N, weekday names)
+_WEEKDAY_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_WEEKDAY_FULL_NAMES = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+    "friday": "fri", "saturday": "sat", "sunday": "sun",
+}
+_NAMED_EXCLUDE_RULES = frozenset(
+    {"last_business_day", "first_business_day", "month_end", "month_start", "weekend"}
+)
+# Full calendar-rule vocabulary accepted by both run_window_only_on and run_window_exclude_dates
+# (plus 'day_of_month:N' and literal ISO 'YYYY-MM-DD' dates).
+_RUN_WINDOW_NAMED_RULES = frozenset(
+    _NAMED_EXCLUDE_RULES | {"business_day", "holiday"} | set(_WEEKDAY_MAP)
+)
+_RUN_WINDOW_VOCABULARY = (
+    "month_start, month_end, first_business_day, last_business_day, business_day, weekend, "
+    "holiday, mon..sun (or monday..sunday), day_of_month:N (1..31, or -1..-31 counted from the "
+    "month end: -1 = last day), or a literal ISO 'YYYY-MM-DD' date"
+)
+# run_window_only_on with no run_window: the whole day, every day, in UTC (only the date rules apply).
+_RUN_WINDOW_IMPLIED_SPEC = "00:00-24:00 UTC"
+
+
+def _parse_run_window(spec: str) -> Tuple[int, int, str, Optional[List[int]]]:
+    """Parse 'HH:MM-HH:MM tz [day,day,...]' into (start_min, end_min, tz, weekdays). Raises
+    ValueError on malformed input."""
+    parts = spec.strip().split()
+    if len(parts) < 2:
+        raise ValueError(f"run_window needs 'HH:MM-HH:MM tz [days]', got '{spec}'")
+    window, tz_name = parts[0], parts[1]
+    start_str, _, end_str = window.partition("-")
+    sh, _, sm = start_str.partition(":")
+    eh, _, em = end_str.partition(":")
+    start_min = int(sh) * 60 + int(sm or 0)
+    end_min = int(eh) * 60 + int(em or 0)
+    weekdays: Optional[List[int]] = None
+    if len(parts) >= 3:
+        weekdays = []
+        for day in parts[2].split(","):
+            key = day.strip().lower()[:3]
+            if key in _WEEKDAY_MAP:
+                weekdays.append(_WEEKDAY_MAP[key])
+    return start_min, end_min, tz_name, weekdays
+
+
+def _normalize_run_window_rule(entry: str) -> str:
+    """Lower-case a named rule (and map monday..sunday to mon..sun); ISO dates pass through."""
+    key = entry.strip().lower()
+    key = _WEEKDAY_FULL_NAMES.get(key, key)
+    if key.startswith("day_of_month:"):
+        key = "day_of_month:" + key.split(":", 1)[1].strip()
+    return key
+
+
+def _load_run_window_holiday_calendar(name: str, years):
+    """Build the holiday calendar named by run_window_holiday_calendar via the optional
+    `holidays` package (imported lazily): an ISO country code with an optional subdivision
+    ('US', 'DE-BY', 'GB-ENG'; subdivision matched case-insensitively) or a financial market
+    ('NYSE'). Raises ImportError if the package is missing, ValueError for an unknown code."""
+    import holidays as _holidays_pkg
+
+    code, _, subdiv = name.strip().partition("-")
+    code, subdiv = code.strip().upper(), (subdiv.strip() or None)
+    if code in _holidays_pkg.list_supported_financial():
+        if subdiv:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: financial market calendars take no subdivision."
+            )
+        return _holidays_pkg.financial_holidays(code, years=years)
+    countries = _holidays_pkg.list_supported_countries()
+    if code not in countries:
+        raise ValueError(
+            f"run_window_holiday_calendar={name!r}: unknown country/market code {code!r} -- use "
+            f"an ISO country code with an optional subdivision (e.g. 'US', 'DE-BY', 'GB-ENG') "
+            f"or a financial market (e.g. 'NYSE')."
+        )
+    if subdiv:
+        by_upper = {s.upper(): s for s in countries[code]}
+        if subdiv.upper() not in by_upper:
+            raise ValueError(
+                f"run_window_holiday_calendar={name!r}: unknown subdivision {subdiv!r} for "
+                f"{code}; known: {', '.join(countries[code])}."
+            )
+        subdiv = by_upper[subdiv.upper()]
+    return _holidays_pkg.country_holidays(code, subdiv=subdiv, years=years)
+
+
+def _run_window_holiday_set(local_date, holidays=None, holiday_calendar=None) -> set:
+    """ISO date strings that count as holidays for local_date's year: run_window_holidays plus
+    the named holiday calendar (via the optional `holidays` package, imported lazily). A
+    calendar that fails at run time (package missing, unknown code) is skipped -- fail open --
+    and only the explicit dates are used."""
+    result = set(holidays or [])
+    if holiday_calendar:
+        try:
+            cal = _load_run_window_holiday_calendar(holiday_calendar, [local_date.year])
+            result.update(d.isoformat() for d in cal.keys())
+        except Exception:
+            pass
+    return result
+
+
+def _run_window_is_business_day(d, holiday_set) -> bool:
+    return d.weekday() < 5 and d.isoformat() not in holiday_set
+
+
+def _date_matches_named_exclude_rule(local: datetime, rule: str, holiday_set=None) -> bool:
+    """True if local's resolved-tz calendar date matches a recurring named rule (evaluated fresh
+    every call against local's own year/month -- never a one-off date). With a non-empty
+    holiday_set, business_day / first_business_day / last_business_day skip those holidays."""
+    import calendar
+
+    holiday_set = holiday_set or set()
+    d = local.date() if isinstance(local, datetime) else local
+    rule = _normalize_run_window_rule(rule)
+    if rule == "weekend":
+        return d.weekday() >= 5  # Sat=5, Sun=6
+    if rule in _WEEKDAY_MAP:
+        return d.weekday() == _WEEKDAY_MAP[rule]
+    if rule == "holiday":
+        return d.isoformat() in holiday_set
+    if rule == "business_day":
+        return _run_window_is_business_day(d, holiday_set)
+    last_day = calendar.monthrange(d.year, d.month)[1]
+    if rule == "month_start":
+        return d.day == 1
+    if rule == "month_end":
+        return d.day == last_day
+    if rule.startswith("day_of_month:"):
+        n = int(rule.split(":", 1)[1])
+        target = n if n > 0 else last_day + 1 + n
+        return d.day == target
+    if rule == "first_business_day":
+        for day in range(1, last_day + 1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
+    if rule == "last_business_day":
+        for day in range(last_day, 0, -1):
+            if _run_window_is_business_day(d.replace(day=day), holiday_set):
+                return d.day == day
+        return False
+    return False
+
+
+def _run_window_rule_matches(local: datetime, entry: str, holiday_set) -> bool:
+    """One run_window_only_on / run_window_exclude_dates entry against local's date."""
+    key = _normalize_run_window_rule(entry)
+    if key in _RUN_WINDOW_NAMED_RULES or key.startswith("day_of_month:"):
+        return _date_matches_named_exclude_rule(local, key, holiday_set)
+    return entry.strip() == local.strftime("%Y-%m-%d")
+
+
+def _is_in_run_window(
+    now_ts: float,
+    spec: str,
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
+    """True if now_ts falls in the daily window (and optional day-of-week list), and its
+    resolved-tz calendar date passes the calendar rules. Order, all on the date in run_window's
+    own timezone: (1) only_on set -> the date must match at least one entry; (2) the date must
+    not match any exclude_dates entry (exclude wins over only_on); (3) the existing day-of-week
+    and HH:MM window. Each rule entry is a literal ISO 'YYYY-MM-DD' date or a named recurring
+    rule (_RUN_WINDOW_VOCABULARY), re-evaluated against the current month/week. The holiday set
+    is holidays plus holiday_calendar's dates; when it's empty everything behaves exactly as
+    before (business day = Mon-Fri). Fails open (returns True -- never blocks) on a malformed
+    spec or any unexpected error."""
+    try:
+        start_min, end_min, tz_name, weekdays = _parse_run_window(spec)
+    except Exception:
+        return True
+    try:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(tz_name) if tz_name.upper() != "UTC" else timezone.utc
+        except Exception:
+            tz = timezone.utc
+        local = datetime.fromtimestamp(now_ts, tz=tz)
+        if only_on or exclude_dates:
+            holiday_set = (
+                _run_window_holiday_set(local.date(), holidays, holiday_calendar)
+                if (holidays or holiday_calendar) else set()
+            )
+            if only_on and not any(_run_window_rule_matches(local, e, holiday_set) for e in only_on):
+                return False
+            for entry in exclude_dates or []:
+                if _run_window_rule_matches(local, entry, holiday_set):
+                    return False
+        cur_min = local.hour * 60 + local.minute
+        if weekdays is not None and local.weekday() not in weekdays:
+            return False
+        if start_min <= end_min:
+            return start_min <= cur_min < end_min
+        return cur_min >= start_min or cur_min < end_min  # overnight window, e.g. 22:00-06:00
+    except Exception:
+        return True
+
+
+def _run_window_closed(
+    now_ts: float,
+    spec: Optional[str],
+    exclude_dates: Optional[List[str]] = None,
+    only_on: Optional[List[str]] = None,
+    holidays: Optional[List[str]] = None,
+    holiday_calendar: Optional[str] = None,
+) -> bool:
+    """True when the asset should skip (not fail) right now. run_window unset and only_on unset
+    -> never closed (the other calendar fields are ignored, as before). run_window unset but
+    only_on set -> run_window is implied as '00:00-24:00 UTC' (whole day; set run_window
+    explicitly, e.g. '00:00-24:00 Europe/Berlin', to judge dates in another timezone)."""
+    if not spec:
+        if not only_on:
+            return False
+        spec = _RUN_WINDOW_IMPLIED_SPEC
+    return not _is_in_run_window(
+        now_ts, spec, exclude_dates=exclude_dates, only_on=only_on,
+        holidays=holidays, holiday_calendar=holiday_calendar,
+    )
+
+
+def _assert_valid_run_window_rules(entries, field_name: str):
+    for d in entries or []:
+        if not isinstance(d, str):
+            raise ValueError(
+                f"{field_name} entries must be strings: one of {_RUN_WINDOW_VOCABULARY}; got {d!r}"
+            )
+        key = _normalize_run_window_rule(d)
+        if key in _RUN_WINDOW_NAMED_RULES:
+            continue
+        if key.startswith("day_of_month:"):
+            raw = key.split(":", 1)[1]
+            try:
+                n = int(raw)
+            except ValueError:
+                n = 0
+            if n == 0 or not -31 <= n <= 31:
+                raise ValueError(
+                    f"{field_name}: {d!r} -- day_of_month:N needs N in 1..31 or -1..-31 "
+                    f"(-1 = last day of the month)."
+                )
+            continue
+        try:
+            datetime.strptime(d.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(
+                f"{field_name}: {d!r} is not a supported rule. Use one of: {_RUN_WINDOW_VOCABULARY}."
+            )
+
+
+def _assert_valid_run_window_exclude_dates(exclude_dates):
+    """Rejects a run_window_exclude_dates entry that isn't a real, parseable 'YYYY-MM-DD'
+    date or one of the supported named recurring rules (e.g. a typo'd rule name) -- confirmed
+    real-world gap: an unrecognized value was silently ACCEPTED at config time and then
+    matched nothing in _is_in_run_window's checks, so it silently excluded nothing at runtime
+    -- no error, no warning. Named/relative calendar rules (see _RUN_WINDOW_VOCABULARY) ARE
+    supported -- each is resolved fresh every run against the asset's current month/week,
+    recurring, not a one-off date."""
+    _assert_valid_run_window_rules(exclude_dates, "run_window_exclude_dates")
+
+
+def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None, holiday_calendar=None):
+    """Model-validation check for all the run_window calendar fields: rule names, holiday ISO
+    dates, and the holiday calendar code (which needs the optional `holidays` package)."""
+    _assert_valid_run_window_exclude_dates(exclude_dates)
+    _assert_valid_run_window_rules(only_on, "run_window_only_on")
+    for h in holidays or []:
+        try:
+            datetime.strptime(str(h).strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"run_window_holidays: {h!r} is not an ISO 'YYYY-MM-DD' date.")
+    if holiday_calendar:
+        try:
+            _load_run_window_holiday_calendar(holiday_calendar, [datetime.now().year])
+        except ImportError:
+            raise ValueError(
+                f"run_window_holiday_calendar={holiday_calendar!r} needs the optional `holidays` "
+                f"package: pip install holidays (or list the dates in run_window_holidays instead)."
+            )
+    uses_holiday = any(
+        isinstance(e, str) and _normalize_run_window_rule(e) == "holiday"
+        for e in list(only_on or []) + list(exclude_dates or [])
+    )
+    if uses_holiday and not (holidays or holiday_calendar):
+        raise ValueError(
+            "the 'holiday' rule needs run_window_holidays and/or run_window_holiday_calendar -- "
+            "with neither set it would match no date."
+        )
+# END run_window
+
+
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      logical_date             ISO logical datetime, same as ts [{{ logical_date }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+    Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`).
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses its schedule tick (the dagster/scheduled_execution_time tag), else the
+    current UTC time, with data_interval_start == data_interval_end; it has no partition_* names."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        raw =tags.get("dagster/scheduled_execution_time")
+        if raw:
+            try:
+                start = _dt.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=_tz.utc)
+            except ValueError:
+                start = None
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "logical_date": start.isoformat(),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it.
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`; using it
+    on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
+    import re as _re
+    from datetime import datetime as _dt
+
+    if isinstance(value, str):
+        def _one(match):
+            name, fmt = match.group(1), match.group(2)
+            if name in tokens:
+                if fmt is None:
+                    return tokens[name]
+                try:
+                    when = _dt.fromisoformat(str(tokens[name]).replace("Z", "+00:00"))
+                except ValueError:
+                    raise ValueError(
+                        f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
+                        f"({tokens[name]!r}); a :format applies to ds, ts, logical_date, data_interval_start/_end, "
+                        "prev_ds/next_ds and a time-based partition's partition_date/_start/_end."
+                    ) from None
+                return when.strftime(fmt)
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}\n]+))?\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
+# BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _window_closed_metadata(run_window, only_on=None) -> dict:
+    """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
+    import dagster as _dg
+
+    metadata = {
+        "skipped": _dg.MetadataValue.bool(True),
+        "skip_reason": _dg.MetadataValue.text("window_closed"),
+        "run_window": _dg.MetadataValue.text(run_window) if run_window else _dg.MetadataValue.null(),
+        "dry_run": _dg.MetadataValue.bool(False),
+    }
+    if only_on:
+        metadata["run_window_only_on"] = _dg.MetadataValue.json(list(only_on))
+    return metadata
+# END on_window_closed
+
+
 def _fsspec_storage_options(options: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """A bare top-level `region_name` is silently discarded by s3fs (it has no such constructor
     kwarg -- it only honors one nested inside `client_kwargs`, which is what botocore's S3 client
@@ -125,6 +603,63 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts.",
     )
 
+    source_storage_options_env_vars: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Credentials for the SOURCE without putting them in YAML: maps an fsspec storage_option key to "
+            "the NAME of the env var holding its value, e.g. {'password': 'SFTP_PASSWORD'} or "
+            "{'key': 'AWS_ACCESS_KEY_ID', 'secret': 'AWS_SECRET_ACCESS_KEY'} (same shape as "
+            "cloud_documents' storage_options_env_vars). Read at run time only; an unset env var fails the "
+            "run naming the variable. Merged over source_storage_options (env var values win)."
+        ),
+    )
+    dest_storage_options_env_vars: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Same as source_storage_options_env_vars, for the DESTINATION url (merged over dest_storage_options).",
+    )
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's "
+            "template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, "
+            "{data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {partition_key}, "
+            "{partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a "
+            "date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into source_url, dest_url, "
+            "wildcard, archive_url, pre_command and post_command -- e.g. source_url: "
+            "'sftp://host/out/file_{ds_nodash}.csv'. Only these names are replaced. Default False: used as written."
+        ),
+    )
+    pre_command: Optional[str] = Field(
+        default=None,
+        description=(
+            "Shell command run BEFORE the transfer, on the machine running the Dagster step (the code "
+            "location / run worker), not on the source or destination server -- e.g. to stage a file "
+            "locally. Runs through the platform shell (sh on Linux/macOS, cmd on Windows); a non-zero exit "
+            "fails the run and nothing is copied. Env vars OBJECT_STORE_COPY_SOURCE / OBJECT_STORE_COPY_DEST "
+            "hold the (rendered) URLs. dry_run logs it without running it."
+        ),
+    )
+    post_command: Optional[str] = Field(
+        default=None,
+        description=(
+            "Shell command run AFTER every file was copied and after_transfer was applied, on the machine "
+            "running the Dagster step (not on a remote server) -- e.g. a local rm / chmod / rename. Same "
+            "shell, env vars and failure rule as pre_command; skipped when the copy fails. For a remote "
+            "delete / rename / archive of the source use after_transfer instead."
+        ),
+    )
+    text_mode: bool = Field(
+        default=False,
+        description=(
+            "ASCII transfer: convert line endings while copying -- every CRLF, LF or lone CR in the source "
+            "becomes `newline` in the destination (still streamed chunk by chunk). For ASCII / UTF-8 text; "
+            "other bytes pass through unchanged. Default False: bytes are copied unchanged (binary)."
+        ),
+    )
+    newline: Literal["lf", "crlf"] = Field(
+        default="lf",
+        description="text_mode only: the destination line ending -- 'lf' (Unix, default) or 'crlf' (Windows).",
+    )
     wildcard: Optional[str] = Field(
         default=None,
         description=(
@@ -158,6 +693,78 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog.")
 
+    freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
+    freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    run_window: Optional[str] = Field(
+        default=None,
+        description=(
+            "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York "
+            "mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of "
+            "running or failing -- nothing is copied, and real downstream dependents "
+            "skip too (not fail; see on_window_closed). Checked once per materialization, before "
+            "dry_run, pre_command or the copy itself. A malformed spec fails open (never blocks). Unset (default): "
+            "always runs."
+        ),
+    )
+    run_window_exclude_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Dates excluded from run_window even if the time-of-day/day-of-week otherwise "
+            "matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a "
+            "named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', "
+            "'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or "
+            "'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- "
+            "re-evaluated every run against the current month/week. Matched against "
+            "run_window's own timezone; wins over run_window_only_on. Ignored if run_window and "
+            "run_window_only_on are both unset."
+        ),
+    )
+    run_window_only_on: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Calendar days the asset may run on at all: the date (in run_window's timezone) "
+            "must match at least one entry, else the run skips (not fails). Same vocabulary as "
+            "run_window_exclude_dates: 'month_start', 'month_end', 'first_business_day', "
+            "'last_business_day', 'business_day', 'weekend', 'holiday', 'mon'..'sun', "
+            "'day_of_month:N', or a literal ISO date (only that date). Checked first, then "
+            "run_window_exclude_dates (exclude wins), then run_window's days/hours. With "
+            "run_window unset, this alone implies run_window '00:00-24:00 UTC' (the whole day, "
+            "dates judged in UTC) -- set run_window (e.g. '00:00-24:00 Europe/Berlin') to judge "
+            "dates in another timezone. E.g. ['last_business_day'] for a month-end close job."
+        ),
+    )
+    run_window_holidays: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with "
+            "run_window_holiday_calendar's dates they make 'business_day', "
+            "'first_business_day' and 'last_business_day' skip holidays, and are what the "
+            "'holiday' rule matches. Unset (and no calendar) -> business day = Mon-Fri, as "
+            "before. Ignored if run_window and run_window_only_on are both unset."
+        ),
+    )
+    run_window_holiday_calendar: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public-holiday calendar by name, from the optional `holidays` package (pip install "
+            "holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', "
+            "'GB-ENG') or a financial market ('NYSE'). Its dates are added to "
+            "run_window_holidays. Checked when the component loads (clear error if the package "
+            "is missing or the code is unknown); if it fails at run time, only "
+            "run_window_holidays is used."
+        ),
+    )
+    on_window_closed: Literal["skip_downstream", "continue"] = Field(
+        default="skip_downstream",
+        description=(
+            "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does "
+            "to the assets after this one. 'skip_downstream' (default): the "
+            "asset is not materialized, so Dagster skips every asset that depends on it in the same "
+            "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
+            "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
+            "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network errors.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
@@ -176,7 +783,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=(), tags=('asset_tags',))
+        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=(), tags=('asset_tags', 'source_storage_options_env_vars', 'dest_storage_options_env_vars'))
 
     @model_validator(mode="after")
     def _validate_urls(self):
@@ -188,6 +795,10 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='archive' requires archive_url.")
         if self.after_transfer == "rename" and not self.after_transfer_suffix:
             raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='rename' requires a non-empty after_transfer_suffix.")
+        _assert_valid_run_window_calendar(
+            self.run_window_exclude_dates, self.run_window_only_on,
+            self.run_window_holidays, self.run_window_holiday_calendar,
+        )
         return self
 
     @classmethod
@@ -210,6 +821,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 backoff=_backoff,
             )
 
+        _has_run_window = bool(component.run_window or component.run_window_only_on)
+
         @dg.asset(
             key=dg.AssetKey.from_user_string(component.asset_name),
             description=component.description or f"Copy {component.source_url} -> {component.dest_url}",
@@ -220,54 +833,143 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(component.kinds) if component.kinds else None,
             retry_policy=_retry_policy,
             pool=component.pool,
+            freshness_policy=_freshness_policy_compat(component.freshness_max_lag_minutes, component.freshness_cron) if component.freshness_max_lag_minutes is not None else None,
+            # Only with a window configured: lets on_window_closed='skip_downstream' skip (no
+            # materialization, downstream skips). Unset -> required output, as before.
+            output_required=not _has_run_window,
         )
-        def _object_store_copy(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-            if component.wildcard:
-                return _run_with_timeout(_transfer_matching, component.timeout_seconds, component, context)
+        def _object_store_copy(context: dg.AssetExecutionContext):
+            import time
 
-            if component.dry_run:
-                context.log.info(f"[dry_run] would copy {component.source_url} -> {component.dest_url}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
-                return dg.MaterializeResult(metadata={
-                    "source": dg.MetadataValue.text(component.source_url),
-                    "destination": dg.MetadataValue.text(component.dest_url),
-                    "dry_run": dg.MetadataValue.bool(True),
-                })
-
-            def _do_copy():
-                import fsspec
-
-                src_fs, src_path = fsspec.core.url_to_fs(component.source_url, **_fsspec_storage_options(component.source_storage_options))
-                dst_fs, dst_path = fsspec.core.url_to_fs(component.dest_url, **_fsspec_storage_options(component.dest_storage_options))
-
-                if not component.overwrite and dst_fs.exists(dst_path):
-                    raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and an object already exists at {component.dest_url!r}.")
-
-                # A real, flat object store (S3/GCS/Azure) has no actual directories -- makedirs()
-                # on one is a safe no-op. A local filesystem destination DOES need its parent
-                # directory to exist before open(..., "wb") will succeed (unlike a cloud PUT,
-                # which has no such precondition) -- without this, writing to a path whose parent
-                # doesn't exist yet raises FileNotFoundError.
-                _ensure_parent(dst_fs, dst_path)
-
-                with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
-                    bytes_copied = _copy_stream(sf, df, component.chunk_size_bytes)
-                context.log.info(f"Copied {component.source_url} -> {component.dest_url} ({bytes_copied} bytes)")
-                if component.after_transfer != "none":
-                    import posixpath
-                    _after_transfer(component, src_fs, src_path, posixpath.basename(src_path))
-                return bytes_copied
-
-            bytes_copied = _run_with_timeout(_do_copy, component.timeout_seconds)
-            metadata = {
-                "source": dg.MetadataValue.text(component.source_url),
-                "destination": dg.MetadataValue.text(component.dest_url),
-                "bytes_copied": dg.MetadataValue.int(bytes_copied),
-            }
-            if component.after_transfer != "none":
-                metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
-            return dg.MaterializeResult(metadata=metadata)
+            if _run_window_closed(
+                time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates,
+                only_on=component.run_window_only_on, holidays=component.run_window_holidays,
+                holiday_calendar=component.run_window_holiday_calendar,
+            ):
+                context.log.info(
+                    f"run_window={component.run_window!r} run_window_only_on={component.run_window_only_on!r}: outside the "
+                    f"configured window -- skipping (not failing), nothing is copied."
+                )
+                if component.on_window_closed == "continue":
+                    context.log.info("on_window_closed='continue': materializing with nothing copied, so downstream assets run.")
+                    yield dg.MaterializeResult(metadata=_window_closed_metadata(component.run_window, component.run_window_only_on))
+                return  # skip_downstream: no output -> not materialized, downstream skips
+            yield _copy_once(_render_paths(component, context) if component.template_vars else component, context)
 
         return dg.Definitions(assets=[_object_store_copy])
+
+
+def _copy_once(component, context) -> "dg.MaterializeResult":
+    """One transfer: pre_command, the copy (single object or wildcard), after_transfer, post_command.
+    `component` already has template_vars rendered into its paths."""
+    if component.dry_run:
+        for label, cmd in (("pre_command", component.pre_command), ("post_command", component.post_command)):
+            if cmd:
+                context.log.info(f"[dry_run] would run {label}: $ {cmd}")
+    else:
+        _run_local_command(component, "pre_command", component.pre_command, context)
+
+    if component.wildcard:
+        result = _run_with_timeout(_transfer_matching, component.timeout_seconds, component, context)
+        if not component.dry_run:
+            _run_local_command(component, "post_command", component.post_command, context)
+        return result
+
+    if component.dry_run:
+        context.log.info(f"[dry_run] would copy {component.source_url} -> {component.dest_url}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+        return dg.MaterializeResult(metadata={
+            "source": dg.MetadataValue.text(component.source_url),
+            "destination": dg.MetadataValue.text(component.dest_url),
+            "dry_run": dg.MetadataValue.bool(True),
+        })
+
+    def _do_copy():
+        import fsspec
+
+        src_fs, src_path = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
+        dst_fs, dst_path = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
+
+        if not component.overwrite and dst_fs.exists(dst_path):
+            raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and an object already exists at {component.dest_url!r}.")
+
+        # A real, flat object store (S3/GCS/Azure) has no actual directories -- makedirs()
+        # on one is a safe no-op. A local filesystem destination DOES need its parent
+        # directory to exist before open(..., "wb") will succeed (unlike a cloud PUT,
+        # which has no such precondition) -- without this, writing to a path whose parent
+        # doesn't exist yet raises FileNotFoundError.
+        _ensure_parent(dst_fs, dst_path)
+
+        with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
+            bytes_copied = _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
+        context.log.info(f"Copied {component.source_url} -> {component.dest_url} ({bytes_copied} bytes)")
+        if component.after_transfer != "none":
+            import posixpath
+            _after_transfer(component, src_fs, src_path, posixpath.basename(src_path))
+        return bytes_copied
+
+    bytes_copied = _run_with_timeout(_do_copy, component.timeout_seconds)
+    _run_local_command(component, "post_command", component.post_command, context)
+    metadata = {
+        "source": dg.MetadataValue.text(component.source_url),
+        "destination": dg.MetadataValue.text(component.dest_url),
+        "bytes_copied": dg.MetadataValue.int(bytes_copied),
+    }
+    if component.after_transfer != "none":
+        metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
+    if component.text_mode:
+        metadata["newline"] = dg.MetadataValue.text(component.newline)
+    return dg.MaterializeResult(metadata=metadata)
+
+
+_TEMPLATED_FIELDS = ("source_url", "dest_url", "wildcard", "archive_url", "pre_command", "post_command")
+
+
+def _render_paths(component, context):
+    """template_vars: a copy of the component with run-time `{name}` values in its URLs/commands."""
+    tokens = _run_template_vars(context)
+    update = {}
+    for name in _TEMPLATED_FIELDS:
+        value = getattr(component, name)
+        if value is not None:
+            update[name] = _render_run_template(value, tokens)
+    return component.model_copy(update=update)
+
+
+def _storage_options(component, side: str) -> Dict[str, Any]:
+    """`<side>_storage_options` with `<side>_storage_options_env_vars` values (read now, at run time)
+    merged over them, then the region_name normalization."""
+    options = dict(getattr(component, f"{side}_storage_options") or {})
+    for key, env_var in (getattr(component, f"{side}_storage_options_env_vars") or {}).items():
+        import os
+        value = os.environ.get(env_var)
+        if value is None:
+            raise dg.Failure(
+                description=f"ObjectStoreCopyAssetComponent: {side}_storage_options_env_vars[{key!r}] names env var {env_var!r}, which is not set."
+            )
+        options[key] = value
+    return _fsspec_storage_options(options)
+
+
+def _run_local_command(component, label: str, cmd: Optional[str], context) -> None:
+    """Run pre_command / post_command through the platform shell on the step's own machine."""
+    if not cmd:
+        return
+    import os
+    import subprocess
+
+    context.log.info(f"{label}: $ {cmd}")
+    env = {**os.environ, "OBJECT_STORE_COPY_SOURCE": component.source_url, "OBJECT_STORE_COPY_DEST": component.dest_url}
+    proc = subprocess.run(cmd, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.stdout.strip():
+        context.log.info(f"{label} stdout:\n{proc.stdout.strip()[-4000:]}")
+    if proc.returncode != 0:
+        raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: {label} exited {proc.returncode}: {proc.stderr.strip()[-1000:]}")
+
+
+def _newline_bytes(component) -> Optional[bytes]:
+    if not component.text_mode:
+        return None
+    return b"\r\n" if component.newline == "crlf" else b"\n"
 
 
 def _ensure_parent(fs, path: str) -> None:
@@ -288,7 +990,7 @@ def _after_transfer(component, src_fs, src_path: str, rel: str) -> None:
         src_fs.mv(src_path, src_path + component.after_transfer_suffix)
     elif component.after_transfer == "archive":
         import fsspec
-        _afs, archive_root = fsspec.core.url_to_fs(component.archive_url, **_fsspec_storage_options(component.source_storage_options))
+        _afs, archive_root = fsspec.core.url_to_fs(component.archive_url, **_storage_options(component, "source"))
         target = archive_root.rstrip("/") + "/" + rel
         _ensure_parent(src_fs, target)
         src_fs.mv(src_path, target)
@@ -300,8 +1002,8 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
     source file in place)."""
     import fsspec
 
-    src_fs, src_root = fsspec.core.url_to_fs(component.source_url, **_fsspec_storage_options(component.source_storage_options))
-    dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_fsspec_storage_options(component.dest_storage_options))
+    src_fs, src_root = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
+    dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
     src_root = src_root.rstrip("/")
     dst_root = dst_root.rstrip("/")
     pattern = f"{src_root}/" + ("**/" if component.recursive else "") + component.wildcard
@@ -330,7 +1032,7 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
         dst_path = f"{dst_root}/{rel}"
         _ensure_parent(dst_fs, dst_path)
         with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
-            total += _copy_stream(sf, df, component.chunk_size_bytes)
+            total += _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
     context.log.info(f"Copied {len(plan)} file(s) matching {component.wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
 
     if component.after_transfer != "none":
@@ -347,19 +1049,38 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
     }
     if component.after_transfer != "none":
         metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
+    if component.text_mode:
+        metadata["newline"] = dg.MetadataValue.text(component.newline)
     return dg.MaterializeResult(metadata=metadata)
 
 
-def _copy_stream(src_file, dst_file, chunk_size_bytes: int) -> int:
+def _copy_stream(src_file, dst_file, chunk_size_bytes: int, newline: Optional[bytes] = None) -> int:
     """Streams `src_file` -> `dst_file` in `chunk_size_bytes` chunks -- never the whole object in
-    memory at once. Returns the total byte count copied. A thin wrapper (rather than a bare
+    memory at once. Returns the total byte count written. A thin wrapper (rather than a bare
     `shutil.copyfileobj(src_file, dst_file, length=chunk_size_bytes)` call) only so tests can assert
-    on the real byte count without depending on shutil's own return value (it returns None)."""
+    on the real byte count without depending on shutil's own return value (it returns None).
+
+    `newline` (text_mode): every CRLF, LF or lone CR becomes `newline`. A CR at the end of a chunk is
+    held back until the next chunk shows whether an LF follows, so a CRLF split across two chunks is
+    still one line ending."""
     total = 0
+    pending_cr = False
     while True:
         chunk = src_file.read(chunk_size_bytes)
         if not chunk:
             break
+        if newline is not None:
+            if pending_cr:
+                chunk = b"\r" + chunk
+            pending_cr = chunk.endswith(b"\r")
+            if pending_cr:
+                chunk = chunk[:-1]
+            chunk = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if newline != b"\n":
+                chunk = chunk.replace(b"\n", newline)
         dst_file.write(chunk)
         total += len(chunk)
+    if pending_cr:
+        dst_file.write(newline)
+        total += len(newline)
     return total

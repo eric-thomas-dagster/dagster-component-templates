@@ -139,7 +139,7 @@
       "type": "string",
       "label": "Rerun Asset Key",
       "required": false,
-      "description": "target human_approval_gate: the gate asset to re-run (same partition) once a token is written, so downstream moves on without a click."
+      "description": "target human_approval_gate: the gate asset to re-run (same partition) once a token is written, so downstream moves on without a click. A list re-runs the gate and assets after it in one run, e.g. [report_gate, email_report]."
     },
     "deliver": {
       "type": "string",

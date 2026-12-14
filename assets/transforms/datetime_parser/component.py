@@ -288,6 +288,27 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _parse_dates(pd, src, input_format, errors):
+    """pd.to_datetime, but with no input_format each value is parsed on its own (format="mixed"). Without it pandas
+    infers ONE format from the first value and, with errors="coerce", silently blanks every value written differently
+    (e.g. "2026-09-10T19:26:00.000Z" first, then "2026-10-26T14:16:13-04:00" or "2025-03-01T00:00:00Z" -> NaT).
+    Values with different UTC offsets come back as UTC timestamps rather than an object column."""
+    if input_format:
+        return pd.to_datetime(src, format=input_format, errors=errors)
+    try:
+        out = pd.to_datetime(src, format="mixed", errors=errors)
+    except (TypeError, ValueError) as e:
+        msg = str(e).lower()
+        if "timezone" in msg or "utc=true" in msg:  # newer pandas raises on mixed offsets instead of returning objects
+            return pd.to_datetime(src, format="mixed", errors=errors, utc=True)
+        if "mixed" in msg and "format" in msg:  # pandas < 2.0: no format="mixed"
+            return pd.to_datetime(src, errors=errors)
+        raise  # a real parse error under errors="raise"
+    if out.dtype == object:  # older pandas: mixed offsets (or aware + naive) come back as objects -> one UTC column
+        out = pd.to_datetime(src, format="mixed", errors=errors, utc=True)
+    return out
+
+
 class DatetimeParser(Component, Model, Resolvable):
     """Parse, convert, or extract components from datetime columns."""
 
@@ -659,7 +680,7 @@ group_name=group_name,
             if _src.dtype == "object":
                 _src = _src.astype(str).str.strip()
             _errors_kw = "coerce" if self.on_parse_error == "coerce" else ("raise" if self.on_parse_error == "raise" else "ignore")
-            df[out_col] = pd.to_datetime(_src, format=input_format, errors=_errors_kw)
+            df[out_col] = _parse_dates(pd, _src, input_format, _errors_kw)
 
             if timezone:
                 if df[out_col].dt.tz is None:
@@ -674,7 +695,7 @@ group_name=group_name,
                 _src = df[date_column]
                 if _src.dtype == "object":
                     _src = _src.astype(str).str.strip()
-                parsed = pd.to_datetime(_src, format=input_format, errors=_errors_kw)
+                parsed = _parse_dates(pd, _src, input_format, _errors_kw)
                 df[f"{date_column}_year"] = parsed.dt.year
                 df[f"{date_column}_month"] = parsed.dt.month
                 df[f"{date_column}_day"] = parsed.dt.day

@@ -520811,6 +520811,128 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "agent_api_key_env_var": {
+          "default": "ANTHROPIC_API_KEY",
+          "title": "Agent Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "agent_command_timeout": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 600,
+          "title": "Agent Command Timeout"
+        },
+        "agent_effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "high",
+          "title": "Agent Effort"
+        },
+        "agent_extra_skills": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Agent Extra Skills"
+        },
+        "agent_fallbacks": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Agent Fallbacks"
+        },
+        "agent_max_turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 80,
+          "title": "Agent Max Turns"
+        },
+        "agent_model": {
+          "default": "claude-opus-5-5",
+          "title": "Agent Model",
+          "type": "string"
+        },
+        "agent_prompt": {
+          "default": "",
+          "title": "Agent Prompt",
+          "type": "string"
+        },
+        "agent_toggle_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Toggle Field"
+        },
+        "agent_token_budget": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3000000,
+          "title": "Agent Token Budget"
+        },
+        "agent_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "bash",
+                  "editor"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Agent Tools"
+        },
         "asset_name": {
           "description": "Asset each request materializes, e.g. airflow_migration.",
           "title": "Asset Name",
@@ -520842,7 +520964,7 @@
               "type": "string"
             }
           ],
-          "description": "Commands run in order, as argument lists. Placeholders: {python} (the run's virtualenv), {repo} (the fetched repo), {skill} (repo + skill_path), {input} (the downloaded input folder), {input_url} (the request's URL, if it gave one), {work} (an empty folder for outputs), {run_id}. Each field arrives as env SKILL_FIELD_<NAME>, each secret as SKILL_SECRET_<NAME>; the commit as SKILL_COMMIT.",
+          "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Commands"
         },
         "delete_input": {
@@ -520932,6 +521054,23 @@
           ],
           "default": 200,
           "title": "Max Input Mb"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "script",
+                "agent",
+                "script_then_agent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "script",
+          "title": "Mode"
         },
         "owners": {
           "anyOf": [
@@ -521088,8 +521227,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "commands"
+        "asset_name"
       ],
       "title": "Skill Run Component",
       "type": "object",
@@ -521101,6 +521239,7 @@
         "github_token_env_var",
         "packages",
         "python_version",
+        "mode",
         "commands",
         "env",
         "pass_env_vars",
@@ -521116,6 +521255,17 @@
         "secret_key_env_var",
         "max_input_mb",
         "fetch_url_input",
+        "agent_model",
+        "agent_effort",
+        "agent_api_key_env_var",
+        "agent_prompt",
+        "agent_extra_skills",
+        "agent_toggle_field",
+        "agent_tools",
+        "agent_max_turns",
+        "agent_token_budget",
+        "agent_command_timeout",
+        "agent_fallbacks",
         "group_name",
         "description",
         "owners"

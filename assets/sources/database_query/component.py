@@ -213,7 +213,7 @@ def _offset_text(value) -> str:
 
 def _resolve_database_url(url: Optional[str], env_var: Optional[str]) -> str:
     """The connection URL at run time: from env_var, or url with ${VAR}/$VAR expanded. Postgres URLs from
-    Neon/Heroku-style providers (postgres://) are normalized for SQLAlchemy."""
+    Neon/Heroku-style providers (postgres://) are normalized for SQLAlchemy, and use psycopg 3 when psycopg2 is absent."""
     import os
     if env_var:
         resolved = os.environ.get(env_var)
@@ -225,7 +225,18 @@ def _resolve_database_url(url: Optional[str], env_var: Optional[str]) -> str:
             raise ValueError(f"database_url references an env var that is not set: {url}")
     if resolved.startswith("postgres://"):
         resolved = "postgresql://" + resolved[len("postgres://"):]
+    if resolved.startswith("postgresql://"):
+        resolved = _postgres_driver() + resolved[len("postgresql"):]
     return resolved
+
+
+def _postgres_driver() -> str:
+    """SQLAlchemy's plain postgresql:// means psycopg2. When only psycopg 3 is installed (common now), say so in the
+    URL, or create_engine fails with "No module named 'psycopg2'". A URL that names its driver is left alone."""
+    import importlib.util
+    if importlib.util.find_spec("psycopg2") is None and importlib.util.find_spec("psycopg") is not None:
+        return "postgresql+psycopg"
+    return "postgresql"
 
 
 class DatabaseQueryComponent(Component, Model, Resolvable):

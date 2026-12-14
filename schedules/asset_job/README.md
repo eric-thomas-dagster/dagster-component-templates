@@ -25,6 +25,8 @@ Creates a job over the configured asset and/or asset check selection so it shows
 |---|---|---|---|
 | `asset_keys` | `List[str]` | — | Slash-separated asset keys included in the job. Set this, asset_check_keys, or both. Also accepts `asset_selection` as a config key (the cross-component name for a flat list of asset keys -- see FIELD_CONVENTIONS.md's 'A… _(full docs in schema.json + component README)_ |
 | `asset_check_keys` | `List[str]` | — | Asset check keys included in the job, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirm… _(full docs in schema.json + component README)_ |
+| `tags_from_env` | `Dict[str, str]` | — | Run tags whose VALUES come from environment variables, as {tag_name: ENV_VAR_NAME}: read from the deployment's environment when the code location loads, so one YAML gives each Dagster deployment its own value and the val… _(full docs in schema.json + component README)_ |
+| `asset_checks` | `str` | `"all"` | 'all' (default, today's behaviour): the job also runs every asset check defined on the selected assets. 'listed': it runs the selected assets WITHOUT their checks (AssetSelection.assets(...).without_checks()) plus exactl… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -53,3 +55,32 @@ attributes:
   job_name: revalidate_orders_row_count
   asset_check_keys: ["marts/orders:row_count_check"]
 ```
+
+### Checks: `asset_checks: all | listed`
+
+By default (`all`) the job runs every check defined on its assets. With `listed`, it runs the
+assets without their checks plus exactly `asset_check_keys`: for a converted `dbt build --exclude
+tag:weekly`, where a `relationships` test to an excluded model must not run.
+
+```yaml
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: daily_finance
+  asset_keys: [orders, payments]
+  asset_checks: listed
+  asset_check_keys: ["orders:not_null_order_id", "payments:unique_payment_id"]
+```
+
+### Per-deployment tag values: `tags_from_env`
+
+```yaml
+attributes:
+  job_name: daily_finance
+  asset_keys: [orders]
+  tags_from_env:
+    snowflake_warehouse: FINANCE_WAREHOUSE   # tag value read from $FINANCE_WAREHOUSE at load
+```
+
+The value is read when the code location loads, so each deployment (dev, prod) gets its own value
+and the YAML holds only the variable name. An unset variable leaves the tag off and logs a warning.
+Run tags are visible in the UI: never point this at a secret.

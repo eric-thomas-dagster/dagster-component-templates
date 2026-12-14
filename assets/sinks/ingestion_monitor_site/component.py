@@ -1442,9 +1442,18 @@ svg text{fill:var(--muted);font-size:11px}
   function load(quiet) {
     if (S.loading) return;
     S.loading = true; if (!quiet) $("updated").innerHTML = '<span class="spin"></span>';
-    api("api/state").then(function (st) { S.state = st; S.error = null; S.detail = {}; })
+    api("api/state").then(function (st) {
+      // Keep the connector page that is on screen while its new detail loads, so a refresh never blanks it.
+      var r = route(), keep = r.view === "asset" ? S.detail[r.key] : null;
+      S.state = st; S.error = null; S.detail = {};
+      if (keep && !keep.loading && !keep.error) { S.detail[r.key] = keep; refreshDetail(r.key); }
+    })
       .catch(function (e) { S.error = e.message; })
-      .then(function () { S.loading = false; $("updated").textContent = S.state ? "Updated " + new Date(S.state.generated_at * 1000).toLocaleTimeString() : ""; render(); });
+      .then(function () { S.loading = false; $("updated").textContent = S.state ? "Updated " + new Date(S.state.generated_at * 1000).toLocaleTimeString() : ""; quietRender(); });
+  }
+  function quietRender() { var y = window.scrollY; render(); window.scrollTo(0, y); }
+  function refreshDetail(key) {
+    api("api/asset?key=" + encodeURIComponent(key)).then(function (x) { S.detail[key] = x; if (route().key === key) quietRender(); }).catch(function () {});
   }
   $("refresh").onclick = function () { load(); };
   if (CFG.refresh_seconds > 0) setInterval(function () { if (!document.hidden && route().view !== "new") load(true); }, CFG.refresh_seconds * 1000);

@@ -35,6 +35,12 @@
       "description": "Folder holding profiles.yml (dbt's default: the project folder, then ~/.dbt).",
       "required": false
     },
+    "profile": {
+      "type": "string",
+      "label": "Profile",
+      "description": "--profile: the profiles.yml profile to use instead of the one dbt_project.yml names.",
+      "required": false
+    },
     "target": {
       "type": "string",
       "label": "Target",

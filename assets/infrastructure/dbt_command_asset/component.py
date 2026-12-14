@@ -84,6 +84,8 @@ def _build_dbt_args(component) -> List[str]:
     args += ["--project-dir", component.project_dir]
     if component.profiles_dir:
         args += ["--profiles-dir", component.profiles_dir]
+    if component.profile:
+        args += ["--profile", component.profile]
     if component.target:
         args += ["--target", component.target]
     select = _tokens(component.select)
@@ -504,6 +506,7 @@ class DbtCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     project_dir: str = Field(description="Path to the dbt project (the folder with dbt_project.yml). Also the working directory.")
     profiles_dir: Optional[str] = Field(default=None, description="Folder holding profiles.yml (dbt's default: the project folder, then ~/.dbt).")
+    profile: Optional[str] = Field(default=None, description="--profile: the profiles.yml profile to use instead of the one dbt_project.yml names.")
     target: Optional[str] = Field(default=None, description="dbt target (profiles.yml output) to use, e.g. 'prod'.")
     select: Optional[Union[str, List[str]]] = Field(default=None, description="--select: a node selection, e.g. 'tag:daily +orders' or a list of selectors.")
     exclude: Optional[Union[str, List[str]]] = Field(default=None, description="--exclude: nodes to leave out, e.g. 'tag:slow' or a list.")

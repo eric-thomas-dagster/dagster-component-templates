@@ -499,6 +499,10 @@
             "type": "string"
           },
           "description": "Paths anyone may open without signing in, e.g. [/robots.txt]; a trailing * matches a prefix."
+        },
+        "privacy_note": {
+          "type": "string",
+          "description": "Extra sentence(s) for the /api/auth/privacy page, for anything else the site keeps, e.g. 'Your questions and the answers are kept, with your email, to improve the bot.' (static_site chat with log_answers)."
         }
       }
     },

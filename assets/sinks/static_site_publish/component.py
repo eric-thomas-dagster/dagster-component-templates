@@ -431,6 +431,9 @@ class VercelSignIn(dg.Model):
     session_hours: int = Field(default=12, description="How long a sign-in lasts (1 to 720 hours).")
     public_paths: Optional[List[str]] = Field(default=None, description="Paths anyone may open without signing in, e.g. "
                                               "[/robots.txt]; a trailing * matches a prefix.")
+    privacy_note: Optional[str] = Field(default=None, description="Extra sentence(s) for the /api/auth/privacy page, for anything "
+                                        "else the site keeps, e.g. 'Your questions and the answers are kept, with your email, "
+                                        "to improve the bot.' (static_site chat with log_answers).")
 
     @model_validator(mode="after")
     def _check(self):
@@ -449,7 +452,7 @@ class VercelSignIn(dg.Model):
         """What the generated files read. Env var NAMES on Vercel are fixed (SIGNIN_*); no values here."""
         return {"issuer": self.issuer.rstrip("/"), "domains": self.allowed_email_domains,
                 "emails": [e.strip().lower() for e in (self.allowed_emails or [])],
-                "hours": self.session_hours, "public": self.public_paths or []}
+                "hours": self.session_hours, "public": self.public_paths or [], "privacy_note": self.privacy_note or ""}
 
 
 SIGNIN_COOKIE = "__Host-signin"
@@ -695,8 +698,9 @@ module.exports = async (req, res) => {
     `This is an internal site for ${A.who()}. Signing in with your identity provider is used only to check that your ` +
     `verified email is allowed. The site keeps your email address in a signed, HttpOnly session cookie in your browser ` +
     `for up to ${A.CFG.hours} hours, and nothing else from your account: no profile, contacts or files, and nothing is ` +
-    `shared or sold. If the site limits questions per day, it counts them against your email. Sign out at any time ` +
-    `at /api/auth/logout. Questions: contact the team that runs this site.`, ["Open the site", "/"]);
+    `shared or sold. If the site limits questions per day, it counts them against your email. ` +
+    (A.CFG.privacy_note ? A.CFG.privacy_note.trim() + " " : "") +
+    `Sign out at any time at /api/auth/logout. Questions: contact the team that runs this site.`, ["Open the site", "/"]);
 };
 """
 

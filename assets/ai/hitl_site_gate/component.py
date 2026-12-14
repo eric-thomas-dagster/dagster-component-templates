@@ -370,8 +370,10 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
     timeout_hours: Optional[float] = Field(default=None, description="target human_approval_gate: deadline shown on the site; after it, on_timeout applies.")
     on_timeout: Literal["reject", "approve", "pending"] = Field(default="reject", description="After the deadline: write a reject token, "
                                                                                                "an approve token, or keep waiting.")
-    rerun_asset_key: Optional[str] = Field(default=None, description="target human_approval_gate: the gate asset to re-run (same partition) "
-                                                                      "once a token is written, so downstream moves on without a click.")
+    rerun_asset_key: Optional[Union[str, List[str]]] = Field(
+        default=None, description="target human_approval_gate: the gate asset to re-run (same partition) once a token is written, "
+                                  "so downstream moves on without a click. A list re-runs the gate and assets after it in one run, "
+                                  "e.g. [report_gate, email_report].")
     deliver: Literal["sensor", "run"] = Field(
         default="sensor",
         description="Where the token is written. 'sensor' (default): the watcher writes it to approval_dir. 'run': the watcher "
@@ -637,12 +639,14 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                                       "edited": bool(r.get("edited_output"))})
             assets.append(_decision)
 
-        rerun_key = dg.AssetKey.from_user_string(self.rerun_asset_key) if self.rerun_asset_key else None
+        rerun_list = [self.rerun_asset_key] if isinstance(self.rerun_asset_key, str) else list(self.rerun_asset_key or [])
+        rerun_keys = [dg.AssetKey.from_user_string(k) for k in rerun_list]
+        rerun_key = rerun_keys[0] if rerun_keys else None
 
         @dg.sensor(name=f"{self.asset_name}_watcher", minimum_interval_seconds=self.poll_interval_seconds,
                    default_status=dg.DefaultSensorStatus.RUNNING,
-                   asset_selection=([dg.AssetKey(f"{self.asset_name}_decision")] if self.deliver == "run" else []) + [rerun_key]
-                   if rerun_key else None,
+                   asset_selection=([dg.AssetKey(f"{self.asset_name}_decision")] if self.deliver == "run" else []) + rerun_keys
+                   if rerun_keys else None,
                    description=f"Polls the HITL site's store and writes decisions to {self.approval_dir}.")
         def _watcher(context: dg.SensorEvaluationContext):
             out = comp.tick(comp._db())
@@ -651,12 +655,12 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
             if out["runs"]:
                 for d in out["runs"]:
                     pk = d["partition_key"]
-                    yield dg.RunRequest(run_key=d["run_key"], asset_selection=[dg.AssetKey(f"{comp.asset_name}_decision"), rerun_key],
+                    yield dg.RunRequest(run_key=d["run_key"], asset_selection=[dg.AssetKey(f"{comp.asset_name}_decision"), *rerun_keys],
                                         partition_key=pk or None, tags={"hitl_site_gate/request": f"{comp.asset_name}:{pk or 'default'}"})
                 return
             if rerun_key and out["rerun"]:
                 for pk in out["rerun"]:
-                    yield dg.RunRequest(run_key=f"{comp.asset_name}:{pk or 'default'}:{_now_iso()}", asset_selection=[rerun_key],
+                    yield dg.RunRequest(run_key=f"{comp.asset_name}:{pk or 'default'}:{_now_iso()}", asset_selection=rerun_keys,
                                         partition_key=pk or None, tags={"hitl_site_gate/request": f"{comp.asset_name}:{pk or 'default'}"})
                 return
             yield dg.SkipReason("; ".join(out["actions"]) or "no decisions yet")

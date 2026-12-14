@@ -145,7 +145,7 @@ attributes:
 | `required_approvers` | `1` | Approvals needed (and rejections that reject). |
 | `approvers` | anyone signed in | Emails or `@domain` who may vote on these requests. |
 | `timeout_hours`, `on_timeout` | —, `reject` | Deadline, then `reject`, `approve` or `pending` (keep waiting). |
-| `rerun_asset_key` | — | The gate to re-run once a token is written. |
+| `rerun_asset_key` | — | The gate to re-run once a token is written; a list re-runs the gate and assets after it in one run. |
 | `deliver` | `sensor` | `run`: write the token inside a run of `{asset_name}_decision` + the gate (see below). |
 | `run_url_base` | — | Links each request to the run that filed it. |
 | `site_url` | — | Put in the posted asset's metadata and logs. |

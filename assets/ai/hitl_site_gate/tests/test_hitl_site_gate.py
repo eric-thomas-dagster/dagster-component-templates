@@ -251,7 +251,8 @@ def test_drift_agentic_contract_and_site_columns(mod):
 def test_deliver_run_writes_the_token_inside_the_run(mod, tmp_path, store):
     """Dagster+ Serverless: sensors and runs don't share a disk, so the watcher launches a run and the token is
     written in it, right before the gate (which deps on {asset_name}_decision) reads it."""
-    comp = _comp(mod, tmp_path, deliver="run", rerun_asset_key="report_gate", partition_type="static", partition_values=["a", "b"])
+    comp = _comp(mod, tmp_path, deliver="run", rerun_asset_key=["report_gate", "email_report"], partition_type="static",
+                 partition_values=["a", "b"])
     defs = comp.build_defs(None)
     eng = comp._db()
     mod.file_request(eng, "hitl_requests", "hitl_events", comp.gate_request("a", "draft", partition_key="a"))
@@ -260,7 +261,7 @@ def test_deliver_run_writes_the_token_inside_the_run(mod, tmp_path, store):
         reqs = list(defs.sensors[0](dg.build_sensor_context(instance=inst)))
     assert not (tmp_path / "approvals" / "a.json").exists()            # the sensor wrote nothing
     assert len(reqs) == 1 and reqs[0].partition_key == "a"
-    assert reqs[0].asset_selection == [dg.AssetKey("report_review_decision"), dg.AssetKey("report_gate")]
+    assert reqs[0].asset_selection == [dg.AssetKey("report_review_decision"), dg.AssetKey("report_gate"), dg.AssetKey("email_report")]
     assert reqs[0].run_key.startswith("report_review:a:")
 
     gate = _gate_mod().HumanApprovalGateComponent(asset_name="report_gate", upstream_asset_key="weekly_report",

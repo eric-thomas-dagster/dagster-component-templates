@@ -9,6 +9,8 @@ attributes:
       kinds: [http]
       tags:
         owner: data-platform
+      run_window: "05:00-23:00 UTC"
+      on_window_closed: skip_downstream
 
       trigger:
         method: POST

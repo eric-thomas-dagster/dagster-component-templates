@@ -38,6 +38,61 @@ attributes:
 - `dry_run: true` lists what would be copied, as metadata and in the log, and reads, writes, deletes and renames nothing.
 - FTPS: `ftp://` with `source_storage_options: {tls: true}` (or `dest_storage_options`). Plain FTP needs no extra package; `sftp://` needs `paramiko`.
 
+## Credentials from env vars: `source_storage_options_env_vars` / `dest_storage_options_env_vars`
+
+Keep passwords and keys out of YAML: map an fsspec storage-option key to the **name** of the env var
+holding its value (same shape as `cloud_documents`' `storage_options_env_vars`). The values are read
+when the step runs, never when the code location loads; an unset variable fails the run with the
+variable's name (never its value). They are merged over `source_storage_options` /
+`dest_storage_options`, so non-secret options (port, endpoint) can stay inline.
+
+```yaml
+source_url: "sftp://transfer.example.com/outbound/gl_{ds_nodash}.csv"
+source_storage_options: {username: svc_transfer, port: 22}
+source_storage_options_env_vars: {password: SFTP_PASSWORD}
+dest_url: "s3://landing/gl/{ds}/gl.csv"
+dest_storage_options_env_vars: {key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY}
+template_vars: true
+```
+
+## `template_vars` — dated file names
+
+`template_vars: true` substitutes run-time values written as `{name}` into `source_url`, `dest_url`,
+`wildcard`, `archive_url`, `pre_command` and `post_command`, with the same names and rules as
+`shell_command_asset`'s `template_vars` (`{ds}`, `{ds_nodash}`, `{ts}`, `{ts_nodash}`,
+`{logical_date}`, `{data_interval_start}` / `{data_interval_end}`, `{prev_ds}` / `{next_ds}` (+
+`_nodash`), `{partition_key}`, `{partition_date}`, `{partition_start}` / `{partition_end}`,
+`{partition_<dimension>}`, `{run_id}`, and `{name:strftime}`). An unpartitioned run's `ds` is its
+schedule tick (else now, UTC). Default `false`: everything is used as written.
+
+## `pre_command` / `post_command`
+
+Shell commands run **on the machine running the Dagster step** (the code location / run worker),
+not on the source or destination server, through the platform shell (`sh` on Linux/macOS, `cmd` on
+Windows). `pre_command` runs before anything is copied; `post_command` runs after every file was
+copied and `after_transfer` was applied. A non-zero exit fails the run (a failing `pre_command`
+means nothing is copied; a failed copy means `post_command` does not run). Both see
+`OBJECT_STORE_COPY_SOURCE` / `OBJECT_STORE_COPY_DEST` (the rendered URLs) in their environment.
+`dry_run` logs them without running them. To delete, rename or archive the remote source file, use
+`after_transfer` instead.
+
+## `text_mode` / `newline` — ASCII transfers
+
+`text_mode: true` converts line endings while streaming: every CRLF, LF or lone CR in the source
+becomes `newline` (`lf`, the default, or `crlf`) in the destination — FTP's ASCII transfer type. A
+CRLF split across two chunks is still treated as one line ending. Meant for ASCII / UTF-8 text (it
+works on bytes, so UTF-16 text is not converted correctly). Default `false`: a binary copy.
+
+## Run window and freshness
+
+`run_window`, `run_window_only_on`, `run_window_exclude_dates`, `run_window_holidays`,
+`run_window_holiday_calendar` and `on_window_closed` are the same fields as on
+`shell_command_asset`. Outside the window nothing is copied (and no command runs);
+`on_window_closed: skip_downstream` (default) leaves the asset unmaterialized so its downstream
+assets skip, `continue` materializes it with metadata `skipped: true`, `skip_reason: window_closed`
+so they run. With no window configured the output stays required, as before.
+`freshness_max_lag_minutes` / `freshness_cron` put a freshness policy on the asset.
+
 ## Which fsspec driver do you need?
 
 Only the scheme(s) you actually use need their driver installed:
@@ -87,6 +142,13 @@ Only the scheme(s) you actually use need their driver installed:
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. |
 
+### Freshness
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `freshness_max_lag_minutes` | `int` | — | Maximum acceptable lag in minutes before the asset is considered stale. |
+| `freshness_cron` | `str` | — | Cron schedule string for the freshness policy. |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
@@ -100,12 +162,19 @@ Only the scheme(s) you actually use need their driver installed:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `source_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically. |
+| `source_storage_options_env_vars` | `Dict[str, str]` | — | Credentials for the SOURCE without putting them in YAML: maps an fsspec storage_option key to the NAME of the env var holding its value, e.g. {'password': 'SFTP_PASSWORD'} or {'key': 'AWS_ACCESS_KEY_ID', 'secret': 'AWS_S… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `dest_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts. |
+| `dest_storage_options_env_vars` | `Dict[str, str]` | — | Same as source_storage_options_env_vars, for the DESTINATION url (merged over dest_storage_options). |
+| `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}… _(full docs in schema.json + component README)_ |
+| `pre_command` | `str` | — | Shell command run BEFORE the transfer, on the machine running the Dagster step (the code location / run worker), not on the source or destination server -- e.g. to stage a file locally. Runs through the platform shell (s… _(full docs in schema.json + component README)_ |
+| `post_command` | `str` | — | Shell command run AFTER every file was copied and after_transfer was applied, on the machine running the Dagster step (not on a remote server) -- e.g. a local rm / chmod / rename. Same shell, env vars and failure rule as… _(full docs in schema.json + component README)_ |
+| `text_mode` | `bool` | `false` | ASCII transfer: convert line endings while copying -- every CRLF, LF or lone CR in the source becomes `newline` in the destination (still streamed chunk by chunk). For ASCII / UTF-8 text; other bytes pass through unchang… _(full docs in schema.json + component README)_ |
+| `newline` | `Literal['lf', 'crlf']` | `"lf"` | text_mode only: the destination line ending -- 'lf' (Unix, default) or 'crlf' (Windows). |
 | `wildcard` | `str` | — | Glob pattern (e.g. '*.csv'). When set, source_url and dest_url are DIRECTORIES: every file under source_url matching the pattern is copied to the same relative path under dest_url (an mget/mput). Leave unset for the defa… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | wildcard only. Match files in subdirectories of source_url too (a '**/' prefix on wildcard). |
 | `after_transfer` | `Literal['none', 'delete', 'rename', 'archive']` | `"none"` | What to do with each source file once EVERY file was copied: 'none' (default) leaves it, 'delete' removes it, 'rename' renames it in place by appending after_transfer_suffix, 'archive' moves it under archive_url (same re… _(full docs in schema.json + component README)_ |
@@ -114,6 +183,12 @@ Only the scheme(s) you actually use need their driver installed:
 | `dry_run` | `bool` | `false` | List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything. |
 | `overwrite` | `bool` | `true` | If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). |
 | `chunk_size_bytes` | `int` | `8 * 1024 * 1024` | Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size. |
+| `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- nothing is copied, and real downstream dependents sk… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
+| `run_window_only_on` | `List[str]` | — | Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'firs… _(full docs in schema.json + component README)_ |
+| `run_window_holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holi… _(full docs in schema.json + component README)_ |
+| `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
+| `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

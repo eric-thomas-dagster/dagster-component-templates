@@ -60,6 +60,27 @@
       "required": false,
       "ui:widget": "env_var"
     },
+    "load_action": {
+      "type": "string",
+      "label": "Load Action",
+      "enum": [
+        "append",
+        "truncate",
+        "drop_and_create"
+      ],
+      "default": "append",
+      "description": "What happens to the table before the COPY: append (default: COPY adds to the table as it is); truncate (TRUNCATE TABLE IF EXISTS first); drop_and_create (CREATE OR REPLACE TABLE first, from column_definitions). Not with replace_partition_column or validation_mode.",
+      "required": false
+    },
+    "column_definitions": {
+      "type": [
+        "object",
+        "array"
+      ],
+      "label": "Column Definitions",
+      "description": "Columns for load_action: drop_and_create, as a mapping {NAME: TYPE} or a list of {name, type} (order kept), e.g. [{name: ID, type: NUMBER}, {name: PAYLOAD, type: VARIANT}]. Written as given.",
+      "required": false
+    },
     "stage_path": {
       "type": "string",
       "label": "Stage Path",

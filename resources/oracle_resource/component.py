@@ -9,11 +9,77 @@ Autonomous Database / Oracle Cloud Infrastructure DBaaS.
 Uses python-oracledb (thin mode) by default — no Oracle Instant Client needed.
 Set `thick_mode: true` to enable advanced features that require the client.
 """
+import datetime as _dt
+import decimal as _decimal
+import json as _json
+import re as _re
 import urllib.parse
-from typing import Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import dagster as dg
 from pydantic import Field
+
+# Identifiers that need no quoting are left unquoted, so Oracle folds them to upper case like any unquoted SQL.
+_PLAIN_IDENT_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_$#]*$")
+
+
+def _quote_ident(name: str) -> str:
+    if _PLAIN_IDENT_RE.match(name):
+        return name
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _column_type(value: Any) -> str:
+    """Oracle column type for a Python value (create_table=True infers types from the rows)."""
+    if isinstance(value, bool):
+        return "NUMBER(1)"
+    if isinstance(value, int):
+        return "NUMBER(19)"
+    if isinstance(value, float):
+        return "BINARY_DOUBLE"
+    if isinstance(value, _decimal.Decimal):
+        return "NUMBER"
+    if isinstance(value, _dt.datetime):
+        return "TIMESTAMP"
+    if isinstance(value, _dt.date):
+        return "DATE"
+    if isinstance(value, (bytes, bytearray)):
+        return "BLOB"
+    if isinstance(value, (dict, list)):
+        return "CLOB"
+    return "VARCHAR2(4000)"
+
+
+def _bind_value(value: Any) -> Any:
+    """Booleans are bound as 1 / 0 (NUMBER(1)); objects and arrays as JSON text; everything else as-is."""
+    if isinstance(value, bool):
+        return int(value)
+    return _json.dumps(value, default=str) if isinstance(value, (dict, list)) else value
+
+
+def _row_dicts(rows: Any) -> List[Dict[str, Any]]:
+    """Accept a list of dicts or a pandas DataFrame."""
+    if hasattr(rows, "to_dict") and hasattr(rows, "columns"):
+        rows = rows.to_dict(orient="records")
+    return [dict(r) for r in rows]
+
+
+def _columns_of(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Every key, in first-seen order (a key missing from a row is bound as NULL)."""
+    cols: List[str] = []
+    for r in rows:
+        for k in r:
+            if k not in cols:
+                cols.append(k)
+    return cols
+
+
+def _first_value(rows: Sequence[Dict[str, Any]], col: str) -> Any:
+    """The first row's value, or the first non-null value further down when the first row has NULL."""
+    for r in rows:
+        if r.get(col) is not None:
+            return r[col]
+    return None
 
 
 class OracleResource(dg.ConfigurableResource):
@@ -61,6 +127,41 @@ class OracleResource(dg.ConfigurableResource):
         else:
             dsn = oracledb.makedsn(self.host, self.port, sid=self.sid)
         return oracledb.connect(user=self.username, password=self.password, dsn=dsn)
+
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False) -> int:
+        """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding
+        (`executemany` with `:1, :2, ...` markers, one transaction). Columns are the rows' keys in
+        first-seen order; a key missing from a row is NULL; booleans are bound as 1 / 0 and dicts and
+        lists as JSON text. Plain identifiers stay unquoted (Oracle folds them to upper case); others
+        are double-quoted. `create_table=True` runs `CREATE TABLE` first, with column types inferred
+        from the first row's values (a NULL looks further down), and carries on when the table already
+        exists (ORA-00955). Returns the number of rows inserted (0 for no rows: nothing runs)."""
+        records = _row_dicts(rows)
+        if not records:
+            return 0
+        cols = _columns_of(records)
+        target = (_quote_ident(schema) + "." if schema else "") + _quote_ident(table)
+        col_list = ", ".join(_quote_ident(c) for c in cols)
+        markers = ", ".join(f":{i + 1}" for i in range(len(cols)))
+        values = [tuple(_bind_value(r.get(c)) for c in cols) for r in records]
+        conn = self.get_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                if create_table:
+                    col_defs = ", ".join(f"{_quote_ident(c)} {_column_type(_first_value(records, c))}" for c in cols)
+                    try:
+                        cur.execute(f"CREATE TABLE {target} ({col_defs})")
+                    except Exception as e:  # oracledb.DatabaseError
+                        if "ORA-00955" not in str(e):
+                            raise
+                cur.executemany(f"INSERT INTO {target} ({col_list}) VALUES ({markers})", values)
+            finally:
+                cur.close()
+            conn.commit()
+        finally:
+            conn.close()
+        return len(records)
 
 
 class OracleResourceComponent(dg.Component, dg.Model, dg.Resolvable):

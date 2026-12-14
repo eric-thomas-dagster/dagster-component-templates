@@ -72,6 +72,21 @@ shape that depends on `item_type`:
   the generic `Parameter[]` list. Confirmed via Microsoft's own
   `apache-airflow-providers-microsoft-fabric` (`MSFabricNotebookJobParameters`)
   and the official `fab` CLI's job-run docs.
+- **CopyJob**: job type `CopyJob`; `parameters`, if any, as the top-level list.
+- **SparkJobDefinition**: job type `sparkjob`. Pass the run's overrides as
+  `execution_data` (or `parameters`), in Fabric's keys or their snake_case
+  forms: `main_file` (`executableFile`), `arguments` (`commandLineArguments`;
+  a list is joined with spaces), `main_class` (`mainClass`),
+  `additional_library_uris`, `default_lakehouse_id`, `environment_id`
+  (`environmentArtifactId`). They are sent as the body's `executionData`.
+
+```python
+url = fabric.trigger_item_run(
+    sjd_id, "SparkJobDefinition",
+    execution_data={"main_file": "abfss://.../main.py", "arguments": ["--date", "2026-12-14"]},
+)
+url = fabric.trigger_item_run(copy_job_id, "CopyJob")
+```
 
 ```yaml
 type: dagster_community_components.FabricWorkspaceResourceComponent

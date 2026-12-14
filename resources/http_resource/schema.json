@@ -207,6 +207,48 @@
       "description": "Give up (dg.Failure) when a 202/Location operation is still 202 after this many seconds.",
       "required": false,
       "default": 3600.0
+    },
+    "azure_tenant_id": {
+      "type": "string",
+      "label": "Azure Tenant Id",
+      "description": "auth_type='azure_client_certificate': the Entra ID tenant ID (ADF's userTenant / tenant). Set this or azure_tenant_id_env_var.",
+      "required": false
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "auth_type='azure_client_certificate': env var holding the tenant ID, as an alternative to azure_tenant_id.",
+      "required": false
+    },
+    "azure_client_id": {
+      "type": "string",
+      "label": "Azure Client Id",
+      "description": "auth_type='azure_client_certificate': the application (client) ID of the service principal (ADF's username / servicePrincipalId). Set this or azure_client_id_env_var.",
+      "required": false
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "auth_type='azure_client_certificate': env var holding the application (client) ID, as an alternative to azure_client_id.",
+      "required": false
+    },
+    "azure_client_certificate_env_var": {
+      "type": "string",
+      "label": "Azure Client Certificate Env Var",
+      "description": "Required for auth_type='azure_client_certificate': env var holding the service principal's certificate, either a path to a .pfx/.p12/.pem file or the bundle base64-encoded (ADF's pfx). The bearer token for azure_scope is taken with azure-identity's CertificateCredential and fetched again shortly before it expires. Unlike client_cert_pfx_env_var this is not mutual TLS: the certificate only signs the token request.",
+      "required": false
+    },
+    "azure_client_certificate_password_env_var": {
+      "type": "string",
+      "label": "Azure Client Certificate Password Env Var",
+      "description": "auth_type='azure_client_certificate': env var holding the certificate's password, if it has one.",
+      "required": false
+    },
+    "oauth2_client_id": {
+      "type": "string",
+      "label": "Oauth2 Client Id",
+      "description": "The OAuth2 client ID itself (a client ID is not a secret), as an alternative to oauth2_client_id_env_var; wins when both are set. One of the two is required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.",
+      "required": false
     }
   },
   "tags": [

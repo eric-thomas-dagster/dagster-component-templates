@@ -89,13 +89,14 @@ def _get_oauth2_access_token(
     client_secret_env_var: str,
     scope: Optional[str],
     audience: Optional[str],
+    client_id_literal: Optional[str] = None,
 ) -> str:
-    cache_key = f"{token_url}:{client_id_env_var}"
+    cache_key = f"{token_url}:{client_id_literal or client_id_env_var}"
     cached = _OAUTH2_TOKEN_CACHE.get(cache_key) or {}
     if cached.get("expires", 0) > _time.time() + 60:
         return cached["access_token"]
 
-    client_id = _require_env(client_id_env_var)
+    client_id = client_id_literal or _require_env(client_id_env_var)
     client_secret = _require_env(client_secret_env_var)
     data = _fetch_oauth2_client_credentials_token(
         token_url=token_url,
@@ -142,13 +143,14 @@ def _get_oauth2_refresh_token_access_token(
     client_id_env_var: str,
     client_secret_env_var: str,
     refresh_token_env_var: str,
+    client_id_literal: Optional[str] = None,
 ) -> str:
-    cache_key = f"refresh:{token_url}:{client_id_env_var}"
+    cache_key = f"refresh:{token_url}:{client_id_literal or client_id_env_var}"
     cached = _OAUTH2_TOKEN_CACHE.get(cache_key) or {}
     if cached.get("expires", 0) > _time.time() + 60:
         return cached["access_token"]
 
-    client_id = _require_env(client_id_env_var)
+    client_id = client_id_literal or _require_env(client_id_env_var)
     client_secret = _require_env(client_secret_env_var)
     refresh_token = _require_env(refresh_token_env_var)
     data = _fetch_oauth2_refresh_token(
@@ -216,6 +218,45 @@ def _get_azure_access_token(scope: str, managed_identity_client_id: Optional[str
             kwargs["managed_identity_client_id"] = managed_identity_client_id
         credential = DefaultAzureCredential(**kwargs)
         _AZURE_CREDENTIALS[cred_key] = credential
+    token = credential.get_token(scope)
+    _OAUTH2_TOKEN_CACHE[cache_key] = {"access_token": token.token, "expires": float(token.expires_on)}
+    return token.token
+
+
+def _get_azure_certificate_token(
+    scope: str,
+    tenant_id: str,
+    client_id: str,
+    certificate_value: str,
+    password: Optional[str],
+) -> str:
+    """Entra ID service principal with a certificate (ADF's servicePrincipalCert / Web activity
+    `pfx`): azure-identity's CertificateCredential, imported lazily. The certificate value is a
+    path to a .pfx/.p12/.pem file or the bundle base64-encoded (as client_cert_pfx_env_var).
+    One credential per (tenant, client, certificate); its token is cached until shortly before
+    expiry and fetched again after that, as the other token modes are."""
+    import hashlib
+
+    ident = hashlib.sha256(
+        "\0".join([tenant_id, client_id, certificate_value, password or ""]).encode("utf-8")
+    ).hexdigest()
+    cache_key = f"azure-cert:{ident}:{scope}"
+    cached = _OAUTH2_TOKEN_CACHE.get(cache_key) or {}
+    if cached.get("expires", 0) > _time.time() + 60:
+        return cached["access_token"]
+    credential = _AZURE_CREDENTIALS.get("cert:" + ident)
+    if credential is None:
+        try:
+            from azure.identity import CertificateCredential
+        except ImportError as e:  # pragma: no cover - exercised only without the package
+            raise ImportError(
+                "auth_type='azure_client_certificate' needs the azure-identity package: pip install azure-identity"
+            ) from e
+        kwargs: Dict[str, Any] = {"certificate_data": _load_pfx_bytes(certificate_value)}
+        if password:
+            kwargs["password"] = password.encode("utf-8")
+        credential = CertificateCredential(tenant_id, client_id, **kwargs)
+        _AZURE_CREDENTIALS["cert:" + ident] = credential
     token = credential.get_token(scope)
     _OAUTH2_TOKEN_CACHE[cache_key] = {"access_token": token.token, "expires": float(token.expires_on)}
     return token.token
@@ -352,11 +393,12 @@ class HTTPResource(dg.ConfigurableResource):
     base_url: Optional[str] = None
     auth_header_value: str = ""
     auth_header_name: str = "Authorization"
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity"] = "none"
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity", "azure_client_certificate"] = "none"
     auth_username: str = ""
     auth_password: str = ""
     auth_token: str = ""
     oauth2_token_url: str = ""
+    oauth2_client_id: str = ""
     oauth2_client_id_env_var: str = ""
     oauth2_client_secret_env_var: str = ""
     oauth2_refresh_token_env_var: str = ""
@@ -364,6 +406,10 @@ class HTTPResource(dg.ConfigurableResource):
     oauth2_audience: str = ""
     azure_scope: str = ""
     azure_managed_identity_client_id: str = ""
+    azure_tenant_id: str = ""
+    azure_client_id: str = ""
+    azure_client_certificate: str = ""
+    azure_client_certificate_password: str = ""
     client_cert_pfx: str = ""
     client_cert_password: str = ""
     poll_async_location: bool = False
@@ -395,6 +441,7 @@ class HTTPResource(dg.ConfigurableResource):
                 client_secret_env_var=self.oauth2_client_secret_env_var,
                 scope=self.oauth2_scope or None,
                 audience=self.oauth2_audience or None,
+                client_id_literal=self.oauth2_client_id or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
         elif self.auth_type == "oauth2_refresh_token":
@@ -403,11 +450,21 @@ class HTTPResource(dg.ConfigurableResource):
                 client_id_env_var=self.oauth2_client_id_env_var,
                 client_secret_env_var=self.oauth2_client_secret_env_var,
                 refresh_token_env_var=self.oauth2_refresh_token_env_var,
+                client_id_literal=self.oauth2_client_id or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
         elif self.auth_type == "azure_managed_identity":
             token = _get_azure_access_token(
                 _azure_scope(self.azure_scope), self.azure_managed_identity_client_id or None,
+            )
+            session.headers["Authorization"] = f"Bearer {token}"
+        elif self.auth_type == "azure_client_certificate":
+            token = _get_azure_certificate_token(
+                _azure_scope(self.azure_scope),
+                self.azure_tenant_id,
+                self.azure_client_id,
+                self.azure_client_certificate,
+                self.azure_client_certificate_password or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
         return session
@@ -703,9 +760,15 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.", json_schema_extra={"ui:widget": "env_var"})
     auth_header_env_var: Optional[str] = Field(default=None, description="Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceeds with no auth header rather than failing the run -- use it if present, skip it otherwise.", json_schema_extra={"ui:widget": "env_var"})
     auth_header_name: Optional[str] = Field(default=None, description="Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e.g. a function key plus a managed-identity bearer token).")
-    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzureCredential (managed identity, workload identity, env-var service principal, az login) for azure_scope. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
-    azure_scope: Optional[str] = Field(default=None, description="Required for auth_type='azure_managed_identity': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended.")
+    auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity", "azure_client_certificate"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzureCredential (managed identity, workload identity, env-var service principal, az login) for azure_scope. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
+    azure_scope: Optional[str] = Field(default=None, description="Required for auth_type='azure_managed_identity' and 'azure_client_certificate': the token scope, e.g. 'https://management.azure.com/.default', or a bare resource URI such as 'https://management.azure.com' (ADF's MSI 'resource'), to which '/.default' is appended.")
     azure_managed_identity_client_id: Optional[str] = Field(default=None, description="Client ID of a user-assigned managed identity for auth_type='azure_managed_identity'. Leave unset for the system-assigned identity / the DefaultAzureCredential chain.")
+    azure_tenant_id: Optional[str] = Field(default=None, description="auth_type='azure_client_certificate': the Entra ID tenant ID (ADF's userTenant / tenant). Set this or azure_tenant_id_env_var.")
+    azure_tenant_id_env_var: Optional[str] = Field(default=None, description="auth_type='azure_client_certificate': env var holding the tenant ID, as an alternative to azure_tenant_id.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_id: Optional[str] = Field(default=None, description="auth_type='azure_client_certificate': the application (client) ID of the service principal (ADF's username / servicePrincipalId). Set this or azure_client_id_env_var.")
+    azure_client_id_env_var: Optional[str] = Field(default=None, description="auth_type='azure_client_certificate': env var holding the application (client) ID, as an alternative to azure_client_id.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_certificate_env_var: Optional[str] = Field(default=None, description="Required for auth_type='azure_client_certificate': env var holding the service principal's certificate, either a path to a .pfx/.p12/.pem file or the bundle base64-encoded (ADF's pfx). The bearer token for azure_scope is taken with azure-identity's CertificateCredential and fetched again shortly before it expires. Unlike client_cert_pfx_env_var this is not mutual TLS: the certificate only signs the token request.", json_schema_extra={"ui:widget": "env_var"})
+    azure_client_certificate_password_env_var: Optional[str] = Field(default=None, description="auth_type='azure_client_certificate': env var holding the certificate's password, if it has one.", json_schema_extra={"ui:widget": "env_var"})
     client_cert_pfx_env_var: Optional[str] = Field(default=None, description="Env var holding a client certificate for mutual-TLS (ADF 'ClientCertificate' auth): either a path to a .pfx/.p12 file or the PKCS#12 bundle base64-encoded. Converted once per process to PEM files for requests (needs the cryptography package). Combines with any auth_type.", json_schema_extra={"ui:widget": "env_var"})
     client_cert_password_env_var: Optional[str] = Field(default=None, description="Env var holding the password of the client_cert_pfx_env_var bundle, if it has one.", json_schema_extra={"ui:widget": "env_var"})
     poll_async_location: bool = Field(default=False, description="request(): when a response is 202 Accepted with a Location header, poll that URL (GET) until it stops returning 202 and return the final response -- the async request-reply pattern ADF's Web activity follows. Off by default (the 202 is returned as-is); request(poll_async_location=...) overrides per call.")
@@ -715,7 +778,8 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     auth_password_env_var: Optional[str] = Field(default=None, description="Required for auth_type='basic'.", json_schema_extra={"ui:widget": "env_var"})
     auth_token_env_var: Optional[str] = Field(default=None, description="Required for auth_type='bearer'.", json_schema_extra={"ui:widget": "env_var"})
     oauth2_token_url: Optional[str] = Field(default=None, description="Token endpoint. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.")
-    oauth2_client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.", json_schema_extra={"ui:widget": "env_var"})
+    oauth2_client_id: Optional[str] = Field(default=None, description="The OAuth2 client ID itself (a client ID is not a secret), as an alternative to oauth2_client_id_env_var; wins when both are set. One of the two is required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.")
+    oauth2_client_id_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client ID. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token' unless oauth2_client_id is set.", json_schema_extra={"ui:widget": "env_var"})
     oauth2_client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth2 client secret. Required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.", json_schema_extra={"ui:widget": "env_var"})
     oauth2_refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding a long-lived OAuth2 refresh token. Required for auth_type='oauth2_refresh_token' -- exchanged for a fresh access token (standard RFC 6749 grant_type=refresh_token request), cached and refreshed before expiry the same way oauth2_client_credentials is.", json_schema_extra={"ui:widget": "env_var"})
     oauth2_scope: Optional[str] = Field(default=None, description="Optional OAuth2 scope to request.")
@@ -738,26 +802,40 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("auth_header_name needs auth_header_env_var (the env var holding that header's value).")
         if self.auth_type == "azure_managed_identity" and not self.azure_scope:
             raise ValueError("auth_type='azure_managed_identity' requires azure_scope (e.g. 'https://management.azure.com/.default').")
+        if self.auth_type == "azure_client_certificate" and not (
+            self.azure_scope
+            and (self.azure_tenant_id or self.azure_tenant_id_env_var)
+            and (self.azure_client_id or self.azure_client_id_env_var)
+            and self.azure_client_certificate_env_var
+        ):
+            raise ValueError(
+                "auth_type='azure_client_certificate' requires azure_scope, azure_tenant_id (or "
+                "azure_tenant_id_env_var), azure_client_id (or azure_client_id_env_var) and "
+                "azure_client_certificate_env_var."
+            )
+        if self.azure_client_certificate_password_env_var and not self.azure_client_certificate_env_var:
+            raise ValueError("azure_client_certificate_password_env_var needs azure_client_certificate_env_var.")
         if self.client_cert_password_env_var and not self.client_cert_pfx_env_var:
             raise ValueError("client_cert_password_env_var needs client_cert_pfx_env_var.")
         if self.auth_type == "basic" and not (self.auth_username_env_var and self.auth_password_env_var):
             raise ValueError("auth_type='basic' requires auth_username_env_var + auth_password_env_var.")
         if self.auth_type == "bearer" and not self.auth_token_env_var:
             raise ValueError("auth_type='bearer' requires auth_token_env_var.")
+        has_client_id = bool(self.oauth2_client_id or self.oauth2_client_id_env_var)
         if self.auth_type == "oauth2_client_credentials" and not (
-            self.oauth2_token_url and self.oauth2_client_id_env_var and self.oauth2_client_secret_env_var
+            self.oauth2_token_url and has_client_id and self.oauth2_client_secret_env_var
         ):
             raise ValueError(
                 "auth_type='oauth2_client_credentials' requires oauth2_token_url, "
-                "oauth2_client_id_env_var, and oauth2_client_secret_env_var."
+                "oauth2_client_id_env_var (or oauth2_client_id), and oauth2_client_secret_env_var."
             )
         if self.auth_type == "oauth2_refresh_token" and not (
-            self.oauth2_token_url and self.oauth2_client_id_env_var
+            self.oauth2_token_url and has_client_id
             and self.oauth2_client_secret_env_var and self.oauth2_refresh_token_env_var
         ):
             raise ValueError(
-                "auth_type='oauth2_refresh_token' requires oauth2_token_url, oauth2_client_id_env_var, "
-                "oauth2_client_secret_env_var, and oauth2_refresh_token_env_var."
+                "auth_type='oauth2_refresh_token' requires oauth2_token_url, oauth2_client_id_env_var "
+                "(or oauth2_client_id), oauth2_client_secret_env_var, and oauth2_refresh_token_env_var."
             )
 
         base_url = self.base_url
@@ -801,6 +879,7 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             # Passed through as raw env var NAMES (not pre-resolved) -- resolved lazily
             # per call via _require_env, same as per_row_http_fetcher's oauth2 path.
             oauth2_token_url=self.oauth2_token_url or "",
+            oauth2_client_id=self.oauth2_client_id or "",
             oauth2_client_id_env_var=self.oauth2_client_id_env_var or "",
             oauth2_client_secret_env_var=self.oauth2_client_secret_env_var or "",
             oauth2_refresh_token_env_var=self.oauth2_refresh_token_env_var or "",
@@ -808,6 +887,13 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             oauth2_audience=self.oauth2_audience or "",
             azure_scope=self.azure_scope or "",
             azure_managed_identity_client_id=self.azure_managed_identity_client_id or "",
+            azure_tenant_id=(dg.EnvVar(self.azure_tenant_id_env_var) if self.azure_tenant_id_env_var and not self.azure_tenant_id
+                             else (self.azure_tenant_id or "")),
+            azure_client_id=(dg.EnvVar(self.azure_client_id_env_var) if self.azure_client_id_env_var and not self.azure_client_id
+                             else (self.azure_client_id or "")),
+            azure_client_certificate=dg.EnvVar(self.azure_client_certificate_env_var) if self.azure_client_certificate_env_var else "",
+            azure_client_certificate_password=(dg.EnvVar(self.azure_client_certificate_password_env_var)
+                                               if self.azure_client_certificate_password_env_var else ""),
             client_cert_pfx=dg.EnvVar(self.client_cert_pfx_env_var) if self.client_cert_pfx_env_var else "",
             client_cert_password=dg.EnvVar(self.client_cert_password_env_var) if self.client_cert_password_env_var else "",
             poll_async_location=self.poll_async_location,

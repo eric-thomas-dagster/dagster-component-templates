@@ -85,6 +85,39 @@ def _to_notebook_execution_data(params: Optional[dict]):
     }
 
 
+# Spark job definition executionData keys, accepted in snake_case too. Shape per
+# learn.microsoft.com/fabric/data-engineering/spark-job-definition-api
+# ("Run a Spark job definition with executionData").
+_SPARK_JOB_EXECUTION_KEYS = {
+    "main_file": "executableFile",
+    "executable_file": "executableFile",
+    "main_class": "mainClass",
+    "arguments": "commandLineArguments",
+    "command_line_arguments": "commandLineArguments",
+    "additional_library_uris": "additionalLibraryUris",
+    "default_lakehouse_id": "defaultLakehouseId",
+    "environment_id": "environmentArtifactId",
+    "environment_artifact_id": "environmentArtifactId",
+}
+
+
+def _to_spark_job_execution_data(overrides: Optional[dict]):
+    """Build a Spark job definition run's `executionData` from overrides given in
+    Fabric's own camelCase keys or their snake_case forms (`main_file`,
+    `arguments`, `main_class`, `additional_library_uris`, `default_lakehouse_id`,
+    `environment_id`). A list of `arguments` is joined with spaces, as
+    `commandLineArguments` is one string."""
+    if not overrides:
+        return None
+    out = {}
+    for k, v in overrides.items():
+        key = _SPARK_JOB_EXECUTION_KEYS.get(k, k)
+        if key == "commandLineArguments" and isinstance(v, (list, tuple)):
+            v = " ".join(str(a) for a in v)
+        out[key] = v
+    return out
+
+
 class FabricWorkspaceResource(dg.ConfigurableResource):
     """Reusable Fabric REST API client. Cached token, simple GET/POST helpers."""
 
@@ -152,25 +185,53 @@ class FabricWorkspaceResource(dg.ConfigurableResource):
             next_link = page.get("continuationUri")
         return items
 
-    def trigger_item_run(self, item_id: str, item_type: str, parameters: Optional[dict] = None) -> str:
+    def trigger_item_run(
+        self,
+        item_id: str,
+        item_type: str,
+        parameters: Optional[dict] = None,
+        execution_data: Optional[dict] = None,
+    ) -> str:
         """Trigger a Fabric item run. Returns the job instance URL for polling.
 
         `parameters` (a plain {name: value} dict) is sent in a shape that
         depends on `item_type` -- see `_to_fabric_parameters`/
         `_to_notebook_execution_data` module functions for why these differ.
+
+        Item types: DataPipeline (job type Pipeline), Notebook (RunNotebook),
+        Dataflow (Refresh), CopyJob (CopyJob) and SparkJobDefinition (sparkjob).
+        Any other item type is sent as its own job type.
+
+        `execution_data` is sent as the body's `executionData`. For a
+        SparkJobDefinition it holds the run's overrides (`executableFile` /
+        `main_file`, `commandLineArguments` / `arguments`, `mainClass`,
+        `additionalLibraryUris`, `defaultLakehouseId`, `environmentArtifactId`);
+        `parameters` given for a SparkJobDefinition are read the same way. For a
+        Notebook it is merged with the typed `parameters`.
         """
         job_type_map = {
             "DataPipeline": "Pipeline",
             "Notebook": "RunNotebook",
             "Dataflow": "Refresh",
+            "CopyJob": "CopyJob",
+            "SparkJobDefinition": "sparkjob",
         }
         job_type = job_type_map.get(item_type, item_type)
-        if item_type == "Notebook":
-            execution_data = _to_notebook_execution_data(parameters)
-            body = {"executionData": execution_data} if execution_data else None
+        if item_type == "SparkJobDefinition":
+            merged = dict(parameters or {})
+            merged.update(execution_data or {})
+            spark_data = _to_spark_job_execution_data(merged)
+            body = {"executionData": spark_data} if spark_data else None
+        elif item_type == "Notebook":
+            nb_data = _to_notebook_execution_data(parameters) or {}
+            if execution_data:
+                nb_data = {**execution_data, **nb_data}
+            body = {"executionData": nb_data} if nb_data else None
         else:
             fabric_params = _to_fabric_parameters(parameters)
             body = {"parameters": fabric_params} if fabric_params else None
+            if execution_data:
+                body = {**(body or {}), "executionData": dict(execution_data)}
         resp = self.post(f"items/{item_id}/jobs/instances?jobType={job_type}", body)
         return resp.headers.get("Location", "")
 

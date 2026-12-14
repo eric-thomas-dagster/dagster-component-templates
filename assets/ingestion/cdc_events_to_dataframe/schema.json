@@ -1,0 +1,68 @@
+{
+  "component_type": "dagster_community_components.CdcEventsToDataframeComponent",
+  "name": "CDC Events to DataFrame",
+  "description": "Turns the change batch a CDC monitor sensor (mysql_cdc_monitor, postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) hands its run into a DataFrame: one row per change with the row image (after, or before for a delete), then _cdc_op (insert / update / delete), then optional table / database / log_file / log_pos / lsn / scn columns. Reads the inline run_config batch or mysql_cdc_monitor's typed parquet batch (batch_transport: parquet). Feed it to a CDC-apply sink such as dataframe_to_table with operation_column: _cdc_op.",
+  "category": "ingestion",
+  "icon": "GitCompare",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per change: row-image columns, then _cdc_op, then the requested metadata_columns."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Asset key this component produces. Its op name (the key with '/' replaced by '__') is what the CDC monitor sensor's `op_name` must be set to, so the sensor's run_config reaches this asset."
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Tables",
+      "required": false,
+      "description": "Keep only changes to these tables: fnmatch patterns ('*', and SQL '%') matched against each event's `table` exactly as the sensor emits it (bare 'orders', or 'sales.orders' when the sensor tracks several schemas/databases). Default: every table in the batch. With several tables, their columns are unioned into one frame; set this to one table per asset when feeding a per-table sink."
+    },
+    "metadata_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Metadata Columns",
+      "required": false,
+      "default": [],
+      "description": "Event fields to add as columns after `_cdc_op`, in this order. Any key the monitor puts on its events works: 'table', 'schema', 'log_file', 'log_pos' (MySQL), 'lsn' (Postgres), 'scn' (Oracle). 'database' is the event's own database (SQL Server multi-database mode), else the batch's `database`, else the event's `schema` when the MySQL sensor tracks several `databases`. A field the events do not carry becomes an all-null column. Default: none."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description shown in the UI."
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "description": "Lineage-only upstream asset keys (e.g. the monitor's source_asset_key)."
+    }
+  },
+  "tags": [
+    "cdc",
+    "change-data-capture",
+    "binlog",
+    "replication",
+    "streamsets-migration"
+  ]
+}

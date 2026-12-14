@@ -68,8 +68,18 @@
         "type": "string"
       },
       "label": "Table Patterns",
-      "description": "fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching a wildcard is picked up automatically on its next tick -- no restart required.",
+      "description": "fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching a wildcard is picked up automatically on its next tick -- no restart required. A pattern with a dot ('sales.orders', 'sales.order_%') is matched against 'schema.table' instead, so it only picks tables in that schema. SQL '%' is accepted as a wildcard alongside '*'.",
       "required": true
+    },
+    "ignore_table_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Ignore Table Patterns",
+      "description": "Patterns of tables to leave out, in the same syntax as table_patterns (bare 'audit_*' or schema-qualified 'sales.tmp_%'; '%' and '*' are wildcards). A table matching both lists is ignored. StreamSets' Ignore Tables. Default: none.",
+      "required": false,
+      "default": []
     },
     "job_name": {
       "type": "string",
@@ -113,12 +123,35 @@
         "from_beginning"
       ]
     },
+    "initial_offset": {
+      "type": "string",
+      "label": "Initial Offset",
+      "description": "Where to start on the first tick (no stored cursor yet), in place of on_first_run. position_mode 'binlog': a binlog 'file:position' such as 'mysql-bin.000042:1543'. position_mode 'gtid': a GTID set such as '3E11FA47-71CA-11E1-9E33-C80AA9429562:1-77'. Use it at cutover to resume exactly where the previous CDC tool (e.g. a StreamSets Data Collector's last committed offset) stopped. Ignored once the sensor has a cursor. Default: unset (on_first_run decides).",
+      "required": false
+    },
     "op_name": {
       "type": "string",
       "label": "Op Name",
       "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'.",
       "required": false,
       "default": "config"
+    },
+    "batch_transport": {
+      "type": "string",
+      "label": "Batch Transport",
+      "description": "How a tick's batch reaches the run. 'run_config' (default): the events go inline in run_config, with datetime / Decimal / bytes values coerced to strings. 'parquet': the sensor writes the batch as Parquet files under batch_path and passes only their location (batch_uri) in run_config, so Decimal, datetime, date and bytes keep their types; read it with CdcEventsToDataframeComponent. Needs pyarrow (and fsspec for a URL) in the sensor's environment.",
+      "required": false,
+      "default": "run_config",
+      "enum": [
+        "run_config",
+        "parquet"
+      ]
+    },
+    "batch_path": {
+      "type": "string",
+      "label": "Batch Path",
+      "description": "Directory the 'parquet' transport writes batches under: a local path or an fsspec URL (s3://bucket/cdc, gs://..., abfs://...) that both the sensor and the run can read. Each batch goes to <batch_path>/<sensor_name>/<batch id>/. Required when batch_transport is 'parquet'. Credentials come from the filesystem's usual environment (AWS_*, GOOGLE_APPLICATION_CREDENTIALS, ...).",
+      "required": false
     },
     "source_asset_key": {
       "type": "string",

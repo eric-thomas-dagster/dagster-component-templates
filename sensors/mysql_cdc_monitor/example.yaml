@@ -15,3 +15,9 @@ attributes:
   position_mode: binlog
   on_first_run: start_now
   default_status: running
+  # Optional:
+  # ignore_table_patterns: ["sales.tmp_%"]        # StreamSets Ignore Tables ('%' and '*' wildcards)
+  # initial_offset: "mysql-bin.000042:1543"       # cutover: first tick starts here (GTID set with position_mode: gtid)
+  # op_name: orders_changes                       # = the CdcEventsToDataframeComponent asset's op name
+  # batch_transport: parquet                      # typed batch instead of string-coerced run_config values
+  # batch_path: s3://acme-dagster/cdc-batches

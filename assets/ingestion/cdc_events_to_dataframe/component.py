@@ -1,0 +1,233 @@
+"""CDC Events to DataFrame Component.
+
+Turns the change batch a CDC monitor sensor hands its run (mysql_cdc_monitor,
+postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) into a
+DataFrame a CDC-apply sink can write: one row per change, holding the row
+image (`after`, or `before` for a delete), then `_cdc_op`
+(insert / update / delete), then any metadata columns you ask for.
+"""
+import fnmatch
+from typing import Any, Dict, List, Optional
+
+import dagster as dg
+from pydantic import Field
+
+# Keys every monitor's event carries that are not row columns.
+_IMAGE_KEYS = ("before", "after")
+_OP_COLUMN = "_cdc_op"
+_SEQ = "_seq"
+
+
+def _flatten_events(events: List[dict]) -> Dict[str, List[dict]]:
+    """run_config events -> {table: [flat row]} in the same layout the
+    mysql_cdc_monitor parquet transport writes: `_seq`, the event's scalar
+    keys, and `before.<col>` / `after.<col>`."""
+    by_table: Dict[str, List[dict]] = {}
+    for seq, ev in enumerate(events or []):
+        flat: Dict[str, Any] = {_SEQ: seq}
+        for k, v in ev.items():
+            if k in _IMAGE_KEYS:
+                for col, val in (v or {}).items():
+                    flat[f"{k}.{col}"] = val
+            else:
+                flat[k] = v
+        by_table.setdefault(str(ev.get("table")), []).append(flat)
+    return by_table
+
+
+def _read_parquet_batch(config: dict):
+    """Read the parquet transport's files (one per table). Uses the exact
+    file list the sensor wrote when present, else lists batch_uri."""
+    import pandas as pd
+
+    files = list(config.get("batch_files") or [])
+    batch_uri = config.get("batch_uri")
+    if not files and batch_uri:
+        if "://" in batch_uri:
+            import fsspec
+
+            fs, _, paths = fsspec.get_fs_token_paths(batch_uri.rstrip("/") + "/*.parquet")
+            protocol = batch_uri.split("://", 1)[0]
+            files = [p if "://" in p else f"{protocol}://{p}" for p in sorted(paths)]
+        else:
+            import glob
+            import os
+
+            files = sorted(glob.glob(os.path.join(batch_uri, "*.parquet")))
+    return [pd.read_parquet(f) for f in files]
+
+
+def _image_frame(frame, keep_seq: bool = True):
+    """One table's flat frame -> row-image columns + `_cdc_op` + the other
+    scalar keys. Deletes take the `before.` image, everything else `after.`
+    (an update that sets a column to NULL keeps the NULL)."""
+    import pandas as pd
+
+    ops = frame[_OP_COLUMN].astype(str).str.lower() if _OP_COLUMN in frame.columns else pd.Series([""] * len(frame), index=frame.index)
+    is_delete = ops == "delete"
+    image_cols: List[str] = []
+    for c in frame.columns:
+        if c.startswith("after.") or c.startswith("before."):
+            base = c.split(".", 1)[1]
+            if base not in image_cols:
+                image_cols.append(base)
+    out = {}
+    for col in image_cols:
+        a = frame[f"after.{col}"] if f"after.{col}" in frame.columns else None
+        b = frame[f"before.{col}"] if f"before.{col}" in frame.columns else None
+        if a is None:
+            s = b.where(is_delete)
+        elif b is None or not is_delete.any():
+            s = a
+        elif is_delete.all():
+            s = b
+        else:
+            s = a.where(~is_delete, b)
+        out[col] = s
+    result = pd.DataFrame(out, index=frame.index)
+    result[_OP_COLUMN] = ops
+    for c in frame.columns:
+        if c.startswith("after.") or c.startswith("before.") or c == _OP_COLUMN:
+            continue
+        if c == _SEQ and not keep_seq:
+            continue
+        result[f"__meta__{c}"] = frame[c]
+    return result
+
+
+class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Asset that turns a CDC monitor sensor's change batch into a DataFrame.
+
+    Wiring: the CDC monitor sensor (`op_name` set to this asset's op name)
+    -> a job selecting this asset and its downstream sink (e.g. asset_job)
+    -> a CDC-apply sink reading `_cdc_op` (dataframe_to_table
+    `operation_column: _cdc_op`, which accepts insert / update / delete).
+
+    Example:
+        ```yaml
+        type: dagster_community_components.CdcEventsToDataframeComponent
+        attributes:
+          asset_name: orders_changes
+          tables: [orders]
+          metadata_columns: [table, log_file, log_pos]
+        ```
+    """
+
+    asset_name: str = Field(
+        description=(
+            "Asset key this component produces. Its op name (the key with '/' "
+            "replaced by '__') is what the CDC monitor sensor's `op_name` must "
+            "be set to, so the sensor's run_config reaches this asset."
+        ),
+    )
+    tables: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Keep only changes to these tables: fnmatch patterns ('*', and SQL "
+            "'%') matched against each event's `table` exactly as the sensor "
+            "emits it (bare 'orders', or 'sales.orders' when the sensor tracks "
+            "several schemas/databases). Default: every table in the batch. "
+            "With several tables, their columns are unioned into one frame; "
+            "set this to one table per asset when feeding a per-table sink."
+        ),
+    )
+    metadata_columns: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Event fields to add as columns after `_cdc_op`, in this order. "
+            "Any key the monitor puts on its events works: 'table', 'schema', "
+            "'log_file', 'log_pos' (MySQL), 'lsn' (Postgres), 'scn' (Oracle). "
+            "'database' is the event's own database (SQL Server multi-database "
+            "mode), else the batch's `database`, else the event's `schema` when "
+            "the MySQL sensor tracks several `databases`. A field the events do "
+            "not carry becomes an all-null column. Default: none."
+        ),
+    )
+    group_name: Optional[str] = Field(default=None, description="Dagster asset group.")
+    description: Optional[str] = Field(default=None, description="Asset description shown in the UI.")
+    deps: Optional[List[str]] = Field(
+        default=None,
+        description="Lineage-only upstream asset keys (e.g. the monitor's source_asset_key).",
+    )
+
+    @classmethod
+    def get_form_config(cls):
+        from dagster.components.resolved.form_config import ComponentFormConfig
+        return ComponentFormConfig(label="CDC Events to DataFrame", editable=True)
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        asset_key = dg.AssetKey.from_user_string(self.asset_name)
+        table_patterns = [p.replace("%", "*") for p in (self.tables or [])]
+        metadata_columns = list(self.metadata_columns or [])
+
+        @dg.asset(
+            key=asset_key,
+            group_name=self.group_name,
+            description=self.description or "Rows changed in the CDC source, one per change, with _cdc_op.",
+            config_schema=dg.Permissive(),
+            deps=[dg.AssetKey.from_user_string(d) for d in (self.deps or [])],
+            kinds={"pandas"},
+        )
+        def _cdc_events_asset(context: dg.AssetExecutionContext):
+            import pandas as pd
+
+            config = dict(context.op_execution_context.op_config or {})
+            if config.get("batch_transport") == "parquet" or config.get("batch_uri") or config.get("batch_files"):
+                transport = "parquet"
+                frames = _read_parquet_batch(config)
+            else:
+                transport = "run_config"
+                frames = [pd.DataFrame(rows) for rows in _flatten_events(config.get("events") or []).values()]
+                if not config:
+                    context.log.warning(
+                        "No CDC batch in this run's config (run it from the CDC monitor sensor, "
+                        "with the sensor's op_name set to this asset's op name); returning an empty frame."
+                    )
+
+            if table_patterns:
+                frames = [
+                    f[f["table"].astype(str).map(lambda t: any(fnmatch.fnmatch(t, p) for p in table_patterns))]
+                    if "table" in f.columns else f.iloc[0:0]
+                    for f in frames
+                ]
+            frames = [f for f in frames if len(f)]
+
+            if frames:
+                parts = [_image_frame(f) for f in frames]
+                df = pd.concat(parts) if len(parts) > 1 else parts[0]
+                if f"__meta__{_SEQ}" in df.columns:
+                    df = df.sort_values(f"__meta__{_SEQ}", kind="stable")
+                df = df.reset_index(drop=True)
+            else:
+                df = pd.DataFrame({_OP_COLUMN: pd.Series([], dtype=object)})
+
+            image_cols = [c for c in df.columns if not c.startswith("__meta__") and c != _OP_COLUMN]
+            out = df[image_cols + [_OP_COLUMN]].copy()
+            for name in metadata_columns:
+                meta = f"__meta__{name}"
+                if name == "database" and meta not in df.columns:
+                    if config.get("database") is not None:
+                        out[name] = config.get("database")
+                    elif config.get("databases") and "__meta__schema" in df.columns:
+                        out[name] = df["__meta__schema"].values
+                    else:
+                        out[name] = None
+                elif meta in df.columns:
+                    out[name] = df[meta].values
+                else:
+                    out[name] = None
+
+            ops = out[_OP_COLUMN].value_counts().to_dict() if len(out) else {}
+            tables_seen = sorted({str(t) for t in df["__meta__table"]}) if "__meta__table" in df.columns else []
+            context.add_output_metadata({
+                "row_count": len(out),
+                "inserts": int(ops.get("insert", 0)),
+                "updates": int(ops.get("update", 0)),
+                "deletes": int(ops.get("delete", 0)),
+                "tables": ", ".join(tables_seen),
+                "batch_transport": transport,
+                **({"batch_uri": str(config["batch_uri"])} if config.get("batch_uri") else {}),
+            })
+            return out
+
+        return dg.Definitions(assets=[_cdc_events_asset])

@@ -450,6 +450,45 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN depends-on-past (inlined per component; keep copies identical, see tests/test_depends_on_past.py)
+def _depends_on_past_dep(asset_key, partitions_def):
+    """Airflow's `depends_on_past`: the AssetDep that makes a time-partitioned asset depend on its own
+    previous partition (backfills then run partitions in order). Raises at load for a partitions_def
+    that isn't time-window based (static, dynamic, multi), where "previous" has no meaning."""
+    import dagster as _dg
+
+    if not isinstance(partitions_def, _dg.TimeWindowPartitionsDefinition):
+        raise ValueError(
+            "depends_on_past: true needs time-window partitions (partition_type daily / hourly / weekly / "
+            f"monthly / cron); this asset's partitions are {type(partitions_def).__name__ if partitions_def else 'none'}."
+        )
+    return _dg.AssetDep(asset_key, partition_mapping=_dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1))
+
+
+def _check_previous_partition(context, asset_key, partitions_def):
+    """Fail the step unless the partition before the run's first partition is materialized. The very
+    first partition of the definition goes ahead. Returns the previous key checked (or None)."""
+    try:
+        window = context.partition_time_window
+    except Exception:
+        window = None
+    if window is None:
+        return None
+    previous = partitions_def.get_prev_partition_window(window.start)
+    if previous is None:
+        return None
+    prev_key = partitions_def.get_partition_key_for_timestamp(previous.start.timestamp())
+    done = context.instance.get_materialized_partitions(asset_key)
+    if prev_key not in done:
+        raise RuntimeError(
+            f"depends_on_past: the previous partition {prev_key!r} of {asset_key.to_user_string()} has not "
+            "been materialized, so this partition does not run (Airflow's depends_on_past). Materialize "
+            f"{prev_key!r} first, or backfill the range in order."
+        )
+    return prev_key
+# END depends-on-past
+
+
 # BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
 def _run_template_vars(context):
     """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
@@ -1270,6 +1309,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None, description="Backfill execution strategy for a partitioned asset.")
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None, description="For backfill_policy='multi_run' only.")
 
+    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
@@ -1418,13 +1458,15 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             outs=outs,
             ins=ins,
             group_name=self.group_name,
-            deps=deps_keys,
+            deps=deps_keys + ([_depends_on_past_dep(dg.AssetKey.from_user_string(self.asset_name), partitions_def)] if self.depends_on_past else []),
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
             pool=self.pool,
         )
         def _shell_asset(context: dg.AssetExecutionContext, **upstream_kwargs):
+            if self.depends_on_past:
+                _check_previous_partition(context, dg.AssetKey.from_user_string(self.asset_name), partitions_def)
             import json
             import os
             import subprocess

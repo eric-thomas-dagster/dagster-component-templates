@@ -267,7 +267,10 @@
     },
     "schedule_default_status": {
       "type": "string",
-      "enum": ["STOPPED", "RUNNING"],
+      "enum": [
+        "STOPPED",
+        "RUNNING"
+      ],
       "label": "Schedule Default Status",
       "description": "Initial status of the schedule created from cron_schedule.",
       "required": false,
@@ -302,7 +305,9 @@
       "label": "Run Window Exclude Dates",
       "description": "Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', 'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or 'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- re-evaluated every run against the current month/week. Matched against run_window's own timezone; wins over run_window_only_on. Ignored if run_window and run_window_only_on are both unset.",
       "required": false,
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "interpreter": {
       "type": "string",
@@ -390,6 +395,13 @@
       "type": "string",
       "label": "Run As User",
       "description": "Run the command (or script) as this OS user: POSIX only, wrapped as `sudo -n -u <user> -- <interpreter> ...`. sudoers must let the code location's user run the interpreter as that user without a password (NOPASSWD); `-n` makes a missing rule fail at once instead of prompting. sudo resets the environment, so env_vars are passed with `--preserve-env=<names>` (sudoers needs SETENV or env_keep for them). A `script` temp file is made readable by that user. Fails the run on Windows or when sudo is not installed. Unset (default): runs as the current user.",
+      "required": false
+    },
+    "depends_on_past": {
+      "type": "boolean",
+      "label": "Depends On Past",
+      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "default": false,
       "required": false
     }
   },

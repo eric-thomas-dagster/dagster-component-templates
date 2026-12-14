@@ -7,3 +7,5 @@ attributes:
   default_status: STOPPED
   tags:
     team: data-platform
+  start_date: "2026-01-05"   # no ticks before this date
+  if_running: skip           # skip a tick while the previous run is still going

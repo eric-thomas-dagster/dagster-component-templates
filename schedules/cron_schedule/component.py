@@ -244,10 +244,13 @@ def _validate_cron_for_cadence(cron_expression: str, cadence: str) -> None:
                 f"'M * * * *' shape."
             )
     elif cadence == "daily":
-        if not (_fixed(minute) and _fixed(hour) and _wild(dom) and _wild(dow)):
+        # Restricted-day crons ('M H * * 1-5', 'M H 1,15 * *') are accepted: they fire at most
+        # once per day, and each tick targets the partition window as of that tick.
+        if not (_fixed(minute) and _fixed(hour)) or any(c in minute + hour for c in ",-/"):
             raise ValueError(
-                f"cron_expression {cron_expression!r} doesn't fire once per day "
-                f"but partitions_def is daily. Expected 'M H * * *' shape."
+                f"cron_expression {cron_expression!r} doesn't fire at most once per day "
+                f"but partitions_def is daily. Expected 'M H * * *' shape (day of month, month "
+                f"and day of week may be restricted, e.g. 'M H * * 1-5')."
             )
     elif cadence == "weekly":
         if not (_fixed(minute) and _fixed(hour) and _wild(dom) and _fixed(dow)):
@@ -274,6 +277,8 @@ def _parse_iso_datetime(value: str):
     return dt
 
 
+# BEGIN calendar-condition helpers (inlined per component; kept identical in
+# automation_condition_applicator -- see its tests/test_calendar_block_drift.py)
 _CALENDAR_CONDITIONS = ("last_day_of_month", "last_business_day_of_month", "first_business_day_of_month")
 _CALENDAR_WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 _CALENDAR_WEEKDAY_FULL = {
@@ -412,6 +417,90 @@ def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
         return day.day == (n if n > 0 else days_in_month + 1 + n)
 
     raise ValueError(f"unknown calendar_condition: {condition!r}")  # unreachable -- validated at model-validation time
+# END calendar-condition helpers
+
+
+def _tick_time(sched_context):
+    """The tick's own scheduled_execution_time (falls back to now, UTC, for a context built with
+    none, e.g. a manual evaluation in a test)."""
+    from datetime import timezone as _tz
+    when = getattr(sched_context, "_scheduled_execution_time", None)
+    if when is None:
+        try:
+            when = sched_context.scheduled_execution_time  # raises when none was set
+        except Exception:  # noqa: BLE001
+            when = None
+    return when or datetime.now(_tz.utc)
+
+
+def _last_partition_window_at(partitions_def, when):
+    """(window, keys) of the last partition window as of `when` -- the tick's
+    scheduled_execution_time, not the wall clock, so a late, caught-up or past tick gets its
+    own partition. Newer Dagster reads the effective time from partition_loading_context (the
+    same thing build_schedule_from_partitioned_job does); older Dagster takes current_time."""
+    plc = getattr(dg, "partition_loading_context", None)
+    if plc is not None:
+        with plc(effective_dt=when):
+            window = partitions_def.get_last_partition_window()
+            keys = list(partitions_def.get_partition_keys_in_time_window(window)) if window else []
+        return window, keys
+    window = partitions_def.get_last_partition_window(current_time=when)
+    keys = list(partitions_def.get_partition_keys_in_time_window(window)) if window else []
+    return window, keys
+
+
+_IF_RUNNING_MODES = ("allow", "skip", "queue")
+IF_RUNNING_TAG_KEY = "if_running/job"
+
+
+def _target_job_has_active_run(sched_context, job_name: str) -> bool:
+    """if_running='skip': does `job_name` have a run that is queued or in progress? Fails open
+    (False: launch) on an instance-query error, so an introspection problem never silently
+    stops a schedule."""
+    try:
+        return bool(sched_context.instance.get_run_records(
+            filters=dg.RunsFilter(
+                job_name=job_name,
+                statuses=[
+                    dg.DagsterRunStatus.NOT_STARTED, dg.DagsterRunStatus.QUEUED,
+                    dg.DagsterRunStatus.STARTING, dg.DagsterRunStatus.STARTED,
+                ],
+            ),
+            limit=1,
+        ))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _cron_restricts_days(cron_expression: str) -> bool:
+    """True when a 5-field cron restricts the day of month, month or day of week (e.g.
+    '0 2 * * 1-5', '0 2 1,15 * *'), i.e. it does not fire every day."""
+    parts = (cron_expression or "").split()
+    if len(parts) != 5:
+        return False
+    return any(f not in ("*", "*/1") for f in parts[2:5])
+
+
+def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None, skip_first=False,
+                      sched_name=None, cal=None, hol=None, hol_cal=None, if_running="allow",
+                      job_name=None):
+    """The per-tick gates shared by both execution functions; a SkipReason, or None to run."""
+    if end and tick >= end:
+        return dg.SkipReason(f"past end_date {end.isoformat()}")
+    if start and tick < start:
+        return dg.SkipReason(f"before start_date {start.isoformat()}")
+    day = tick.date()
+    if only_on and day.isoformat() not in only_on:
+        return dg.SkipReason(f"{day.isoformat()} is not in only_on_dates")
+    if skip_first and not _schedule_already_fired_before(sched_context, sched_name):
+        return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
+    if cal:
+        hs = _holiday_set(day, hol, hol_cal) if (hol or hol_cal) else None
+        if not _calendar_condition_matches(cal, day, hs):
+            return dg.SkipReason(f"calendar_condition={cal!r} doesn't match this tick's date")
+    if if_running == "skip" and job_name and _target_job_has_active_run(sched_context, job_name):
+        return dg.SkipReason(f"if_running=skip: job {job_name!r} already has a queued or in-progress run")
+    return None
 
 
 def _schedule_already_fired_before(sched_context, schedule_name: str) -> bool:
@@ -696,6 +785,37 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             "`holidays` is used."
         ),
     )
+    start_date: Optional[str] = Field(
+        default=None,
+        description=(
+            "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this "
+            "schedule does not fire: each tick whose scheduled_execution_time is earlier is "
+            "skipped (Control-M StartDate / ACTIVE_FROM, Airflow start_date). Does not change "
+            "partition_start. Only valid with cadence='scheduled'."
+        ),
+    )
+    only_on_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own "
+            "scheduled_execution_time, in execution_timezone) is not listed is skipped. For a "
+            "named calendar of run dates (Control-M DAYSCAL, a month-days calendar). Combines "
+            "with calendar_condition (both must match) and with the cron, which must still fire "
+            "on those days. Only valid with cadence='scheduled'."
+        ),
+    )
+    if_running: str = Field(
+        default="allow",
+        description=(
+            "What a tick does when the target job already has a run queued or in progress: "
+            "'allow' (default, today's behaviour: launch anyway), 'skip' (skip the tick, looked "
+            "up in run history by job name), or 'queue' (launch, tagged "
+            f"'{IF_RUNNING_TAG_KEY}: <job name>', so an instance run-queue limit on that tag "
+            "runs one at a time: run_queue.tag_concurrency_limits: [{key: "
+            f"'{IF_RUNNING_TAG_KEY}', value: {{applyLimitPerUniqueValue: true}}, limit: 1}}] in "
+            "dagster.yaml; a component cannot set that instance setting)."
+        ),
+    )
     run_config: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -794,7 +914,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=(), csv=('partition_values',), tags=('tags',))
+        return coerce_field_shapes(data, lists=('only_on_dates',), csv=('partition_values',), tags=('tags',))
 
     @model_validator(mode="after")
     def _validate_cadence(self):
@@ -815,6 +935,22 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("cadence='once' has only one tick, ever -- skip_first_tick would skip it entirely. Unset skip_first_tick.")
             if self.calendar_condition:
                 raise ValueError("cadence='once' has no recurring calendar to gate -- unset calendar_condition.")
+            if self.start_date or self.only_on_dates:
+                raise ValueError("cadence='once' has no recurring ticks to gate -- unset start_date/only_on_dates.")
+            if self.if_running != "allow":
+                raise ValueError("cadence='once' fires a single run -- unset if_running.")
+        if self.if_running not in _IF_RUNNING_MODES:
+            raise ValueError(f"if_running must be one of {', '.join(_IF_RUNNING_MODES)}; got {self.if_running!r}.")
+        if self.start_date:
+            try:
+                _parse_iso_datetime(self.start_date)
+            except ValueError:
+                raise ValueError(f"start_date: {self.start_date!r} is not an ISO date or datetime.")
+        for d in self.only_on_dates or []:
+            try:
+                datetime.strptime(str(d).strip(), "%Y-%m-%d")
+            except ValueError:
+                raise ValueError(f"only_on_dates: {d!r} is not an ISO 'YYYY-MM-DD' date.")
         if self.add_interval_tags and not (self.partition_type or self.partition_dimensions):
             raise ValueError("add_interval_tags requires partition_type/partition_dimensions -- the un-partitioned path has no interval, only a single trigger instant.")
         if self.calendar_condition:
@@ -931,7 +1067,21 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             return Definitions(sensors=[sensor], jobs=[job])
 
         _end_dt = _parse_iso_datetime(self.end_date) if self.end_date else None
-        _advanced = bool(_end_dt or self.add_logical_date_tag or self.add_interval_tags or self.skip_first_tick or self.calendar_condition)
+        _start_dt = _parse_iso_datetime(self.start_date) if self.start_date else None
+        _only_on = frozenset(str(d).strip() for d in self.only_on_dates) if self.only_on_dates else None
+        _target_job = self.existing_job_name or _job_name
+        _tags_eff = dict(self.tags) if isinstance(self.tags, dict) else (self.tags or {})
+        if self.if_running == "queue" and isinstance(_tags_eff, dict):
+            _tags_eff[IF_RUNNING_TAG_KEY] = _target_job
+        _gates = dict(
+            end=_end_dt, start=_start_dt, only_on=_only_on, skip_first=self.skip_first_tick,
+            sched_name=self.schedule_name, cal=self.calendar_condition, hol=self.holidays,
+            hol_cal=self.holiday_calendar, if_running=self.if_running, job_name=_target_job,
+        )
+        _advanced = bool(
+            _end_dt or _start_dt or _only_on or self.add_logical_date_tag or self.add_interval_tags
+            or self.skip_first_tick or self.calendar_condition or self.if_running == "skip"
+        )
 
         _is_partitioned = bool(self.partition_type or self.partition_dimensions)
 
@@ -992,6 +1142,11 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             # no decomposition, no rejection risk.
             if _cadence == "cron" and self.cron_expression:
                 _advanced = True
+            if _cadence == "daily" and self.cron_expression and _cron_restricts_days(self.cron_expression):
+                # 'M H * * 1-5' etc.: build_schedule_from_partitioned_job's offset args can't
+                # express restricted days, so use the cron directly; each tick targets the
+                # partition window as of that tick (partition_end_offset: 1 -> the tick's own day).
+                _advanced = True
             if self.run_config:
                 # build_schedule_from_partitioned_job has no run_config hook -- use the
                 # execution_fn path, whose RunRequest carries it.
@@ -1020,29 +1175,25 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 # execution_fn + evaluate_tick against a real partitioned job.
                 if not self.cron_expression:
                     raise ValueError(
-                        "cron_expression is required when using end_date/add_logical_date_tag/"
-                        "skip_first_tick/calendar_condition/run_config with a partitioned schedule -- the "
+                        "cron_expression is required when using end_date/start_date/only_on_dates/"
+                        "add_logical_date_tag/skip_first_tick/calendar_condition/run_config/"
+                        "if_running=skip with a partitioned schedule -- the "
                         "auto-inferred-cadence cron used when none of those is set doesn't apply "
                         "to this manually-built path."
                     )
-                _pd, _end, _tag, _interval_tag, _tags = partitions_def, _end_dt, self.add_logical_date_tag, self.add_interval_tags, self.tags
-                _skip_first, _sched_name, _cal = self.skip_first_tick, self.schedule_name, self.calendar_condition
-                _hol, _hol_cal, _rc = self.holidays, self.holiday_calendar, self.run_config
+                _pd, _tag, _interval_tag, _tags = partitions_def, self.add_logical_date_tag, self.add_interval_tags, _tags_eff
+                _rc = self.run_config
 
-                def _execution_fn(sched_context, _pd=_pd, _end=_end, _tag=_tag, _interval_tag=_interval_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal, _hol=_hol, _hol_cal=_hol_cal, _rc=_rc):
-                    if _end and sched_context.scheduled_execution_time >= _end:
-                        return dg.SkipReason(f"past end_date {_end.isoformat()}")
-                    if _skip_first and not _schedule_already_fired_before(sched_context, _sched_name):
-                        return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
-                    if _cal:
-                        _day = sched_context.scheduled_execution_time.date()
-                        _hs = _holiday_set(_day, _hol, _hol_cal) if (_hol or _hol_cal) else None
-                        if not _calendar_condition_matches(_cal, _day, _hs):
-                            return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
-                    window = _pd.get_last_partition_window()
+                def _execution_fn(sched_context, _pd=_pd, _tag=_tag, _interval_tag=_interval_tag, _tags=_tags, _rc=_rc, _gates=_gates):
+                    tick = _tick_time(sched_context)
+                    skip = _tick_skip_reason(sched_context, tick, **_gates)
+                    if skip is not None:
+                        return skip
+                    # The partition as of the tick, not the wall clock (a late, caught-up or
+                    # past tick gets its own partition).
+                    window, keys = _last_partition_window_at(_pd, tick)
                     if window is None:
                         return dg.SkipReason("no completed partition yet")
-                    keys = _pd.get_partition_keys_in_time_window(window)
                     if not keys:
                         return dg.SkipReason("no partition keys in the most recent completed window")
                     merged_tags = dict(_tags or {})
@@ -1077,7 +1228,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     job=job,
                     name=self.schedule_name,
                     default_status=_default_status,
-                    tags=self.tags or {},
+                    tags=_tags_eff,
                     description=self.description,
                     **_time_kwargs,
                 )
@@ -1099,23 +1250,16 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 _job_kwarg = {"job": job}
             if _advanced:
-                _end, _tag, _tags = _end_dt, self.add_logical_date_tag, self.tags
-                _skip_first, _sched_name, _cal = self.skip_first_tick, self.schedule_name, self.calendar_condition
-                _hol, _hol_cal, _rc = self.holidays, self.holiday_calendar, self.run_config
+                _tag, _tags, _rc = self.add_logical_date_tag, _tags_eff, self.run_config
 
-                def _execution_fn(sched_context, _end=_end, _tag=_tag, _tags=_tags, _skip_first=_skip_first, _sched_name=_sched_name, _cal=_cal, _hol=_hol, _hol_cal=_hol_cal, _rc=_rc):
-                    if _end and sched_context.scheduled_execution_time >= _end:
-                        return dg.SkipReason(f"past end_date {_end.isoformat()}")
-                    if _skip_first and not _schedule_already_fired_before(sched_context, _sched_name):
-                        return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
-                    if _cal:
-                        _day = sched_context.scheduled_execution_time.date()
-                        _hs = _holiday_set(_day, _hol, _hol_cal) if (_hol or _hol_cal) else None
-                        if not _calendar_condition_matches(_cal, _day, _hs):
-                            return dg.SkipReason(f"calendar_condition={_cal!r} doesn't match this tick's date")
+                def _execution_fn(sched_context, _tag=_tag, _tags=_tags, _rc=_rc, _gates=_gates):
+                    tick = _tick_time(sched_context)
+                    skip = _tick_skip_reason(sched_context, tick, **_gates)
+                    if skip is not None:
+                        return skip
                     merged_tags = dict(_tags or {})
                     if _tag:
-                        merged_tags["logical_date"] = sched_context.scheduled_execution_time.isoformat()
+                        merged_tags["logical_date"] = tick.isoformat()
                     return dg.RunRequest(tags=merged_tags, run_config=_rc or {})
 
                 sched = ScheduleDefinition(
@@ -1134,7 +1278,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                     **_job_kwarg,
                     execution_timezone=self.execution_timezone or "UTC",
                     default_status=_default_status,
-                    tags=self.tags or {},
+                    tags=_tags_eff,
                     description=self.description,
                     **({"run_config": self.run_config} if self.run_config else {}),
                 )

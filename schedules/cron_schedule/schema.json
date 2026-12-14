@@ -192,6 +192,33 @@
       "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to `holidays`. Requires calendar_condition. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at tick time, only `holidays` is used.",
       "required": false
     },
+    "start_date": {
+      "type": "string",
+      "label": "Start Date",
+      "description": "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped (Control-M StartDate / ACTIVE_FROM, Airflow start_date). Does not change partition_start. Only valid with cadence='scheduled'.",
+      "required": false
+    },
+    "only_on_dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Only On Dates",
+      "description": "Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates (Control-M DAYSCAL, a month-days calendar). Combines with calendar_condition (both must match) and with the cron, which must still fire on those days. Only valid with cadence='scheduled'.",
+      "required": false
+    },
+    "if_running": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "skip",
+        "queue"
+      ],
+      "default": "allow",
+      "label": "If Running",
+      "description": "What a tick does when the target job already has a run queued or in progress: 'allow' (default: launch anyway), 'skip' (skip the tick, looked up in run history by job name), or 'queue' (launch, tagged 'if_running/job: <job name>', so an instance run-queue limit on that tag runs one at a time: run_queue.tag_concurrency_limits: [{key: 'if_running/job', value: {applyLimitPerUniqueValue: true}, limit: 1}] in dagster.yaml; a component cannot set that instance setting).",
+      "required": false
+    },
     "run_config": {
       "type": "object",
       "label": "Run Config",

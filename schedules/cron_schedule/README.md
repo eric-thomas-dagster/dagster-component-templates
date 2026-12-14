@@ -15,6 +15,11 @@ Two modes — same field surface:
 - **Multi-axis partitions** — declare `partition_dimensions: [{name, type, start, ...}]` for time × static / time × dynamic combinations.
 - **Calendar conditions** — `calendar_condition: last_day_of_month | last_business_day_of_month | first_business_day_of_month` (or `business_day`, `day_of_month:N`, weekdays, ...) gates a cron on a calendar boundary cron alone can't express, optionally holiday-aware via `holidays` / `holiday_calendar` (see below).
 - **Run config** — `run_config` is passed with every run the schedule requests.
+- **Date gates** — `start_date` (no ticks before it) and `only_on_dates` (run only on listed dates).
+- **Overlap control** — `if_running: allow | skip | queue` for a target job that is already running.
+- **Partition from the tick** — the manually built partitioned path (any `end_date` / tags / calendar
+  gate / restricted-day cron) picks the partition as of the tick's `scheduled_execution_time`, so a
+  late or caught-up tick gets its own partition, not the wall clock's.
 
 ## Airflow migration: `@once`, `end_date`, `logical_date`
 
@@ -94,6 +99,38 @@ attributes:
 
 A missing `holidays` package or an unknown calendar code fails at load time. At tick time, a calendar
 that can't be loaded falls back to the `holidays` list and never fails the tick.
+
+## `start_date` / `only_on_dates`
+
+```yaml
+type: dagster_community_components.CronScheduleComponent
+attributes:
+  schedule_name: month_days_job
+  cron_expression: "0 6 * * *"
+  asset_keys: [gl_extract]
+  start_date: "2026-03-01"                       # Control-M ACTIVE_FROM: no ticks before it
+  only_on_dates: ["2026-03-02", "2026-03-16"]    # a named calendar's run dates
+```
+
+Both gate each tick on its own `scheduled_execution_time` (the date in `execution_timezone`). The
+cron still has to fire on the listed days; `only_on_dates` and `calendar_condition` combine (both
+must match). Neither changes `partition_start`.
+
+## `if_running`: overlapping runs
+
+`allow` (default) launches every tick. `skip` skips the tick while the target job (this component's
+job, or `existing_job_name`) has a run that is not started, queued, starting or started. `queue`
+launches the run tagged `if_running/job: <job name>`; add a run-queue limit on that tag to the
+instance (`dagster.yaml`; a component can't set it) so runs of one job wait for each other:
+
+```yaml
+run_queue:
+  tag_concurrency_limits:
+    - key: "if_running/job"
+      value:
+        applyLimitPerUniqueValue: true
+      limit: 1
+```
 
 ## `run_config`
 
@@ -207,6 +244,9 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 | `calendar_condition` | `str` | — | 'last_day_of_month' \| 'last_business_day_of_month' \| 'first_business_day_of_month', or the run_window calendar vocabulary: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend… _(full docs in schema.json + component README)_ |
 | `holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD'). Together with holiday_calendar's dates they make calendar_condition's business-day rules (last_business_day_of_month, first_business_day_of_month, business_day) skip holidays, and are wh… _(full docs in schema.json + component README)_ |
 | `holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
+| `start_date` | `str` | — | ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped (Control-M StartDate / ACTIVE_FROM, Airflow start_date)… _(full docs in schema.json + component README)_ |
+| `only_on_dates` | `List[str]` | — | Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates (Control-M DAYSCAL, a month-days… _(full docs in schema.json + component README)_ |
+| `if_running` | `str` | `"allow"` | `f"What a tick does when the target job already has a run queued or in progress: 'allow' (default, today's behaviour: launch anyway), 'skip' (skip the tick, looked up in run history by job name), or 'queue' (launch, tagg… _(full docs in schema.json + component README)_ |
 | `run_config` | `Dict[str, Any]` | — | Dagster run config passed with every run this schedule (or the cadence='once' sensor) requests, e.g. {ops: {my_asset: {config: {mode: full}}}} or {resources: {...}}. In the partitioned path, setting this requires cron_ex… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). NOTE: the schedule rejects dynamic-only partitions. |
 
@@ -234,6 +274,10 @@ When any time-based partition field (`partition_type`, `partition_dimensions`) i
 - It's **validated against the cadence** (`0 * * * *` fine for hourly; `0 9 * * *` for daily; `15 * * * *` for hourly-at-:15 fine; but `0 * * * *` + `daily` raises).
 - The cron is **decomposed** into `minute_of_hour` / `hour_of_day` / `day_of_week` / `day_of_month` args and combined with the partitions_def cadence. Dagster forbids passing a raw `cron_schedule` for time-partitioned jobs — this component handles the decomposition transparently.
 - Only **single integers** are supported in the fixed positions (e.g. `15 9 * * *` OK; `*/15 9 * * *` not — the offset args accept one value per field, not lists / ranges / steps).
+- **Restricted-day crons with daily partitions** (`0 6 * * 1-5`, `30 2 1,15 * *`, a month list) are
+  accepted: the schedule uses your cron as is, and each tick targets the last partition as of the
+  tick (the previous day with the default `partition_end_offset: 0`; the tick's own day with
+  `partition_end_offset: 1`, e.g. to partition by Control-M ODATE).
 
 ```yaml
 # Hourly partitions, firing at :15 past each hour instead of :00

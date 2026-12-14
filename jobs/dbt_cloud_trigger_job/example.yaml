@@ -37,3 +37,8 @@ attributes:
   # on_window_closed: continue
   # freshness_max_lag_minutes: 1440
   # freshness_cron: "0 6 * * *"
+  # partition_type: daily         # asset shape: partitions; {partition_key} in cause/steps_override/...
+  # partition_start: "2026-01-01"
+  # partition_rows: [{key: eu, selector: "tag:eu"}]   # or row-valued: {partition.selector}
+  # continue_on_failure: true     # a failed dbt Cloud run still succeeds (failed: true, failure_reason)
+  # failure_check: warn           # asset shape: asset check tolerated_failure (WARN) when it did

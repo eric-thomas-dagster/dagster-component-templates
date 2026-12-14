@@ -16,3 +16,8 @@ attributes:
   run_window: "18:00-23:00 Europe/Berlin mon,tue,wed,thu,fri"
   on_window_closed: continue     # outside the window: no SAP call, the asset still materializes (skipped: true)
   freshness_max_lag_minutes: 1440
+  # partition_rows:               # a RunMyJobs loop over a table: one partition per row
+  #   - {key: "1", abap: RSPARAM, variant: V_ONE}      # with program_name: "{partition.abap}"
+  #   - {key: "2", abap: RSUSR000, variant: V_TWO}     # and variant_name: "{partition.variant}"
+  # continue_on_failure: true     # a failed SAP job still materializes (failed: true, failure_reason)
+  # failure_check: warn           # asset check tolerated_failure (WARN) when it did

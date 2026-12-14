@@ -307,6 +307,117 @@
       "label": "On Window Closed",
       "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
       "required": false
+    },
+    "partition_type": {
+      "default": null,
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a partitioned schedule over unpartitioned assets. A run of a partition substitutes `{partition_key}` in job_name, program_name, variant_name, copy_target_job_name, process_chain_id and trigger_params values.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "multi"
+      ],
+      "label": "Partition Type",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...).",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "required": false
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "required": false
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "required": false
+    },
+    "partition_start": {
+      "default": null,
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+      "label": "Partition Start Date",
+      "required": false,
+      "type": "string"
+    },
+    "partition_values": {
+      "default": null,
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'.",
+      "label": "Partition Values",
+      "required": false,
+      "type": "string"
+    },
+    "dynamic_partition_name": {
+      "default": null,
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "type": "string"
+    },
+    "partition_dimensions": {
+      "default": null,
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "required": false,
+      "type": "array"
+    },
+    "backfill_policy": {
+      "type": "string",
+      "label": "Backfill Policy",
+      "description": "Backfill execution strategy for a partitioned asset: 'single_run' (a whole backfill range in one run; {partition_key} is then the comma-joined keys and {ds} / {data_interval_start} / {data_interval_end} span the range) or 'multi_run' (one run per partition, optionally capped by backfill_policy_max_partitions_per_run). Unset: Dagster's default (one run per partition).",
+      "required": false
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run",
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false
+    },
+    "partition_rows": {
+      "label": "Partition Rows",
+      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in job_name, program_name, variant_name, copy_target_job_name, process_chain_id and trigger_params values (`{partition.key}` is the key) -- e.g. a RunMyJobs loop of SAP_AbapRun over rows of program + variant. Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "required": false,
+      "default": null,
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "continue_on_failure": {
+      "label": "Continue On Failure",
+      "description": "If True, a failed SAP run (a failure status, a BAPI error, a timeout, a manual abort) still materializes the asset successfully, with metadata `failed: true` and `failure_reason` (the job log included), so downstream assets keep running (RunMyJobs 'mark completed on error'). Off by default (a failure fails the run).",
+      "required": false,
+      "default": false,
+      "type": "boolean"
+    },
+    "failure_check": {
+      "label": "Failure Check",
+      "description": "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN severity when its latest materialization recorded a failure that continue_on_failure tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. 'none' (default): no check.",
+      "required": false,
+      "default": "none",
+      "type": "string",
+      "enum": [
+        "none",
+        "warn"
+      ]
     }
   }
 }

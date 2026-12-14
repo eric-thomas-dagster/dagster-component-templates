@@ -22,6 +22,7 @@ universal contract here, and are called out in the README instead:
     `pre_sql`, not a set of structured warehouse/database/schema/role fields (which would only
     make sense for Snowflake-shaped dialects).
 """
+import os
 import time
 from contextlib import nullcontext
 from datetime import datetime, timezone
@@ -698,6 +699,136 @@ def _window_closed_metadata(run_window, only_on=None) -> dict:
 # END on_window_closed
 
 
+# BEGIN failure_check (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
+def _tolerated_failure_check(asset_key):
+    """failure_check='warn': an asset check that fails (WARN) when the asset's latest materialization
+    recorded a failure that continue_on_failure tolerated -- metadata `failed: true` (a command) or a
+    non-empty `failed_steps` (a task chain)."""
+    import dagster as _dg
+
+    @_dg.asset_check(
+        asset=asset_key,
+        name="tolerated_failure",
+        blocking=False,
+        description=(
+            "Fails with WARN severity when the latest materialization recorded a failure that "
+            "continue_on_failure carried on after (metadata `failed` / `failed_steps`)."
+        ),
+    )
+    def _check(context):
+        event = context.instance.get_latest_materialization_event(asset_key)
+        materialization = event.asset_materialization if event is not None else None
+        if materialization is None:
+            return _dg.AssetCheckResult(
+                passed=True, severity=_dg.AssetCheckSeverity.WARN,
+                description="No materialization recorded yet.",
+            )
+        metadata = materialization.metadata or {}
+
+        def _value(key):
+            v = metadata.get(key)
+            return getattr(v, "value", v)
+
+        failed = bool(_value("failed"))
+        failed_steps = list(_value("failed_steps") or [])
+        check_metadata = {"failed": _dg.MetadataValue.bool(failed or bool(failed_steps))}
+        if failed_steps:
+            check_metadata["failed_steps"] = _dg.MetadataValue.json(failed_steps)
+        reason = _value("failure_reason")
+        if reason:
+            check_metadata["failure_reason"] = _dg.MetadataValue.text(str(reason))
+        if failed or failed_steps:
+            what = f"steps {failed_steps}" if failed_steps else f"the command ({reason or 'failed'})"
+            description = f"The latest materialization carried on after a failure of {what} (continue_on_failure)."
+        else:
+            description = "The latest materialization recorded no tolerated failure."
+        return _dg.AssetCheckResult(
+            passed=not (failed or failed_steps), severity=_dg.AssetCheckSeverity.WARN,
+            description=description, metadata=check_metadata,
+        )
+
+    return _check
+# END failure_check
+
+
+# BEGIN partition_rows (inlined per component; keep copies identical, see tests/test_partition_rows_drift.py)
+def _partition_rows_def(partition_rows, partition_type=None, partition_values=None, partition_dimensions=None):
+    """partition_rows: [{key: ..., <column>: <value>, ...}] -> a StaticPartitionsDefinition over the
+    rows' keys (None when partition_rows is unset). Raises on a row without a key, a duplicate key, or
+    partition_rows set together with another partition shape (partition_type other than 'static',
+    partition_values, partition_dimensions)."""
+    if not partition_rows:
+        return None
+    if partition_type not in (None, "", "static") or partition_values or partition_dimensions:
+        raise ValueError(
+            "partition_rows defines static partitions itself (one per row's `key`): leave partition_type "
+            "unset (or 'static') and partition_values / partition_dimensions unset."
+        )
+    keys = []
+    for i, row in enumerate(partition_rows):
+        if not isinstance(row, dict) or row.get("key") is None or str(row.get("key")).strip() == "":
+            raise ValueError(f"partition_rows[{i}] needs a non-empty `key` (the partition key), got {row!r}.")
+        key = str(row["key"]).strip()
+        if key in keys:
+            raise ValueError(f"partition_rows: duplicate key {key!r}.")
+        keys.append(key)
+    from dagster import StaticPartitionsDefinition as _Static
+
+    return _Static(keys)
+
+
+def _partition_row(partition_rows, context):
+    """The partition_rows row of the run's partition key, as {column: str(value)} (None when
+    partition_rows is unset). A run of several partitions at once (a single-run backfill) raises:
+    each partition's row is its own set of values."""
+    if not partition_rows:
+        return None
+    keys = []
+    for read in (lambda: list(context.partition_keys), lambda: [context.partition_key]):
+        try:
+            keys = [str(k) for k in read() if k is not None]
+        except Exception:
+            continue
+        if keys:
+            break
+    if len(keys) != 1:
+        raise ValueError(
+            f"partition_rows: a run must target exactly one partition (got {keys or 'none'}) -- each "
+            "partition's row carries its own values."
+        )
+    for row in partition_rows:
+        if str(row.get("key")).strip() == keys[0]:
+            return {str(c): ("" if v is None else str(v)) for c, v in row.items()}
+    raise ValueError(f"partition_rows: no row with key {keys[0]!r}.")
+
+
+def _render_partition_row(value, row):
+    """Replace `{partition.<column>}` with that column of the run's partition_rows row, recursively
+    through dicts and lists (`{partition.key}` is the key). A column the row doesn't have raises.
+    row None (partition_rows unset): value returned unchanged."""
+    import re as _re
+
+    if row is None:
+        return value
+    if isinstance(value, str):
+        def _one(match):
+            column = match.group(1)
+            if column not in row:
+                raise ValueError(
+                    f"{{partition.{column}}}: partition_rows row {row.get('key')!r} has no column "
+                    f"{column!r} (columns: {', '.join(sorted(row))})."
+                )
+            return row[column]
+
+        return _re.sub(r"\{partition\.([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_partition_row(v, row) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_partition_row(v, row) for v in value)
+    return value
+# END partition_rows
+
+
 class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run one or more SQL statements against any registered resource exposing
     `.get_connection()` -- one component serving every DBAPI-style dialect in this repo
@@ -861,6 +992,17 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields.",
     )
+    partition_rows: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: "
+            "<value>, ...}]. One static partition per row's `key`; a run of a partition substitutes "
+            "`{partition.<column>}` with that row's value in pre_sql, the main SQL, `parameters` "
+            "values and `script_variables` values (`{partition.key}` is the key), whether or not "
+            "template_vars is on. Leave partition_type unset (or 'static') and partition_values / "
+            "partition_dimensions unset. A run must target one partition. Unset (default): no row values."
+        ),
+    )
     backfill_policy: Optional[str] = Field(
         default=None,
         description=(
@@ -908,6 +1050,36 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "rows this run), the asset yields a plain MaterializeResult exactly as before."
         ),
     )
+    return_rows: Literal["none", "single", "all"] = Field(
+        default="none",
+        description=(
+            "Result capture (SSIS Execute SQL Task's ResultSet). 'single': the first row of the "
+            "LAST statement's result set, as a dict ({column: value}), becomes this asset's "
+            "value -- None when it returned no rows (logged as a warning). 'all': every row, as a "
+            "list of dicts. Either way the value goes through the IO manager so a downstream asset "
+            "receives it, and metadata gets `row_count`, `columns` and `rows_preview` (first 20 "
+            "rows). The last statement must return a result set, else the run fails. A dry run or "
+            "a closed window (on_window_closed: continue) yields None / []. Run config can supply "
+            "`parameters` (ops: {<op>: {config: {parameters: ...}}}): a dict is merged over the "
+            "YAML `parameters` (run config wins), a list replaces them. Invalid together with "
+            "expose_rows_as_output. 'none' (default): no rows are fetched, as before."
+        ),
+    )
+    script_variables: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Script variables substituted into the SQL TEXT (pre_sql and the main statements) "
+            "before it runs -- Control-M SQLScript `Parameters` / sqlplus substitution variables, "
+            "unlike `parameters`, which only binds. {name: value}; each listed name is replaced "
+            "where written as sqlplus `&name` or `&&name` (an optional `.` straight after the name "
+            "ends it and is removed, as in sqlplus: '&schema..orders' -> 'SALES.orders') or as "
+            "`${name}`. Names match case-insensitively; a name not listed is left alone (so "
+            "'AT&T' in a literal survives). Values may use the template_vars run tokens ({ds}, "
+            "{partition_key}, {run_id}, ...; rendered whether or not template_vars is on) and "
+            "{partition.<column>}. The substituted text is not quoted or escaped -- it is SQL. "
+            "Unset (default): the SQL runs as written."
+        ),
+    )
 
     group_name: str = Field(default="data_warehouse", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -924,6 +1096,26 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "run. 'continue': no work is done, but the asset still materializes (an empty result, metadata "
             "`skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs "
             "semantics, where a step whose window is closed is passed over and the chain goes on."
+        ),
+    )
+    continue_on_failure: bool = Field(
+        default=False,
+        description=(
+            "If True, a failing run of the SQL (a statement error, a connection error, a timeout) "
+            "still materializes the asset successfully, with metadata `failed: true` and "
+            "`failure_reason`, so downstream assets keep running (RunMyJobs 'mark completed on "
+            "error'). Statements not yet committed are not committed. With return_rows / "
+            "expose_rows_as_output the value is None ('single') or []. Off by default (a failure "
+            "fails the run)."
+        ),
+    )
+    failure_check: Literal["none", "warn"] = Field(
+        default="none",
+        description=(
+            "'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN "
+            "severity when its latest materialization recorded a failure that continue_on_failure "
+            "tolerated (metadata `failed: true`), so the carried-on failure shows in the UI. "
+            "'none' (default): no check."
         ),
     )
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
@@ -1054,6 +1246,17 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "SqlAssetComponent: `expose_rows_as_output` requires `fetch_last_statement_rows: "
                 "true` -- there's nothing to expose otherwise."
             )
+        if self.expose_rows_as_output and self.return_rows != "none":
+            raise ValueError(
+                "SqlAssetComponent: set either `return_rows` or `expose_rows_as_output` -- both make "
+                "the rows the asset's value."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_partition_rows(self):
+        if self.partition_rows:
+            _partition_rows_def(self.partition_rows, self.partition_type, self.partition_values, self.partition_dimensions)
         return self
 
     @model_validator(mode="after")
@@ -1081,7 +1284,9 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         timeout_seconds = component.timeout_seconds
         run_window = component.run_window
         expose_rows_as_output = component.expose_rows_as_output
-        partitions_def = _build_partitions_def(
+        return_rows = component.return_rows
+        partition_rows = component.partition_rows
+        partitions_def = _partition_rows_def(partition_rows) if partition_rows else _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
             component.dynamic_partition_name, component.partition_dimensions,
             cron_schedule=component.partition_cron_schedule,
@@ -1136,6 +1341,17 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # SQLAlchemy connection directly, bypassing Dagster's resource system entirely). Prefer
         # dry_run or connection_string_env_var over resource_key if you need this asset's definitions to
         # load before a shared resource is wired up project-wide.
+        wants_value = expose_rows_as_output or return_rows != "none"
+
+        def _result(metadata: Dict[str, Any], value: Any = None):
+            """The step's result: an Output carrying `value` when the rows are the asset's value
+            (return_rows / expose_rows_as_output), else a plain MaterializeResult."""
+            if not wants_value:
+                return dg.MaterializeResult(metadata=metadata)
+            if value is None and return_rows != "single":
+                value = []
+            return dg.Output(value=value, output_name="result", metadata=metadata)
+
         @dg.multi_asset(
             name=dg.AssetKey(component.asset_key.split("/")).to_python_identifier(),
             outs=outs,
@@ -1146,6 +1362,8 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             pool=component.pool,
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
+            # run config: `parameters` (a dict merged over the YAML parameters, or a list replacing them)
+            config_schema={"parameters": dg.Field(dg.Any, is_required=False)},
         )
         def _sql_asset(context: dg.AssetExecutionContext):
             if _run_window_closed(
@@ -1159,13 +1377,27 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 if component.on_window_closed == "continue":
                     context.log.info("on_window_closed='continue': materializing with no work done, so downstream assets run.")
-                    yield (dg.Output(value=[], output_name="result", metadata=_window_closed_metadata(run_window, component.run_window_only_on))
-                           if expose_rows_as_output else dg.MaterializeResult(metadata=_window_closed_metadata(run_window, component.run_window_only_on)))
+                    yield _result(_window_closed_metadata(run_window, component.run_window_only_on))
                 return
             if dry_run:
                 yield _dry_run_preview(context)
                 return
-            yield _run_with_timeout(_execute, timeout_seconds, context)
+            try:
+                result = _run_with_timeout(_execute, timeout_seconds, context)
+            except Exception as e:
+                if not component.continue_on_failure:
+                    raise
+                reason = (getattr(e, "description", None) or f"{type(e).__name__}: {e}")[:2000]
+                context.log.warning(f"SQL failed: {reason} -- continue_on_failure=True, materializing anyway.")
+                yield _result({
+                    "resource_key": dg.MetadataValue.text(resource_key) if resource_key else dg.MetadataValue.null(),
+                    "connection_string_env_var": dg.MetadataValue.text(connection_env) if connection_env else dg.MetadataValue.null(),
+                    "dry_run": dg.MetadataValue.bool(False),
+                    "failed": dg.MetadataValue.bool(True),
+                    "failure_reason": dg.MetadataValue.text(reason),
+                })
+                return
+            yield result
 
         def _template_tokens(context: dg.AssetExecutionContext) -> Optional[Dict[str, str]]:
             """template_vars' run-time values, or None when template_vars is off (SQL untouched)."""
@@ -1175,21 +1407,47 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"template_vars: {tokens}")
             return tokens
 
-        def _pre_sql(tokens: Optional[Dict[str, str]]) -> List[str]:
-            stmts = list(component.pre_sql or [])
-            return _render_run_template(stmts, tokens) if tokens is not None else stmts
+        def _renderer(context: dg.AssetExecutionContext):
+            """One run's text rendering, applied in order: template_vars `{name}` tokens (when on),
+            partition_rows `{partition.<column>}`, then script_variables (`&name` / `&&name` / `${name}`)."""
+            tokens = _template_tokens(context)
+            row = _partition_row(partition_rows, context)
+            if row is not None:
+                context.log.info(f"partition_rows: row {row}")
+            script_values = None
+            if component.script_variables:
+                run_tokens = tokens if tokens is not None else _run_template_vars(context)
+                script_values = {
+                    str(name): _render_partition_row(_render_run_template("" if v is None else str(v), run_tokens), row)
+                    for name, v in component.script_variables.items()
+                }
+                context.log.info(f"script_variables: {script_values}")
 
-        def _resolve_main_statements(tokens: Optional[Dict[str, str]] = None) -> List[str]:
+            def _render(value):
+                if tokens is not None:
+                    value = _render_run_template(value, tokens)
+                value = _render_partition_row(value, row)
+                if script_values:
+                    value = _substitute_script_variables(value, script_values)
+                return value
+
+            _render.row = row
+            _render.tokens = tokens
+            return _render
+
+        def _pre_sql(render) -> List[str]:
+            return list(render(list(component.pre_sql or [])))
+
+        def _resolve_main_statements(render) -> List[str]:
             """The real list of main statements that will each get their own cursor.execute()
             call -- `sql_statements` as-is, or `sql`/`sql_file` split via sqlparse when
             split_statements is set, or `sql`/`sql_file` as a single statement otherwise.
-            With template_vars, `{name}` tokens are substituted first (before any split)."""
+            The run's rendering (template_vars, partition_rows, script_variables) comes first
+            (before any split)."""
             if component.sql_statements:
-                stmts = list(component.sql_statements)
-                return _render_run_template(stmts, tokens) if tokens is not None else stmts
+                return list(render(list(component.sql_statements)))
             sql_text = component.sql if component.sql else open(component.sql_file).read()
-            if tokens is not None:
-                sql_text = _render_run_template(sql_text, tokens)
+            sql_text = render(sql_text)
             if component.split_statements:
                 try:
                     import sqlparse
@@ -1204,14 +1462,29 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return [s.strip() for s in sqlparse.split(sql_text) if s.strip()]
             return [sql_text]
 
-        def _dry_run_preview(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-            tokens = _template_tokens(context)
-            for stmt in _pre_sql(tokens):
+        def _dry_run_preview(context: dg.AssetExecutionContext):
+            render = _renderer(context)
+            if component.sql_file and not component.sql and not os.path.exists(component.sql_file):
+                # a dry run renders, it doesn't need the script: report the missing file, don't fail
+                context.log.warning(
+                    f"[dry_run] sql_file {component.sql_file!r} not found (cwd {os.getcwd()!r}) -- "
+                    "nothing to render; a real run would fail here."
+                )
+                for stmt in _pre_sql(render):
+                    context.log.info(f"[dry_run] would run: {stmt}")
+                return _result({
+                    "dry_run": dg.MetadataValue.bool(True),
+                    "statement_count": dg.MetadataValue.int(0),
+                    "statements": dg.MetadataValue.json([]),
+                    "sql_file": dg.MetadataValue.text(component.sql_file),
+                    "sql_file_missing": dg.MetadataValue.bool(True),
+                })
+            for stmt in _pre_sql(render):
                 context.log.info(f"[dry_run] would run: {stmt}")
-            statements = _resolve_main_statements(tokens)
+            statements = _resolve_main_statements(render)
             for stmt in statements:
                 context.log.info(f"[dry_run] would run: {stmt}")
-            return dg.MaterializeResult(metadata={
+            return _result({
                 "dry_run": dg.MetadataValue.bool(True),
                 "statement_count": dg.MetadataValue.int(len(statements)),
                 "statements": dg.MetadataValue.json(statements),
@@ -1263,23 +1536,37 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 except Exception as e:  # not every dialect supports/needs commit (e.g. autocommit engines)
                     context.log.debug(f"conn.commit() raised (tolerated): {e}")
 
-            tokens = _template_tokens(context)
+            render = _renderer(context)
+            tokens = render.tokens
             parameters = component.parameters
+            run_parameters = None
+            try:
+                run_parameters = (context.op_execution_context.op_config or {}).get("parameters")
+            except Exception:
+                run_parameters = None
+            if run_parameters is not None:
+                if isinstance(run_parameters, dict) and isinstance(parameters, dict):
+                    parameters = {**parameters, **run_parameters}
+                else:
+                    parameters = run_parameters
+                context.log.info(f"parameters from run config: {list(run_parameters) if isinstance(run_parameters, dict) else len(run_parameters)}")
+            parameters = _render_partition_row(parameters, render.row)
             if tokens is not None and component.named_parameters:
                 # every template var is also a :name bind parameter; explicit parameters win
-                parameters = {**tokens, **(component.parameters or {})}
+                parameters = {**tokens, **(parameters or {})}
             with _resolve_connection(context) as conn:
                 if component.autocommit:
                     _enable_autocommit(conn, context)
                 cursor = conn.cursor()
                 last_statement_rows = None
+                returned = None  # return_rows: (columns, rows)
                 try:
-                    for stmt in _pre_sql(tokens):
+                    for stmt in _pre_sql(render):
                         context.log.info(stmt)
                         cursor.execute(stmt)
                         _maybe_commit()
 
-                    statements = _resolve_main_statements(tokens)
+                    statements = _resolve_main_statements(render)
                     results: List[Dict[str, Any]] = []
                     style = None
                     if component.named_parameters and parameters:
@@ -1300,7 +1587,18 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             cursor.execute(stmt)
                         results.append({"statement": stmt, "rowcount": getattr(cursor, "rowcount", None)})
                         is_last = i == len(statements) - 1
-                        if is_last and component.fetch_last_statement_rows and cursor.description is not None:
+                        if is_last and return_rows != "none":
+                            if cursor.description is None:
+                                raise ValueError(
+                                    f"SqlAssetComponent: return_rows={return_rows!r} but the last statement "
+                                    "returned no result set (end the SQL with a SELECT)."
+                                )
+                            columns = [d[0] for d in cursor.description]
+                            fetched = cursor.fetchmany(1) if return_rows == "single" else cursor.fetchall()
+                            returned = (columns, [dict(zip(columns, row)) for row in fetched])
+                            if component.fetch_last_statement_rows:
+                                last_statement_rows = returned[1][:1000]
+                        elif is_last and component.fetch_last_statement_rows and cursor.description is not None:
                             columns = [d[0] for d in cursor.description]
                             rows = cursor.fetchmany(1000)
                             last_statement_rows = [dict(zip(columns, row)) for row in rows]
@@ -1329,12 +1627,53 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "results": dg.MetadataValue.json(results),
             }
             if last_statement_rows is not None:
-                metadata["last_statement_rows"] = dg.MetadataValue.json(last_statement_rows)
+                metadata["last_statement_rows"] = dg.MetadataValue.json(_json_safe(last_statement_rows))
+            if returned is not None:
+                columns, rows = returned
+                metadata["row_count"] = dg.MetadataValue.int(len(rows))
+                metadata["columns"] = dg.MetadataValue.json(columns)
+                metadata["rows_preview"] = dg.MetadataValue.json(_json_safe(rows[:20]))
+                if return_rows == "single":
+                    if not rows:
+                        context.log.warning("return_rows='single': the last statement returned no rows -- the asset value is None.")
+                    return dg.Output(value=rows[0] if rows else None, output_name="result", metadata=metadata)
+                return dg.Output(value=rows, output_name="result", metadata=metadata)
             if expose_rows_as_output and last_statement_rows is not None:
                 return dg.Output(value=last_statement_rows, output_name="result", metadata=metadata)
             return dg.MaterializeResult(metadata=metadata)
 
-        return dg.Definitions(assets=[_sql_asset])
+        defs_kwargs: Dict[str, Any] = {"assets": [_sql_asset]}
+        if component.failure_check == "warn":
+            defs_kwargs["asset_checks"] = [_tolerated_failure_check(dg.AssetKey(component.asset_key.split("/")))]
+        return dg.Definitions(**defs_kwargs)
+
+
+def _json_safe(value):
+    """Rows as JSON-serializable metadata (Decimal, datetime, bytes ... become strings)."""
+    import json
+
+    return json.loads(json.dumps(value, default=str))
+
+
+def _substitute_script_variables(value, values: Dict[str, str]):
+    """script_variables: replace sqlplus `&name` / `&&name` (an optional `.` right after the name ends
+    it and is dropped, as in sqlplus) and `${name}` with values[name], recursively through lists.
+    Names match case-insensitively; a name not in `values` is left exactly as written."""
+    import re as _re
+
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_script_variables(v, values) for v in value)
+    if not isinstance(value, str) or not values:
+        return value
+    lowered = {str(k).lower(): v for k, v in values.items()}
+
+    def _one(match):
+        name = match.group(1) or match.group(3)
+        if name.lower() not in lowered:
+            return match.group(0)
+        return lowered[name.lower()]
+
+    return _re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|(&&?)([A-Za-z_][A-Za-z0-9_$#]*)\.?", _one, value)
 
 
 # named_parameters helpers (resolved at run time; kept below the class, away from the shared blocks)

@@ -13,6 +13,7 @@ paragraphs, lists, tables, code, quotes, links and images (absolute, or relative
 maps and charts can't, so pages that had them get a note linking to public_url.
 """
 import base64
+import hashlib
 import io
 import json
 import time
@@ -28,6 +29,9 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field, model_validator
+
+
+VERCEL_INLINE_LIMIT = 8_000_000  # bytes of base64 sent inline in one deployment request (Vercel's cap is 10 MB)
 
 
 def _http(method: str, url: str, **kwargs):
@@ -1675,20 +1679,35 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def _vercel(self, folder: str, files: List[str]) -> Dict[str, Any]:
         extra = self._signin_payload(folder, files) if self.vercel_signin else {}
-        payload_files = []
+        contents: Dict[str, bytes] = {}
         for rel in files:
             if rel in extra:
                 continue
             with open(os.path.join(folder, rel), "rb") as f:
-                payload_files.append({"file": rel, "data": base64.b64encode(f.read()).decode("ascii"), "encoding": "base64"})
-        for rel, data in extra.items():
-            payload_files.append({"file": rel, "data": base64.b64encode(data).decode("ascii"), "encoding": "base64"})
+                contents[rel] = f.read()
+        contents.update(extra)
+        params = {"teamId": self.vercel_team_id} if self.vercel_team_id else None
+        headers = {"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"}
+        # Vercel refuses a deployment request over 10 MB, and inline files go in base64 (4/3 the size). Files are sent
+        # inline while the request stays well under that; past it, the biggest go up first through /v2/files and the
+        # deployment names them by SHA-1, so a large dashboard or workbook page still publishes.
+        by_sha = set()
+        inline_total = sum(len(b) * 4 // 3 for b in contents.values())
+        for rel in sorted(contents, key=lambda r: -len(contents[r])):
+            if inline_total <= VERCEL_INLINE_LIMIT:
+                break
+            self._vercel_upload_file(contents[rel], rel, headers, params)
+            by_sha.add(rel)
+            inline_total -= len(contents[rel]) * 4 // 3
+        payload_files = [
+            {"file": rel, "sha": hashlib.sha1(data).hexdigest(), "size": len(data)} if rel in by_sha
+            else {"file": rel, "data": base64.b64encode(data).decode("ascii"), "encoding": "base64"}
+            for rel, data in contents.items()
+        ]
         body = {"name": self.vercel_project, "project": self.vercel_project, "files": payload_files,
                 "projectSettings": {"framework": None}}
         if self.vercel_production:
             body["target"] = "production"
-        params = {"teamId": self.vercel_team_id} if self.vercel_team_id else None
-        headers = {"Authorization": f"Bearer {self._env(self.vercel_token_env_var)}"}
         setup = self._vercel_project_setup(headers, params) if (self.vercel_env or self.vercel_protection or self.vercel_signin) else {}
         r = _http("POST", "https://api.vercel.com/v13/deployments", params=params, json=body, headers=headers)
         if r.status_code not in (200, 201):
@@ -1704,6 +1723,13 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             setup["protection"] = self._vercel_set_protection(headers, params)
         return {"deploy_id": d.get("id"), "url": (f"https://{url}" if url and not url.startswith("http") else url),
                 "production_url": f"https://{self.vercel_project}.vercel.app" if self.vercel_production else None, **setup}
+
+    def _vercel_upload_file(self, data: bytes, rel: str, headers: Dict[str, str], params) -> None:
+        """POST /v2/files: Vercel keeps the file under its SHA-1 for a deployment to name; one already there is fine."""
+        r = _http("POST", "https://api.vercel.com/v2/files", params=params, data=data, timeout=300,
+                  headers={**headers, "Content-Type": "application/octet-stream", "x-vercel-digest": hashlib.sha1(data).hexdigest()})
+        if r.status_code not in (200, 201, 409):
+            raise RuntimeError(f"Vercel file upload failed for {rel}: HTTP {r.status_code} {r.text[:300]}")
 
     # -- function hosts other than vercel ------------------------------------------------------------------------
     def _protection_label(self) -> Optional[str]:

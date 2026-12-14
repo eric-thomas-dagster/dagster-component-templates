@@ -571,3 +571,29 @@ def test_vercel_protection_stays_on_when_the_deployment_fails(mod, tmp_path, mon
         mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir=str(site), vercel_project="mon",
                                        vercel_protection="off", vercel_signin={"allowed_email_domains": ["example.com"]}).publish()
     assert not any(m == "PATCH" for m, _ in calls)
+
+
+def test_vercel_uploads_big_files_by_sha(mod, tmp_path, monkeypatch):
+    """Over Vercel's 10 MB request cap, the biggest files go up through /v2/files and the deployment names them by SHA-1."""
+    import hashlib
+    import os
+    big = os.urandom(7_000_000)
+    (tmp_path / "index.html").write_bytes(big)
+    (tmp_path / "workbook").mkdir()
+    (tmp_path / "workbook" / "data.parquet").write_bytes(b"P" * 2_000_000)
+    (tmp_path / "small.json").write_text("{}")
+    calls = []
+
+    def fake(method, url, **kw):
+        calls.append((method, url, kw))
+        return types.SimpleNamespace(status_code=200, json=lambda: {"id": "dpl_9", "url": "kb.vercel.app"}, text="")
+
+    monkeypatch.setattr(mod, "_http", fake)
+    monkeypatch.setenv("VERCEL_TOKEN", "v")
+    mod.StaticSitePublishComponent(asset_name="p", target="vercel", upstream_asset_key="d", vercel_project="kb").publish(str(tmp_path))
+    uploads = [c for c in calls if c[1].endswith("/v2/files")]
+    assert len(uploads) == 1 and uploads[0][2]["data"] == big
+    assert uploads[0][2]["headers"]["x-vercel-digest"] == hashlib.sha1(big).hexdigest()
+    files = {f["file"]: f for f in next(c[2]["json"] for c in calls if c[1].endswith("/v13/deployments"))["files"]}
+    assert files["index.html"] == {"file": "index.html", "sha": hashlib.sha1(big).hexdigest(), "size": len(big)}
+    assert files["workbook/data.parquet"]["encoding"] == "base64" and files["small.json"]["encoding"] == "base64"

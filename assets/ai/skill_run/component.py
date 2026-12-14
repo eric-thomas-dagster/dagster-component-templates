@@ -366,7 +366,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                                        json_schema_extra={"ui:widget": "env_var"})
     agent_prompt: str = Field(default="", description="Extra instructions for the agent, added after the request (placeholders as in commands).")
     agent_extra_skills: List[str] = Field(default_factory=list, description="Companion skills the main skill points to: a path in skill_repo "
-                                                                            "(skills/dagster-expert) or owner/repo:path[@ref] from another repo. Fetched into the run's folder.")
+                                                                            "(skills/dagster-community-components) or owner/repo:path[@ref] from another repo, e.g. dagster-io/skills:plugins/dagster/skills/dagster-expert (no ref: its default branch). Fetched into the run's folder; one that is missing is skipped.")
     agent_toggle_field: Optional[str] = Field(default=None, description="A form field that turns the agent step on for one request (a checkbox: "
                                                                         "true/1/yes/on). Unset: the agent step runs on every request when mode includes it.")
     agent_tools: List[Literal["bash", "editor"]] = Field(default_factory=lambda: ["bash", "editor"], description="The agent's tools. Drop bash for "
@@ -563,20 +563,29 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
         return str(fields.get(self.agent_toggle_field, "")).strip().lower() in ("true", "1", "yes", "on")
 
     def _fetch_extra_skills(self, root: Path, repo: Path, log) -> List[str]:
+        """Companion skills: a path in skill_repo, or owner/repo:path[@ref] (no ref: the repo's default branch). One that
+        cannot be fetched or does not exist is skipped with a warning; the agent step goes on without it."""
         out, fetched = [], {}
         for spec in self.agent_extra_skills:
-            if ":" not in spec:
-                out.append(str(repo / spec))
-                continue
-            other, _, rest = spec.partition(":")
-            path, _, ref = rest.partition("@")
-            key = (other, ref or "main")
-            if key not in fetched:
-                dest = root / "extra" / re.sub(r"[^\w.-]", "_", f"{other}@{key[1]}")
-                sha = self._fetch_github(other, key[1], dest, self._gh_headers())
-                log.info(f"companion skill repo {other}@{key[1]} -> {sha[:12]}")
-                fetched[key] = dest
-            out.append(str(fetched[key] / path))
+            try:
+                if ":" not in spec:
+                    p = repo / spec
+                else:
+                    other, _, rest = spec.partition(":")
+                    path, _, ref = rest.partition("@")
+                    key = (other, ref or "HEAD")
+                    if key not in fetched:
+                        dest = root / "extra" / re.sub(r"[^\w.-]", "_", f"{other}@{key[1]}")
+                        sha = self._fetch_github(other, key[1], dest, self._gh_headers())
+                        log.info(f"companion skill repo {other}@{key[1]} -> {sha[:12]}")
+                        fetched[key] = dest
+                    p = fetched[key] / path
+                if not (p / "SKILL.md").exists():
+                    log.warning(f"companion skill {spec}: no SKILL.md at {p}; skipped")
+                    continue
+                out.append(str(p))
+            except Exception as e:  # noqa: BLE001  a missing companion never stops the agent step
+                log.warning(f"companion skill {spec} skipped: {type(e).__name__}: {e}")
         return out
 
     def _agent(self, root: Path, values: Dict[str, str], env: Dict[str, str], fields: Dict[str, Any], secret_names: List[str],

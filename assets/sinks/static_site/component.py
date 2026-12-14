@@ -271,6 +271,24 @@ class ToolField(dg.Model):
                                                       "either one counts as the input.")
     options: Optional[List[str]] = Field(default=None, description="select: the choices, as values or 'value|Label'.")
     default: Optional[str] = Field(default=None, description="Starting value.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _scalars_as_text(cls, v):
+        # YAML reads `default: false` (a checkbox) or `default: 2` as a bool or number; the page compares text.
+        if isinstance(v, dict):
+            v = dict(v)
+            for k in ("default", "placeholder"):
+                if isinstance(v.get(k), bool):
+                    v[k] = "true" if v[k] else "false"
+                elif isinstance(v.get(k), (int, float)):
+                    v[k] = str(v[k])
+            if isinstance(v.get("options"), list):
+                v["options"] = [str(o).lower() if isinstance(o, bool) else str(o) for o in v["options"]]
+            if isinstance(v.get("show_when"), dict):
+                v["show_when"] = {k: [str(x).lower() if isinstance(x, bool) else str(x) for x in (xs if isinstance(xs, list) else [xs])]
+                                  for k, xs in v["show_when"].items()}
+        return v
     help: Optional[str] = Field(default=None, description="Small text under the field.")
     placeholder: Optional[str] = Field(default=None, description="Placeholder text.")
     accept: Optional[str] = Field(default=None, description="file: file types the picker offers, e.g. .zip,.py,.json.")

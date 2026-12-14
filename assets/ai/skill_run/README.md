@@ -158,7 +158,7 @@ attributes:
   skill_path: skills/migrating-airflow-to-dagster
   mode: script_then_agent
   agent_toggle_field: use_claude          # a checkbox field on the tool page
-  agent_extra_skills: [skills/dagster-expert]
+  agent_extra_skills: ["dagster-io/skills:plugins/dagster/skills/dagster-expert"]
   commands:
     - ["{python}", "{repo}/tools/migrate_service/runner.py", "prepare", "--tool", "airflow", "--input", "{input}", "--work", "{work}"]
     - ["{python}", "{repo}/tools/migrate_service/runner.py", "check", "--work", "{work}"]

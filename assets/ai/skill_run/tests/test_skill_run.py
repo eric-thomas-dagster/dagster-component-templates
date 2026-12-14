@@ -345,3 +345,17 @@ def test_agent_mode_config_checks(mod):
     with pytest.raises(ValueError):
         mod.SkillRunComponent(asset_name="a", mode="agent").build_defs(None)
     mod.SkillRunComponent(asset_name="a", mode="agent", skill_repo="o/r").build_defs(None)
+
+
+def test_missing_companion_skill_is_skipped(mod, skill_md, monkeypatch):
+    seen = {}
+
+    def turn1(msgs):
+        seen["task"] = msgs[0]["content"]
+        return [_text("Done.")], "end_turn"
+
+    _install_fake(monkeypatch, [turn1])
+    comp = _component(mod, mode="script_then_agent", agent_extra_skills=["skills/nope", "skills/demo"])
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
+    assert res.success and res.asset_materializations_for_node("demo_tool")[0].metadata["agent"].value["stop"] == "end_turn"
+    assert "nope" not in seen["task"] and "Companion skills" in seen["task"]

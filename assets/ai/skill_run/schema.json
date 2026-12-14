@@ -228,7 +228,7 @@
     "agent_extra_skills": {
       "type": "array",
       "label": "Agent Extra Skills",
-      "description": "Companion skills the main skill points to: a path in skill_repo (skills/dagster-expert) or owner/repo:path[@ref] from another repo. Fetched into the run's folder.",
+      "description": "Companion skills the main skill points to: a path in skill_repo (skills/dagster-community-components) or owner/repo:path[@ref] from another repo, e.g. dagster-io/skills:plugins/dagster/skills/dagster-expert (no ref: its default branch). Fetched into the run's folder; one that is missing is skipped.",
       "required": false,
       "default": [],
       "items": {

@@ -242,3 +242,11 @@ def test_hidden_fields_are_dropped_by_the_function(mod, tmp_path):
     airflow, auto = out["launches"]
     assert airflow["mapping"] == "partitions" and airflow["start"] == "2024-06-01"
     assert auto == {"repo_url": "", "tool": "auto", "project_name": "", "note": "n"}  # hidden values never reach the run
+
+
+def test_tool_field_scalars_become_text(mod):
+    # YAML reads a checkbox's `default: false` as a bool; the page compares text.
+    f = mod.ToolField(name="use_claude", type="checkbox", default=False)
+    assert f.default == "false"
+    g = mod.ToolField(name="major", type="select", default=2, options=[2, 3], show_when={"use_claude": [True]})
+    assert g.default == "2" and g.options == ["2", "3"] and g.show_when == {"use_claude": ["true"]}

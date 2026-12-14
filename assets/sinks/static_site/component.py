@@ -9,6 +9,8 @@ One component, five page types (`site_type`):
                  sign-up / registration form that posts to a form endpoint you own (Formspree, Tally, a webhook ...).
 - `changelog` -- releases with typed changes (added / fixed / changed / removed / security) + RSS feed.
 - `map`       -- points on an interactive Leaflet map with a side list (incidents, listings, sites, wrecks).
+- `hitl`      -- a review queue for human-in-the-loop requests filed by hitl_site_gate (approve, reject, answer, edit,
+                 with an audit trail); Vercel functions over Postgres.
 
 Content comes from an upstream DataFrame (one row per post / item / change / point; map columns with `columns`)
 and/or a document asset (dict or JSON, e.g. an agentic_pipeline `op: extract` step) -- the LLM writes words,
@@ -348,6 +350,26 @@ class ToolConfig(dg.Model):
     privacy_note: Optional[str] = Field(default=None, description="Markdown under the form: what happens to an upload. A default note "
                                                                   "(private store, deleted after retention_hours, secrets never stored) is shown when unset.")
     timeout_minutes: int = Field(default=240, description="How long the page keeps polling a run.")
+
+
+class HitlConfig(dg.Model):
+    """site_type hitl: a review queue for human-in-the-loop requests filed by hitl_site_gate. Reviewers sign in
+    (static_site_publish vercel_signin), see each pending request with its context, approve, reject, answer or edit it,
+    and every vote is kept as an audit trail. hitl_site_gate's watcher turns a decision into the same approval token
+    the Slack, Teams and file channels write."""
+    db_url_env_var: str = Field(default="HITL_DATABASE_URL", description="Env var on the host with the Postgres URL hitl_site_gate also "
+                                                                         "uses (set it with static_site_publish vercel_env).",
+                                json_schema_extra={"ui:widget": "env_var"})
+    requests_table: str = Field(default="hitl_requests", description="Table of requests: the same name as hitl_site_gate's requests_table.")
+    events_table: str = Field(default="hitl_events", description="Table of votes and status changes (the audit trail): the same name as "
+                                                                 "hitl_site_gate's events_table.")
+    sources: Optional[List[str]] = Field(default=None, description="Show only requests from these hitl_site_gate asset_names. Unset: all of them.")
+    reviewers: Optional[List[str]] = Field(default=None, description="Who may decide anything on this site: emails, or '@company.com' for a "
+                                                                     "domain. A request's own approvers list narrows it further. Unset: "
+                                                                     "anyone who can sign in.")
+    refresh_seconds: int = Field(default=30, description="How often the open page reloads the queue (paused while you type).")
+    history_days: int = Field(default=14, description="How far back the Decided tab goes.")
+    max_requests: int = Field(default=300, description="Most requests the page loads at once.")
 
 
 class NavLink(dg.Model):
@@ -895,11 +917,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
     asset_name: str = Field(description="Name of the asset this component creates.")
-    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook", "summary", "pages", "tool"] = Field(
+    site_type: Literal["blog", "directory", "landing", "changelog", "map", "chat", "dashboard", "workbook", "summary", "pages", "tool", "hitl"] = Field(
         description="blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), "
                     "map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel), "
                     "tool (a form -- uploads, URLs, choices, credentials -- whose submit starts one Dagster run, e.g. a skill_run asset, "
-                    "then shows its progress and report and offers its result as a download; host on Vercel) "
+                    "then shows its progress and report and offers its result as a download; host on Vercel), hitl (a review queue for "
+                    "human-in-the-loop requests filed by hitl_site_gate: approve, reject, answer or edit, with an audit trail; host on Vercel), "
                     "dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) or workbook "
                     "(a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in "
                     "the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, "
@@ -912,6 +935,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "points, or intro text. Shapes are in the README.")
     chat: Optional[ChatConfig] = Field(default=None, description="site_type chat: the Dagster run each question launches.")
     tool: Optional[ToolConfig] = Field(default=None, description="site_type tool: the form and the Dagster asset each submit runs.")
+    hitl: Optional[HitlConfig] = Field(default=None, description="site_type hitl: the store hitl_site_gate files requests into, and who may decide.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart.")
     summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary: the period, headline metrics and ranked lists.")
@@ -1057,6 +1081,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 bad = sorted(set(tl.asset_routes) - opts)
                 if bad:
                     raise ValueError(f"tool.asset_routes: {bad} are not options of {tl.route_field!r}")
+        elif self.site_type == "hitl":
+            hl = self.hitl
+            if hl is None:
+                self.hitl = hl = HitlConfig()
+            for t in (hl.requests_table, hl.events_table):
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", t):
+                    raise ValueError(f"hitl table {t!r} must be table or schema.table (letters, digits, underscore)")
+            if re.match(r"^(postgres|postgresql|sqlite)", hl.db_url_env_var):
+                raise ValueError("hitl.db_url_env_var must be an env var NAME like HITL_DATABASE_URL, not the URL itself")
+            if not 5 <= hl.refresh_seconds <= 3600:
+                raise ValueError("hitl.refresh_seconds is 5 to 3600")
         elif self.site_type == "pages":
             if not self.pages:
                 raise ValueError("site_type pages needs a pages list")
@@ -1356,6 +1391,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                          "chart_js": CHART_HELPERS_JS if (ch.backend == "direct" and ch.direct.charts) else ""}))
         elif self.site_type == "tool":
             pages.append(("index.html", {**common, "kind": "tool", "page": page, "root": "", "tool": self._tool_page_cfg()}))
+        elif self.site_type == "hitl":
+            pages.append(("index.html", {**common, "kind": "hitl", "page": page, "root": "",
+                                         "hitl": {"refresh_seconds": self.hitl.refresh_seconds, "history_days": self.hitl.history_days}}))
         elif self.site_type == "summary":
             summ = self._summary(rows, now)
             body = doc.get("body") or doc.get("summary")
@@ -1463,6 +1501,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         elif self.site_type == "tool":
             for rel, text in self.tool_files().items():
                 put(rel, text)
+        elif self.site_type == "hitl":
+            for rel, text in self.hitl_files().items():
+                put(rel, text)
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
         if self.site_type == "dashboard" and self.dashboard.live:
@@ -1546,6 +1587,19 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                       .replace("This site has answered all the questions it can today.", "This site has started all the runs it can today."))
             files["api/_who.js"] = DIRECT_WHO_JS
         return files
+
+    def hitl_files(self) -> Dict[str, str]:
+        """site_type hitl: api/hitl.js (the queue and votes), api/_hitl.js (config, store and the voting rules), api/_who.js,
+        package.json, vercel.json. No env var values, only their names."""
+        hl = self.hitl
+        cfg = {"db_url_env_var": hl.db_url_env_var, "requests_table": hl.requests_table, "events_table": hl.events_table,
+               "sources": list(hl.sources or []), "reviewers": [r.strip().lower() for r in hl.reviewers or []],
+               "history_days": hl.history_days, "max_requests": hl.max_requests, "request_columns": list(HITL_REQUEST_COLUMNS)}
+        return {"api/_hitl.js": HITL_LIB_JS.replace("__CONFIG__", json.dumps(cfg, indent=2)),
+                "api/hitl.js": HITL_FUNCTION_JS,
+                "api/_who.js": DIRECT_WHO_JS,
+                "package.json": json.dumps({"private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n",
+                "vercel.json": json.dumps({"functions": {"api/hitl.js": {"maxDuration": 15}}}, indent=2) + "\n"}
 
     def chat_function(self) -> str:
         """api/ask.js for site_type chat: the only piece that holds the Dagster token (from its host's env)."""
@@ -2123,6 +2177,24 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
+.hitlwrap{max-width:900px;margin:0 auto;padding:0 22px 50px}.hitlwrap .page-head{padding:40px 0 14px}
+.hitlme{margin-top:8px;font-size:13px;color:var(--muted)}
+.hitltabs{display:flex;gap:8px;align-items:center;margin:6px 0 16px;flex-wrap:wrap}.hitltabs .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hcard{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin:0 0 14px}
+.hcard h3{margin:0 0 4px;font-size:17px}.hmeta{font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.hmeta .due{color:#b45309}.hmeta .late{color:#b91c1c}.hq{white-space:pre-wrap;margin:12px 0 4px}
+.hcard details{margin-top:10px}.hcard summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.hctx{white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;margin:8px 0 0}
+.hvotes{margin:10px 0 0;padding:0;list-style:none;font-size:13px}.hvotes li{margin:3px 0}
+.hform{display:flex;flex-direction:column;gap:10px;margin-top:14px;border-top:1px solid var(--border);padding-top:14px}
+.hform label{font-size:13px;font-weight:600}.hform textarea,.hform input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.hform textarea{min-height:80px}.hform textarea.hedit{min-height:160px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.hchoices{display:flex;gap:8px;flex-wrap:wrap}.hchoices label{font-weight:400;border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer}
+.hchoices input{margin-right:6px}.hbtns{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn.reject{background:transparent;color:#b91c1c;border:1px solid #b91c1c}.herr{color:#b91c1c;font-size:13px}
+.hstatus{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:middle;background:var(--surface);border:1px solid var(--border)}
+.hstatus.approved{color:#047857;border-color:#047857}.hstatus.rejected{color:#b91c1c;border-color:#b91c1c}
+.htrail{font-size:12.5px;margin:8px 0 0;padding-left:18px}.htrail li{margin:2px 0}
 .toolform{display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.toolform[hidden],.toolwrap .lede[hidden]{display:none}
 .backlink{display:inline-block;margin:0 0 12px;font-size:14px}
 .pbar{height:8px;border-radius:99px;background:var(--surface);border:1px solid var(--border);overflow:hidden;margin:10px 0 4px}.pbar>div{height:100%;width:0;background:var(--accent);transition:width .4s}.pbar[hidden]{display:none}
@@ -2370,6 +2442,13 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   </section>
   <script type="application/json" id="toolcfg">{{ tool|json }}</script>
 </div>
+{% elif kind == "hitl" %}
+<div class="hitlwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}<div class="hitlme" id="hitlme"></div></div>
+  <div class="hitltabs"><button type="button" class="chip on" data-tab="pending" id="tab-pending">Waiting</button><button type="button" class="chip" data-tab="decided" id="tab-decided">Decided</button><span class="toolnote" id="hitlnote" aria-live="polite"></span></div>
+  <div id="hitllist" aria-live="polite"><p class="muted">Loading…</p></div>
+  <script type="application/json" id="hitlcfg">{{ hitl|json }}</script>
+</div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|rich }}</div>{% endif %}
@@ -2463,6 +2542,169 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       el.addEventListener("click", function () { var m = markers[+el.getAttribute("data-i")]; map.setView(m.getLatLng(), 12); m.openPopup(); });
     });
   }
+})();
+</script>
+{% endif %}
+{% if kind == "hitl" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("hitlcfg").textContent), api = "{{ r }}api/hitl";
+  var list = document.getElementById("hitllist"), note = document.getElementById("hitlnote"), meEl = document.getElementById("hitlme");
+  var tab = "pending", data = null, drafts = {}, sending = false;
+  var LABEL = {approved: "Approved", rejected: "Rejected", pending: "Waiting", resolved_elsewhere: "Answered in another channel",
+               withdrawn: "Withdrawn", stale: "Stale (asked again)", expired: "Expired"};
+  var VERB = {approve: "approved", reject: "rejected", requested: "requested", reopened: "asked again", applied: "written to Dagster",
+              timeout: "timed out", resolved_elsewhere: "answered in another channel", withdrawn: "withdrawn", stale: "marked stale"};
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function ago(iso) {
+    if (!iso) return ""; var s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " d ago";
+  }
+  function when(iso) { return iso ? new Date(iso).toLocaleString() : ""; }
+  function due(iso) {
+    var ms = Date.parse(iso) - Date.now(), h = Math.abs(ms) / 3600000;
+    var t = h < 1 ? Math.round(h * 60) + " min" : h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " d";
+    return ms < 0 ? {text: "deadline passed " + t + " ago", cls: "late"} : {text: "due in " + t, cls: h < 4 ? "due" : ""};
+  }
+  function pretty(r) {
+    if (r.context_format !== "json") return r.context || "";
+    try { return JSON.stringify(JSON.parse(r.context), null, 2); } catch (e) { return r.context || ""; }
+  }
+  function typing() { var a = document.activeElement; return a && list.contains(a) && (a.tagName === "TEXTAREA" || a.tagName === "INPUT"); }
+  function load(force) {
+    if (!force && (typing() || sending)) return;
+    fetch(api, {credentials: "same-origin"}).then(function (r) {
+      return r.json().catch(function () { return {error: "api/hitl returned " + r.status + " (it runs on Vercel, next to this page)"}; });
+    }).then(function (b) {
+      if (b.error) { note.textContent = b.error; if (!data) list.innerHTML = ""; return; }
+      data = b; note.textContent = ""; paint();
+    }).catch(function (e) { note.textContent = "Couldn't load the queue: " + e.message; });
+  }
+  function meta(r) {
+    var m = el("div", "hmeta");
+    m.appendChild(el("span", "", r.source + (r.partition_key ? " · " + r.partition_key : "")));
+    m.appendChild(el("span", "", "asked " + ago(r.created_at)));
+    if (r.status === "pending" && r.deadline) { var d = due(r.deadline); m.appendChild(el("span", d.cls, d.text)); }
+    var n = r.events.filter(function (e) { return e.action === "approve"; }).length;
+    if (r.status === "pending") m.appendChild(el("span", "", n + " of " + (r.required_approvers || 1) + " approval" + ((r.required_approvers || 1) > 1 ? "s" : "")));
+    if (r.run_url) { var a = el("a", "", "Open the run"); a.href = r.run_url; a.target = "_blank"; a.rel = "noopener"; m.appendChild(a); }
+    return m;
+  }
+  function body(c, r) {
+    if (r.question) c.appendChild(el("div", "hq", r.question));
+    if (r.context) {
+      var d = el("details"), s = el("summary", "", r.kind === "agentic" ? "What the step would do" : "Context");
+      if (r.status === "pending" && r.context.length < 4000) d.open = true;
+      d.appendChild(s); d.appendChild(el("pre", "hctx", pretty(r))); c.appendChild(d);
+    }
+  }
+  function votes(c, r) {
+    var vs = r.events.filter(function (e) { return e.action === "approve" || e.action === "reject"; });
+    if (!vs.length) return;
+    var ul = el("ul", "hvotes");
+    vs.forEach(function (v) { ul.appendChild(el("li", "", v.actor + " " + VERB[v.action] + " " + ago(v.at) + (v.reason ? " — " + v.reason : ""))); });
+    c.appendChild(ul);
+  }
+  function field(id, key, dflt) { var k = id + "|" + key; return k in drafts ? drafts[k] : dflt; }
+  function keep(input, id, key) { input.addEventListener("input", function () { drafts[id + "|" + key] = input.type === "radio" ? input.value : input.value; }); }
+  function form(c, r) {
+    var f = el("form", "hform"); f.noValidate = true;
+    if (r.choices && r.choices.length) {
+      f.appendChild(el("label", "", "Your choice"));
+      var g = el("div", "hchoices"), cur = field(r.id, "answer", "");
+      r.choices.forEach(function (o) {
+        var l = el("label"), i = document.createElement("input"); i.type = "radio"; i.name = "answer"; i.value = o.value; i.checked = cur === o.value;
+        i.addEventListener("change", function () { drafts[r.id + "|answer"] = o.value; });
+        l.appendChild(i); l.appendChild(document.createTextNode(o.label)); g.appendChild(l);
+      });
+      f.appendChild(g);
+    } else if (r.answer_mode && r.answer_mode !== "none") {
+      f.appendChild(el("label", "", r.answer_mode === "required" ? "Your answer (needed to approve)" : "Your answer (optional)"));
+      var t = el("textarea"); t.name = "answer"; t.value = field(r.id, "answer", ""); keep(t, r.id, "answer"); f.appendChild(t);
+    }
+    if (r.allow_edit) {
+      f.appendChild(el("label", "", "Edit before approving (what goes downstream)"));
+      var e = el("textarea", "hedit"); e.name = "edited_output"; e.value = field(r.id, "edited_output", pretty(r)); keep(e, r.id, "edited_output"); f.appendChild(e);
+    }
+    f.appendChild(el("label", "", "Reason (kept in the audit trail)"));
+    var why = document.createElement("input"); why.type = "text"; why.name = "reason"; why.maxLength = 2000; why.value = field(r.id, "reason", "");
+    keep(why, r.id, "reason"); f.appendChild(why);
+    var b = el("div", "hbtns"), ok = el("button", "btn", "Approve"), no = el("button", "btn reject", "Reject"), err = el("span", "herr");
+    ok.type = "button"; no.type = "button";
+    ok.addEventListener("click", function () { send(r, "approve", f, err, [ok, no]); });
+    no.addEventListener("click", function () { send(r, "reject", f, err, [ok, no]); });
+    b.appendChild(ok); b.appendChild(no); b.appendChild(err); f.appendChild(b);
+    c.appendChild(f);
+  }
+  function send(r, action, f, err, btns) {
+    var picked = f.querySelector("input[name=answer]:checked"), ans = f.querySelector("textarea[name=answer]"), ed = f.querySelector("textarea[name=edited_output]");
+    var payload = {id: r.id, action: action, reason: f.querySelector("input[name=reason]").value};
+    if (picked) payload.answer = picked.value; else if (ans) payload.answer = ans.value;
+    if (ed && action === "approve" && ed.value !== pretty(r)) payload.edited_output = ed.value;
+    err.textContent = ""; sending = true; btns.forEach(function (x) { x.disabled = true; });
+    fetch(api, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)})
+      .then(function (res) { return res.json().catch(function () { return {error: "HTTP " + res.status}; }); })
+      .then(function (b) {
+        sending = false; btns.forEach(function (x) { x.disabled = false; });
+        if (b.error) { err.textContent = b.error; return; }
+        ["answer", "edited_output", "reason"].forEach(function (k) { delete drafts[r.id + "|" + k]; });
+        note.textContent = b.status === "pending" ? "Vote recorded: " + b.votes + " of " + b.required + " so far." :
+          "Decision recorded: " + LABEL[b.status].toLowerCase() + ". Dagster picks it up on its next check.";
+        load(true);
+      }).catch(function (e) { sending = false; btns.forEach(function (x) { x.disabled = false; }); err.textContent = e.message; });
+  }
+  function pendingCard(r) {
+    var c = el("article", "hcard"); c.appendChild(el("h3", "", r.title || r.id)); c.appendChild(meta(r)); body(c, r); votes(c, r);
+    if (r.can_vote) form(c, r);
+    else c.appendChild(el("p", "muted small", r.my_vote ? "You " + VERB[r.my_vote] + " this; waiting for more votes." :
+      data.me ? "You are not a reviewer for this request." : "Sign in to decide."));
+    return c;
+  }
+  function decidedCard(r) {
+    var c = el("article", "hcard"), h = el("h3", "", r.title || r.id), st = el("span", "hstatus " + r.status, LABEL[r.status] || r.status);
+    h.appendChild(st); c.appendChild(h);
+    var m = el("div", "hmeta");
+    m.appendChild(el("span", "", r.source + (r.partition_key ? " · " + r.partition_key : "")));
+    if (r.decided_by) m.appendChild(el("span", "", "by " + r.decided_by.split(",").join(", ")));
+    if (r.decided_at) m.appendChild(el("span", "", when(r.decided_at)));
+    m.appendChild(el("span", "", r.applied_at ? "applied in Dagster" : "waiting for Dagster to pick it up"));
+    c.appendChild(m);
+    if (r.reason) c.appendChild(el("div", "hq", r.reason));
+    if (r.answer) c.appendChild(el("div", "hq", "Answer: " + r.answer));
+    if (r.edited_output) { var d = el("details"); d.appendChild(el("summary", "", "Edited version")); d.appendChild(el("pre", "hctx", r.edited_output)); c.appendChild(d); }
+    body(c, r);
+    var t = el("details"); t.appendChild(el("summary", "", "Audit trail (" + r.events.length + ")"));
+    var ol = el("ol", "htrail");
+    r.events.forEach(function (e) {
+      ol.appendChild(el("li", "", when(e.at) + " · " + (e.actor || "") + " " + (VERB[e.action] || e.action) + (e.channel && e.channel !== "dagster" ? " (" + e.channel + ")" : "") +
+        (e.answer ? " · answer: " + e.answer : "") + (e.edited_output ? " · with an edit" : "") + (e.reason ? " — " + e.reason : "")));
+    });
+    t.appendChild(ol); c.appendChild(t);
+    return c;
+  }
+  function paint() {
+    meEl.textContent = data.me ? "Signed in as " + data.me + (data.can_review ? "" : " (you can read but not decide here)") :
+      "Not signed in: you can read the queue but not decide (publish with static_site_publish vercel_signin).";
+    var pend = data.requests.filter(function (r) { return r.status === "pending"; }), done = data.requests.filter(function (r) { return r.status !== "pending"; });
+    done.sort(function (a, b) { return String(b.decided_at || b.updated_at).localeCompare(String(a.decided_at || a.updated_at)); });
+    pend.sort(function (a, b) { return String(a.deadline || "9").localeCompare(String(b.deadline || "9")) || String(a.created_at).localeCompare(String(b.created_at)); });
+    document.getElementById("tab-pending").textContent = "Waiting (" + pend.length + ")";
+    document.getElementById("tab-decided").textContent = "Decided (" + done.length + ")";
+    var rows = tab === "pending" ? pend : done;
+    list.innerHTML = "";
+    if (!rows.length) list.appendChild(el("p", "muted", tab === "pending" ? "Nothing is waiting for a decision." : "No decisions in the last " + cfg.history_days + " days."));
+    rows.forEach(function (r) { list.appendChild(tab === "pending" ? pendingCard(r) : decidedCard(r)); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".hitltabs .chip"), function (b) {
+    b.addEventListener("click", function () {
+      tab = b.getAttribute("data-tab");
+      Array.prototype.forEach.call(document.querySelectorAll(".hitltabs .chip"), function (x) { x.classList.toggle("on", x === b); });
+      if (data) paint();
+    });
+  });
+  setInterval(function () { if (!document.hidden) load(false); }, Math.max(5, cfg.refresh_seconds) * 1000);
+  load(true);
 })();
 </script>
 {% endif %}
@@ -5573,6 +5815,215 @@ function who(req) {
 }
 
 module.exports = { who, signedInEmail };
+"""
+
+
+HITL_REQUEST_COLUMNS = (  # the requests table hitl_site_gate creates; keep in step with its REQUEST_COLUMNS
+    "id", "source", "approval_key", "kind", "title", "question", "context", "context_format", "choices", "answer_mode",
+    "allow_edit", "required_approvers", "approvers", "fingerprint", "deadline", "on_timeout", "partition_key", "run_id",
+    "run_url", "status", "decided_by", "decided_at", "reason", "answer", "edited_output", "applied_at", "created_at",
+    "updated_at",
+)
+
+
+HITL_LIB_JS = r"""// api/_hitl.js -- written by the static_site component (site_type: hitl). Shared by api/hitl.js; files starting with _
+// are not routes. The store is the one hitl_site_gate files requests into: requests_table (one row per request) and
+// events_table (every vote and status change, the audit trail). The database URL comes from the host's env only.
+const CFG = __CONFIG__;
+
+let pool = null;
+function db() {
+  if (!pool) {
+    const url = process.env[CFG.db_url_env_var];
+    if (!url) throw new Error(`${CFG.db_url_env_var} is not set on the host`);
+    const { Pool } = require("pg");
+    pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10000 });
+  }
+  return pool;
+}
+const ident = (name) => '"' + String(name).replace(/"/g, '""') + '"';
+const tableName = (dotted) => String(dotted).split(".").map(ident).join(".");
+const T = { req: tableName(CFG.requests_table), ev: tableName(CFG.events_table) };
+
+let ready = null;
+function ensureTables() {  // the same shape hitl_site_gate creates (TEXT / INTEGER, ISO timestamps)
+  if (!ready) {
+    const cols = CFG.request_columns.map((c) => `${c} ${["allow_edit", "required_approvers"].includes(c) ? "INTEGER" : "TEXT"}${c === "id" ? " PRIMARY KEY" : ""}`);
+    ready = db().query(`CREATE TABLE IF NOT EXISTS ${T.req} (${cols.join(", ")})`)
+      .then(() => db().query(`CREATE TABLE IF NOT EXISTS ${T.ev} (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, at TEXT NOT NULL,
+          actor TEXT, action TEXT NOT NULL, reason TEXT, answer TEXT, edited_output TEXT, channel TEXT)`))
+      .catch((e) => { ready = null; throw e; });
+  }
+  return ready;
+}
+
+function parseJson(s, dflt) {
+  if (s == null || s === "") return dflt;
+  if (typeof s !== "string") return s;
+  try { return JSON.parse(s); } catch (e) { return dflt; }
+}
+
+// An email is on a list when the list is empty, names it, or names its domain ("@company.com").
+function matches(email, list) {
+  if (!list || !list.length) return true;
+  if (!email) return false;
+  const e = String(email).toLowerCase();
+  return list.some((x) => { const v = String(x).toLowerCase().trim(); return v.startsWith("@") ? e.endsWith(v) : e === v; });
+}
+const canVote = (row, email) => !!email && matches(email, CFG.reviewers) && matches(email, parseJson(row.approvers, []));
+
+// Why this vote can't be recorded, or null when it can. votes: the request's approve/reject events so far.
+function checkVote(row, votes, email, body, now) {
+  if (!email) return "Sign in to decide.";
+  if (row.status !== "pending") return `This request is already ${String(row.status).replace(/_/g, " ")}.`;
+  if (row.deadline && row.on_timeout !== "pending" && now > Date.parse(row.deadline)) return "The deadline has passed.";
+  if (!canVote(row, email)) return "You are not a reviewer for this request.";
+  if (votes.some((v) => String(v.actor).toLowerCase() === email)) return "You have already voted on this request.";
+  const action = body && body.action;
+  if (action !== "approve" && action !== "reject") return "action must be approve or reject.";
+  if (String((body && body.reason) || "").length > 2000) return "The reason is too long (2000 characters at most).";
+  if (action === "approve") {
+    const choices = parseJson(row.choices, []);
+    const answer = String((body && body.answer) || "").trim();
+    if (choices.length && !choices.some((c) => c.value === answer)) return "Pick one of the choices to approve.";
+    if (!choices.length && row.answer_mode === "required" && !answer) return "An answer is needed to approve.";
+    if (answer.length > 20000) return "The answer is too long.";
+    if (body.edited_output != null && !Number(row.allow_edit)) return "This request does not take edits.";
+    if (body.edited_output != null && String(body.edited_output).length > 200000) return "The edit is too long.";
+  }
+  return null;
+}
+
+// The vote as stored: only what this request takes.
+function cleanVote(row, body) {
+  const approve = body.action === "approve";
+  const takesAnswer = parseJson(row.choices, []).length || (row.answer_mode && row.answer_mode !== "none");
+  const answer = approve && takesAnswer ? String(body.answer || "").trim() || null : null;
+  const edited = approve && Number(row.allow_edit) && body.edited_output != null && String(body.edited_output) !== String(row.context || "")
+    ? String(body.edited_output) : null;
+  return { action: body.action, reason: String(body.reason || "").trim(), answer, edited_output: edited };
+}
+
+// The decision once enough votes are in, else null. required_approvers approve votes approve; as many reject votes
+// reject (the same rule as slack_approval_gate and teams_approval_gate).
+function tally(row, votes) {
+  const n = Math.max(1, Number(row.required_approvers) || 1);
+  const pick = (action) => votes.filter((v) => v.action === action);
+  const decide = (status, vs) => {
+    const last = (k) => { for (let i = vs.length - 1; i >= 0; i--) if (vs[i][k]) return vs[i][k]; return null; };
+    return { status, decided_by: vs.map((v) => v.actor).join(","), reason: vs.map((v) => v.reason).filter(Boolean).join(" | "),
+             answer: last("answer"), edited_output: last("edited_output") };
+  };
+  if (pick("approve").length >= n) return decide("approved", pick("approve"));
+  if (pick("reject").length >= n) return decide("rejected", pick("reject"));
+  return null;
+}
+
+module.exports = { CFG, T, db, ensureTables, parseJson, matches, canVote, checkVote, cleanVote, tally };
+"""
+
+
+HITL_FUNCTION_JS = r"""// api/hitl.js -- written by the static_site component (site_type: hitl). A Vercel function (Node 18+).
+// GET            -> {me, requests}: pending requests and recent decisions, each with its votes and status changes.
+// POST {id, action: approve|reject, reason, answer, edited_output} -> records the signed-in reviewer's vote and, once
+//                   enough votes are in, the decision. hitl_site_gate's watcher then writes the approval token.
+// Who is voting comes only from the vercel_signin session cookie; without a sign-in nobody can vote.
+const crypto = require("crypto");
+const H = require("./_hitl.js");
+const { signedInEmail } = require("./_who.js");
+const { CFG, T } = H;
+
+function readJson(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) return req.body;
+  try { return JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body || "{}"); } catch (e) { return {}; }
+}
+
+const OUT = ["id", "source", "approval_key", "kind", "title", "question", "context", "context_format", "answer_mode", "required_approvers",
+  "deadline", "on_timeout", "partition_key", "run_url", "status", "decided_by", "decided_at", "reason", "answer", "edited_output",
+  "applied_at", "created_at", "updated_at"];
+
+async function list(email) {
+  await H.ensureTables();
+  const since = new Date(Date.now() - CFG.history_days * 864e5).toISOString();
+  const params = [since];
+  let where = "(status = 'pending' OR updated_at >= $1)";
+  if (CFG.sources && CFG.sources.length) { params.push(CFG.sources); where += " AND source = ANY($2)"; }
+  const rows = (await H.db().query(`SELECT * FROM ${T.req} WHERE ${where} ORDER BY created_at DESC LIMIT ${Number(CFG.max_requests) || 300}`, params)).rows;
+  const ids = rows.map((r) => r.id);
+  const evs = ids.length ? (await H.db().query(`SELECT request_id, at, actor, action, reason, answer, edited_output, channel FROM ${T.ev}
+      WHERE request_id = ANY($1) ORDER BY at`, [ids])).rows : [];
+  const byId = {};
+  for (const e of evs) (byId[e.request_id] = byId[e.request_id] || []).push(e);
+  const requests = rows.map((r) => {
+    const events = byId[r.id] || [];
+    const mine = email ? events.find((e) => (e.action === "approve" || e.action === "reject") && String(e.actor).toLowerCase() === email) : null;
+    const out = {};
+    for (const k of OUT) out[k] = r[k] == null ? null : r[k];
+    out.allow_edit = !!Number(r.allow_edit);
+    out.choices = H.parseJson(r.choices, []);
+    out.approvers = H.parseJson(r.approvers, []);
+    out.events = events;
+    out.my_vote = mine ? mine.action : null;
+    out.can_vote = r.status === "pending" && !mine && H.canVote(r, email);
+    return out;
+  });
+  return { me: email, can_review: !!email && H.matches(email, CFG.reviewers), requests };
+}
+
+async function decide(email, body) {
+  if (!body || typeof body.id !== "string") return [400, { error: "id is required" }];
+  await H.ensureTables();
+  const client = await H.db().connect();
+  try {
+    await client.query("BEGIN");
+    const row = (await client.query(`SELECT * FROM ${T.req} WHERE id = $1 FOR UPDATE`, [body.id])).rows[0];
+    if (!row) { await client.query("ROLLBACK"); return [404, { error: "No such request." }]; }
+    if (CFG.sources && CFG.sources.length && !CFG.sources.includes(row.source)) { await client.query("ROLLBACK"); return [404, { error: "No such request." }]; }
+    const votes = (await client.query(`SELECT actor, action, at, reason, answer, edited_output FROM ${T.ev}
+        WHERE request_id = $1 AND action IN ('approve', 'reject') ORDER BY at`, [row.id])).rows;
+    const why = H.checkVote(row, votes, email, body, Date.now());
+    if (why) { await client.query("ROLLBACK"); return [why.startsWith("You are not") ? 403 : 409, { error: why }]; }
+    const v = H.cleanVote(row, body);
+    const at = new Date().toISOString();
+    await client.query(`INSERT INTO ${T.ev} (id, request_id, at, actor, action, reason, answer, edited_output, channel)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'site')`, [crypto.randomUUID(), row.id, at, email, v.action, v.reason, v.answer, v.edited_output]);
+    votes.push({ actor: email, at, ...v });
+    const t = H.tally(row, votes);
+    if (t) {
+      await client.query(`UPDATE ${T.req} SET status = $2, decided_by = $3, decided_at = $4, reason = $5, answer = $6, edited_output = $7,
+          updated_at = $4 WHERE id = $1`, [row.id, t.status, t.decided_by, at, t.reason, t.answer, t.edited_output]);
+    } else {
+      await client.query(`UPDATE ${T.req} SET updated_at = $2 WHERE id = $1`, [row.id, at]);
+    }
+    await client.query("COMMIT");
+    return [200, { ok: true, status: t ? t.status : "pending", votes: votes.length, required: Number(row.required_approvers) || 1 }];
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch (e2) { /* already closed */ }
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const email = signedInEmail(req);
+  try {
+    if (req.method === "GET") return res.status(200).json(await list(email));
+    if (req.method === "POST") {
+      // JSON only: a cross-site form can't send it without a CORS preflight this function never answers.
+      if (!/^application\/json/i.test(String((req.headers && req.headers["content-type"]) || ""))) return res.status(415).json({ error: "Send JSON." });
+      if (!email) return res.status(401).json({ error: "Sign in to decide (publish the site with static_site_publish vercel_signin)." });
+      const [status, body] = await decide(email, readJson(req));
+      return res.status(status).json(body);
+    }
+    res.setHeader("Allow", "GET, POST");
+    return res.status(405).json({ error: "GET or POST" });
+  } catch (e) {
+    console.error("hitl:", (e && e.message) || e);
+    return res.status(500).json({ error: "The review store is not reachable right now." });
+  }
+};
 """
 
 

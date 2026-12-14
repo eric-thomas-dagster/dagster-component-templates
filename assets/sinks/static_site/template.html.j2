@@ -177,12 +177,31 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .chartctl button{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:2px 9px;cursor:pointer;font:inherit;font-size:12.5px}.chartctl button:hover{border-color:var(--accent)}.chartctl [hidden]{display:none}
 .rate{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.rate button{background:transparent;border:1px solid var(--border);border-radius:8px;padding:0 7px;cursor:pointer;font-size:13px;line-height:1.6;opacity:.75}.rate button:hover{opacity:1}.rate button.on{border-color:var(--accent);background:var(--surface);opacity:1}
 .toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
+.hitlwrap{max-width:900px;margin:0 auto;padding:0 22px 50px}.hitlwrap .page-head{padding:40px 0 14px}
+.hitlme{margin-top:8px;font-size:13px;color:var(--muted)}
+.hitltabs{display:flex;gap:8px;align-items:center;margin:6px 0 16px;flex-wrap:wrap}.hitltabs .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hcard{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin:0 0 14px}
+.hcard h3{margin:0 0 4px;font-size:17px}.hmeta{font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.hmeta .due{color:#b45309}.hmeta .late{color:#b91c1c}.hq{white-space:pre-wrap;margin:12px 0 4px}
+.hcard details{margin-top:10px}.hcard summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.hctx{white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;margin:8px 0 0}
+.hvotes{margin:10px 0 0;padding:0;list-style:none;font-size:13px}.hvotes li{margin:3px 0}
+.hform{display:flex;flex-direction:column;gap:10px;margin-top:14px;border-top:1px solid var(--border);padding-top:14px}
+.hform label{font-size:13px;font-weight:600}.hform textarea,.hform input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.hform textarea{min-height:80px}.hform textarea.hedit{min-height:160px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.hchoices{display:flex;gap:8px;flex-wrap:wrap}.hchoices label{font-weight:400;border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer}
+.hchoices input{margin-right:6px}.hbtns{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn.reject{background:transparent;color:#b91c1c;border:1px solid #b91c1c}.herr{color:#b91c1c;font-size:13px}
+.hstatus{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:middle;background:var(--surface);border:1px solid var(--border)}
+.hstatus.approved{color:#047857;border-color:#047857}.hstatus.rejected{color:#b91c1c;border-color:#b91c1c}
+.htrail{font-size:12.5px;margin:8px 0 0;padding-left:18px}.htrail li{margin:2px 0}
 .toolform{display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}.toolform[hidden],.toolwrap .lede[hidden]{display:none}
 .backlink{display:inline-block;margin:0 0 12px;font-size:14px}
 .pbar{height:8px;border-radius:99px;background:var(--surface);border:1px solid var(--border);overflow:hidden;margin:10px 0 4px}.pbar>div{height:100%;width:0;background:var(--accent);transition:width .4s}.pbar[hidden]{display:none}
 .tf label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}.tf .help{font-size:12.5px;color:var(--muted);margin-top:5px}
 .tf input[type=text],.tf input[type=url],.tf input[type=password],.tf select,.tf textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
-.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}
+.tf textarea{min-height:90px;resize:vertical}.tf .req{color:#b91c1c;margin-left:3px}.tf[hidden],.tfgroup[hidden]{display:none}
+.tfgroup{border:1px solid var(--border);border-radius:12px;padding:10px 14px}.tfgroup>summary{cursor:pointer;font-weight:600;font-size:14px}.tfgroup .tfg{display:flex;flex-direction:column;gap:14px;margin-top:12px}
 .drop{border:2px dashed var(--border);border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer}.drop.over{border-color:var(--accent);color:var(--text)}.drop b{color:var(--text)}
 .toolnote{font-size:12.5px;color:var(--muted)}.toolerr{color:#b91c1c;font-size:14px}
 .runbox{margin-top:22px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}.runbox[hidden]{display:none}
@@ -386,8 +405,10 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
 <div class="toolwrap">
   <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}</div>
   <form class="toolform" id="toolform" novalidate>
-    {%- for f in tool.fields %}
-    <div class="tf">
+    {%- for it in tool["items"] %}
+    {%- if it.group %}<details class="tfgroup"><summary>{{ it.group }}</summary><div class="tfg">{% endif %}
+    {%- for f in it.fields %}
+    <div class="tf" id="tf_{{ f.name }}">
       {%- if f.type == "checkbox" %}
       <label><input type="checkbox" name="{{ f.name }}"{% if f.default %} checked{% endif %}> {{ f.label }}</label>
       {%- else %}
@@ -406,6 +427,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       {% if f.help %}<div class="help">{{ f.help|rich }}</div>{% endif %}
     </div>
     {%- endfor %}
+    {%- if it.group %}</div></details>{% endif %}
+    {%- endfor %}
     <div><button class="btn" type="submit" id="toolsubmit">{{ tool.submit_label }}</button> <span class="toolerr" id="toolerr" aria-live="polite"></span></div>
     <div class="toolnote">{{ tool.privacy_note|rich }}</div>
   </form>
@@ -418,6 +441,13 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     <details id="logwrap" open><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
   </section>
   <script type="application/json" id="toolcfg">{{ tool|json }}</script>
+</div>
+{% elif kind == "hitl" %}
+<div class="hitlwrap">
+  <div class="page-head">{% if site.tagline %}<div class="eyebrow">{{ site.tagline }}</div>{% endif %}<h1>{{ page.title or site.title }}</h1>{% if intro %}<div class="lede">{{ intro|md }}</div>{% endif %}<div class="hitlme" id="hitlme"></div></div>
+  <div class="hitltabs"><button type="button" class="chip on" data-tab="pending" id="tab-pending">Waiting</button><button type="button" class="chip" data-tab="decided" id="tab-decided">Decided</button><span class="toolnote" id="hitlnote" aria-live="polite"></span></div>
+  <div id="hitllist" aria-live="polite"><p class="muted">Loading…</p></div>
+  <script type="application/json" id="hitlcfg">{{ hitl|json }}</script>
 </div>
 {% elif kind == "chat" %}
 <div class="chatwrap">
@@ -515,6 +545,169 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
 })();
 </script>
 {% endif %}
+{% if kind == "hitl" %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById("hitlcfg").textContent), api = "{{ r }}api/hitl";
+  var list = document.getElementById("hitllist"), note = document.getElementById("hitlnote"), meEl = document.getElementById("hitlme");
+  var tab = "pending", data = null, drafts = {}, sending = false;
+  var LABEL = {approved: "Approved", rejected: "Rejected", pending: "Waiting", resolved_elsewhere: "Answered in another channel",
+               withdrawn: "Withdrawn", stale: "Stale (asked again)", expired: "Expired"};
+  var VERB = {approve: "approved", reject: "rejected", requested: "requested", reopened: "asked again", applied: "written to Dagster",
+              timeout: "timed out", resolved_elsewhere: "answered in another channel", withdrawn: "withdrawn", stale: "marked stale"};
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function ago(iso) {
+    if (!iso) return ""; var s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " d ago";
+  }
+  function when(iso) { return iso ? new Date(iso).toLocaleString() : ""; }
+  function due(iso) {
+    var ms = Date.parse(iso) - Date.now(), h = Math.abs(ms) / 3600000;
+    var t = h < 1 ? Math.round(h * 60) + " min" : h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " d";
+    return ms < 0 ? {text: "deadline passed " + t + " ago", cls: "late"} : {text: "due in " + t, cls: h < 4 ? "due" : ""};
+  }
+  function pretty(r) {
+    if (r.context_format !== "json") return r.context || "";
+    try { return JSON.stringify(JSON.parse(r.context), null, 2); } catch (e) { return r.context || ""; }
+  }
+  function typing() { var a = document.activeElement; return a && list.contains(a) && (a.tagName === "TEXTAREA" || a.tagName === "INPUT"); }
+  function load(force) {
+    if (!force && (typing() || sending)) return;
+    fetch(api, {credentials: "same-origin"}).then(function (r) {
+      return r.json().catch(function () { return {error: "api/hitl returned " + r.status + " (it runs on Vercel, next to this page)"}; });
+    }).then(function (b) {
+      if (b.error) { note.textContent = b.error; if (!data) list.innerHTML = ""; return; }
+      data = b; note.textContent = ""; paint();
+    }).catch(function (e) { note.textContent = "Couldn't load the queue: " + e.message; });
+  }
+  function meta(r) {
+    var m = el("div", "hmeta");
+    m.appendChild(el("span", "", r.source + (r.partition_key ? " · " + r.partition_key : "")));
+    m.appendChild(el("span", "", "asked " + ago(r.created_at)));
+    if (r.status === "pending" && r.deadline) { var d = due(r.deadline); m.appendChild(el("span", d.cls, d.text)); }
+    var n = r.events.filter(function (e) { return e.action === "approve"; }).length;
+    if (r.status === "pending") m.appendChild(el("span", "", n + " of " + (r.required_approvers || 1) + " approval" + ((r.required_approvers || 1) > 1 ? "s" : "")));
+    if (r.run_url) { var a = el("a", "", "Open the run"); a.href = r.run_url; a.target = "_blank"; a.rel = "noopener"; m.appendChild(a); }
+    return m;
+  }
+  function body(c, r) {
+    if (r.question) c.appendChild(el("div", "hq", r.question));
+    if (r.context) {
+      var d = el("details"), s = el("summary", "", r.kind === "agentic" ? "What the step would do" : "Context");
+      if (r.status === "pending" && r.context.length < 4000) d.open = true;
+      d.appendChild(s); d.appendChild(el("pre", "hctx", pretty(r))); c.appendChild(d);
+    }
+  }
+  function votes(c, r) {
+    var vs = r.events.filter(function (e) { return e.action === "approve" || e.action === "reject"; });
+    if (!vs.length) return;
+    var ul = el("ul", "hvotes");
+    vs.forEach(function (v) { ul.appendChild(el("li", "", v.actor + " " + VERB[v.action] + " " + ago(v.at) + (v.reason ? " — " + v.reason : ""))); });
+    c.appendChild(ul);
+  }
+  function field(id, key, dflt) { var k = id + "|" + key; return k in drafts ? drafts[k] : dflt; }
+  function keep(input, id, key) { input.addEventListener("input", function () { drafts[id + "|" + key] = input.type === "radio" ? input.value : input.value; }); }
+  function form(c, r) {
+    var f = el("form", "hform"); f.noValidate = true;
+    if (r.choices && r.choices.length) {
+      f.appendChild(el("label", "", "Your choice"));
+      var g = el("div", "hchoices"), cur = field(r.id, "answer", "");
+      r.choices.forEach(function (o) {
+        var l = el("label"), i = document.createElement("input"); i.type = "radio"; i.name = "answer"; i.value = o.value; i.checked = cur === o.value;
+        i.addEventListener("change", function () { drafts[r.id + "|answer"] = o.value; });
+        l.appendChild(i); l.appendChild(document.createTextNode(o.label)); g.appendChild(l);
+      });
+      f.appendChild(g);
+    } else if (r.answer_mode && r.answer_mode !== "none") {
+      f.appendChild(el("label", "", r.answer_mode === "required" ? "Your answer (needed to approve)" : "Your answer (optional)"));
+      var t = el("textarea"); t.name = "answer"; t.value = field(r.id, "answer", ""); keep(t, r.id, "answer"); f.appendChild(t);
+    }
+    if (r.allow_edit) {
+      f.appendChild(el("label", "", "Edit before approving (what goes downstream)"));
+      var e = el("textarea", "hedit"); e.name = "edited_output"; e.value = field(r.id, "edited_output", pretty(r)); keep(e, r.id, "edited_output"); f.appendChild(e);
+    }
+    f.appendChild(el("label", "", "Reason (kept in the audit trail)"));
+    var why = document.createElement("input"); why.type = "text"; why.name = "reason"; why.maxLength = 2000; why.value = field(r.id, "reason", "");
+    keep(why, r.id, "reason"); f.appendChild(why);
+    var b = el("div", "hbtns"), ok = el("button", "btn", "Approve"), no = el("button", "btn reject", "Reject"), err = el("span", "herr");
+    ok.type = "button"; no.type = "button";
+    ok.addEventListener("click", function () { send(r, "approve", f, err, [ok, no]); });
+    no.addEventListener("click", function () { send(r, "reject", f, err, [ok, no]); });
+    b.appendChild(ok); b.appendChild(no); b.appendChild(err); f.appendChild(b);
+    c.appendChild(f);
+  }
+  function send(r, action, f, err, btns) {
+    var picked = f.querySelector("input[name=answer]:checked"), ans = f.querySelector("textarea[name=answer]"), ed = f.querySelector("textarea[name=edited_output]");
+    var payload = {id: r.id, action: action, reason: f.querySelector("input[name=reason]").value};
+    if (picked) payload.answer = picked.value; else if (ans) payload.answer = ans.value;
+    if (ed && action === "approve" && ed.value !== pretty(r)) payload.edited_output = ed.value;
+    err.textContent = ""; sending = true; btns.forEach(function (x) { x.disabled = true; });
+    fetch(api, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)})
+      .then(function (res) { return res.json().catch(function () { return {error: "HTTP " + res.status}; }); })
+      .then(function (b) {
+        sending = false; btns.forEach(function (x) { x.disabled = false; });
+        if (b.error) { err.textContent = b.error; return; }
+        ["answer", "edited_output", "reason"].forEach(function (k) { delete drafts[r.id + "|" + k]; });
+        note.textContent = b.status === "pending" ? "Vote recorded: " + b.votes + " of " + b.required + " so far." :
+          "Decision recorded: " + LABEL[b.status].toLowerCase() + ". Dagster picks it up on its next check.";
+        load(true);
+      }).catch(function (e) { sending = false; btns.forEach(function (x) { x.disabled = false; }); err.textContent = e.message; });
+  }
+  function pendingCard(r) {
+    var c = el("article", "hcard"); c.appendChild(el("h3", "", r.title || r.id)); c.appendChild(meta(r)); body(c, r); votes(c, r);
+    if (r.can_vote) form(c, r);
+    else c.appendChild(el("p", "muted small", r.my_vote ? "You " + VERB[r.my_vote] + " this; waiting for more votes." :
+      data.me ? "You are not a reviewer for this request." : "Sign in to decide."));
+    return c;
+  }
+  function decidedCard(r) {
+    var c = el("article", "hcard"), h = el("h3", "", r.title || r.id), st = el("span", "hstatus " + r.status, LABEL[r.status] || r.status);
+    h.appendChild(st); c.appendChild(h);
+    var m = el("div", "hmeta");
+    m.appendChild(el("span", "", r.source + (r.partition_key ? " · " + r.partition_key : "")));
+    if (r.decided_by) m.appendChild(el("span", "", "by " + r.decided_by.split(",").join(", ")));
+    if (r.decided_at) m.appendChild(el("span", "", when(r.decided_at)));
+    m.appendChild(el("span", "", r.applied_at ? "applied in Dagster" : "waiting for Dagster to pick it up"));
+    c.appendChild(m);
+    if (r.reason) c.appendChild(el("div", "hq", r.reason));
+    if (r.answer) c.appendChild(el("div", "hq", "Answer: " + r.answer));
+    if (r.edited_output) { var d = el("details"); d.appendChild(el("summary", "", "Edited version")); d.appendChild(el("pre", "hctx", r.edited_output)); c.appendChild(d); }
+    body(c, r);
+    var t = el("details"); t.appendChild(el("summary", "", "Audit trail (" + r.events.length + ")"));
+    var ol = el("ol", "htrail");
+    r.events.forEach(function (e) {
+      ol.appendChild(el("li", "", when(e.at) + " · " + (e.actor || "") + " " + (VERB[e.action] || e.action) + (e.channel && e.channel !== "dagster" ? " (" + e.channel + ")" : "") +
+        (e.answer ? " · answer: " + e.answer : "") + (e.edited_output ? " · with an edit" : "") + (e.reason ? " — " + e.reason : "")));
+    });
+    t.appendChild(ol); c.appendChild(t);
+    return c;
+  }
+  function paint() {
+    meEl.textContent = data.me ? "Signed in as " + data.me + (data.can_review ? "" : " (you can read but not decide here)") :
+      "Not signed in: you can read the queue but not decide (publish with static_site_publish vercel_signin).";
+    var pend = data.requests.filter(function (r) { return r.status === "pending"; }), done = data.requests.filter(function (r) { return r.status !== "pending"; });
+    done.sort(function (a, b) { return String(b.decided_at || b.updated_at).localeCompare(String(a.decided_at || a.updated_at)); });
+    pend.sort(function (a, b) { return String(a.deadline || "9").localeCompare(String(b.deadline || "9")) || String(a.created_at).localeCompare(String(b.created_at)); });
+    document.getElementById("tab-pending").textContent = "Waiting (" + pend.length + ")";
+    document.getElementById("tab-decided").textContent = "Decided (" + done.length + ")";
+    var rows = tab === "pending" ? pend : done;
+    list.innerHTML = "";
+    if (!rows.length) list.appendChild(el("p", "muted", tab === "pending" ? "Nothing is waiting for a decision." : "No decisions in the last " + cfg.history_days + " days."));
+    rows.forEach(function (r) { list.appendChild(tab === "pending" ? pendingCard(r) : decidedCard(r)); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".hitltabs .chip"), function (b) {
+    b.addEventListener("click", function () {
+      tab = b.getAttribute("data-tab");
+      Array.prototype.forEach.call(document.querySelectorAll(".hitltabs .chip"), function (x) { x.classList.toggle("on", x === b); });
+      if (data) paint();
+    });
+  });
+  setInterval(function () { if (!document.hidden) load(false); }, Math.max(5, cfg.refresh_seconds) * 1000);
+  load(true);
+})();
+</script>
+{% endif %}
 {% if kind == "tool" %}
 <script>
 (function () {
@@ -523,6 +716,21 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   var box = document.getElementById("runbox"), state = document.getElementById("runstate"), logEl = document.getElementById("runlog");
   var report = document.getElementById("report"), actions = document.getElementById("runactions"), runtime = document.getElementById("runtime");
   var files = {};
+  function fieldValue(name) {
+    var el = form.elements[name]; if (!el) return "";
+    return el.type === "checkbox" ? (el.checked ? "true" : "false") : String(el.value);
+  }
+  function shown(f) {
+    var w = f.show_when || {};
+    return Object.keys(w).every(function (k) { return w[k].indexOf(fieldValue(k)) >= 0; });
+  }
+  function applyShow() {
+    cfg.fields.forEach(function (f) { var d = document.getElementById("tf_" + f.name); if (d) d.hidden = !shown(f); });
+    Array.prototype.forEach.call(form.querySelectorAll(".tfgroup"), function (g) {
+      g.hidden = !g.querySelector(".tf:not([hidden])");
+    });
+  }
+  form.addEventListener("change", applyShow); applyShow();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
   document.querySelectorAll("input[data-kind=file]").forEach(function (inp) {
     var drop = document.getElementById("drop_" + inp.name), label = drop.querySelector(".dropname");
@@ -542,14 +750,14 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     e.preventDefault(); err.textContent = "";
     var values = {}, missing = [];
     cfg.fields.forEach(function (f) {
-      var el = form.elements[f.name]; if (!el || f.type === "file") return;
+      var el = form.elements[f.name]; if (!el || f.type === "file" || !shown(f)) return;
       values[f.name] = f.type === "checkbox" ? (el.checked ? "true" : "false") : el.value.trim();
     });
     var fileField = cfg.fields.filter(function (f) { return f.type === "file"; })[0], urlField = cfg.fields.filter(function (f) { return f.type === "url"; })[0];
     var file = fileField && files[fileField.name], url = urlField && values[urlField.name];
     var inputRequired = cfg.fields.some(function (f) { return (f.type === "file" || f.type === "url") && f.required; });
     if (inputRequired && !file && !url) missing.push(fileField && urlField ? "a file or a URL" : (fileField ? fileField.label : urlField.label));
-    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && !values[f.name]) missing.push(f.label); });
+    cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && shown(f) && !values[f.name]) missing.push(f.label); });
     if (missing.length) { err.textContent = "Needed: " + missing.join(", "); return; }
     submit.disabled = true; submit.textContent = file ? "Uploading…" : "Starting…";
     var up = file ? call(api + "?op=upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": file.name }, body: file }) : Promise.resolve({});

@@ -46,10 +46,11 @@
         "workbook",
         "summary",
         "pages",
-        "tool"
+        "tool",
+        "hitl"
       ],
       "label": "Site Type",
-      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard), workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; DuckDB in the browser over data.parquet; see workbook), summary (headline numbers with change vs the last period, sparklines, what changed, ranked lists, an optional write-up), pages (several of these as one linked site with a nav; see pages) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel). tool (a form whose submit starts one Dagster run, e.g. a skill_run asset, then a run page with progress, a report table and the result's download; uploads go to a private Vercel Blob store; see tool).",
+      "description": "blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), dashboard (Superset-style tiles, filters, cross-filtering, tabs; see dashboard), workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; DuckDB in the browser over data.parquet; see workbook), summary (headline numbers with change vs the last period, sparklines, what changed, ranked lists, an optional write-up), pages (several of these as one linked site with a nav; see pages) or chat (a page plus api/ask.js that answers each question with a Dagster run; host on Vercel). tool (a form whose submit starts one Dagster run, e.g. a skill_run asset, then a run page with progress, a report table and the result's download; uploads go to a private Vercel Blob store; see tool). hitl (a review queue for human-in-the-loop requests filed by hitl_site_gate: reviewers signed in with vercel_signin approve, reject, answer or edit, with an audit trail; host on Vercel; see hitl).",
       "required": true
     },
     "output_dir": {
@@ -438,6 +439,12 @@
       "label": "Tool",
       "required": false,
       "description": "site_type tool: {fields: [{name, label, type (file | url | text | textarea | select | secret | checkbox), required, options ('value|Label'), default, help, placeholder, accept, show_when ({field: [values]}: shown only while those select/checkbox fields hold one of the values; hidden fields are not sent), group (a collapsed section title, e.g. Options)}], graphql_url, location_name, asset_key (the asset each submit materializes, e.g. skill_run), route_field + asset_routes (a select's value picks the asset from a fixed map, e.g. one skill_run asset per skill), token_env_var (DAGSTER_API_TOKEN), repository_name, job_name, run_tags, run_url_base, submit_label, result_label, max_upload_mb (4; Vercel caps a request at 4.5 MB), blob_token_env_var (BLOB_READ_WRITE_TOKEN, a private store), blob_prefix (tool), secret_key_env_var (SKILL_RUN_SECRET_KEY: secret fields are encrypted before they reach run config), retention_hours (24), daily_runs_per_person, daily_runs_total, db_url_env_var (DATABASE_URL), usage_table, privacy_note, timeout_minutes}."
+    },
+    "hitl": {
+      "type": "object",
+      "label": "HITL review queue",
+      "required": false,
+      "description": "site_type hitl: {db_url_env_var (HITL_DATABASE_URL: the Postgres URL hitl_site_gate also uses; set it on Vercel with static_site_publish vercel_env), requests_table (hitl_requests), events_table (hitl_events: votes and status changes, the audit trail), sources (only these hitl_site_gate asset_names; default all), reviewers (emails or '@domain' who may decide anything here; a request's own approvers narrow it; default anyone who can sign in), refresh_seconds (30), history_days (14), max_requests (300)}. Optional: defaults apply when unset."
     }
   }
 }

@@ -1,0 +1,61 @@
+# A pipeline waiting on a request that is answered on the review site.
+#
+#   weekly_report ──> report_review_posted (files the request) ──> reviewers approve / reject / edit on the site
+#                                                                   │
+#   report_gate (HumanApprovalGateComponent, unchanged) <── token <─┘ report_review_watcher writes it
+#        └──> email_weekly_report (runs only once approved, with the reviewer's edit if there was one)
+#
+# Four component instances, one per file in your project (shown together here, separated by ---). The same
+# approval_dir works with slack_approval_gate or teams_approval_gate too: whichever channel answers first wins.
+
+type: dagster_community_components.HitlSiteGateComponent
+attributes:
+  asset_name: report_review
+  upstream_asset_key: weekly_report          # what reviewers read (text, a dict, or a DataFrame's first rows)
+  approval_dir: s3://acme-dagster/approvals/weekly_report   # the gate below reads the same folder
+  db_url_env_var: HITL_DATABASE_URL          # Postgres (e.g. Neon); the site uses the same database
+  title: "Weekly revenue report for {partition_key}"
+  question: "Revenue numbers for {partition_key} are below. OK to send to the exec list?"
+  choices: ["send|Send now", "monday|Hold until Monday"]
+  allow_edit: true                           # reviewers may fix the text; the gate passes the edit downstream
+  required_approvers: 1
+  approvers: ["@acme.com"]                   # anyone at acme.com who can sign in to the site
+  timeout_hours: 24
+  on_timeout: reject
+  rerun_asset_key: report_gate               # re-run the gate as soon as a decision is written
+  run_url_base: https://acme.dagster.cloud/prod
+  site_url: https://acme-reviews.vercel.app
+  partition_type: daily
+  partition_start: "2026-12-01"
+---
+type: dagster_community_components.HumanApprovalGateComponent
+attributes:
+  asset_name: report_gate
+  upstream_asset_key: weekly_report
+  approval_dir: s3://acme-dagster/approvals/weekly_report
+  partition_type: daily
+  partition_start: "2026-12-01"
+---
+# The review site: one queue for every hitl_site_gate in the deployment.
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: review_site
+  site_type: hitl
+  output_dir: /tmp/review_site
+  site_title: Acme data reviews
+  intro: Requests from our pipelines that need a person. Sign in with your Acme Google account.
+  hitl:
+    db_url_env_var: HITL_DATABASE_URL
+    reviewers: ["@acme.com"]
+---
+type: dagster_community_components.StaticSitePublishComponent
+attributes:
+  asset_name: review_site_publish
+  upstream_asset_key: review_site
+  target: vercel
+  vercel_project: acme-reviews
+  vercel_env:
+    HITL_DATABASE_URL: HITL_DATABASE_URL     # host env var name -> env var name here (never the value)
+  vercel_signin:                             # register https://acme-reviews.vercel.app/api/auth/callback on the OAuth client
+    allowed_email_domains: ["acme.com"]
+    privacy_note: Your votes, answers and reasons are kept with your email as the audit trail of each decision.

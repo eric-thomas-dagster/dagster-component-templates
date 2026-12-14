@@ -39802,6 +39802,69 @@
       "vendor": "Hugging Face"
     },
     {
+      "id": "hitl_site_gate",
+      "component_type": "dagster_community_components.HitlSiteGateComponent",
+      "name": "HITL Site Gate",
+      "category": "ai",
+      "description": "Human-in-the-loop requests answered on a review web site (static_site site_type: hitl, signed in with vercel_signin). Files each request (question, context, choices, deadline, who may answer) into a Postgres table the site reads; reviewers approve, reject, answer or edit it there, with an audit trail; a watcher sensor writes the decision as the same approval token HumanApprovalGateComponent and agentic_pipeline read -- the token Slack, Teams and file drops write -- so a pipeline does not care which channel answered.",
+      "path": "assets/ai/hitl_site_gate",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "CheckCircle",
+      "tags": [
+        "ai",
+        "human-in-the-loop",
+        "approval",
+        "gate",
+        "quorum",
+        "agentic",
+        "review-site",
+        "audit-trail"
+      ],
+      "keywords": [
+        "human in the loop",
+        "hitl",
+        "approval queue",
+        "review site",
+        "sign-off",
+        "audit trail"
+      ],
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "dependencies": {
+        "pip": [
+          "sqlalchemy>=2.0",
+          "psycopg2-binary>=2.9"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/hitl_site_gate/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/hitl_site_gate/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/hitl_site_gate/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/hitl_site_gate/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/hitl_site_gate/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User wants people to answer human-in-the-loop requests (approve / reject / answer a question / edit the content) on one web page instead of Slack or Teams threads or by dropping a file, with sign-in and an audit trail of who decided what and when. Files each request into a Postgres table that a static_site (site_type: hitl) published with static_site_publish vercel_signin reads; its watcher writes the decision as the same approval token human_approval_gate and agentic_pipeline read, so it can sit next to slack_approval_gate / teams_approval_gate on the same approval_dir (first answer wins).",
+        "typical_upstream": "A report, LLM output or DataFrame that needs sign-off (target: human_approval_gate), or an agentic_pipeline approve step / durable_openai_agent with tools_requiring_approval writing pending records (target: agentic_pipeline).",
+        "typical_downstream": "human_approval_gate on the same upstream_asset_key and approval_dir (set rerun_asset_key to it); static_site site_type: hitl + static_site_publish (vercel, vercel_signin, vercel_env HITL_DATABASE_URL) for the site.",
+        "example_prompts": [
+          "Let our finance team approve refunds on a web page instead of Slack",
+          "Add a review queue site where people sign off on the weekly report and can edit it before it goes out",
+          "Gate the agent's tool calls on approval from a site with an audit trail"
+        ],
+        "requires_pip": [
+          "sqlalchemy",
+          "psycopg2-binary"
+        ]
+      },
+      "validation": {
+        "level": "tested",
+        "evidence": "Unit tests: request filing, site votes -> token -> unchanged HumanApprovalGateComponent passing the edit downstream, timeouts, other-channel answers, agentic fingerprint binding/stale/withdrawn, sensor RunRequest; static_site test_hitl runs api/hitl.js under node.",
+        "last_validated": "2026-12-14"
+      }
+    },
+    {
       "id": "human_approval_gate",
       "component_type": "dagster_community_components.HumanApprovalGateComponent",
       "name": "Human Approval Gate",
@@ -88028,5 +88091,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1598
+  "total": 1599
 }

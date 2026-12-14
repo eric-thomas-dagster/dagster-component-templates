@@ -1,0 +1,6 @@
+sqlalchemy>=2.0
+psycopg2-binary>=2.9   # Postgres driver for the store the review site shares
+# Optional — only when approval_dir is a cloud URI (s3://, gs://, abfs://):
+#   pip install fsspec s3fs   # for s3://
+#   pip install fsspec gcsfs  # for gs://
+#   pip install fsspec adlfs  # for abfs://

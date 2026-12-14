@@ -1,0 +1,5 @@
+dagster
+pandas
+pyarrow
+deltalake
+sqlalchemy>=2.0

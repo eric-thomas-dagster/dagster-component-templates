@@ -1,0 +1,198 @@
+{
+  "component_type": "dagster_community_components.FabricLakehouseWarehouseCopyComponent",
+  "description": "Copy a Fabric Lakehouse table (Delta on OneLake, via deltalake) to a SQL / Fabric Warehouse table (SQLAlchemy URL from an env var), or a SQL table / query into a Lakehouse table, as one asset: the Fabric Copy activity's LakehouseTableSource -> DataWarehouseSink and back, with tableOption autoCreate, append / overwrite, a pre-copy script and dry_run.",
+  "category": "ingestion",
+  "icon": "ArrowLeftRight",
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "lakehouse_to_sql",
+        "sql_to_lakehouse"
+      ],
+      "label": "Direction",
+      "description": "lakehouse_to_sql: read the Lakehouse Delta table, write the SQL table. sql_to_lakehouse: the reverse.",
+      "required": true
+    },
+    "lakehouse_table_path": {
+      "type": "string",
+      "label": "Lakehouse Table Path",
+      "description": "Full URI of the Delta table (abfss://<ws>@onelake.dfs.fabric.microsoft.com/<lh>.Lakehouse/Tables/<t>, any delta-rs URI, or a local folder). Set this OR workspace + lakehouse + lakehouse_table.",
+      "required": false
+    },
+    "workspace": {
+      "type": "string",
+      "label": "Workspace",
+      "description": "Fabric workspace id (or name), for the OneLake URI.",
+      "required": false
+    },
+    "lakehouse": {
+      "type": "string",
+      "label": "Lakehouse",
+      "description": "Lakehouse name (with or without '.Lakehouse') or item id.",
+      "required": false
+    },
+    "lakehouse_table": {
+      "type": "string",
+      "label": "Lakehouse Table",
+      "description": "Lakehouse table name (under Tables/).",
+      "required": false
+    },
+    "lakehouse_schema": {
+      "type": "string",
+      "label": "Lakehouse Schema",
+      "description": "Schema of a schema-enabled Lakehouse (Tables/<schema>/<table>). Unset: no schema folder.",
+      "required": false
+    },
+    "lakehouse_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Lakehouse Columns",
+      "description": "lakehouse_to_sql only: columns read from the Delta table (default all).",
+      "required": false
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Url Env Var",
+      "description": "Env var holding the SQLAlchemy URL of the SQL side (e.g. mssql+pyodbc://...Fabric Warehouse SQL endpoint..., Azure SQL, Postgres).",
+      "required": true
+    },
+    "sql_table": {
+      "type": "string",
+      "label": "Sql Table",
+      "description": "SQL table: the sink (lakehouse_to_sql) or the source (sql_to_lakehouse, unless sql_query).",
+      "required": false
+    },
+    "sql_schema": {
+      "type": "string",
+      "label": "Sql Schema",
+      "description": "SQL schema of sql_table (e.g. dbo).",
+      "required": false
+    },
+    "sql_query": {
+      "type": "string",
+      "label": "Sql Query",
+      "description": "sql_to_lakehouse only: a query read instead of sql_table (Fabric sqlReaderQuery).",
+      "required": false
+    },
+    "pre_copy_script": {
+      "type": "string",
+      "label": "Pre Copy Script",
+      "description": "lakehouse_to_sql only: SQL run on the sink before the rows are written, in the same transaction (Fabric DataWarehouseSink preCopyScript).",
+      "required": false
+    },
+    "table_option": {
+      "type": "string",
+      "enum": [
+        "auto_create",
+        "none"
+      ],
+      "label": "Table Option",
+      "description": "auto_create (default; Fabric tableOption autoCreate): create the target table when it is missing, from the source's columns. none: the target must already exist (the copy fails otherwise).",
+      "required": false
+    },
+    "write_mode": {
+      "type": "string",
+      "enum": [
+        "append",
+        "overwrite"
+      ],
+      "label": "Write Mode",
+      "description": "append (default): add the rows. overwrite: replace the target's rows (SQL: DELETE then INSERT in one transaction, the table and its schema are kept; Lakehouse: a Delta overwrite, the schema follows the source).",
+      "required": false
+    },
+    "chunk_size": {
+      "type": "integer",
+      "label": "Chunk Size",
+      "description": "lakehouse_to_sql only: rows per INSERT batch (pandas to_sql chunksize).",
+      "required": false
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var with the Entra ID tenant id (service principal for OneLake), with the two below.",
+      "required": false
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var with the service principal's client id.",
+      "required": false
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var with the service principal's client secret.",
+      "required": false
+    },
+    "use_azure_cli": {
+      "type": "boolean",
+      "label": "Use Azure Cli",
+      "description": "No service principal: use the az CLI login for OneLake.",
+      "required": false
+    },
+    "use_azure_identity": {
+      "type": "boolean",
+      "label": "Use Azure Identity",
+      "description": "No service principal: take a storage token from azure-identity's DefaultAzureCredential (managed identity, workload identity, ...). With neither flag, delta-rs's own default credential chain runs.",
+      "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log what would be copied and touch neither side.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    }
+  },
+  "tags": ["fabric", "lakehouse", "onelake", "delta", "warehouse", "sql", "copy", "azure"],
+  "name": "Fabric Lakehouse <-> Warehouse Copy"
+}

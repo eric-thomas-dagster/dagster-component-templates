@@ -165,6 +165,16 @@
       "required": false,
       "type": "string"
     },
+    "partition_rows": {
+      "label": "Partition Rows",
+      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in every step field except id and type (command, script, cwd, env_vars, sql, parameters, email subject/body, sap_job job_name/program_name/variant_name, python args/kwargs; `{partition.key}` is the key). Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "required": false,
+      "default": null,
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
     "backfill_policy": {
       "type": "string",
       "enum": [

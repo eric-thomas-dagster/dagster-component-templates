@@ -10,3 +10,7 @@ attributes:
     - "python scripts/prepare_data.py"
   group_name: infrastructure
   description: Prepare ETL server before pipeline run
+  template_vars: true
+  success_exit_codes: [3]
+  run_window: "01:00-05:00 UTC"
+  pool: etl_server

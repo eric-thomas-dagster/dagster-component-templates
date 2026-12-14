@@ -15,3 +15,5 @@ attributes:
   # An asset check `tolerated_failure` warns when a tolerated failure was recorded.
   failure_check: warn
   freshness_max_lag_minutes: 1440
+  # A nonzero exit whose output matches this is a success (Control-M "On output -> OK").
+  succeed_on_output_pattern: "^0 rows to export"

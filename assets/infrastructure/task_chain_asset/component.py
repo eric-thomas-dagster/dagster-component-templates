@@ -804,6 +804,84 @@ def _resolve_callable(callable_path: str):
 _VALID_STEP_TYPES = ("command", "sql", "python", "email", "sap_job")
 
 
+# BEGIN partition_rows (inlined per component; keep copies identical, see tests/test_partition_rows_drift.py)
+def _partition_rows_def(partition_rows, partition_type=None, partition_values=None, partition_dimensions=None):
+    """partition_rows: [{key: ..., <column>: <value>, ...}] -> a StaticPartitionsDefinition over the
+    rows' keys (None when partition_rows is unset). Raises on a row without a key, a duplicate key, or
+    partition_rows set together with another partition shape (partition_type other than 'static',
+    partition_values, partition_dimensions)."""
+    if not partition_rows:
+        return None
+    if partition_type not in (None, "", "static") or partition_values or partition_dimensions:
+        raise ValueError(
+            "partition_rows defines static partitions itself (one per row's `key`): leave partition_type "
+            "unset (or 'static') and partition_values / partition_dimensions unset."
+        )
+    keys = []
+    for i, row in enumerate(partition_rows):
+        if not isinstance(row, dict) or row.get("key") is None or str(row.get("key")).strip() == "":
+            raise ValueError(f"partition_rows[{i}] needs a non-empty `key` (the partition key), got {row!r}.")
+        key = str(row["key"]).strip()
+        if key in keys:
+            raise ValueError(f"partition_rows: duplicate key {key!r}.")
+        keys.append(key)
+    from dagster import StaticPartitionsDefinition as _Static
+
+    return _Static(keys)
+
+
+def _partition_row(partition_rows, context):
+    """The partition_rows row of the run's partition key, as {column: str(value)} (None when
+    partition_rows is unset). A run of several partitions at once (a single-run backfill) raises:
+    each partition's row is its own set of values."""
+    if not partition_rows:
+        return None
+    keys = []
+    for read in (lambda: list(context.partition_keys), lambda: [context.partition_key]):
+        try:
+            keys = [str(k) for k in read() if k is not None]
+        except Exception:
+            continue
+        if keys:
+            break
+    if len(keys) != 1:
+        raise ValueError(
+            f"partition_rows: a run must target exactly one partition (got {keys or 'none'}) -- each "
+            "partition's row carries its own values."
+        )
+    for row in partition_rows:
+        if str(row.get("key")).strip() == keys[0]:
+            return {str(c): ("" if v is None else str(v)) for c, v in row.items()}
+    raise ValueError(f"partition_rows: no row with key {keys[0]!r}.")
+
+
+def _render_partition_row(value, row):
+    """Replace `{partition.<column>}` with that column of the run's partition_rows row, recursively
+    through dicts and lists (`{partition.key}` is the key). A column the row doesn't have raises.
+    row None (partition_rows unset): value returned unchanged."""
+    import re as _re
+
+    if row is None:
+        return value
+    if isinstance(value, str):
+        def _one(match):
+            column = match.group(1)
+            if column not in row:
+                raise ValueError(
+                    f"{{partition.{column}}}: partition_rows row {row.get('key')!r} has no column "
+                    f"{column!r} (columns: {', '.join(sorted(row))})."
+                )
+            return row[column]
+
+        return _re.sub(r"\{partition\.([A-Za-z_][A-Za-z0-9_]*)\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_partition_row(v, row) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_partition_row(v, row) for v in value)
+    return value
+# END partition_rows
+
+
 # BEGIN on_window_closed (inlined per component; keep copies identical, see tests/test_on_window_closed_drift.py)
 def _window_closed_metadata(run_window, only_on=None) -> dict:
     """Metadata of a materialization recorded with on_window_closed='continue' (no work done)."""
@@ -1025,6 +1103,20 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (partition_type='dynamic').")
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
     partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
+    partition_rows: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Row-valued static partitions (a RunMyJobs loop over a table): a list of rows, each "
+            "`{key: <partition key>, <column>: <value>, ...}`. The row keys become a static "
+            "partitions definition (leave partition_type unset or 'static', and partition_values / "
+            "partition_dimensions unset). On a run of one partition, `{partition.<column>}` is "
+            "replaced by that row's value in every step field except id and type (command, "
+            "script, cwd, env_vars, sql, sql_statements, pre_sql, parameters, subject, body, "
+            "sap_job job_name / program_name / variant_name, python args / kwargs, ...); "
+            "`{partition.key}` is the key. A column the row lacks, or a run of several "
+            "keys at once, fails the run. Unset (default): no change."
+        ),
+    )
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None, description="Backfill execution strategy for a partitioned asset.")
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None, description="For backfill_policy='multi_run' only.")
 
@@ -1086,6 +1178,8 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             self.run_window_exclude_dates, self.run_window_only_on,
             self.run_window_holidays, self.run_window_holiday_calendar,
         )
+        if self.partition_rows:
+            _partition_rows_def(self.partition_rows, self.partition_type, self.partition_values, self.partition_dimensions)
         return self
 
     @model_validator(mode="after")
@@ -1175,7 +1269,8 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # this can't be deferred further for resource_key specifically.
         sql_resource_keys = set() if dry_run else {s["resource_key"] for s in steps if s.get("type") in ("sql", "sap_job") and s.get("resource_key")}
 
-        partitions_def = _build_partitions_def(
+        partition_rows = component.partition_rows
+        partitions_def = _partition_rows_def(partition_rows) if partition_rows else _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
             component.dynamic_partition_name, component.partition_dimensions,
             cron_schedule=component.partition_cron_schedule, cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
@@ -1249,6 +1344,15 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             partition_key = context.partition_key if context.has_partition_key else None
             run_steps = steps
+            if partition_rows:
+                try:
+                    row = _partition_row(partition_rows, context)
+                    run_steps = [
+                        {k: (v if k in ("id", "type") else _render_partition_row(v, row)) for k, v in step.items()}
+                        for step in run_steps
+                    ]
+                except ValueError as e:
+                    raise dg.Failure(description=str(e)) from e
             if self.template_vars:
                 tokens = _run_template_vars(context)
                 run_steps = [_render_step_templates(step, tokens) for step in steps]

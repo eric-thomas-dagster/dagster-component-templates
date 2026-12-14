@@ -246,3 +246,35 @@ def test_drift_agentic_contract_and_site_columns(mod):
     i = site.index("HITL_REQUEST_COLUMNS = (")
     cols = eval(site[site.index("(", i):site.index(")", i) + 1])  # noqa: S307 -- a literal tuple from our own source
     assert tuple(cols) == mod.REQUEST_COLUMNS
+
+
+def test_deliver_run_writes_the_token_inside_the_run(mod, tmp_path, store):
+    """Dagster+ Serverless: sensors and runs don't share a disk, so the watcher launches a run and the token is
+    written in it, right before the gate (which deps on {asset_name}_decision) reads it."""
+    comp = _comp(mod, tmp_path, deliver="run", rerun_asset_key="report_gate", partition_type="static", partition_values=["a", "b"])
+    defs = comp.build_defs(None)
+    eng = comp._db()
+    mod.file_request(eng, "hitl_requests", "hitl_events", comp.gate_request("a", "draft", partition_key="a"))
+    site_vote(mod, eng, "report_review:a", "a@x.com", "approve", reason="ok", edited_output="draft (edited)")
+    with dg.instance_for_test() as inst:
+        reqs = list(defs.sensors[0](dg.build_sensor_context(instance=inst)))
+    assert not (tmp_path / "approvals" / "a.json").exists()            # the sensor wrote nothing
+    assert len(reqs) == 1 and reqs[0].partition_key == "a"
+    assert reqs[0].asset_selection == [dg.AssetKey("report_review_decision"), dg.AssetKey("report_gate")]
+    assert reqs[0].run_key.startswith("report_review:a:")
+
+    gate = _gate_mod().HumanApprovalGateComponent(asset_name="report_gate", upstream_asset_key="weekly_report",
+                                                  approval_dir=str(tmp_path / "approvals"), deps=["report_review_decision"],
+                                                  partition_type="static", partition_values=["a", "b"])
+
+    @dg.asset(name="weekly_report", partitions_def=dg.StaticPartitionsDefinition(["a", "b"]))
+    def weekly_report():
+        return "draft"
+
+    res = dg.materialize([weekly_report, defs.get_assets_def("report_review_decision"), *gate.build_defs(None).assets], partition_key="a")
+    assert res.success and res.output_for_node("report_gate") == "draft (edited)"
+    assert _row(mod, eng, "report_review:a")["applied_at"]
+    assert comp.tick(eng)["runs"] == []                                 # applied: not launched again
+
+    with pytest.raises(ValueError, match="deliver: run"):
+        _comp(mod, tmp_path, deliver="run").build_defs(None)

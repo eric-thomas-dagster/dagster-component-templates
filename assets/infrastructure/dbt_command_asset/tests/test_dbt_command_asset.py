@@ -169,3 +169,15 @@ def test_catalog_fields(mod, fake_dbt):
     assert spec.key == dg.AssetKey(["a", "b"]) and spec.group_name == "g" and "dbt" in spec.kinds
     assert {d.asset_key for d in spec.deps} == {dg.AssetKey("up1"), dg.AssetKey("up2")}
     assert a.node_def.retry_policy.max_retries == 2
+
+
+def test_profile_passes_dash_dash_profile(mod, fake_dbt):
+    comp = mod.DbtCommandAssetComponent(asset_name="m", command="run-operation", macro="grant_all",
+                                        project_dir=str(fake_dbt), profile="analytics_dbt_cloud_2", target="prod")
+    materialize(comp)
+    cmd = FakePopen.calls[0]["cmd"]
+    assert cmd[cmd.index("--profile") + 1] == "analytics_dbt_cloud_2"
+    assert cmd.index("--profile") < cmd.index("--target")
+    plain = mod.DbtCommandAssetComponent(asset_name="m2", command="run", project_dir=str(fake_dbt))
+    materialize(plain)
+    assert "--profile" not in FakePopen.calls[1]["cmd"]

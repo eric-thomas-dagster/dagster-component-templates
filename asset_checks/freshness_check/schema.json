@@ -26,13 +26,13 @@
       "type": "string",
       "label": "Table Name",
       "required": false,
-      "description": "Table to check, exactly as it should appear after FROM (e.g. 'orders' or 'analytics.daily_summary' -- schema-qualify as your dialect requires)."
+      "description": "Table to check, exactly as it should appear after FROM (e.g. 'orders' or 'analytics.daily_summary' -- schema-qualify as your dialect requires). Required unless dbt_source supplies it (the source's relation_name)."
     },
     "timestamp_column": {
       "type": "string",
       "label": "Timestamp Column",
       "required": false,
-      "description": "Column holding each row's own update/event time. A naive (timezone-less) value is assumed to already be UTC."
+      "description": "Column holding each row's own update/event time. A naive (timezone-less) value is assumed to already be UTC. Required unless dbt_source supplies it (the source's loaded_at_field or loaded_at_query)."
     },
     "where_clause": {
       "type": "string",
@@ -44,7 +44,25 @@
       "type": "integer",
       "label": "Max Lag Minutes",
       "required": false,
-      "description": "Max allowed age (now - MAX(timestamp_column)) in minutes. Check fails if exceeded."
+      "description": "Max allowed age (now - MAX(timestamp_column)) in minutes. Check fails (with `severity`) if exceeded. Required unless warn_lag_minutes is set or dbt_source supplies a threshold (error_after)."
+    },
+    "warn_lag_minutes": {
+      "type": "integer",
+      "label": "Warn Lag Minutes",
+      "required": false,
+      "description": "Opt-in lower threshold: an age above this (but not above max_lag_minutes) fails the check with WARN severity -- dbt's warn_after next to error_after. Default unset: one threshold."
+    },
+    "dbt_manifest_path": {
+      "type": "string",
+      "label": "dbt Manifest Path",
+      "required": false,
+      "description": "Path to a dbt manifest.json (absolute, relative to the working directory, or relative to this component's folder). Used with dbt_source; read when definitions load."
+    },
+    "dbt_source": {
+      "type": "string",
+      "label": "dbt Source",
+      "required": false,
+      "description": "A dbt source as '<source>.<table>': its relation_name, loaded_at_field (or loaded_at_query), freshness filter, warn_after and error_after fill table_name, timestamp_column, where_clause, warn_lag_minutes and max_lag_minutes. A field set here in YAML wins over the manifest."
     },
     "severity": {
       "type": "string",

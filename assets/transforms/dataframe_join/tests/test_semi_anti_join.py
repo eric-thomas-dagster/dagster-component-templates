@@ -112,3 +112,17 @@ def test_polars_semi_anti_join_still_works_unchanged(mod):
     assert "right_val" not in semi.columns
     assert anti["id"].to_list() == [1]
     assert "right_val" not in anti.columns
+
+
+def test_single_column_name_as_a_string(mod):
+    """`on: id` in YAML (one column, no list) joins like `on: [id]`; the Resolver's own model checks it first."""
+    assert mod._str_list_item("id") == ["id"]
+    assert mod._str_list_item(2024) == ["2024"]
+    out = _materialize_join(mod, pd.DataFrame({"id": [1, 2], "a": ["x", "y"]}), pd.DataFrame({"id": [2], "b": ["z"]}),
+                            on="id", how="left")
+    assert list(out["id"]) == [1, 2] and out["b"].isna().tolist() == [True, False]
+    src = 'type: x\nattributes: {asset_name: o, left_asset_key: l, right_asset_key: r, "on": id}\n'
+    import yaml
+    comp = mod.DataframeJoin.resolve_from_yaml(yaml.safe_dump(yaml.safe_load(src)["attributes"])) if hasattr(mod.DataframeJoin, "resolve_from_yaml") else None
+    if comp is not None:
+        assert comp.on == ["id"]

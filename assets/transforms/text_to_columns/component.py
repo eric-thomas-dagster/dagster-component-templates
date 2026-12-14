@@ -339,6 +339,23 @@ class TextToColumns(Component, Model, Resolvable):
     )
     column: Union[str, int] = Field(description="Column to split")
     separator: str = Field(default=",", description="Delimiter string")
+    delimiter_mode: Optional[Literal["literal", "regex", "characters"]] = Field(
+        default=None,
+        description=(
+            "How `separator` is read. Unset (default): pandas' rule -- one character is literal, "
+            "a longer separator is a regular expression. 'literal': the whole string, as typed. "
+            "'regex': a regular expression. 'characters': every character is a delimiter on its "
+            "own (Alteryx Text To Columns: ',;' splits on ',' or ';'; two delimiters in a row "
+            "give an empty part)."
+        ),
+    )
+    column_naming: Literal["zero_based", "one_based"] = Field(
+        default="zero_based",
+        description=(
+            "Names of auto-named split columns: 'zero_based' (default) gives <column>_0, "
+            "<column>_1, ...; 'one_based' gives <column>1, <column>2, ... (Alteryx Text To Columns)."
+        ),
+    )
     max_splits: Optional[int] = Field(default=None, description="Max number of splits")
     output_columns: Optional[List[Union[str, int]]] = Field(default=None, description="Names for resulting columns (auto-generated if None). Numeric values get stringified at use.")
     expand_to_rows: bool = Field(default=False, description="If True, split into rows instead of columns")
@@ -573,6 +590,19 @@ class TextToColumns(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         column = self.column
         separator = self.separator
+        import re as _re
+        if self.delimiter_mode == "characters":
+            _split_pat, _split_regex = "[" + "".join(_re.escape(c) for c in separator) + "]", True
+        elif self.delimiter_mode == "literal":
+            _split_pat, _split_regex = separator, False
+        elif self.delimiter_mode == "regex":
+            _split_pat, _split_regex = separator, True
+        else:
+            _split_pat, _split_regex = separator, None
+        _one_based = self.column_naming == "one_based"
+
+        def _auto_name(col, i):
+            return f"{col}{i + 1}" if _one_based else f"{col}_{i}"
         max_splits = self.max_splits
         # Stringify so pandas always sees str labels (YAML numeric-looking
         # entries arrive as int via Dagster's Resolvable templating).
@@ -709,18 +739,18 @@ group_name=group_name,
                 df[column] = df[column].astype(str)
 
             if expand_to_rows:
-                df[column] = df[column].str.split(separator)
+                df[column] = df[column].str.split(_split_pat, regex=_split_regex)
                 if strip_whitespace:
                     df[column] = df[column].apply(
                         lambda parts: [p.strip() for p in parts] if isinstance(parts, list) else parts
                     )
                 df = df.explode(column).reset_index(drop=True)
             else:
-                split_df = df[column].str.split(separator, expand=True, n=max_splits)
+                split_df = df[column].str.split(_split_pat, expand=True, n=max_splits, regex=_split_regex)
 
                 if output_columns and on_insufficient_parts == "error":
                     _expected = len(output_columns)
-                    _part_counts = df[column].str.split(separator, n=max_splits).str.len()
+                    _part_counts = df[column].str.split(_split_pat, n=max_splits, regex=_split_regex).str.len()
                     _short = df.index[_part_counts.fillna(0).astype(int) < _expected]
                     if len(_short) > 0:
                         _sample = df.loc[_short[:5], column].tolist()
@@ -744,12 +774,12 @@ group_name=group_name,
                     split_df = split_df.rename(columns=rename_map)
                     # auto-name any remaining columns beyond output_columns
                     remaining = {
-                        i: f"{column}_{i}"
+                        i: _auto_name(column, i)
                         for i in range(len(output_columns), len(split_df.columns))
                     }
                     split_df = split_df.rename(columns=remaining)
                 else:
-                    split_df = split_df.rename(columns={i: f"{column}_{i}" for i in split_df.columns})
+                    split_df = split_df.rename(columns={i: _auto_name(column, i) for i in split_df.columns})
 
                 # Drop the source column only when explicitly opted-out (# default behavior). Default keeps it alongside the split parts
                 # so downstream tools that re-reference the original name still

@@ -341,6 +341,14 @@ class RunningTotalComponent(Component, Model, Resolvable):
         default="sum",
         description="Cumulative function to apply: 'sum', 'count', or 'mean'",
     )
+    null_as_zero: bool = Field(
+        default=False,
+        description=(
+            "true: null values count as 0 (Alteryx Running Total), so a null row carries the "
+            "running total forward. false (default): pandas skips nulls and the null row's "
+            "running total is null."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -553,6 +561,7 @@ class RunningTotalComponent(Component, Model, Resolvable):
         sort_by = self.sort_by
         sort_ascending = self.sort_ascending
         agg_function = self.agg_function
+        null_as_zero = self.null_as_zero
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -693,6 +702,9 @@ group_name=group_name,
                     f"running_total: coerced {value_column!r} to numeric "
                     f"(was a text column) before {agg_function}."
                 )
+
+            if null_as_zero and value_column in df.columns and agg_function in ("sum", "mean"):
+                df[value_column] = df[value_column].fillna(0)
 
             if sort_by:
                 df = df.sort_values(sort_by, ascending=sort_ascending).reset_index(drop=True)

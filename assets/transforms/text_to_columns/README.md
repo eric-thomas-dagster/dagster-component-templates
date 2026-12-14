@@ -72,7 +72,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -87,6 +87,8 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `separator` | `str` | `","` | Delimiter string |
+| `delimiter_mode` | `Literal['literal', 'regex', 'characters']` | — | How `separator` is read. Unset (default): pandas' rule -- one character is literal, a longer separator is a regular expression. 'literal': the whole string, as typed. 'regex': a regular expression. 'characters': every ch… _(full docs in schema.json + component README)_ |
+| `column_naming` | `Literal['zero_based', 'one_based']` | `"zero_based"` | Names of auto-named split columns: 'zero_based' (default) gives <column>_0, <column>_1, ...; 'one_based' gives <column>1, <column>2, ... (Alteryx Text To Columns). |
 | `max_splits` | `int` | — | Max number of splits |
 | `expand_to_rows` | `bool` | `false` | If True, split into rows instead of columns |
 | `keep_source` | `bool` | `true` | If True (default), keep the source column unchanged alongside the new split columns — preserves the original reference so downstream tools that re-split the same column still work. Set to False to drop the source column after splitting. |

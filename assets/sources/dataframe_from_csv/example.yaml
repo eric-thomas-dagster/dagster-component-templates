@@ -13,3 +13,5 @@ attributes:
   skiprows: 1
   nrows: 10000
   group_name: ingestion
+  # on_missing_file: fail    # Alteryx errors on a missing file (default: empty DataFrame)
+  # keep_default_na: false   # keep empty cells as "" instead of null

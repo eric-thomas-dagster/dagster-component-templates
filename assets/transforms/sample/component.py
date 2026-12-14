@@ -351,6 +351,14 @@ class SampleComponent(Component, Model, Resolvable):
         default=None,
         description="Column name to use as sampling weights (random method only)",
     )
+    group_by: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Sample within each group of these columns (Alteryx Sample's Group By): e.g. "
+            "method head + sample_size 2 keeps the first 2 rows of every group. Rows keep "
+            "their input order. Unset (default): sample the whole frame."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -562,6 +570,7 @@ class SampleComponent(Component, Model, Resolvable):
         random_state = self.random_state
         replace = self.replace
         weights = self.weights
+        group_by = self.group_by
         method = (self.method or "random").lower()
         if method not in {"random", "head", "tail", "every_nth", "skip_head", "range"}:
             raise ValueError(
@@ -683,53 +692,68 @@ group_name=group_name,
                         _pk_filtered = True
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-            if method == "random":
-                if n is not None and frac is not None:
-                    raise ValueError("Specify either 'sample_size' or 'frac', not both.")
-                if n is None and frac is None:
-                    raise ValueError("Method 'random' requires one of 'sample_size' or 'frac'.")
-                # Clip n to len(upstream) when replace=False — pandas raises
-                # "Cannot take a larger sample than population" otherwise.
-                # Use a fresh local `effective_n` so the assignment doesn't
-                # trick Python into treating outer-scope `n` as local in
-                # the nested asset function (UnboundLocalError otherwise).
-                effective_n = n
-                if effective_n is not None and not replace and effective_n > len(upstream):
-                    context.log.warning(
-                        f"sample(method='random'): clipping sample_size from "
-                        f"{effective_n} to len(upstream)={len(upstream)} (replace=False)."
-                    )
-                    effective_n = len(upstream)
-                result = upstream.sample(
-                    n=effective_n,
-                    frac=frac,
-                    random_state=random_state,
-                    replace=replace,
-                    weights=weights,
-                ).reset_index(drop=True)
-            elif method == "range":
-                _start = (self.range_start or 1) - 1   # iloc is 0-indexed
-                _end = self.range_end if self.range_end is not None else len(upstream)
-                if _start < 0:
-                    _start = 0
-                result = upstream.iloc[_start:_end].reset_index(drop=True)
+            def _pick(upstream):
+                if method == "random":
+                    if n is not None and frac is not None:
+                        raise ValueError("Specify either 'sample_size' or 'frac', not both.")
+                    if n is None and frac is None:
+                        raise ValueError("Method 'random' requires one of 'sample_size' or 'frac'.")
+                    # Clip n to len(upstream) when replace=False — pandas raises
+                    # "Cannot take a larger sample than population" otherwise.
+                    # Use a fresh local `effective_n` so the assignment doesn't
+                    # trick Python into treating outer-scope `n` as local in
+                    # the nested asset function (UnboundLocalError otherwise).
+                    effective_n = n
+                    if effective_n is not None and not replace and effective_n > len(upstream):
+                        context.log.warning(
+                            f"sample(method='random'): clipping sample_size from "
+                            f"{effective_n} to len(upstream)={len(upstream)} (replace=False)."
+                        )
+                        effective_n = len(upstream)
+                    result = upstream.sample(
+                        n=effective_n,
+                        frac=frac,
+                        random_state=random_state,
+                        replace=replace,
+                        weights=weights,
+                    ).reset_index(drop=True)
+                elif method == "range":
+                    _start = (self.range_start or 1) - 1   # iloc is 0-indexed
+                    _end = self.range_end if self.range_end is not None else len(upstream)
+                    if _start < 0:
+                        _start = 0
+                    result = upstream.iloc[_start:_end].reset_index(drop=True)
+                else:
+                    if n is None or n < 1:
+                        raise ValueError(
+                            f"Method {method!r} requires 'sample_size' >= 1 "
+                            f"(got {n!r})."
+                        )
+                    if method == "head":
+                        result = upstream.head(n).reset_index(drop=True)
+                    elif method == "tail":
+                        result = upstream.tail(n).reset_index(drop=True)
+                    elif method == "every_nth":
+                        # Step value: keep rows at positions 0, n, 2n, ...
+                        result = upstream.iloc[::n].reset_index(drop=True)
+                    elif method == "skip_head":
+                        result = upstream.iloc[n:].reset_index(drop=True)
+                    else:  # safety net — method validation happens at build time
+                        raise ValueError(f"Unhandled method {method!r}")
+                return result
+
+            if group_by:
+                # Sample each group, then restore input row order.
+                _src = upstream.reset_index(drop=True)
+                _src = _src.assign(__sample_row__=range(len(_src)))
+                _parts = [_pick(g) for _, g in _src.groupby(list(group_by), sort=False, dropna=False)]
+                result = (
+                    pd.concat(_parts, ignore_index=True).sort_values("__sample_row__", kind="stable")
+                    .drop(columns="__sample_row__").reset_index(drop=True)
+                    if _parts else upstream.iloc[0:0].copy()
+                )
             else:
-                if n is None or n < 1:
-                    raise ValueError(
-                        f"Method {method!r} requires 'sample_size' >= 1 "
-                        f"(got {n!r})."
-                    )
-                if method == "head":
-                    result = upstream.head(n).reset_index(drop=True)
-                elif method == "tail":
-                    result = upstream.tail(n).reset_index(drop=True)
-                elif method == "every_nth":
-                    # Step value: keep rows at positions 0, n, 2n, ...
-                    result = upstream.iloc[::n].reset_index(drop=True)
-                elif method == "skip_head":
-                    result = upstream.iloc[n:].reset_index(drop=True)
-                else:  # safety net — method validation happens at build time
-                    raise ValueError(f"Unhandled method {method!r}")
+                result = _pick(upstream)
 
             context.log.info(
                 f"Sampled {len(result)} rows from {len(upstream)} "

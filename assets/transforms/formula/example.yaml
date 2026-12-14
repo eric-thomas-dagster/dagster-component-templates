@@ -9,3 +9,4 @@ attributes:
   drop_source_columns:
     - list_price
   group_name: calculations
+  # strict: true   # an expression error fails the run (Alteryx Formula) instead of writing NaN

@@ -307,6 +307,21 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
             "snowflake_resource or postgres_resource component instance)."
         ),
     )
+    on_missing_file: Literal["empty", "fail"] = Field(
+        default="empty",
+        description=(
+            "When no file matches file_path: 'empty' (default) returns an empty DataFrame and "
+            "logs a warning; 'fail' fails the run (Alteryx Input Data errors on a missing file)."
+        ),
+    )
+    keep_default_na: bool = Field(
+        default=True,
+        description=(
+            "true (default): pandas' default null markers ('', 'NA', 'NULL', 'NaN', ...) become "
+            "null. false: cells are kept as written, so an empty cell stays an empty string "
+            "(Alteryx keeps empty strings)."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -495,6 +510,8 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
         dtype = self.dtype
         skiprows = self.skiprows
         nrows = self.nrows
+        on_missing_file = self.on_missing_file
+        keep_default_na = self.keep_default_na
         add_filename_column = self.add_filename_column
         filename_column_name = self.filename_column_name
         group_name = self.group_name
@@ -700,6 +717,7 @@ group_name=group_name,
                             dtype=dtype,
                             skiprows=skiprows,
                             nrows=nrows,
+                            keep_default_na=keep_default_na,
                         )
                         # Belt-and-suspenders: strip any literal BOM that
                         # snuck into a column name (happens when the user
@@ -732,6 +750,8 @@ group_name=group_name,
                 return os.path.splitext(bn)[0] if self.filename_strip_extension else bn
 
             if not _candidates or all(not os.path.exists(p) for p in _candidates):
+                if on_missing_file == "fail":
+                    raise FileNotFoundError(f"dataframe_from_csv: no files matched {resolved_path!r}.")
                 context.log.warning(
                     f"dataframe_from_csv: no files matched {resolved_path!r}. "
                     "Returning empty DataFrame so downstream chain resolves."

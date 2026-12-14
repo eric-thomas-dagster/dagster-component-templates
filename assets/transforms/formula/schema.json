@@ -279,6 +279,14 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "strict": {
+      "type": "boolean",
+      "label": "Strict",
+      "description": "false (default): an expression that fails on a missing column or bad type sets the output column to NaN and the run continues. true: any expression error fails the run (Alteryx Formula stops with an error).",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

@@ -316,6 +316,14 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "null_as_zero": {
+      "type": "boolean",
+      "label": "Null As Zero",
+      "description": "true: null values count as 0 (Alteryx Running Total), so a null row carries the running total forward. false (default): pandas skips nulls and the null row's running total is null.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

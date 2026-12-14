@@ -10,3 +10,4 @@ attributes:
   sort_ascending: true
   agg_function: sum
   group_name: transforms
+  # null_as_zero: true   # Alteryx Running Total: Null counts as 0

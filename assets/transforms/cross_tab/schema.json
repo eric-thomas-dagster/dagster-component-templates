@@ -66,7 +66,7 @@
     "fill_value": {
       "type": "number",
       "label": "Fill Value",
-      "description": "Value to fill NaN cells with after pivoting",
+      "description": "Value for cells with no rows (default 0). Set null to leave them null, as Alteryx Cross Tab does.",
       "required": false,
       "default": 0
     },
@@ -304,6 +304,29 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "concat_separator": {
+      "type": "string",
+      "label": "Concat Separator",
+      "description": "Separator for the concat aggregation (default ',', Alteryx Cross Tab's Concatenate).",
+      "required": false,
+      "default": ","
+    },
+    "merge_case_insensitive_headers": {
+      "type": "boolean",
+      "label": "Merge Case Insensitive Headers",
+      "description": "true: pivot values that differ only by case ('East', 'EAST') become one column, named after the first spelling seen (Alteryx merges such headers). false (default): one column per distinct value.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "sanitize_headers": {
+      "type": "boolean",
+      "label": "Sanitize Headers",
+      "description": "true: characters other than letters, digits and '_' in the new pivot column names become '_' ('New York' -> 'New_York'), as Alteryx Cross Tab names its fields. false (default): names are the pivot values as-is.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

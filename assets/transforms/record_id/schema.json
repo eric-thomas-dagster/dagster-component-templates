@@ -317,6 +317,24 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "position": {
+      "type": "string",
+      "enum": [
+        "last",
+        "first"
+      ],
+      "label": "Position",
+      "description": "Where the ID column goes: 'last' (default, appended) or 'first' (Alteryx Record ID's default position).",
+      "required": false,
+      "default": "last"
+    },
+    "pad_width": {
+      "type": "integer",
+      "label": "Pad Width",
+      "description": "Zero-pad IDs to this many digits as strings (5 -> '00001'), like Alteryx Record ID with a String type. Unset (default): integer IDs. Applied before id_prefix.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

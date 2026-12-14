@@ -286,6 +286,21 @@ string) by the time the run starts; `{ds}` survives to run time.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
   `2026-01-03-05:00`) is used as the logical date.
 
+
+### depends_on_past
+
+`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
+partitions in order, and a partition whose previous partition is not materialized fails before doing
+any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
+rejected when the definitions load.
+
+```yaml
+partition_type: daily
+partition_start: "2026-01-01"
+depends_on_past: true
+```
+
 ## Fields
 
 ### Required

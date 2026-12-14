@@ -62,6 +62,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         params: Optional[Union[Dict[str, Any], List[Any], tuple]] = None,
         autocommit: bool = True,
         max_rows: Optional[int] = None,
+        fetch_dicts: bool = False,
     ) -> Optional[List[Dict[str, Any]]]:
         """Run a query and return rows as a list of dicts. A SELECT (or any statement
         that produces a result set) returns its rows -- `[]` if it matched zero rows.
@@ -108,6 +109,11 @@ class SQLUrlResource(dg.ConfigurableResource):
 
         `max_rows` caps how many rows are materialized into the returned list,
         to avoid pulling an unbounded result set fully into memory.
+
+        `fetch_dicts=True` returns `[]` instead of `None` for a statement with no
+        result set, so the result is always a list of dicts -- the shape
+        `execute(sql, fetch_dicts=True)` has on the Postgres, Snowflake, Databricks SQL
+        and Redshift resources. Default False: the `None`-vs-`[]` distinction above.
         """
         from sqlalchemy import text
 
@@ -129,6 +135,8 @@ class SQLUrlResource(dg.ConfigurableResource):
                 rows = None
             if autocommit:
                 conn.commit()
+        if rows is None and fetch_dicts:
+            return []
         return rows
 
     def execute_many(
@@ -245,6 +253,9 @@ class SQLUrlResource(dg.ConfigurableResource):
         target_fields: Optional[List[str]] = None,
         replace: bool = False,
         commit_every: int = 1000,
+        *,
+        schema: Optional[str] = None,
+        create_table: bool = False,
     ) -> int:
         """Bulk-insert `rows` (an iterable of tuples/lists, column values in
         positional order) into `table` -- matching Airflow's `DbApiHook.insert_rows()`.
@@ -264,12 +275,32 @@ class SQLUrlResource(dg.ConfigurableResource):
         DBAPI-driver-specific positional placeholder (`?`/`%s`), so this works
         correctly across every dialect `connection_url` might point at, not just
         sqlite.
+
+        `rows` may also be a list of dicts (or a pandas DataFrame): the columns are the
+        dicts' keys in first-seen order (a key missing from a row is NULL; dicts and lists
+        are bound as JSON text) and the INSERT is built with SQLAlchemy Core, which quotes
+        identifiers as the dialect needs. Keyword-only `schema` qualifies the table, and
+        `create_table=True` creates it first if it does not exist (`checkfirst`), with
+        column types inferred from the first row's values (a NULL looks further down);
+        tuple rows need `target_fields` to name the columns for that. Calling with keywords,
+        `insert_rows(schema=..., table=..., rows=..., create_table=...)`, works the same on
+        the Postgres, Snowflake, Databricks SQL and Oracle resources.
         """
         from sqlalchemy import text
 
+        if hasattr(rows, "to_dict") and hasattr(rows, "columns"):
+            rows = rows.to_dict(orient="records")
         rows = list(rows)
         if not rows:
             return 0
+        if isinstance(rows[0], dict) or create_table:
+            if not isinstance(rows[0], dict):
+                if not target_fields:
+                    raise ValueError("insert_rows(create_table=True) with tuple rows needs target_fields to name the columns.")
+                rows = [dict(zip(target_fields, r)) for r in rows]
+            return self._insert_dict_rows(schema, table, rows, create_table, replace, commit_every)
+        if schema:
+            table = f"{schema}.{table}"
         n = len(rows[0])
         param_names = [f"c{i}" for i in range(n)]
         cols = f" ({', '.join(target_fields)})" if target_fields else ""
@@ -290,6 +321,64 @@ class SQLUrlResource(dg.ConfigurableResource):
             for i in range(0, len(rows), commit_every):
                 chunk = rows[i:i + commit_every]
                 conn.execute(stmt, [dict(zip(param_names, row)) for row in chunk])
+                inserted += len(chunk)
+        return inserted
+
+    def _insert_dict_rows(self, schema, table, rows, create_table, replace, commit_every) -> int:
+        """insert_rows() for dict rows: a SQLAlchemy Core Table built from the rows' keys."""
+        import datetime as dt
+        import decimal
+        import json
+
+        import sqlalchemy as sa
+
+        def col_type(value):
+            if isinstance(value, bool):
+                return sa.Boolean()
+            if isinstance(value, int):
+                return sa.BigInteger()
+            if isinstance(value, float):
+                return sa.Float()
+            if isinstance(value, decimal.Decimal):
+                return sa.Numeric(38, 9)
+            if isinstance(value, dt.datetime):
+                return sa.DateTime()
+            if isinstance(value, dt.date):
+                return sa.Date()
+            if isinstance(value, (bytes, bytearray)):
+                return sa.LargeBinary()
+            return sa.Text()
+
+        cols: List[str] = []
+        for r in rows:
+            for k in r:
+                if k not in cols:
+                    cols.append(k)
+
+        def first_value(c):
+            return next((r[c] for r in rows if r.get(c) is not None), None)
+
+        def bind(v):
+            return json.dumps(v, default=str) if isinstance(v, (dict, list)) else v
+
+        tbl = sa.Table(table, sa.MetaData(), *[sa.Column(c, col_type(first_value(c))) for c in cols], schema=schema)
+        values = [{c: bind(r.get(c)) for c in cols} for r in rows]
+        engine = self.get_engine()
+        stmt = tbl.insert()
+        if replace:
+            if engine.dialect.name != "sqlite":
+                raise NotImplementedError(
+                    f"insert_rows(replace=True) is only implemented for sqlite; dialect "
+                    f"{engine.dialect.name!r} needs its own upsert syntax (e.g. ON CONFLICT)."
+                )
+            stmt = stmt.prefix_with("OR REPLACE")
+        inserted = 0
+        with engine.begin() as conn:
+            if create_table:
+                tbl.create(conn, checkfirst=True)
+            for i in range(0, len(values), commit_every):
+                chunk = values[i:i + commit_every]
+                conn.execute(stmt, chunk)
                 inserted += len(chunk)
         return inserted
 

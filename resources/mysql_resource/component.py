@@ -2,7 +2,6 @@
 from typing import Optional
 
 import dagster as dg
-import mysql.connector
 from dagster import ConfigurableResource
 from pydantic import Field
 
@@ -15,7 +14,15 @@ class MySQLResource(ConfigurableResource):
     password: str = ""
     ssl_disabled: bool = False
 
-    def get_connection(self) -> mysql.connector.MySQLConnection:
+    def get_connection(self):
+        """A mysql-connector-python connection. The driver is imported here, on first use, so a code
+        location that declares this resource loads without mysql-connector-python installed."""
+        try:
+            import mysql.connector
+        except ImportError as e:
+            raise ImportError(
+                "MySQLResourceComponent needs the 'mysql-connector-python' package: pip install mysql-connector-python"
+            ) from e
         return mysql.connector.connect(
             host=self.host,
             port=self.port,

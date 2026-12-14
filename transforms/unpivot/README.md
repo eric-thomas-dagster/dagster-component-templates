@@ -65,7 +65,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -77,6 +77,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `var_name` | `str` | `"variable"` | Name for the new 'variable' column |
 | `value_name` | `str` | `"value"` | Name for the new 'value' column |
 | `drop_null_values` | `bool` | `false` | Drop rows where the melted value is NaN |
+| `order` | `Literal['column_major', 'row_major']` | `"column_major"` | Output row order. 'column_major' (default, pandas melt): every row's first value column, then every row's second, ... 'row_major': all of input row 1's values, then row 2's, ... (Alteryx Transpose). |
 | `include_preview_metadata` | `bool` | `true` | — |
 | `preview_rows` | `int` | `20` | — |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |

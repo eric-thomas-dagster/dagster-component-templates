@@ -277,6 +277,24 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "first_row",
+        "cartesian"
+      ],
+      "label": "Mode",
+      "description": "'first_row' (default): only the source's first row is appended to every target row. 'cartesian': every target row is paired with every source row (Alteryx Append Fields), so the output has target rows x source rows.",
+      "required": false,
+      "default": "first_row"
+    },
+    "clash_prefix": {
+      "type": "string",
+      "label": "Clash Prefix",
+      "description": "Source columns whose name is already a target column: unset (default) drops them; set (e.g. 'Source_', as Alteryx names them) appends them renamed <prefix><name>.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

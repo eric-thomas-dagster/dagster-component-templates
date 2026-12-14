@@ -313,6 +313,23 @@ class TransposeComponent(Component, Model, Resolvable):
         default="field",
         description="Name for the new column containing original column names after transpose",
     )
+    output: Literal["matrix", "name_value"] = Field(
+        default="matrix",
+        description=(
+            "'matrix' (default): a matrix transpose (rows become columns). 'name_value': Alteryx "
+            "Transpose -- key_columns are kept and every data column becomes a Name/Value row, "
+            "row by row (all of input row 1's fields, then row 2's, ...)."
+        ),
+    )
+    key_columns: Optional[List[str]] = Field(
+        default=None, description="output name_value: columns kept on every output row (Alteryx Key Fields).",
+    )
+    data_columns: Optional[List[str]] = Field(
+        default=None,
+        description="output name_value: columns turned into Name/Value rows (default: every non-key column).",
+    )
+    name_column: str = Field(default="Name", description="output name_value: name of the field-name column.")
+    value_column: str = Field(default="Value", description="output name_value: name of the value column.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -638,7 +655,19 @@ group_name=group_name,
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             original_shape = upstream.shape
 
-            if index_column:
+            if self.output == "name_value":
+                _keys = list(self.key_columns or [])
+                _data = list(self.data_columns) if self.data_columns else [c for c in upstream.columns if c not in _keys]
+                _src = upstream.reset_index(drop=True)
+                _src = _src.assign(__transpose_row__=range(len(_src)))
+                result = (
+                    _src.melt(id_vars=_keys + ["__transpose_row__"], value_vars=_data,
+                              var_name=self.name_column, value_name=self.value_column)
+                    .sort_values("__transpose_row__", kind="stable")
+                    .drop(columns="__transpose_row__")
+                    .reset_index(drop=True)
+                )
+            elif index_column:
                 result = (
                     upstream.set_index(index_column)
                     .T.reset_index()

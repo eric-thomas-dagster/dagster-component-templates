@@ -9,3 +9,9 @@ attributes:
   output_column: region_name
   default_value: Unknown
   group_name: transforms
+  # Alteryx Find Replace options:
+  # match: any_part          # whole (default) | any_part | beginning
+  # case_sensitive: false
+  # replace_multiple: true
+  # mode: append             # append lookup columns instead of replacing
+  # append_columns: [region_name]

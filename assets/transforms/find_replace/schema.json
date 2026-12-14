@@ -302,6 +302,55 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "match": {
+      "type": "string",
+      "enum": [
+        "whole",
+        "any_part",
+        "beginning"
+      ],
+      "label": "Match",
+      "description": "Where a lookup key must be found in target_column (Alteryx Find Replace 'Find'): 'whole' (default) = the entire value; 'any_part' = anywhere in the value; 'beginning' = at the start. With any_part / beginning, mode replace swaps only the found text for the lookup value. The first key (in lookup row order) that matches wins.",
+      "required": false,
+      "default": "whole"
+    },
+    "case_sensitive": {
+      "type": "boolean",
+      "label": "Case Sensitive",
+      "description": "false: keys match regardless of case.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "replace_multiple": {
+      "type": "boolean",
+      "label": "Replace Multiple",
+      "description": "match any_part + mode replace: false (default) replaces the first found key once; true replaces every occurrence of every key found (Alteryx 'Replace Multiple Found Items').",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "replace",
+        "append"
+      ],
+      "label": "Mode",
+      "description": "'replace' (default): write the replacement into output_column. 'append': keep the row as is and append the matching lookup row's append_columns (null when no key matches), as Alteryx 'Append Field(s) to Record'.",
+      "required": false,
+      "default": "replace"
+    },
+    "append_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Append Columns",
+      "description": "mode append: lookup columns to append (default: [lookup_value_column]).",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

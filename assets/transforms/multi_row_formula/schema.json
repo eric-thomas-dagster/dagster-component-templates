@@ -41,7 +41,7 @@
         "type": "object"
       },
       "label": "Operations",
-      "description": "List of operation dicts. Each dict requires: output_column (str), column (str), operation (str: lag|lead|rolling_mean|rolling_sum|rolling_min|rolling_max|rolling_std|diff|pct_change|cumsum|cummax|cummin). Optional: periods (int, default 1), window (int, default 3), min_periods (int, default 1).",
+      "description": "List of operation dicts. Each dict requires: output_column (str), column (str), operation (str: lag|lead|rolling_mean|rolling_sum|rolling_min|rolling_max|rolling_std|diff|pct_change|cumsum|cummax|cummin|expression). Optional: periods (int, default 1), window (int, default 3), min_periods (int, default 1). operation 'expression' (Alteryx Multi-Row Formula) takes `expression` instead of `column`: a Python expression where [Name] is this row's value and [Row-1:Name] / [Row+1:Name] are other rows' (within group_by groups); [Row-1:<output_column>] reads already-computed results, e.g. '[Row-1:total] + [amount]'. Rows outside the frame give `missing_value` (default null).",
       "required": true,
       "ui:widget": "list"
     },

@@ -198,6 +198,42 @@ def _ingest_warehouse_query(source_config: dict, context) -> "pd.DataFrame":
 
 
 
+def _multi_row_expression(df: "pd.DataFrame", out: str, expr: str, group_by, missing: Any) -> list:
+    """Evaluate an Alteryx-style Multi-Row Formula row by row.
+
+    `expr` is a Python expression where [Name] is the current row's value of column Name and
+    [Row-1:Name] / [Row+1:Name] reach rows before / after it (within the group when group_by is
+    set). [Row-N:<out>] reads the values this expression already computed, so running
+    calculations work. A row outside the frame (or group) gives `missing`."""
+    import re as _re
+    import numpy as np
+
+    src = _re.sub(r"\[Row\s*([+-]\s*\d+)\s*:\s*([^\]]+)\]",
+                  lambda m: f"_r({int(m.group(1).replace(' ', ''))}, {m.group(2).strip()!r})", expr)
+    src = _re.sub(r"\[([^\]]+)\]", lambda m: f"_r(0, {m.group(1).strip()!r})", src)
+    code = compile(" ".join(src.split()), "<multi_row_formula>", "eval")
+    cols = {c: df[c].tolist() for c in df.columns}
+    result: list = [missing] * len(df)
+    if group_by:
+        groups = [list(v) for v in df.groupby(list(group_by), sort=False, dropna=False).indices.values()]
+    else:
+        groups = [list(range(len(df)))]
+    for positions in groups:
+        for j in range(len(positions)):
+            def _r(off, name, _j=j, _pos=positions):
+                k = _j + off
+                if k < 0 or k >= len(_pos):
+                    return missing
+                p = _pos[k]
+                if name == out and (off < 0 or name not in cols):
+                    return result[p] if off < 0 else missing
+                if name not in cols:
+                    raise KeyError(f"multi_row_formula: unknown column {name!r} in expression {expr!r}")
+                return cols[name][p]
+            result[positions[j]] = eval(code, {"_r": _r, "np": np, "pd": pd})  # noqa: S307
+    return result
+
+
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
 from typing import List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -332,8 +368,13 @@ class MultiRowFormulaComponent(Component, Model, Resolvable):
         description=(
             "List of operation dicts. Each dict requires: "
             "output_column (str), column (str), operation (str: lag|lead|rolling_mean|"
-            "rolling_sum|rolling_min|rolling_max|rolling_std|diff|pct_change|cumsum|cummax|cummin). "
-            "Optional: periods (int, default 1), window (int, default 3), min_periods (int, default 1)."
+            "rolling_sum|rolling_min|rolling_max|rolling_std|diff|pct_change|cumsum|cummax|cummin|"
+            "expression). Optional: periods (int, default 1), window (int, default 3), min_periods "
+            "(int, default 1). operation 'expression' (Alteryx Multi-Row Formula) takes `expression` "
+            "instead of `column`: a Python expression where [Name] is this row's value and "
+            "[Row-1:Name] / [Row+1:Name] are other rows' (within group_by groups); "
+            "[Row-1:<output_column>] reads already-computed results, e.g. "
+            "'[Row-1:total] + [amount]'. Rows outside the frame give `missing_value` (default null)."
         )
     )
     sort_by: Optional[str] = Field(
@@ -677,9 +718,13 @@ group_name=group_name,
                 df = df.sort_values(sort_by).reset_index(drop=True)
 
             for op in operations:
-                col = op["column"]
                 out = op["output_column"]
                 operation = op["operation"]
+                if operation == "expression":
+                    df[out] = _multi_row_expression(df, out, op["expression"], group_by, op.get("missing_value"))
+                    context.log.info(f"Applied multi-row expression -> '{out}'")
+                    continue
+                col = op["column"]
                 periods = op.get("periods", 1)
                 window = op.get("window", 3)
                 min_p = op.get("min_periods", 1)

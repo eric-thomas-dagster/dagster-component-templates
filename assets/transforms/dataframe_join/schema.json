@@ -366,6 +366,26 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "join_output": {
+      "type": "string",
+      "enum": [
+        "inner",
+        "left_only",
+        "right_only"
+      ],
+      "label": "Join Output",
+      "description": "Alteryx Join's three outputs, one per component instance (overrides `how`): 'inner' = J (matched rows, both sides' fields), 'left_only' = L (left rows with no match, left fields only), 'right_only' = R (right rows with no match, right fields only). Missing join keys fail the run (no positional-concat fallback). Needs `on` or `left_on`/`right_on`; pandas backend, two inputs.",
+      "required": false,
+      "default": null
+    },
+    "keep_right_keys": {
+      "type": "boolean",
+      "label": "Keep Right Keys",
+      "description": "With join_output 'inner': keep the right side's join keys as their own columns instead of collapsing same-name keys into one. Every right field whose name is also a left field (keys included) is renamed `<right_prefix><name>` (right_prefix defaults to 'Right_'), as Alteryx Join names them.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

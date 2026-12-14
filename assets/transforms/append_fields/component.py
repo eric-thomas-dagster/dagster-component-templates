@@ -306,6 +306,21 @@ class AppendFields(Component, Model, Resolvable):
     )
     source_asset_key: str = Field(description="Small DataFrame whose columns to append")
     fields: Optional[List[str]] = Field(default=None, description="Specific fields to append (None = all)")
+    mode: Literal["first_row", "cartesian"] = Field(
+        default="first_row",
+        description=(
+            "'first_row' (default): only the source's first row is appended to every target "
+            "row. 'cartesian': every target row is paired with every source row (Alteryx "
+            "Append Fields), so the output has target rows x source rows."
+        ),
+    )
+    clash_prefix: Optional[str] = Field(
+        default=None,
+        description=(
+            "Source columns whose name is already a target column: unset (default) drops them; "
+            "set (e.g. 'Source_', as Alteryx names them) appends them renamed <prefix><name>."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -625,8 +640,9 @@ class AppendFields(Component, Model, Resolvable):
 
             source_df = source[fields].copy() if fields else source.copy()
 
-            # Take only the first row of source for broadcast
-            source_df = source_df.iloc[0:1].copy()
+            # Take only the first row of source for broadcast (mode: first_row)
+            if self.mode != "cartesian":
+                source_df = source_df.iloc[0:1].copy()
 
             # Drop any source columns that already exist in df. Chained
             # AppendFields can accumulate dozens of overlapping cols across
@@ -634,6 +650,9 @@ class AppendFields(Component, Model, Resolvable):
             # which cause duplicate columns' on the next chain step.
             _existing = set(df.columns)
             _dups = [c for c in source_df.columns if c in _existing]
+            if _dups and self.clash_prefix:
+                source_df = source_df.rename(columns={c: f"{self.clash_prefix}{c}" for c in _dups})
+                _dups = []
             if _dups:
                 source_df = source_df.drop(columns=_dups)
                 context.log.info(

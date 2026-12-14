@@ -7,3 +7,4 @@ attributes:
   var_name: quarter
   value_name: revenue
   group_name: transforms
+  # order: row_major   # all of row 1's values, then row 2's (Alteryx Transpose order)

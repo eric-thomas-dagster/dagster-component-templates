@@ -8,3 +8,5 @@ attributes:
     - tax_rate
     - fiscal_year
   group_name: transforms
+  # mode: cartesian          # every target row x every source row (Alteryx Append Fields)
+  # clash_prefix: Source_    # keep clashing source fields as Source_<name>

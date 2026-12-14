@@ -44337,6 +44337,62 @@
       }
     },
     {
+      "id": "kusto_command_asset",
+      "name": "Kusto Command",
+      "category": "infrastructure",
+      "description": "Run one Kusto control command (.set-or-append, .append, .drop table, .create-merge table, .alter policy, ...) against an Azure Data Explorer cluster or a Fabric Eventhouse KQL database as a pipeline step, with azure-kusto-data's execute_mgmt and an optional server timeout (the Fabric KustoQueryLanguage activity's command / commandTimeout).",
+      "path": "assets/infrastructure/kusto_command_asset",
+      "tags": [
+        "azure",
+        "kusto",
+        "adx",
+        "fabric",
+        "eventhouse",
+        "kql",
+        "control-command"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/kusto_command_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/kusto_command_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/kusto_command_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/kusto_command_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/kusto_command_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "azure-kusto-data"
+        ]
+      },
+      "icon": "Terminal",
+      "agent_hints": {
+        "when_to_use": "User wants to run a Kusto / KQL control command (.set-or-append, .append, .drop table, .create-merge table, .alter policy, .drop extents) against Azure Data Explorer or a Fabric Eventhouse KQL database as a pipeline step, e.g. a Fabric KustoQueryLanguage activity (command / commandTimeout) or an ADX command after an ingest.",
+        "inputs": "None (lineage-only deps) -- the command runs on the cluster.",
+        "outputs": "A materialization with the command's result row count and a preview of its result table (e.g. created extents).",
+        "side_effects": "Changes data or schema on the Kusto cluster (whatever the command does).",
+        "anti_uses": "For a read query returning rows use dataframe_from_kusto. To ingest a DataFrame use dataframe_to_kusto.",
+        "typical_upstream": "dataframe_to_kusto or another ingest step (as deps).",
+        "typical_downstream": "dataframe_from_kusto reading the table the command filled.",
+        "output_type": "None (materialization metadata only)"
+      },
+      "keywords": [
+        "kusto",
+        "kql",
+        "control command",
+        "set-or-append",
+        "azure data explorer",
+        "eventhouse",
+        "fabric"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:kusto"
+      ]
+    },
+    {
       "id": "kustomer_conversations_ingestion",
       "name": "Kustomer Conversations Ingestion",
       "category": "source",
@@ -88253,5 +88309,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1601
+  "total": 1608
 }

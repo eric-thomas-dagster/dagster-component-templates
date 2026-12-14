@@ -289,6 +289,127 @@ def _read_json_native(content: bytes, *, lines: bool, encoding: Optional[str], c
     return pd.DataFrame(data, columns=columns)
 
 
+# BEGIN JSON path mappings (inlined per component; the same block is in adls_to_database_asset and
+# cloud_storage_copy_asset -- keep the copies identical). ADF Copy activity TabularTranslator semantics:
+# `collection_reference` names the array iterated (one row per element); a mapping path starting with '$'
+# is read from the document root, any other path from the current element of the collection.
+def _parse_json_path(path: str):
+    """'$', "$['a']['b']", '$.a.b', "['a']", 'a.b', 'a[0].b', '$.a[0]' -> (from_root, [key or index, ...])."""
+    p = (path or "").strip()
+    from_root = p.startswith("$")
+    if from_root:
+        p = p[1:]
+    tokens: List[Any] = []
+    i = 0
+    while i < len(p):
+        c = p[i]
+        if c == ".":
+            i += 1
+            continue
+        if c == "[":
+            if i + 1 < len(p) and p[i + 1] in "'\"":
+                q = p[i + 1]
+                end = p.index(q, i + 2)
+                tokens.append(p[i + 2:end])
+                i = p.index("]", end) + 1
+            else:
+                end = p.index("]", i)
+                inner = p[i + 1:end].strip()
+                tokens.append(int(inner) if inner.lstrip("-").isdigit() else inner)
+                i = end + 1
+            continue
+        j = i
+        while j < len(p) and p[j] not in ".[":
+            j += 1
+        tokens.append(p[i:j].strip())
+        i = j
+    return from_root, tokens
+
+
+def _json_path_get(obj: Any, tokens: List[Any]) -> Any:
+    for t in tokens:
+        if isinstance(t, int):
+            if not isinstance(obj, list) or not -len(obj) <= t < len(obj):
+                return None
+            obj = obj[t]
+        elif isinstance(obj, dict):
+            if t not in obj:
+                return None
+            obj = obj[t]
+        else:
+            return None
+    return obj
+
+
+def _json_path_rows(documents: List[Any], mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                    as_text: bool = False) -> List[Dict[str, Any]]:
+    """Rows for `mappings` ([{path, column}]) over JSON `documents`. Without collection_reference, one row per
+    document and every path is read from the document. With it, one row per element of the array it names
+    (a document whose array is missing or empty gives no row; an object there counts as one element); a
+    path starting with '$' reads the document root, any other path the element. An object or array value
+    is written as its JSON text; with as_text every non-null value becomes the text JSON wrote for it."""
+    import json as _json
+
+    parsed = []
+    for m in mappings:
+        path = m.get("path") if isinstance(m, dict) else None
+        column = m.get("column") if isinstance(m, dict) else None
+        if not path or not column:
+            raise ValueError(f"json_path_mappings: every entry needs 'path' and 'column' (got {m!r}).")
+        parsed.append((column, *_parse_json_path(path)))
+    coll_tokens = _parse_json_path(collection_reference)[1] if collection_reference else None
+
+    def _cell(v):
+        if isinstance(v, (dict, list)):
+            return _json.dumps(v, ensure_ascii=False)
+        if as_text and v is not None and not isinstance(v, str):
+            return _json.dumps(v)
+        return v
+
+    rows: List[Dict[str, Any]] = []
+    for doc in documents:
+        if coll_tokens is None:
+            elements = [doc]
+        else:
+            coll = _json_path_get(doc, coll_tokens)
+            elements = coll if isinstance(coll, list) else ([coll] if isinstance(coll, dict) else [])
+        for el in elements:
+            rows.append({
+                col: _cell(_json_path_get(doc if (from_root or coll_tokens is None) else el, tokens))
+                for col, from_root, tokens in parsed
+            })
+    return rows
+
+
+def _json_path_frame(text: str, mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                     lines: bool = False, as_text: bool = False):
+    """DataFrame for json_path_mappings from one file's text: JSON Lines (lines=True) is one document per
+    line; otherwise a top-level array is one document per element (ADF arrayOfObjects) and anything else is
+    one document. Columns keep JSON's types (integers with nulls become nullable Int64)."""
+    import json as _json
+    import pandas as pd
+
+    if lines:
+        documents = [_json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        parsed = _json.loads(text.lstrip("\ufeff"))
+        documents = parsed if isinstance(parsed, list) else [parsed]
+    rows = _json_path_rows(documents, mappings, collection_reference, as_text=as_text)
+    columns = [m["column"] for m in mappings]
+    data = {}
+    for c in columns:
+        values = [r.get(c) for r in rows]
+        non_null = [v for v in values if v is not None]
+        if non_null and all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array(values, dtype="Int64" if len(non_null) < len(values) else "int64")
+        elif non_null and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array([float("nan") if v is None else float(v) for v in values], dtype="float64")
+        else:
+            data[c] = pd.Series(values, dtype=object)
+    return pd.DataFrame(data, columns=columns)
+# END JSON path mappings
+
+
 def _restore_zero_padded_columns(df, content: bytes, csv_kwargs: dict, dtype_mapping):
     """Fixes the real reported null_value/type-inference bug: pandas' na_values-aware dtype
     inference can turn a zero-padded text column (e.g. '001') into a number once null_value
@@ -488,6 +609,21 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "text. With read_as_text, each value becomes the text JSON wrote for it (3 -> '3', not "
                     "'3.0'; true -> 'true'). dtype_mapping is applied afterwards. Default False: "
                     "pandas.read_json, as before.",
+    )
+    json_path_mappings: Optional[List[Dict[str, str]]] = Field(
+        default=None,
+        description="JSON only: per-column JSON paths, [{path, column}, ...] (ADF's TabularTranslator mappings). "
+                    "Only the mapped columns are read, in this order. A path starting with '$' (\"$['Contact']['Email']\", "
+                    "'$.id') is read from the document root; any other path (\"['sku']\", 'sku', 'price.amount') from "
+                    "the current element of collection_reference. Objects and arrays are written as JSON text; "
+                    "read_as_text makes every value text. Works with json_lines (true / auto). Default: unset, "
+                    "the whole document is read as before.",
+    )
+    collection_reference: Optional[str] = Field(
+        default=None,
+        description="JSON only, with json_path_mappings: the array iterated for rows (ADF's collectionReference, "
+                    "e.g. \"$['orders']\"): one row per element, a document whose array is missing or empty gives no row. "
+                    "Unset: one row per document (a file holding a top-level array is one document per element).",
     )
     sheet_name: Optional[Union[str, int]] = Field(
         default=None,
@@ -1005,6 +1141,14 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 if fmt == "parquet":
                     df = pd.read_parquet(BytesIO(content))
+                elif fmt == "json" and _self.json_path_mappings:
+                    df = _json_path_frame(
+                        _decompress_bytes(content, _compression).decode(_json_encoding or "utf-8-sig"),
+                        _self.json_path_mappings, _self.collection_reference,
+                        lines=bool(_json_lines), as_text=_self.read_as_text,
+                    )
+                    if dtype_mapping and not _self.read_as_text:
+                        df = df.astype(dtype_mapping)
                 elif fmt == "json" and _self.json_native_types:
                     df = _read_json_native(
                         content, lines=bool(_json_lines), encoding=_json_encoding,

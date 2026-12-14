@@ -33,11 +33,12 @@
       "type": "string",
       "enum": [
         "binary",
-        "dataframe"
+        "dataframe",
+        "move"
       ],
       "default": "binary",
       "label": "Copy Mode",
-      "description": "'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's default Binary dataset type, the shape most real file-to-file Copy activities actually use. 'dataframe': read the source into a DataFrame and either write it out in a (possibly different) file format, or load it into a warehouse table via sink_table. Required (not binary) when sink_table is set, or when sink_format differs from the source's real format.",
+      "description": "'move': a binary copy, then the source file(s) are deleted (the same as copy_mode='binary' with delete_source_after_copy=true; SSIS MoveFile). 'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's default Binary dataset type, the shape most real file-to-file Copy activities actually use. 'dataframe': read the source into a DataFrame and either write it out in a (possibly different) file format, or load it into a warehouse table via sink_table. Required (not binary) when sink_table is set, or when sink_format differs from the source's real format.",
       "required": false
     },
     "source_format": {
@@ -493,6 +494,52 @@
       "type": "boolean",
       "label": "Merge Skip Header Rows",
       "description": "copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first file's header row, drop the first line of every later file, and insert a newline between files when a file doesn't end with one. False (default): plain byte concatenation, as before.",
+      "required": false
+    },
+    "file_operation": {
+      "type": "string",
+      "enum": [
+        "copy",
+        "create_directory",
+        "delete_directory",
+        "delete_directory_contents"
+      ],
+      "default": "copy",
+      "label": "File Operation",
+      "description": "'copy' (default): copy (or move) source_path to the sink, as before. The other operations act on the directory source_path alone and need no sink (SSIS File System Task): 'create_directory' creates it with its parents (an existing one is used unless fail_if_directory_exists), 'delete_directory' removes it with everything in it, 'delete_directory_contents' empties it and keeps it. A delete of a missing directory fails. Local paths (Windows ones included) and any fsspec URI.",
+      "required": false
+    },
+    "json_path_mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "column"
+        ]
+      },
+      "label": "Json Path Mappings",
+      "description": "copy_mode='dataframe', JSON / JSON Lines sources only: per-column JSON paths, [{path, column}, ...] (ADF's TabularTranslator mappings). Only the mapped columns are read, in this order. A path starting with '$' (\"$['Contact']['Email']\", '$.id') is read from the document root; any other path (\"['sku']\", 'sku', 'price.amount') from the current element of collection_reference. Objects and arrays are written as JSON text; read_as_text makes every value text. Default: unset, the file is read with pandas as before.",
+      "required": false
+    },
+    "fail_if_directory_exists": {
+      "type": "boolean",
+      "label": "Fail If Directory Exists",
+      "description": "file_operation='create_directory' only: fail when the directory already exists (SSIS UseDirectoryIfExists=false).",
+      "required": false
+    },
+    "collection_reference": {
+      "type": "string",
+      "label": "Collection Reference",
+      "description": "With json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. \"$['orders']\"): one row per element, a document whose array is missing or empty gives no row. Unset: one row per document (a file holding a top-level array is one document per element).",
       "required": false
     }
   }

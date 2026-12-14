@@ -505,6 +505,33 @@
       "label": "Sheet Name",
       "description": "Excel only: worksheet to read, by name ('Orders') or 0-based position (default: the first sheet).",
       "required": false
+    },
+    "json_path_mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "column"
+        ]
+      },
+      "label": "Json Path Mappings",
+      "description": "JSON only: per-column JSON paths, [{path, column}, ...] (ADF's TabularTranslator mappings). Only the mapped columns are read, in this order. A path starting with '$' (\"$['Contact']['Email']\", '$.id') is read from the document root; any other path (\"['sku']\", 'sku', 'price.amount') from the current element of collection_reference. Objects and arrays are written as JSON text; read_as_text makes every value text. Works with json_lines (true / auto). Default: unset, the whole document is read as before.",
+      "required": false
+    },
+    "collection_reference": {
+      "type": "string",
+      "label": "Collection Reference",
+      "description": "JSON only, with json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. \"$['orders']\"): one row per element, a document whose array is missing or empty gives no row. Unset: one row per document (a file holding a top-level array is one document per element).",
+      "required": false
     }
   },
   "tags": [

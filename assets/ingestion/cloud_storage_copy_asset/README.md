@@ -76,6 +76,55 @@ sink_csv_line_terminator: crlf
 sink_null_value: NULL
 ```
 
+## JSON path mappings (`json_path_mappings`, `collection_reference`)
+
+`copy_mode: dataframe` with a JSON / JSON Lines source: per-column JSON paths, as ADF's Copy activity TabularTranslator maps a JSON source: only the
+mapped columns are read, in the order given. `collection_reference` names the array iterated for
+rows (one row per element; a document whose array is missing or empty gives no row). A path
+starting with `$` is read from the document root; any other path from the current element.
+Without `collection_reference` there is one row per document, and a file holding a top-level
+array is one document per element. Paths may be written `$['a']['b']`, `$.a.b`, `['a']`, `a.b`
+or with an index (`$.items[0].sku`). Objects and arrays are written as their JSON text;
+`read_as_text` makes every value text; integers with nulls stay integers (nullable Int64).
+
+```yaml
+  copy_mode: dataframe
+  sink_format: parquet
+  json_path_mappings:
+    - {path: "$['customer']['id']", column: customer_id}
+    - {path: "$['customer']['Contact']['Email']", column: email}
+    - {path: "['sku']", column: sku}
+    - {path: "['qty']", column: qty}
+  collection_reference: "$['orders']"
+```
+
+## Move, and directory operations
+
+`copy_mode: move` is a binary copy followed by deleting the source file(s): the same as
+`copy_mode: binary` with `delete_source_after_copy: true` (SSIS MoveFile; with `wildcard`,
+every matched file is moved once all of them were copied).
+
+`file_operation` acts on the directory `source_path` alone (no sink, no wildcard), as the SSIS
+File System Task's directory operations do:
+
+- `create_directory`: creates it with its parents; an existing directory is used unless
+  `fail_if_directory_exists: true`.
+- `delete_directory`: removes it with everything in it.
+- `delete_directory_contents`: empties it and keeps it.
+
+A delete of a missing directory fails. `dry_run` logs the operation and does nothing. Local
+paths work as written, Windows ones included (`C:\data\archive`; tested), and so does any
+fsspec URI. A UNC path (`\\server\share\in`) goes to fsspec's local filesystem as well; it has
+not been run against a real share.
+
+```yaml
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: files/archive_dir
+  source_path: 'D:\exports\archive\{partition_key}'
+  file_operation: create_directory
+```
+
 ## Avro and ORC sinks
 
 `sink_format: avro` writes with fastavro, using a schema inferred from the DataFrame (integers as long, floats as double, booleans, timestamps as timestamp-micros, everything else as string; every field nullable). `sink_compression` is the Avro codec (`deflate`, `snappy`). `sink_format: orc` writes with pyarrow; `sink_compression` is the ORC codec (`zstd`, `snappy`, ...). Install `fastavro` or `pyarrow` for these.
@@ -183,7 +232,11 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | `modified_after` | `str` | — | wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart. |
 | `modified_before` | `str` | — | wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd. |
 | `delete_source_after_copy` | `bool` | `false` | Delete the source file(s) once the copy succeeded (ADF's deleteFilesAfterCompletion). In wildcard mode every copied file is deleted after ALL of them were copied; files filtered out are kept. |
-| `copy_mode` | `Literal['binary', 'dataframe']` | `"binary"` | 'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's default Binary dataset type, the shape most real file-to-file Copy activities actually use. 'dataframe': read the source into a DataFrame and either… _(full docs in schema.json + component README)_ |
+| `file_operation` | `Literal['copy', 'create_directory', 'delete_directory', 'de…` | `"copy"` | 'copy' (default): copy (or move) source_path to the sink, as before. The other operations act on the directory source_path alone and need no sink (SSIS File System Task): 'create_directory' creates it with its parents (a… _(full docs in schema.json + component README)_ |
+| `fail_if_directory_exists` | `bool` | `false` | file_operation='create_directory' only: fail when the directory already exists (SSIS UseDirectoryIfExists=false). |
+| `json_path_mappings` | `List[Dict[str, str]]` | — | copy_mode='dataframe', JSON / JSON Lines sources only: per-column JSON paths, [{path, column}, ...] (ADF's TabularTranslator mappings). Only the mapped columns are read, in this order. A path starting with '$' ("$['Conta… _(full docs in schema.json + component README)_ |
+| `collection_reference` | `str` | — | With json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. "$['orders']"): one row per element, a document whose array is missing or empty gives no row. Unset: one row per document (a file hold… _(full docs in schema.json + component README)_ |
+| `copy_mode` | `Literal['binary', 'dataframe', 'move']` | `"binary"` | 'move': a binary copy, then the source file(s) are deleted (the same as copy_mode='binary' with delete_source_after_copy=true; SSIS MoveFile). 'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's defau… _(full docs in schema.json + component README)_ |
 | `sink_path` | `str` | — | File sink: fsspec URI ('{partition_key}' templated). Exactly one of sink_path / sink_table must be set. |
 | `sink_format` | `Literal['csv', 'jsonl', 'json', 'parquet', 'avro', 'orc']` | — | copy_mode='dataframe' + sink_path only (required then). Ignored for copy_mode='binary' -- bytes are written verbatim, no re-serialization. 'avro' needs fastavro (schema inferred from the DataFrame, every field nullable)… _(full docs in schema.json + component README)_ |
 | `sink_compression` | `str` | — | copy_mode='dataframe' + sink_path only. e.g. 'gzip', 'snappy' (parquet), 'deflate'/'snappy' (avro codec), 'zstd'/'snappy' (orc). |

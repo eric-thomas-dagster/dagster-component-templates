@@ -3,3 +3,9 @@ attributes:
   webhook_url_env_var: <fill in>
   timeout_seconds: 0
   resource_key: <fill in>
+---
+type: dagster_community_components.MSTeamsResourceComponent
+attributes:
+  resource_type: webhook
+  webhook_url_env_var: TEAMS_WEBHOOK_URL
+  resource_key: teams

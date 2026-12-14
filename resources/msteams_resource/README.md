@@ -23,8 +23,41 @@ Wraps `dagster-msteams`'s `MSTeamsResource` so any asset / op can post messages 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `webhook_url_env_var` | `str` | `"MSTEAMS_WEBHOOK_URL"` | Env var with the incoming-webhook URL. |
+| `resource_type` | `Literal['dagster_msteams', 'webhook']` | `"dagster_msteams"` | dagster_msteams (default): dagster-msteams's MSTeamsResource. webhook: TeamsWebhookResource, whose post_message(text, title=..., theme_color=..., payload=...) posts one message with requests alone (dagster-msteams not needed). |
 
 [//]: # (FIELDS:END)
+
+## Posting one message from code (no dagster-msteams)
+
+`resource_type: webhook` registers `TeamsWebhookResource` instead of dagster-msteams's resource.
+Its `post_message(text, title=None, theme_color=None, payload=None)` posts ONE message (a
+MessageCard, or `payload` as given, e.g. an Adaptive Card message) and needs only `requests`:
+
+```yaml
+type: dagster_community_components.MSTeamsResourceComponent
+attributes:
+  resource_type: webhook
+  webhook_url_env_var: TEAMS_WEBHOOK_URL
+  resource_key: teams
+```
+
+```python
+@dg.asset
+def notify(teams: TeamsWebhookResource):
+    teams.post_message("Sales load finished", title="Load Sales")
+```
+
+Without any resource, `post_teams_message` does the same from any code:
+
+```python
+from dagster_community_components import post_teams_message
+
+post_teams_message("Sales load finished", webhook_url_env_var="TEAMS_WEBHOOK_URL", title="Load Sales")
+```
+
+It returns the HTTP status code and raises on a non-2xx response (the error names the status,
+never the URL, which embeds a secret). Graph channel messages are not offered: posting to a
+channel through Graph needs a delegated (user) token, which a headless run does not have.
 
 ## Example YAML
 ```yaml
@@ -39,5 +72,6 @@ attributes:
 
 ```
 dagster
-dagster-msteams
+dagster-msteams   # resource_type: dagster_msteams only
+requests          # resource_type: webhook / post_teams_message
 ```

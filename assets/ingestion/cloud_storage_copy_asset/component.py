@@ -322,10 +322,146 @@ def _csv_read_kwargs(component, fmt: str) -> Dict[str, Any]:
     return kwargs
 
 
+# BEGIN JSON path mappings (inlined per component; the same block is in adls_to_database_asset and
+# cloud_storage_copy_asset -- keep the copies identical). ADF Copy activity TabularTranslator semantics:
+# `collection_reference` names the array iterated (one row per element); a mapping path starting with '$'
+# is read from the document root, any other path from the current element of the collection.
+def _parse_json_path(path: str):
+    """'$', "$['a']['b']", '$.a.b', "['a']", 'a.b', 'a[0].b', '$.a[0]' -> (from_root, [key or index, ...])."""
+    p = (path or "").strip()
+    from_root = p.startswith("$")
+    if from_root:
+        p = p[1:]
+    tokens: List[Any] = []
+    i = 0
+    while i < len(p):
+        c = p[i]
+        if c == ".":
+            i += 1
+            continue
+        if c == "[":
+            if i + 1 < len(p) and p[i + 1] in "'\"":
+                q = p[i + 1]
+                end = p.index(q, i + 2)
+                tokens.append(p[i + 2:end])
+                i = p.index("]", end) + 1
+            else:
+                end = p.index("]", i)
+                inner = p[i + 1:end].strip()
+                tokens.append(int(inner) if inner.lstrip("-").isdigit() else inner)
+                i = end + 1
+            continue
+        j = i
+        while j < len(p) and p[j] not in ".[":
+            j += 1
+        tokens.append(p[i:j].strip())
+        i = j
+    return from_root, tokens
+
+
+def _json_path_get(obj: Any, tokens: List[Any]) -> Any:
+    for t in tokens:
+        if isinstance(t, int):
+            if not isinstance(obj, list) or not -len(obj) <= t < len(obj):
+                return None
+            obj = obj[t]
+        elif isinstance(obj, dict):
+            if t not in obj:
+                return None
+            obj = obj[t]
+        else:
+            return None
+    return obj
+
+
+def _json_path_rows(documents: List[Any], mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                    as_text: bool = False) -> List[Dict[str, Any]]:
+    """Rows for `mappings` ([{path, column}]) over JSON `documents`. Without collection_reference, one row per
+    document and every path is read from the document. With it, one row per element of the array it names
+    (a document whose array is missing or empty gives no row; an object there counts as one element); a
+    path starting with '$' reads the document root, any other path the element. An object or array value
+    is written as its JSON text; with as_text every non-null value becomes the text JSON wrote for it."""
+    import json as _json
+
+    parsed = []
+    for m in mappings:
+        path = m.get("path") if isinstance(m, dict) else None
+        column = m.get("column") if isinstance(m, dict) else None
+        if not path or not column:
+            raise ValueError(f"json_path_mappings: every entry needs 'path' and 'column' (got {m!r}).")
+        parsed.append((column, *_parse_json_path(path)))
+    coll_tokens = _parse_json_path(collection_reference)[1] if collection_reference else None
+
+    def _cell(v):
+        if isinstance(v, (dict, list)):
+            return _json.dumps(v, ensure_ascii=False)
+        if as_text and v is not None and not isinstance(v, str):
+            return _json.dumps(v)
+        return v
+
+    rows: List[Dict[str, Any]] = []
+    for doc in documents:
+        if coll_tokens is None:
+            elements = [doc]
+        else:
+            coll = _json_path_get(doc, coll_tokens)
+            elements = coll if isinstance(coll, list) else ([coll] if isinstance(coll, dict) else [])
+        for el in elements:
+            rows.append({
+                col: _cell(_json_path_get(doc if (from_root or coll_tokens is None) else el, tokens))
+                for col, from_root, tokens in parsed
+            })
+    return rows
+
+
+def _json_path_frame(text: str, mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                     lines: bool = False, as_text: bool = False):
+    """DataFrame for json_path_mappings from one file's text: JSON Lines (lines=True) is one document per
+    line; otherwise a top-level array is one document per element (ADF arrayOfObjects) and anything else is
+    one document. Columns keep JSON's types (integers with nulls become nullable Int64)."""
+    import json as _json
+    import pandas as pd
+
+    if lines:
+        documents = [_json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        parsed = _json.loads(text.lstrip("\ufeff"))
+        documents = parsed if isinstance(parsed, list) else [parsed]
+    rows = _json_path_rows(documents, mappings, collection_reference, as_text=as_text)
+    columns = [m["column"] for m in mappings]
+    data = {}
+    for c in columns:
+        values = [r.get(c) for r in rows]
+        non_null = [v for v in values if v is not None]
+        if non_null and all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array(values, dtype="Int64" if len(non_null) < len(values) else "int64")
+        elif non_null and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array([float("nan") if v is None else float(v) for v in values], dtype="float64")
+        else:
+            data[c] = pd.Series(values, dtype=object)
+    return pd.DataFrame(data, columns=columns)
+# END JSON path mappings
+
+
 def _read_dataframe(uri: str, fmt: str, *, component=None, storage_options: Optional[Dict[str, str]] = None):
     import pandas as pd
     if fmt == "auto":
         fmt = _detect_format_from_uri(uri)
+    if fmt in ("json", "jsonl") and component is not None and getattr(component, "json_path_mappings", None):
+        import fsspec
+        with fsspec.open(uri, "rb", compression="infer", **(storage_options or {})) as f:
+            text = f.read().decode(component.encoding or "utf-8-sig")
+        lines = fmt == "jsonl"
+        if not lines:
+            stripped = text.lstrip("\ufeff \t\r\n")
+            if stripped.startswith("{"):
+                import json as _json
+                try:
+                    _json.loads(stripped)
+                except ValueError:
+                    lines = True  # several objects, one per line
+        return _json_path_frame(text, component.json_path_mappings, component.collection_reference,
+                                lines=lines, as_text=component.read_as_text)
     so: Dict[str, Any] = {"storage_options": storage_options} if storage_options else {}
     if fmt in ("csv", "tsv"):
         df = pd.read_csv(uri, **_csv_read_kwargs(component, fmt), **so)
@@ -740,6 +876,36 @@ def _delete_source_file(uri: str, storage_options: Optional[Dict[str, str]]):
     fs.rm(path)
 
 
+def _directory_operation(operation: str, uri: str, storage_options: Optional[Dict[str, str]], *, fail_if_exists: bool = False) -> Dict[str, Any]:
+    """file_operation create_directory / delete_directory / delete_directory_contents on one directory (any
+    fsspec URI or local path, Windows paths included). Returns counts for the metadata."""
+    import fsspec
+    fs, path = fsspec.core.url_to_fs(uri, **(storage_options or {}))
+    exists = fs.exists(path)
+    if operation == "create_directory":
+        if exists and fail_if_exists:
+            raise FileExistsError(f"file_operation='create_directory': {uri} already exists (fail_if_directory_exists).")
+        if not exists:
+            fs.makedirs(path, exist_ok=True)
+        return {"created": not exists}
+    if not exists or not fs.isdir(path):
+        raise FileNotFoundError(f"file_operation={operation!r}: directory {uri} does not exist.")
+    entries = fs.ls(path, detail=False)
+    if operation == "delete_directory":
+        fs.rm(path, recursive=True)
+        if fs.exists(path):  # some object stores keep an empty folder marker
+            try:
+                fs.rmdir(path)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"entries_deleted": len(entries), "directory_deleted": True}
+    if operation == "delete_directory_contents":
+        for entry in entries:
+            fs.rm(entry, recursive=True)
+        return {"entries_deleted": len(entries)}
+    raise ValueError(f"unknown file_operation {operation!r}")
+
+
 def _render_path_template(template: str, partition_key) -> str:
     """Substitute `{partition_key}` (the whole combined key, as before) AND,
     for a MultiPartitionsDefinition run, each individual dimension by name
@@ -1016,9 +1182,45 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "mode every copied file is deleted after ALL of them were copied; files filtered out are kept."
         ),
     )
-    copy_mode: Literal["binary", "dataframe"] = Field(
+    file_operation: Literal["copy", "create_directory", "delete_directory", "delete_directory_contents"] = Field(
+        default="copy",
+        description=(
+            "'copy' (default): copy (or move) source_path to the sink, as before. The other operations act on "
+            "the directory source_path alone and need no sink (SSIS File System Task): 'create_directory' "
+            "creates it with its parents (an existing one is used unless fail_if_directory_exists), "
+            "'delete_directory' removes it with everything in it, 'delete_directory_contents' empties it "
+            "and keeps it. A delete of a missing directory fails. Local paths (Windows ones included) and "
+            "any fsspec URI."
+        ),
+    )
+    fail_if_directory_exists: bool = Field(
+        default=False,
+        description="file_operation='create_directory' only: fail when the directory already exists (SSIS UseDirectoryIfExists=false).",
+    )
+    json_path_mappings: Optional[List[Dict[str, str]]] = Field(
+        default=None,
+        description=(
+            "copy_mode='dataframe', JSON / JSON Lines sources only: per-column JSON paths, [{path, column}, ...] "
+            "(ADF's TabularTranslator mappings). Only the mapped columns are read, in this order. A path starting "
+            "with '$' (\"$['Contact']['Email']\", '$.id') is read from the document root; any other path "
+            "(\"['sku']\", 'sku', 'price.amount') from the current element of collection_reference. Objects and "
+            "arrays are written as JSON text; read_as_text makes every value text. Default: unset, the file is "
+            "read with pandas as before."
+        ),
+    )
+    collection_reference: Optional[str] = Field(
+        default=None,
+        description=(
+            "With json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. \"$['orders']\"): "
+            "one row per element, a document whose array is missing or empty gives no row. Unset: one row per "
+            "document (a file holding a top-level array is one document per element)."
+        ),
+    )
+    copy_mode: Literal["binary", "dataframe", "move"] = Field(
         default="binary",
         description=(
+            "'move': a binary copy, then the source file(s) are deleted (the same as copy_mode='binary' with "
+            "delete_source_after_copy=true; SSIS MoveFile). "
             "'binary' (default): a raw byte-stream copy, no parsing -- matches ADF's default Binary dataset "
             "type, the shape most real file-to-file Copy activities actually use. 'dataframe': read the source "
             "into a DataFrame and either write it out in a (possibly different) file format, or load it into a "
@@ -1159,6 +1361,14 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("deps", "owners", "kinds"), tags=("asset_tags",))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _copy_mode_move(cls, data):
+        """copy_mode: move is a binary copy with delete_source_after_copy."""
+        if isinstance(data, dict) and data.get("copy_mode") == "move":
+            data = {**data, "copy_mode": "binary", "delete_source_after_copy": True}
+        return data
+
     @model_validator(mode="after")
     def _validate_sink_file_naming(self):
         import re as _re
@@ -1172,6 +1382,19 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_sink(self):
+        if self.file_operation != "copy":
+            if self.sink_path or self.sink_table or self.wildcard or self.wildcard_folder:
+                raise ValueError(
+                    f"CloudStorageCopyAssetComponent: file_operation={self.file_operation!r} acts on the directory "
+                    "source_path alone; leave sink_path, sink_table, wildcard and wildcard_folder unset."
+                )
+            return self
+        if self.fail_if_directory_exists:
+            raise ValueError("CloudStorageCopyAssetComponent: fail_if_directory_exists needs file_operation='create_directory'.")
+        if self.json_path_mappings and self.copy_mode != "dataframe":
+            raise ValueError("CloudStorageCopyAssetComponent: json_path_mappings needs copy_mode='dataframe'.")
+        if self.collection_reference and not self.json_path_mappings:
+            raise ValueError("CloudStorageCopyAssetComponent: collection_reference needs json_path_mappings.")
         if bool(self.sink_path) == bool(self.sink_table):
             raise ValueError("CloudStorageCopyAssetComponent: set exactly one of sink_path or sink_table.")
         if self.sink_table and self.copy_mode != "dataframe":
@@ -1263,6 +1486,27 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             sink_path = None
             if component.sink_path:
                 sink_path = _render_path_template(component.sink_path, raw_key)
+
+            if component.file_operation != "copy":
+                if component.dry_run:
+                    context.log.info(f"[dry_run] would {component.file_operation} {source_path}")
+                    return dg.MaterializeResult(metadata={
+                        "dry_run": dg.MetadataValue.bool(True),
+                        "source_path": dg.MetadataValue.text(source_path),
+                        "file_operation": dg.MetadataValue.text(component.file_operation),
+                    })
+                outcome = _directory_operation(
+                    component.file_operation, source_path, _storage_options(component, source_path),
+                    fail_if_exists=component.fail_if_directory_exists,
+                )
+                context.log.info(f"{component.file_operation} {source_path}: {outcome}")
+                return dg.MaterializeResult(metadata={
+                    "source_path": dg.MetadataValue.text(source_path),
+                    "file_operation": dg.MetadataValue.text(component.file_operation),
+                    "dry_run": dg.MetadataValue.bool(False),
+                    **{k: dg.MetadataValue.int(v) if isinstance(v, int) and not isinstance(v, bool) else dg.MetadataValue.bool(v)
+                       for k, v in outcome.items()},
+                })
 
             if component.dry_run:
                 target = sink_path or (component.sink_table or {}).get("table")

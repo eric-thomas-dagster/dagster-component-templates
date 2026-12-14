@@ -921,6 +921,7 @@ _CLASS_PATHS: dict[str, str] = {
     "KnowledgeGraphSearchServerComponent": "assets/ai/knowledge_graph_search_server/component.py",
     "KnowledgeSearchServerComponent": "assets/ai/knowledge_search_server/component.py",
     "KubernetesMcpServerComponent": "assets/ai/kubernetes_mcp_server/component.py",
+    "KustoCommandAssetComponent": "assets/infrastructure/kusto_command_asset/component.py",
     "KustomerConversationsIngestionComponent": "assets/ingestion/kustomer_conversations_ingestion/component.py",
     "KustomerResourceComponent": "resources/kustomer_resource/component.py",
     "LLMChainExecutorComponent": "assets/ai/llm_chain_executor/component.py",
@@ -2320,6 +2321,10 @@ def _make_stub(name: str) -> type:
 # live in the applicator module alongside `AutomationConditionApplicatorComponent`,
 # and that module has no heavy transitive deps.
 _HELPERS = {
+    "post_teams_message":
+        "dagster_community_components.resources.msteams_resource.component:post_teams_message",
+    "TeamsWebhookResource":
+        "dagster_community_components.resources.msteams_resource.component:TeamsWebhookResource",
     "rerank_with_priors":
         "dagster_community_components.resources.context_receipt_store.component:rerank",
     "context_asset":

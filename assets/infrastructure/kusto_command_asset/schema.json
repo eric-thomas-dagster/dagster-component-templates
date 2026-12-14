@@ -1,0 +1,115 @@
+{
+  "component_type": "dagster_community_components.KustoCommandAssetComponent",
+  "description": "Run one Kusto control command (.set-or-append, .append, .drop table, .create-merge table, .alter policy, ...) against an Azure Data Explorer cluster or a Fabric Eventhouse KQL database as a pipeline step, with azure-kusto-data's execute_mgmt and an optional server timeout (the Fabric KustoQueryLanguage activity's command / commandTimeout).",
+  "category": "infrastructure",
+  "icon": "Terminal",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "cluster_url": {
+      "type": "string",
+      "label": "Cluster Url",
+      "description": "Cluster URI: an ADX cluster ('https://mycluster.eastus.kusto.windows.net') or a Fabric Eventhouse query URI.",
+      "required": true
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "description": "Database (KQL database) the command runs in.",
+      "required": true
+    },
+    "command": {
+      "type": "string",
+      "label": "Command",
+      "description": "The control command, starting with '.' (e.g. '.set-or-append T <| query', '.drop table T ifexists'). On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} are substituted.",
+      "required": true,
+      "ui:widget": "textarea"
+    },
+    "command_timeout": {
+      "type": "string",
+      "label": "Command Timeout",
+      "description": "Server timeout for the command (Fabric commandTimeout): 'HH:MM:SS', 'D.HH:MM:SS' or seconds. Unset: the service default.",
+      "required": false
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var with the Entra ID tenant ID (service principal auth). With the two below; else the az CLI login is used.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var with the application (client) ID.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var with the client secret.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the command and skip it: no client is built and nothing is sent.",
+      "default": false,
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Deps",
+      "description": "Upstream asset keys this command runs after (lineage only).",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false
+    },
+    "kinds": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Kinds",
+      "description": "Asset kinds (default azure, kusto).",
+      "required": false
+    },
+    "partition_type": {
+      "type": "string",
+      "enum": ["daily", "weekly", "monthly", "hourly"],
+      "label": "Partition Type",
+      "description": "'daily' | 'weekly' | 'monthly' | 'hourly' to partition the asset (substitutes {partition_*} in command).",
+      "required": false
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "First partition date (YYYY-MM-DD) when partition_type is set.",
+      "required": false
+    }
+  },
+  "tags": ["azure", "kusto", "adx", "fabric", "eventhouse", "kql", "control-command"],
+  "name": "Kusto Command"
+}

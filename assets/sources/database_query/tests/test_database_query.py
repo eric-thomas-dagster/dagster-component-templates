@@ -100,3 +100,16 @@ def test_database_url_from_env_var_and_expansion(mod, db_url, monkeypatch):
         mod._resolve_database_url(None, "EVENTS_DB_URL")
     with pytest.raises(ValueError, match="database_url or database_url_env_var"):
         mod.DatabaseQueryComponent(asset_name="q", query="SELECT 1").build_defs(context=None)
+
+
+def test_postgres_url_uses_installed_driver(monkeypatch):
+    import importlib.util
+    from assets.sources.database_query import component as m
+    real = importlib.util.find_spec
+    monkeypatch.setenv("PGURL", "postgres://u:p@h/db?sslmode=require")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a: None if n == "psycopg2" else real(n, *a) if n != "psycopg" else object())
+    assert m._resolve_database_url(None, "PGURL") == "postgresql+psycopg://u:p@h/db?sslmode=require"
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a: object())
+    assert m._resolve_database_url(None, "PGURL") == "postgresql://u:p@h/db?sslmode=require"
+    monkeypatch.setenv("PGURL", "postgresql+asyncpg://u:p@h/db")
+    assert m._resolve_database_url(None, "PGURL") == "postgresql+asyncpg://u:p@h/db"

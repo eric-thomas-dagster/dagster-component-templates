@@ -1,0 +1,120 @@
+{
+  "component_type": "dagster_community_components.JsonParseLongComponent",
+  "name": "JSON Parse (Long Format)",
+  "description": "Parse a JSON string column into one row per leaf value: JSON_Name (dotted path) and JSON_ValueString, or typed value columns (Alteryx JSON Parse).",
+  "category": "transformation",
+  "icon": "Braces",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "DataFrame with a JSON text column"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per JSON leaf value"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream DataFrame asset holding the JSON column.",
+      "required": true
+    },
+    "json_column": {
+      "type": "string",
+      "label": "Json Column",
+      "description": "Column with JSON text (or already-parsed dicts / lists).",
+      "required": true
+    },
+    "typed_values": {
+      "type": "boolean",
+      "label": "Typed Values",
+      "description": "false (default): every value in JSON_ValueString. true: also JSON_ValueInt / JSON_ValueFloat / JSON_ValueBool by type (Alteryx 'Output values into data type specific fields').",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "drop_json_column": {
+      "type": "boolean",
+      "label": "Drop Json Column",
+      "description": "true: leave the JSON text column out of the output (it is kept by default).",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "on_invalid": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "skip",
+        "error_column"
+      ],
+      "label": "On Invalid",
+      "description": "A value that is not valid JSON: 'fail' (default) fails the run, 'skip' drops the row, 'error_column' keeps one row with the parse error in a JSON_Error column.",
+      "required": false,
+      "default": "fail"
+    },
+    "name_column": {
+      "type": "string",
+      "label": "Name Column",
+      "description": "Name of the path column (default JSON_Name).",
+      "required": false,
+      "default": "JSON_Name"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds. Defaults to ['pandas'].",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "transformation",
+    "dataframe",
+    "json",
+    "alteryx"
+  ]
+}

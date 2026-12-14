@@ -319,6 +319,70 @@ def _write_each_partition_key(context, upstream, write_one, can_split_rows):
 
 
 
+def _read_existing_bytes(path):
+    """Bytes of the workbook at a local path or fsspec URI, or None when it does not exist."""
+    if "://" not in path:
+        return open(path, "rb").read() if os.path.exists(path) else None
+    import fsspec
+
+    fs, _, paths = fsspec.get_fs_token_paths(path)
+    if not fs.exists(paths[0]):
+        return None
+    with fsspec.open(path, "rb") as f:
+        return f.read()
+
+
+def _write_bytes(path, data):
+    if "://" not in path:
+        if os.path.dirname(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return
+    import fsspec
+
+    with fsspec.open(path, "wb") as f:
+        f.write(data)
+
+
+def _write_into_workbook(df, path, sheet_name, if_sheet_exists, include_index, freeze_panes):
+    """Write df into the workbook already at `path` (if_sheet_exists: append | replace | new),
+    or a new workbook when there is none. Returns (xlsx bytes, sheet written, existed)."""
+    import io as _io
+
+    existing = _read_existing_bytes(path)
+    buf = _io.BytesIO()
+    if existing is None:
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            df.to_excel(writer, sheet_name=sheet_name, index=include_index)
+            ws = writer.sheets[sheet_name]
+            if freeze_panes:
+                ws.freeze_panes = ws.cell(freeze_panes[0] + 1, freeze_panes[1] + 1)
+        return buf.getvalue(), sheet_name, False
+
+    buf.write(existing)
+    buf.seek(0)
+    pandas_mode = {"append": "overlay", "replace": "replace", "new": "new"}[if_sheet_exists]
+    with pd.ExcelWriter(buf, engine="openpyxl", mode="a", if_sheet_exists=pandas_mode) as writer:
+        book = writer.book
+        before = list(book.sheetnames)
+        kwargs = {}
+        if if_sheet_exists == "append" and sheet_name in before:
+            ws = book[sheet_name]
+            used = ws.max_row
+            if used == 1 and all(c.value is None for c in ws[1]):
+                used = 0  # an empty sheet: write the header too
+            if used:
+                kwargs = {"startrow": used, "header": False}
+        df.to_excel(writer, sheet_name=sheet_name, index=include_index, **kwargs)
+        added = [n for n in book.sheetnames if n not in before]
+        written = added[0] if added else sheet_name
+        if freeze_panes:
+            ws = book[written]
+            ws.freeze_panes = ws.cell(freeze_panes[0] + 1, freeze_panes[1] + 1)
+    return buf.getvalue(), written, True
+
+
 class DataframeToExcelComponent(Component, Model, Resolvable):
     """Write a DataFrame to an Excel (.xlsx) file."""
 
@@ -343,6 +407,24 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
         ),
     )
     sheet_name: str = Field(default="Sheet1", description="Target worksheet name")
+    if_sheet_exists: Optional[Literal["append", "replace", "new"]] = Field(
+        default=None,
+        description=(
+            "Keep the existing workbook at file_path and write into it instead of replacing the "
+            "whole file. append: add the rows under the existing sheet's last row (no header "
+            "row; the sheet is created with a header if it is missing). replace: replace only "
+            "sheet_name, other sheets kept. new: write a new sheet beside the existing one "
+            "(openpyxl names it sheet_name + a number). Any mode writes a new workbook when "
+            "file_path does not exist yet. Default unset: the whole file is overwritten, as before."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log what would be written (path, sheet, rows, if_sheet_exists) and write no file. "
+            "With output_bytes the workbook is still built in memory and returned."
+        ),
+    )
     include_index: bool = Field(default=False, description="Include row index in output")
     columns: Optional[_StrList] = Field(
         default=None, description="Subset of columns to write. If None, all columns are written."
@@ -569,6 +651,8 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
         file_path = self.file_path
         output_bytes = self.output_bytes
         sheet_name = self.sheet_name
+        if_sheet_exists = self.if_sheet_exists
+        dry_run = self.dry_run
         include_index = self.include_index
         columns = self.columns
         freeze_panes = self.freeze_panes
@@ -703,6 +787,48 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                     df[_c] = df[_c].dt.tz_convert("UTC").dt.tz_localize(None)
                 context.log.info(f"Stripped tz from columns for Excel compat: {_tz_cols}")
 
+            if dry_run and not output_bytes:
+                context.log.info(
+                    f"[DRY RUN] would write {len(df)} rows to {resolved_path} "
+                    f"(sheet={sheet_name!r}, if_sheet_exists={if_sheet_exists})"
+                )
+                return MaterializeResult(metadata={
+                    "row_count": MetadataValue.int(len(df)),
+                    "column_count": MetadataValue.int(len(df.columns)),
+                    "file_path": MetadataValue.path(resolved_path),
+                    "sheet_name": MetadataValue.text(sheet_name),
+                    "if_sheet_exists": MetadataValue.text(str(if_sheet_exists)),
+                    "status": MetadataValue.text("dry_run — not executed"),
+                })
+
+            if if_sheet_exists and resolved_path:
+                _data, _written_sheet, _existed = _write_into_workbook(
+                    df, resolved_path, sheet_name, if_sheet_exists, include_index, freeze_panes
+                )
+                if dry_run:
+                    context.log.info(f"[DRY RUN] built a {len(_data)}-byte workbook; not written to {resolved_path}")
+                else:
+                    _write_bytes(resolved_path, _data)
+                    context.log.info(
+                        f"Wrote {len(df)} rows to {resolved_path} sheet {_written_sheet!r} "
+                        f"(if_sheet_exists={if_sheet_exists}, existing workbook={_existed})"
+                    )
+                _md = {
+                    "row_count": MetadataValue.int(len(df)),
+                    "column_count": MetadataValue.int(len(df.columns)),
+                    "file_path": MetadataValue.path(resolved_path),
+                    "sheet_name": MetadataValue.text(_written_sheet),
+                    "if_sheet_exists": MetadataValue.text(if_sheet_exists),
+                    "existing_workbook": MetadataValue.bool(_existed),
+                    "dagster/row_count": MetadataValue.int(len(df)),
+                    **({"status": MetadataValue.text("dry_run — not executed")} if dry_run else {}),
+                }
+                if output_bytes:
+                    from dagster import Output
+
+                    return Output(value=_data, metadata={**_md, "byte_size": MetadataValue.int(len(_data))})
+                return MaterializeResult(metadata=_md)
+
             if output_bytes:
                 import io as _io
 
@@ -713,7 +839,9 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                         ws = writer.sheets[sheet_name]
                         ws.freeze_panes = ws.cell(freeze_panes[0] + 1, freeze_panes[1] + 1)
                 _data = _buf.getvalue()
-                if resolved_path:
+                if resolved_path and dry_run:
+                    context.log.info(f"[DRY RUN] built a {len(_data)}-byte workbook; not written to {resolved_path}")
+                elif resolved_path:
                     import fsspec
 
                     if "://" not in resolved_path and os.path.dirname(resolved_path):

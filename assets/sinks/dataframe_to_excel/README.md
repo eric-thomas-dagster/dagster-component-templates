@@ -71,6 +71,8 @@ Writes a Pandas DataFrame to an Excel `.xlsx` file. This is a terminal sink comp
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `sheet_name` | `str` | `"Sheet1"` | Target worksheet name |
+| `if_sheet_exists` | `Literal['append', 'replace', 'new']` | — | Keep the existing workbook at file_path and write into it instead of replacing the whole file. append: add the rows under the existing sheet's last row (no header row; the sheet is created with a header if it is missing)… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | Log what would be written (path, sheet, rows, if_sheet_exists) and write no file. With output_bytes the workbook is still built in memory and returned. |
 | `include_index` | `bool` | `false` | Include row index in output |
 | `columns` | `_StrList` | — | Subset of columns to write. If None, all columns are written. |
 | `freeze_panes` | `List[int]` | — | Freeze rows/columns as [row, col] (0-based). e.g. [1, 0] freezes the first row. Requires openpyxl. |
@@ -101,6 +103,18 @@ attributes:
     - 0
   group_name: output
 ```
+
+## Writing into an existing workbook, and dry_run
+
+By default the whole file at `file_path` is replaced. `if_sheet_exists` keeps the workbook:
+
+- `append`: add the rows under the existing sheet's last row, without a header (a missing sheet is created with one).
+- `replace`: replace only `sheet_name`; other sheets stay.
+- `new`: add a new sheet beside the existing one (openpyxl names it `sheet_name` plus a number; the name is in the `sheet_name` metadata).
+
+When `file_path` does not exist yet, each mode writes a new workbook. Remote fsspec URIs are read, changed in memory and written back.
+
+`dry_run: true` logs the path, sheet and row count and writes no file. With `output_bytes`, the workbook is still built in memory and returned.
 
 ## Notes
 

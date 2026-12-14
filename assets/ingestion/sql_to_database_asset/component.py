@@ -147,7 +147,139 @@ def _apply_column_mapping(df, column_mapping, mode):
     return df
 
 
-def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_columns, chunksize, run_id, delete_column=None):
+_DESTINATION_OPTION_KEYS = ("keep_identity", "keep_nulls", "batch_size", "table_lock", "check_constraints")
+
+
+def resolve_source_parameters(source_parameters, run_config_values=None):
+    """Values bound to source_query's :name markers. Each value is a literal, {env: NAME}
+    (read from that env var at run time), or {run_config: KEY} (read from the run config's
+    source_parameters[KEY] at launch; add `default:` to make it optional)."""
+    run_config_values = run_config_values or {}
+    out = {}
+    for name, value in (source_parameters or {}).items():
+        if isinstance(value, dict) and "env" in value:
+            out[name] = _require_env(value["env"])
+        elif isinstance(value, dict) and "run_config" in value:
+            key = value["run_config"]
+            if key in run_config_values:
+                out[name] = run_config_values[key]
+            elif "default" in value:
+                out[name] = value["default"]
+            else:
+                raise ValueError(
+                    f"sql_to_database_asset: source parameter {name!r} reads run config key {key!r}, "
+                    f"which this run's config does not set (set source_parameters.{key} in the "
+                    f"asset's run config)."
+                )
+        else:
+            out[name] = value
+    return out
+
+
+def mssql_tablock_insert_sql(qualified_table, quoted_columns):
+    """INSERT ... WITH (TABLOCK) for SQL Server (the OLE DB fast-load table lock)."""
+    marks = ", ".join(f":p{i}" for i in range(len(quoted_columns)))
+    return f"INSERT INTO {qualified_table} WITH (TABLOCK) ({', '.join(quoted_columns)}) VALUES ({marks})"
+
+
+def _mssql_tablock_method(pd_table, conn, keys, data_iter):
+    from sqlalchemy import text
+
+    prep = conn.dialect.identifier_preparer
+    name = prep.quote(pd_table.name)
+    if pd_table.schema:
+        name = f"{prep.quote(pd_table.schema)}.{name}"
+    sql = mssql_tablock_insert_sql(name, [prep.quote(k) for k in keys])
+    rows = [{f"p{i}": v for i, v in enumerate(r)} for r in data_iter]
+    if rows:
+        conn.execute(text(sql), rows)
+
+
+def write_with_destination_options(df, dest_table, dst_engine, schema, if_exists, chunksize, options, log=None):
+    """Plain (non-upsert) write honouring destination_options -- the OLE DB destination's
+    fast-load options. Options a dialect has no equivalent for are logged as not applicable
+    and returned in the second list."""
+    import sqlalchemy
+
+    opts = dict(options or {})
+    unknown = sorted(set(opts) - set(_DESTINATION_OPTION_KEYS))
+    if unknown:
+        raise ValueError(f"sql_to_database_asset: unknown destination_options {unknown}; known: {list(_DESTINATION_OPTION_KEYS)}")
+    dialect = dst_engine.dialect.name
+    prep = dst_engine.dialect.identifier_preparer
+    full = f"{prep.quote(schema)}.{prep.quote(dest_table)}" if schema else prep.quote(dest_table)
+    batch = int(opts.get("batch_size") or chunksize)
+    applied, not_applicable = [], []
+    if opts.get("batch_size"):
+        applied.append(f"batch_size={batch}")
+    pre, post = [], []
+    method = "multi"
+
+    if opts.get("keep_identity"):
+        if dialect == "mssql":
+            pre.append(f"SET IDENTITY_INSERT {full} ON")
+            post.append(f"SET IDENTITY_INSERT {full} OFF")
+            applied.append("keep_identity")
+        else:
+            not_applicable.append(f"keep_identity ({dialect} inserts explicit identity values as given)")
+    if opts.get("check_constraints") is False:
+        if dialect == "mssql":
+            pre.append(f"ALTER TABLE {full} NOCHECK CONSTRAINT ALL")
+            post.append(f"ALTER TABLE {full} CHECK CONSTRAINT ALL")
+            applied.append("check_constraints=false")
+        elif dialect == "sqlite":
+            pre.append("PRAGMA ignore_check_constraints = ON")
+            post.append("PRAGMA ignore_check_constraints = OFF")
+            applied.append("check_constraints=false")
+        else:
+            not_applicable.append(f"check_constraints=false ({dialect} always checks constraints on INSERT)")
+    elif opts.get("check_constraints") is True:
+        applied.append("check_constraints=true (row INSERTs check constraints)")
+    if opts.get("table_lock"):
+        if dialect == "mssql":
+            method = _mssql_tablock_method
+            applied.append("table_lock (WITH (TABLOCK))")
+        elif dialect == "postgresql":
+            pre.append(f"LOCK TABLE {full} IN SHARE ROW EXCLUSIVE MODE")
+            applied.append("table_lock (LOCK TABLE)")
+        else:
+            not_applicable.append(f"table_lock (no table lock hint on {dialect})")
+    split_nulls = False
+    if opts.get("keep_nulls") is False:
+        if if_exists == "append":
+            split_nulls = True
+            applied.append("keep_nulls=false (NULL columns left out so column defaults apply)")
+        else:
+            not_applicable.append(f"keep_nulls=false (only with if_exists=append, got {if_exists})")
+    elif opts.get("keep_nulls") is True:
+        applied.append("keep_nulls=true (NULLs written as NULL)")
+
+    with dst_engine.begin() as conn:
+        exists = sqlalchemy.inspect(conn).has_table(dest_table, schema=schema)
+        if not exists or if_exists in ("replace", "fail"):
+            # Create (or replace / fail on) the table first, so lock / identity /
+            # constraint statements have a table to act on; rows are then appended.
+            df.head(0).to_sql(dest_table, con=conn, schema=schema, if_exists=if_exists, index=False)
+        for stmt in pre:
+            conn.execute(sqlalchemy.text(stmt))
+        if split_nulls:
+            mask = df.isna()
+            for _, idx in mask.groupby(list(mask.columns), sort=False).groups.items():
+                cols = [c for c in df.columns if not mask.loc[idx[0], c]] or list(df.columns)
+                df.loc[idx, cols].to_sql(dest_table, con=conn, schema=schema, if_exists="append", index=False, method=method, chunksize=batch)
+        else:
+            df.to_sql(dest_table, con=conn, schema=schema, if_exists="append", index=False, method=method, chunksize=batch)
+        for stmt in post:
+            conn.execute(sqlalchemy.text(stmt))
+    if log is not None:
+        if applied:
+            log.info(f"destination_options applied: {', '.join(applied)}")
+        for item in not_applicable:
+            log.warning(f"destination_options not applicable: {item}")
+    return applied, not_applicable
+
+
+def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_columns, chunksize, run_id, delete_column=None, destination_options=None, log=None):
     """Write `df` to `dest_table`, or -- when if_exists='upsert' -- write it to a staging
     table and upsert from there by `upsert_key_columns`. Shared by every write call site in
     this component (a normal tick and a combined-range backfill both write once).
@@ -158,9 +290,18 @@ def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_co
     normal upsert runs, so they're never re-inserted -- including a delete for a key the
     target never had (it's simply absent from staging afterward, so the upsert below has
     nothing to insert for it)."""
+    if if_exists != "upsert" and destination_options:
+        write_with_destination_options(df, dest_table, dst_engine, schema, if_exists, chunksize, destination_options, log)
+        return
     if if_exists != "upsert":
         df.to_sql(dest_table, con=dst_engine, schema=schema, if_exists=if_exists, index=False, method="multi", chunksize=chunksize)
         return
+    if destination_options:
+        if destination_options.get("batch_size"):
+            chunksize = int(destination_options["batch_size"])
+        rest = sorted(k for k in destination_options if k != "batch_size")
+        if rest and log is not None:
+            log.warning(f"destination_options not applicable with if_exists='upsert' (staged MERGE): {rest}")
     if not upsert_key_columns:
         raise ValueError("sql_to_database_asset: if_exists='upsert' requires upsert_key_columns.")
     import sqlalchemy
@@ -414,6 +555,30 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     source_table: Optional[str] = Field(default=None, description="Source table name (use source_table OR source_query)")
     source_schema: Optional[str] = Field(default=None, description="Source schema name")
     source_query: Optional[str] = Field(default=None, description="Custom SQL query (overrides source_table)")
+    source_parameters: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Named values bound to :name markers in source_query (SQLAlchemy text() binds, "
+            "e.g. `EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff`). Each value is a "
+            "literal, {env: NAME} (read from that env var at run time), or {run_config: KEY} "
+            "(read at launch from the run config's source_parameters[KEY]; add default: to make "
+            "it optional). Requires source_query. Positional ? markers are not rewritten: name them."
+        ),
+    )
+    destination_options: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Fast-load options for the write (SSIS OLE DB destination). keep_identity: true "
+            "(SQL Server: SET IDENTITY_INSERT ON around the insert); keep_nulls: false (write a "
+            "NULL as the column default by leaving NULL columns out of the INSERT; append only) "
+            "or true (NULL stays NULL, today's behaviour); batch_size: rows per INSERT batch "
+            "(overrides chunksize for the write); table_lock: true (SQL Server WITH (TABLOCK), "
+            "Postgres LOCK TABLE); check_constraints: false (SQL Server NOCHECK CONSTRAINT ALL for "
+            "the load, SQLite ignore_check_constraints). An option the destination dialect has no "
+            "equivalent for is logged as not applicable. With if_exists=upsert only batch_size "
+            "applies. Default unset: a plain pandas to_sql, as before."
+        ),
+    )
     destination_table: str = Field(description="Destination table name")
     destination_schema: Optional[str] = Field(default=None, description="Destination schema name")
     if_exists: Literal["fail", "replace", "append", "upsert"] = Field(default="append", description="fail, replace, append, or upsert (requires upsert_key_columns)")
@@ -671,8 +836,12 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             f"{_self.source_schema + '.' if _self.source_schema else ''}{_self.source_table}"
         )
 
+        if _self.source_parameters and not _self.source_query:
+            raise ValueError("sql_to_database_asset: source_parameters needs source_query (they bind its :name markers).")
+
         class SQLRunConfig(Config):
             watermark_value: Optional[str] = None  # override watermark at runtime
+            source_parameters: Optional[Dict[str, str]] = None  # values for {run_config: KEY} source parameters
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
 
@@ -719,7 +888,10 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.info(
                     f"[DRY RUN] would read {source_desc!r} and write to "
                     f"{_self.destination_table!r} (if_exists={_self.if_exists}, "
-                    f"watermark_column={_self.watermark_column})"
+                    f"watermark_column={_self.watermark_column}"
+                    + (f", source_parameters={sorted(_self.source_parameters)}" if _self.source_parameters else "")
+                    + (f", destination_options={_self.destination_options}" if _self.destination_options else "")
+                    + ")"
                 )
                 return dg.MaterializeResult(metadata={"source": source_desc, "table": _self.destination_table, "status": "dry_run — not executed"})
             import os
@@ -754,6 +926,10 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             src_engine = create_engine(src_url)
             dst_engine = create_engine(dst_url)
+
+            _source_params = resolve_source_parameters(_self.source_parameters, config.source_parameters)
+            if _source_params:
+                context.log.info(f"Binding source parameters: {sorted(_source_params)}")
 
             # Build source query
             if _self.source_query:
@@ -808,6 +984,8 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         df = pd.read_sql(text(query), src_conn, params={"range_start": range_start, "range_end": range_end})
                     elif watermark and _self.watermark_column and not _self.source_query:
                         df = pd.read_sql(text(query), src_conn, params={"watermark": watermark})
+                    elif _source_params:
+                        df = pd.read_sql(text(query), src_conn, params=_source_params)
                     else:
                         df = pd.read_sql(text(query), src_conn)
 
@@ -833,6 +1011,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
                     _self.upsert_key_columns, _self.chunksize, context.run.run_id,
                     delete_column=_self.delete_column,
+                    destination_options=_self.destination_options, log=context.log,
                 )
 
                 qualified = f"{_self.destination_schema + '.' if _self.destination_schema else ''}{dest_table}"
@@ -907,6 +1086,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
                         _self.upsert_key_columns, _self.chunksize, context.run.run_id,
                         delete_column=_self.delete_column,
+                        destination_options=_self.destination_options, log=context.log,
                     )
                     qualified = f"{_self.destination_schema + '.' if _self.destination_schema else ''}{dest_table}"
                     context.log.info(f"Wrote {len(df)} rows to {qualified}")

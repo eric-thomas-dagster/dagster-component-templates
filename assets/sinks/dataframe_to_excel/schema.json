@@ -41,6 +41,26 @@
       "required": false,
       "default": "Sheet1"
     },
+    "if_sheet_exists": {
+      "type": "string",
+      "label": "If Sheet Exists",
+      "description": "Keep the existing workbook at file_path and write into it instead of replacing the whole file. append: add the rows under the existing sheet's last row (no header row; the sheet is created with a header if it is missing). replace: replace only sheet_name, other sheets kept. new: write a new sheet beside the existing one (openpyxl names it sheet_name + a number). Any mode writes a new workbook when file_path does not exist yet. Default unset: the whole file is overwritten, as before.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "new"
+      ],
+      "ui:widget": "select"
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log what would be written (path, sheet, rows, if_sheet_exists) and write no file. With output_bytes the workbook is still built in memory and returned.",
+      "required": false,
+      "default": false
+    },
     "include_index": {
       "type": "boolean",
       "label": "Include Index",

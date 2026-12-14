@@ -56,6 +56,22 @@
       "default": null,
       "ui:widget": "code"
     },
+    "source_parameters": {
+      "type": "object",
+      "label": "Source Parameters",
+      "description": "Named values bound to :name markers in source_query (SQLAlchemy text() binds, e.g. `EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff`). Each value is a literal, {env: NAME} (read from that env var at run time), or {run_config: KEY} (read at launch from the run config's source_parameters[KEY]; add default: to make it optional). Requires source_query. Positional ? markers are not rewritten: name them.",
+      "required": false,
+      "default": null,
+      "ui:widget": "key-value"
+    },
+    "destination_options": {
+      "type": "object",
+      "label": "Destination Options",
+      "description": "Fast-load options for the write (SSIS OLE DB destination). keep_identity: true (SQL Server: SET IDENTITY_INSERT ON around the insert); keep_nulls: false (write a NULL as the column default by leaving NULL columns out of the INSERT; append only) or true (NULL stays NULL, today's behaviour); batch_size: rows per INSERT batch (overrides chunksize for the write); table_lock: true (SQL Server WITH (TABLOCK), Postgres LOCK TABLE); check_constraints: false (SQL Server NOCHECK CONSTRAINT ALL for the load, SQLite ignore_check_constraints). An option the destination dialect has no equivalent for is logged as not applicable. With if_exists=upsert only batch_size applies. Default unset: a plain pandas to_sql, as before.",
+      "required": false,
+      "default": null,
+      "ui:widget": "key-value"
+    },
     "destination_table": {
       "type": "string",
       "label": "Destination Table",

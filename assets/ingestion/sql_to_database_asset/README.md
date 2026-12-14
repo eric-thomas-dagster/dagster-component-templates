@@ -68,6 +68,32 @@ before that table's first write (e.g. `TRUNCATE TABLE raw_contacts`) -- the same
 Azure Data Factory Copy activity Sink "Pre-copy script" semantics `adls_to_database_asset`
 already supports. Skipped entirely when `dry_run: true`.
 
+## Source parameters and destination options (SSIS OLE DB parity)
+
+`source_parameters` binds named values to `:name` markers in `source_query`. A value is a literal,
+`{env: NAME}` (read from the env var at run time) or `{run_config: KEY}` (read at launch from the
+asset's run config `source_parameters`; add `default:` to make it optional). SSIS `?` markers are
+positional: rename them to `:name` markers.
+
+```yaml
+source_query: "EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff"
+source_parameters:
+  last_cutoff: {run_config: last_cutoff, default: "2013-01-01"}
+  new_cutoff: {env: ETL_NEW_CUTOFF}
+destination_options:
+  table_lock: true          # SQL Server WITH (TABLOCK); Postgres LOCK TABLE
+  check_constraints: false  # SQL Server NOCHECK CONSTRAINT ALL for the load; SQLite ignore_check_constraints
+  keep_identity: true       # SQL Server SET IDENTITY_INSERT ON
+  keep_nulls: false         # NULL columns left out of the INSERT so column defaults apply (append only)
+  batch_size: 5000          # rows per INSERT batch
+```
+
+Run config for a `{run_config: KEY}` value:
+`ops: {<asset>: {config: {source_parameters: {last_cutoff: "2024-01-01"}}}}`.
+
+An option the destination dialect has no equivalent for is logged as a warning ("not
+applicable") and the load still runs. With `if_exists: upsert` only `batch_size` applies.
+
 ## Required packages
 
 ```
@@ -141,6 +167,7 @@ sqlalchemy>=2.0.0
 | `source_table` | `str` | — | Source table name (use source_table OR source_query) |
 | `source_schema` | `str` | — | Source schema name |
 | `source_query` | `str` | — | Custom SQL query (overrides source_table) |
+| `source_parameters` | `Dict[str, Any]` | — | Named values bound to :name markers in source_query (SQLAlchemy text() binds, e.g. `EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff`). Each value is a literal, {env: NAME} (read from that env var at run time)… _(full docs in schema.json + component README)_ |
 | `if_exists` | `Literal['fail', 'replace', 'append', 'upsert']` | `"append"` | fail, replace, append, or upsert (requires upsert_key_columns) |
 
 ### Other
@@ -149,6 +176,7 @@ sqlalchemy>=2.0.0
 |---|---|---|---|
 | `destination_url_env_var` | `str` | — | Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key. |
 | `destination_resource_key` | `str` | — | Key of a registered SQL resource to use for the destination connection instead of destination_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do. |
+| `destination_options` | `Dict[str, Any]` | — | Fast-load options for the write (SSIS OLE DB destination). keep_identity: true (SQL Server: SET IDENTITY_INSERT ON around the insert); keep_nulls: false (write a NULL as the column default by leaving NULL columns out of… _(full docs in schema.json + component README)_ |
 | `destination_schema` | `str` | — | Destination schema name |
 | `upsert_key_columns` | `List[str]` | — | Key columns identifying a row for if_exists='upsert' (ADF's SQL sink writeBehavior='upsert' + upsertSettings.keys). Writes to a staging table, then upserts by these keys using syntax chosen by the destination's SQLAlchem… _(full docs in schema.json + component README)_ |
 | `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by upsert_key_columns, instead of upsert -- true CDC apply (insert + update + delete), not just… _(full docs in schema.json + component README)_ |

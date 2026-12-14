@@ -1,0 +1,44 @@
+# MySQL binlog changes applied to a replica table, every value keeping its type.
+#
+#   orders_cdc_sensor (mysql_cdc_monitor) ──run_config──> apply_orders_cdc job
+#        └─ writes the batch as Parquet, passes its location   ├─ orders_changes (this component)
+#                                                              └─ orders_replica (dataframe_to_table, operation_column: _cdc_op)
+#
+# Four component instances, one per file in your project (shown together here, separated by ---).
+# The sensor's op_name must be this asset's op name (its key, with '/' replaced by '__').
+
+type: dagster_community_components.CdcEventsToDataframeComponent
+attributes:
+  asset_name: orders_changes
+  tables: [orders]                    # one table per asset when the sink writes one table
+  metadata_columns: [table, log_file, log_pos]
+  group_name: cdc
+---
+type: dagster_community_components.MySQLCDCMonitorSensorComponent
+attributes:
+  sensor_name: orders_cdc_sensor
+  host: db.internal
+  username: repl_user
+  password_env_var: MYSQL_REPL_PASSWORD
+  server_id: 1001
+  database: sales
+  table_patterns: [orders]
+  job_name: apply_orders_cdc
+  op_name: orders_changes             # = the events asset's op name
+  batch_transport: parquet            # typed batch; omit for the inline (string-valued) run_config batch
+  batch_path: s3://acme-dagster/cdc-batches
+---
+type: dagster_community_components.DataframeToTableComponent
+attributes:
+  asset_name: orders_replica
+  upstream_asset_key: orders_changes
+  table: orders_replica
+  database_url_env_var: REPLICA_DATABASE_URL
+  key_columns: [id]
+  operation_column: _cdc_op           # insert / update / delete, as the events asset writes them
+  strip_delete_column: true           # don't write _cdc_op into the table
+---
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: apply_orders_cdc
+  asset_keys: [orders_changes, orders_replica]

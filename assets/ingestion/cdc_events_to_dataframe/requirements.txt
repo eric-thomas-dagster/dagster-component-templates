@@ -1,0 +1,3 @@
+pandas>=1.5.0
+# batch_transport: parquet (mysql_cdc_monitor):
+#   pip install pyarrow fsspec

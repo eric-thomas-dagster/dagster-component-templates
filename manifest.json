@@ -12284,6 +12284,79 @@
       ]
     },
     {
+      "id": "cdc_events_to_dataframe",
+      "component_type": "dagster_community_components.CdcEventsToDataframeComponent",
+      "name": "CDC Events to DataFrame",
+      "category": "ingestion",
+      "description": "Turns the change batch a CDC monitor sensor (mysql_cdc_monitor, postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) hands its run into a DataFrame: one row per change with the row image (after, or before for a delete), then _cdc_op (insert / update / delete), then optional table / database / log_file / log_pos / lsn / scn columns. Reads the inline run_config batch or mysql_cdc_monitor's typed parquet batch (batch_transport: parquet). Feed it to a CDC-apply sink such as dataframe_to_table with operation_column: _cdc_op.",
+      "path": "assets/ingestion/cdc_events_to_dataframe",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "GitCompare",
+      "tags": [
+        "cdc",
+        "change-data-capture",
+        "binlog",
+        "replication",
+        "streamsets-migration"
+      ],
+      "keywords": [
+        "cdc",
+        "change data capture",
+        "binlog events",
+        "cdc batch",
+        "cdc apply",
+        "_cdc_op",
+        "mysql cdc",
+        "postgres cdc",
+        "oracle cdc",
+        "sql server cdc",
+        "streamsets migration",
+        "mysql binary log origin"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "pandas>=1.5.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/cdc_events_to_dataframe/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/cdc_events_to_dataframe/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/cdc_events_to_dataframe/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/cdc_events_to_dataframe/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/cdc_events_to_dataframe/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "A CDC monitor sensor (mysql_cdc_monitor, postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) starts a job and something must turn its run_config change batch into rows: this asset does, one row per change with the row image, then _cdc_op, so a CDC-apply sink can write it. Set the sensor's op_name to this asset's op name.",
+        "inputs": "No upstream asset: the batch arrives in run_config under ops.<this asset's op name>.config (inline events, or mysql_cdc_monitor batch_transport: parquet files).",
+        "outputs": "pandas DataFrame: row-image columns (after, or before for a delete), then _cdc_op (insert/update/delete), then metadata_columns (table, database, log_file, log_pos, lsn, scn).",
+        "typical_upstream": "mysql_cdc_monitor / postgres_cdc_monitor / oracle_cdc_monitor / sqlserver_cdc_monitor (op_name = this asset's op name, job_name = an asset_job selecting this asset and the sink).",
+        "typical_downstream": "dataframe_to_table with operation_column: _cdc_op and key_columns (strip_delete_column: true), or another CDC-apply sink.",
+        "anti_uses": "Not a CDC reader itself (pair it with a monitor sensor); not an initial snapshot/full load.",
+        "output_type": "dataframe",
+        "example_prompts": [
+          "Apply MySQL binlog changes to a Postgres replica table",
+          "Migrate a StreamSets MySQL Binary Log to JDBC Producer pipeline",
+          "Turn the CDC sensor's events into a DataFrame for a merge sink"
+        ],
+        "requires_pip": [
+          "pandas"
+        ]
+      },
+      "option_requirements": {
+        "mysql_cdc_monitor batch_transport=parquet": [
+          "pyarrow",
+          "fsspec"
+        ]
+      },
+      "validation": {
+        "level": "code",
+        "evidence": "Unit tests: each monitor's run_config shape through dg.materialize; end to end from mysql_cdc_monitor (binlog reader faked) over the run_config and parquet transports (local path and memory:// fsspec URL), Decimal/datetime/date/bytes kept with parquet.",
+        "last_validated": "2026-12-14"
+      }
+    },
+    {
       "id": "census_sync_asset",
       "component_type": "dagster_community_components.CensusSyncAssetComponent",
       "name": "CensusSyncAsset",
@@ -52134,7 +52207,8 @@
         "sensor"
       ],
       "agent_hints": {
-        "outputs": "Component for micro-batch MySQL CDC via the binary log (binlog).",
+        "outputs": "Component for micro-batch MySQL CDC via the binary log (binlog). Starts job_name with the tick's changes under ops.<op_name>.config (inline events, or with batch_transport: parquet a typed Parquet batch location); read them with cdc_events_to_dataframe (op_name = that asset's op name).",
+        "typical_downstream": "cdc_events_to_dataframe -> dataframe_to_table (operation_column: _cdc_op), in an asset_job named by job_name.",
         "requires_pip": [
           "mysql-replication>=1.0.0",
           "PyMySQL>=1.0.0"
@@ -52153,6 +52227,9 @@
         "replication",
         "streamsets migration",
         "gtid",
+        "initial offset",
+        "ignore tables",
+        "typed cdc batch",
         "maria",
         "aurora mysql",
         "watch",
@@ -88091,5 +88168,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1599
+  "total": 1600
 }

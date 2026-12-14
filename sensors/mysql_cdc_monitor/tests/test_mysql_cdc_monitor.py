@@ -411,3 +411,122 @@ def test_single_schema_mode_output_shape_is_completely_unchanged(mod, instance, 
     assert config["tables"] == ["orders"]
     assert config["events"][0]["table"] == "orders"
     assert "schema" not in config["events"][0]
+
+
+# ── initial_offset (cutover) ─────────────────────────────────────────────────
+
+def test_initial_offset_binlog_file_position_used_on_first_tick(mod, instance, monkeypatch):
+    _patch_mysql(monkeypatch, mod, events=[])
+    _tick(_component(mod, initial_offset="mysql-bin.000042:1543", on_first_run="from_beginning"), instance)
+    kw = _FakeBinLogStreamReader.last_kwargs
+    assert kw["log_file"] == "mysql-bin.000042"
+    assert kw["log_pos"] == 1543
+
+
+def test_initial_offset_ignored_once_a_cursor_exists(mod, instance, monkeypatch):
+    _patch_mysql(monkeypatch, mod, events=[])
+    cursor = json.dumps({"log_file": "mysql-bin.000050", "log_pos": 9})
+    _tick(_component(mod, initial_offset="mysql-bin.000042:1543"), instance, cursor=cursor)
+    kw = _FakeBinLogStreamReader.last_kwargs
+    assert (kw["log_file"], kw["log_pos"]) == ("mysql-bin.000050", 9)
+
+
+def test_initial_offset_events_advance_cursor_from_it(mod, instance, monkeypatch):
+    events = [(_FakeWriteRowsEvent("orders", {"id": 1}), "mysql-bin.000042", 1700)]
+    _patch_mysql(monkeypatch, mod, events=events)
+    result = _tick(_component(mod, initial_offset="mysql-bin.000042:1543"), instance)
+    assert json.loads(result.cursor) == {"log_file": "mysql-bin.000042", "log_pos": 1700}
+    assert "mysql-bin.000042:1543->" in result.run_requests[0].run_key
+
+
+def test_initial_offset_gtid_set_used_as_auto_position(mod, instance, monkeypatch):
+    gtid = "3E11FA47-71CA-11E1-9E33-C80AA9429562:1-77"
+    events = [(_FakeGtidEvent("3E11FA47-71CA-11E1-9E33-C80AA9429562:78"), "mysql-bin.000001", 50),
+              (_FakeWriteRowsEvent("orders", {"id": 1}), "mysql-bin.000001", 100)]
+    _patch_mysql(monkeypatch, mod, events=events)
+    result = _tick(_component(mod, position_mode="gtid", initial_offset=gtid), instance)
+    assert _FakeBinLogStreamReader.last_kwargs["auto_position"] == gtid
+    stored = json.loads(result.cursor)["gtid"]
+    assert str(GtidSet(stored)) == str(GtidSet("3E11FA47-71CA-11E1-9E33-C80AA9429562:1-78"))
+
+
+def test_initial_offset_must_match_position_mode(mod):
+    with pytest.raises(ValueError, match="GTID set"):
+        _component(mod, initial_offset="3E11FA47-71CA-11E1-9E33-C80AA9429562:23").build_defs(None)
+    with pytest.raises(ValueError, match="file:position"):
+        _component(mod, initial_offset="mysql-bin.000042").build_defs(None)
+
+
+# ── ignore_table_patterns / schema-qualified patterns ───────────────────────
+
+def test_ignore_table_patterns_with_sql_percent_wildcard(mod, instance, monkeypatch):
+    _patch_mysql(monkeypatch, mod, tables=("orders", "order_items_2024", "order_items_tmp"), events=[])
+    _tick(_component(mod, table_patterns=["order%"], ignore_table_patterns=["%_tmp"]), instance)
+    assert _FakeBinLogStreamReader.last_kwargs["only_tables"] == ["order_items_2024", "orders"]
+
+
+def test_schema_qualified_patterns_in_multi_schema_mode(mod, instance, monkeypatch):
+    """'sales.orders' + 'marketing.leads': the wire filter is bare-name only, so
+    marketing.orders also reaches the loop -- it must be dropped there; and an ignore
+    for sales.orders must not drop marketing.orders when both are included."""
+    events = [
+        (_FakeWriteRowsEvent("orders", {"id": 1}, schema="sales"), "mysql-bin.000001", 100),
+        (_FakeWriteRowsEvent("orders", {"id": 2}, schema="marketing"), "mysql-bin.000001", 200),
+        (_FakeWriteRowsEvent("leads", {"id": 3}, schema="marketing"), "mysql-bin.000001", 300),
+    ]
+    _patch_mysql(monkeypatch, mod, tables=("orders", "leads"), events=events)
+    result = _tick(_component(mod, database=None, databases=["sales", "marketing"],
+                              table_patterns=["sales.orders", "marketing.leads"]), instance)
+    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert [e["table"] for e in config["events"]] == ["sales.orders", "marketing.leads"]
+    assert json.loads(result.cursor)["log_pos"] == 300  # skipped events still advance the position
+
+    _patch_mysql(monkeypatch, mod, tables=("orders", "leads"), events=events)
+    result = _tick(_component(mod, database=None, databases=["sales", "marketing"],
+                              table_patterns=["*"], ignore_table_patterns=["sales.orders"]), instance)
+    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert [e["table"] for e in config["events"]] == ["marketing.orders", "marketing.leads"]
+
+
+def test_ignore_everything_skips(mod, instance, monkeypatch):
+    _patch_mysql(monkeypatch, mod, tables=("orders",), events=[])
+    result = _tick(_component(mod, table_patterns=["orders"], ignore_table_patterns=["sales.*"]), instance)
+    assert "no tables" in str(result.skip_reason.skip_message).lower()
+
+
+# ── batch_transport: parquet ────────────────────────────────────────────────
+
+def test_parquet_transport_writes_typed_batch_and_passes_only_its_location(mod, instance, monkeypatch, tmp_path):
+    pq = pytest.importorskip("pyarrow.parquet")
+    from datetime import datetime
+    from decimal import Decimal
+
+    events = [
+        (_FakeWriteRowsEvent("orders", {"id": 1, "amount": Decimal("1.50"), "at": datetime(2026, 1, 2, 3, 4), "meta": {"a": [1]}}), "mysql-bin.000001", 100),
+        (_FakeDeleteRowsEvent("orders", {"id": 1, "amount": Decimal("1.50"), "at": datetime(2026, 1, 2, 3, 4), "meta": None}), "mysql-bin.000001", 200),
+    ]
+    _patch_mysql(monkeypatch, mod, events=events)
+    result = _tick(_component(mod, batch_transport="parquet", batch_path=str(tmp_path)), instance)
+    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    assert "events" not in cfg and cfg["event_count"] == 2
+    json.dumps(result.run_requests[0].run_config)
+    table = pq.read_table(cfg["batch_files"][0])
+    assert str(table.schema.field("after.amount").type).startswith("decimal")
+    assert str(table.schema.field("after.at").type).startswith("timestamp")
+    assert table.column("after.meta").to_pylist() == ['{"a": [1]}', None]
+    assert table.column("_cdc_op").to_pylist() == ["insert", "delete"]
+
+
+def test_parquet_transport_needs_batch_path(mod):
+    with pytest.raises(ValueError, match="batch_path"):
+        _component(mod, batch_transport="parquet").build_defs(None)
+
+
+def test_parquet_write_failure_does_not_advance_cursor(mod, instance, monkeypatch):
+    pytest.importorskip("pyarrow")
+    events = [(_FakeWriteRowsEvent("orders", {"id": 1}), "mysql-bin.000001", 100)]
+    _patch_mysql(monkeypatch, mod, events=events)
+    monkeypatch.setattr(mod, "_write_parquet_batch", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    result = _tick(_component(mod, batch_transport="parquet", batch_path="/nowhere"), instance)
+    assert result.cursor is None and not result.run_requests
+    assert "disk full" in str(result.skip_reason.skip_message)

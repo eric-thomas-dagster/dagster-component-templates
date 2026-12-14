@@ -8,7 +8,9 @@ sensor like s3_monitor/kafka_monitor.
 """
 
 import fnmatch
+import hashlib
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, List, Optional
@@ -62,6 +64,118 @@ def _jsonable_row(row: Optional[dict]) -> Optional[dict]:
     if row is None:
         return None
     return {k: _jsonable(v) for k, v in row.items()}
+
+
+def _normalize_pattern(pattern: str) -> str:
+    """StreamSets / SQL LIKE patterns use '%' as the any-string wildcard;
+    fnmatch uses '*'. Accept both. ('_' is NOT translated: it is far more
+    common as a literal character in table names than as a wildcard.)"""
+    return pattern.replace("%", "*")
+
+
+def _table_matches(schema: str, table: str, patterns: List[str]) -> bool:
+    """A pattern containing a dot is schema-qualified and matched against
+    'schema.table'; a bare pattern is matched against the table name alone."""
+    for p in patterns:
+        if "." in p:
+            if fnmatch.fnmatch(f"{schema}.{table}", p):
+                return True
+        elif fnmatch.fnmatch(table, p):
+            return True
+    return False
+
+
+_GTID_SOURCE_RE = re.compile(
+    r"^\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(:|\s*$)"
+)
+
+
+def _parse_binlog_offset(value: str):
+    """'mysql-bin.000042:1543' -> ('mysql-bin.000042', 1543). Raises ValueError."""
+    if _GTID_SOURCE_RE.match(value):
+        raise ValueError(
+            f"initial_offset {value!r} is a GTID set; set position_mode: gtid to start from a GTID set"
+        )
+    file_part, sep, pos_part = value.strip().rpartition(":")
+    if not sep or not file_part or not pos_part.isdigit():
+        raise ValueError(
+            f"initial_offset {value!r} must be a binlog 'file:position' (e.g. 'mysql-bin.000042:1543') "
+            f"when position_mode is 'binlog'"
+        )
+    return file_part, int(pos_part)
+
+
+def _parquet_value(value):
+    """Normalise one MySQL value for Arrow: keep Decimal / datetime / date /
+    time / bytes / numbers native (that is the point of the parquet
+    transport); JSON columns become JSON text (their shape varies row to
+    row, which an Arrow struct column cannot hold); SET columns become
+    MySQL's own comma-joined text."""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, default=str, sort_keys=True)
+    if isinstance(value, (set, frozenset)):
+        return ",".join(sorted(str(v) for v in value))
+    if isinstance(value, bytearray):
+        return bytes(value)
+    return value
+
+
+def _write_parquet_batch(events: List[dict], batch_dir: str) -> List[str]:
+    """Write the batch as one Parquet file per table under batch_dir. Each
+    row carries `_seq` (the event's place in the batch), `_cdc_op`, `table`,
+    the event's other scalar keys (schema, log_file, log_pos), and the row
+    images as `before.<col>` / `after.<col>` columns. One file per table
+    because two tables' same-named columns can have different types. A
+    column whose values Arrow cannot put in one type falls back to text.
+    Returns the written file locations."""
+    import os
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    by_table: Dict[str, List[dict]] = {}
+    for seq, ev in enumerate(events):
+        flat = {"_seq": seq}
+        for k, v in ev.items():
+            if k in ("before", "after"):
+                for col, val in (v or {}).items():
+                    flat[f"{k}.{col}"] = _parquet_value(val)
+            else:
+                flat[k] = v
+        by_table.setdefault(ev["table"], []).append(flat)
+
+    is_url = "://" in batch_dir
+    if not is_url:
+        os.makedirs(batch_dir, exist_ok=True)
+
+    written = []
+    for i, (table, rows) in enumerate(sorted(by_table.items())):
+        columns: List[str] = []
+        for r in rows:
+            for k in r:
+                if k not in columns:
+                    columns.append(k)
+        arrays = []
+        for col in columns:
+            values = [r.get(col) for r in rows]
+            try:
+                arrays.append(pa.array(values))
+            except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+                arrays.append(pa.array([None if v is None else str(_jsonable(v)) for v in values], type=pa.string()))
+        arrow_table = pa.Table.from_arrays(arrays, names=columns)
+        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in table)
+        name = f"part-{i:04d}-{safe}.parquet"
+        if is_url:
+            import fsspec
+
+            uri = f"{batch_dir.rstrip('/')}/{name}"
+            with fsspec.open(uri, "wb") as fh:
+                pq.write_table(arrow_table, fh)
+        else:
+            uri = os.path.join(batch_dir, name)
+            pq.write_table(arrow_table, uri)
+        written.append(uri)
+    return written
 
 
 class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
@@ -169,7 +283,64 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             "matched against bare table names within `database`. Resolved "
             "against INFORMATION_SCHEMA.TABLES at the start of every tick "
             "(not cached), so a new table matching a wildcard is picked up "
-            "automatically on its next tick -- no restart required."
+            "automatically on its next tick -- no restart required. A "
+            "pattern with a dot ('sales.orders', 'sales.order_%') is "
+            "matched against 'schema.table' instead, so it only picks "
+            "tables in that schema. SQL '%' is accepted as a wildcard "
+            "alongside '*'."
+        ),
+    )
+
+    ignore_table_patterns: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Patterns of tables to leave out, in the same syntax as "
+            "table_patterns (bare 'audit_*' or schema-qualified "
+            "'sales.tmp_%'; '%' and '*' are wildcards). A table matching "
+            "both lists is ignored. StreamSets' Ignore Tables. Default: "
+            "none."
+        ),
+    )
+
+    initial_offset: Optional[str] = Field(
+        default=None,
+        description=(
+            "Where to start on the first tick (no stored cursor yet), in "
+            "place of on_first_run. position_mode 'binlog': a binlog "
+            "'file:position' such as 'mysql-bin.000042:1543'. "
+            "position_mode 'gtid': a GTID set such as "
+            "'3E11FA47-71CA-11E1-9E33-C80AA9429562:1-77'. Use it at "
+            "cutover to resume exactly where the previous CDC tool "
+            "(e.g. a StreamSets Data Collector's last committed offset) "
+            "stopped. Ignored once the sensor has a cursor. Default: unset "
+            "(on_first_run decides)."
+        ),
+    )
+
+    batch_transport: str = Field(
+        default="run_config",
+        description=(
+            "How a tick's batch reaches the run. 'run_config' (default): "
+            "the events go inline in run_config, with datetime / Decimal / "
+            "bytes values coerced to strings. 'parquet': the sensor writes "
+            "the batch as Parquet files under batch_path and passes only "
+            "their location (batch_uri) in run_config, so Decimal, "
+            "datetime, date and bytes keep their types; read it with "
+            "CdcEventsToDataframeComponent. Needs pyarrow (and fsspec for "
+            "a URL) in the sensor's environment."
+        ),
+    )
+
+    batch_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "Directory the 'parquet' transport writes batches under: a "
+            "local path or an fsspec URL (s3://bucket/cdc, gs://..., "
+            "abfs://...) that both the sensor and the run can read. Each "
+            "batch goes to <batch_path>/<sensor_name>/<batch id>/. "
+            "Required when batch_transport is 'parquet'. Credentials come "
+            "from the filesystem's usual environment (AWS_*, "
+            "GOOGLE_APPLICATION_CREDENTIALS, ...)."
         ),
     )
 
@@ -269,7 +440,11 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
         server_id = self.server_id
         databases_list: List[str] = list(self.databases) if self.databases else [self.database]
         multi_schema_mode = bool(self.databases)
-        table_patterns = list(self.table_patterns or [])
+        table_patterns = [_normalize_pattern(p) for p in (self.table_patterns or [])]
+        ignore_table_patterns = [_normalize_pattern(p) for p in (self.ignore_table_patterns or [])]
+        initial_offset = (self.initial_offset or "").strip() or None
+        batch_transport = (self.batch_transport or "run_config").lower()
+        batch_path = self.batch_path
         job_name = self.job_name
         minimum_interval_seconds = self.minimum_interval_seconds
         max_events_per_tick = self.max_events_per_tick
@@ -285,6 +460,13 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             raise ValueError(f"on_first_run must be 'start_now' | 'from_beginning', got {on_first_run!r}")
         if not table_patterns:
             raise ValueError("table_patterns must list at least one pattern")
+        initial_binlog_offset = None
+        if initial_offset and position_mode == "binlog":
+            initial_binlog_offset = _parse_binlog_offset(initial_offset)
+        if batch_transport not in ("run_config", "parquet"):
+            raise ValueError(f"batch_transport must be 'run_config' | 'parquet', got {batch_transport!r}")
+        if batch_transport == "parquet" and not batch_path:
+            raise ValueError("batch_path is required when batch_transport is 'parquet'")
 
         default_status = (
             DefaultSensorStatus.RUNNING if default_status_str == "running" else DefaultSensorStatus.STOPPED
@@ -352,7 +534,9 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                             )
                             all_tables = [row[0] for row in cur.fetchall()]
                             resolved_by_schema[db] = sorted({
-                                t for t in all_tables if any(fnmatch.fnmatch(t, p) for p in table_patterns)
+                                t for t in all_tables
+                                if _table_matches(db, t, table_patterns)
+                                and not _table_matches(db, t, ignore_table_patterns)
                             })
                 finally:
                     info_conn.close()
@@ -408,6 +592,11 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             gtid_set = None
             if position_mode == "gtid":
                 stored_gtid = cursor_data.get("gtid")
+                if not stored_gtid and initial_offset:
+                    # First tick with an explicit starting GTID set (cutover): start
+                    # from it and merge new transactions into it, exactly as if it
+                    # had been the stored cursor.
+                    stored_gtid = initial_offset
                 gtid_set = GtidSet(stored_gtid) if stored_gtid else GtidSet(None)
                 if stored_gtid:
                     reader_kwargs["auto_position"] = stored_gtid
@@ -419,6 +608,10 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                 if stored_log_file and stored_log_pos:
                     reader_kwargs["log_file"] = stored_log_file
                     reader_kwargs["log_pos"] = stored_log_pos
+                elif initial_binlog_offset:
+                    # First tick with an explicit binlog file:position (cutover) --
+                    # takes precedence over on_first_run.
+                    reader_kwargs["log_file"], reader_kwargs["log_pos"] = initial_binlog_offset
                 elif on_first_run == "from_beginning":
                     try:
                         ctl_conn = pymysql.connect(
@@ -470,6 +663,20 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                         gtid_set.merge_gtid(Gtid(row_event.gtid))
                         continue
 
+                    # The wire filters (only_schemas / only_tables) match schema and
+                    # table names independently, so 'sales.orders' + 'marketing.leads'
+                    # would also let marketing.orders through, and an ignore pattern
+                    # for one schema's table would not stop another schema's table of
+                    # the same name. Re-check each event's real (schema, table) against
+                    # the patterns themselves (not the resolved list, so a table
+                    # created mid-tick that matches is still kept).
+                    if not _table_matches(row_event.schema, row_event.table, table_patterns) or _table_matches(
+                        row_event.schema, row_event.table, ignore_table_patterns
+                    ):
+                        new_log_file = stream.log_file
+                        new_log_pos = stream.log_pos
+                        continue
+
                     for row in row_event.rows:
                         if isinstance(row_event, WriteRowsEvent):
                             op, before, after = "insert", None, row.get("values")
@@ -488,11 +695,14 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                         # tracked schemas' same-named tables can never be conflated -- the real
                         # risk only_tables/only_schemas' independent bare-name matching allows.
                         table_label = f"{row_event.schema}.{row_event.table}" if multi_schema_mode else row_event.table
+                        # Raw values are kept here; the run_config transport coerces
+                        # them to JSON-safe strings below, the parquet transport keeps
+                        # their types.
                         event = {
                             "table": table_label,
                             "_cdc_op": op,
-                            "before": _jsonable_row(before),
-                            "after": _jsonable_row(after),
+                            "before": before,
+                            "after": after,
                             "log_file": stream.log_file,
                             "log_pos": stream.log_pos,
                         }
@@ -550,13 +760,49 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
             # instead, so an existing downstream consumer's schema never silently changes type.
             database_field = {"databases": sorted(databases_list)} if multi_schema_mode else {"database": databases_list[0]}
 
+            # Deterministic on the tick's START->END position range (not wall
+            # time) so a sensor-evaluation retry of the SAME tick -- before its
+            # cursor commit lands -- dedupes against the original instead of
+            # double-launching a run for changes already queued.
+            start_marker = reader_kwargs.get("auto_position") or f"{starting_log_file}:{starting_log_pos}"
+            end_marker = new_cursor_data.get("gtid") or f"{new_log_file}:{new_log_pos}"
+            run_key = f"{sensor_name}-{start_marker}->{end_marker}"
+
+            if batch_transport == "parquet":
+                # Same position range -> same directory, so a retried tick overwrites
+                # its own files instead of leaving a second copy.
+                batch_id = hashlib.sha256(run_key.encode("utf-8")).hexdigest()[:16]
+                sep = "/" if "://" in batch_path else os.sep
+                batch_dir = sep.join([batch_path.rstrip("/\\"), sensor_name, batch_id])
+                try:
+                    batch_files = _write_parquet_batch(events, batch_dir)
+                except ImportError as e:
+                    return SensorResult(
+                        skip_reason=f"batch_transport 'parquet' needs pyarrow (and fsspec for a URL): {e}"
+                    )
+                except Exception as e:
+                    # Cursor NOT advanced: the next tick re-reads the same changes.
+                    return SensorResult(skip_reason=f"Failed to write the CDC batch to {batch_dir}: {e}")
+                batch_payload = {
+                    "batch_transport": "parquet",
+                    "batch_uri": batch_dir,
+                    "batch_files": batch_files,
+                }
+            else:
+                batch_payload = {
+                    "events": [
+                        {**e, "before": _jsonable_row(e["before"]), "after": _jsonable_row(e["after"])}
+                        for e in events
+                    ],
+                }
+
             run_config = {
                 "ops": {
                     op_name: {
                         "config": {
                             **database_field,
                             "tables": sorted(tables_seen),
-                            "events": events,
+                            **batch_payload,
                             "event_count": len(events),
                         }
                     }
@@ -580,14 +826,6 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                         },
                     )
                 ]
-
-            # Deterministic on the tick's START->END position range (not wall
-            # time) so a sensor-evaluation retry of the SAME tick -- before its
-            # cursor commit lands -- dedupes against the original instead of
-            # double-launching a run for changes already queued.
-            start_marker = reader_kwargs.get("auto_position") or f"{starting_log_file}:{starting_log_pos}"
-            end_marker = new_cursor_data.get("gtid") or f"{new_log_file}:{new_log_pos}"
-            run_key = f"{sensor_name}-{start_marker}->{end_marker}"
 
             return SensorResult(
                 run_requests=[

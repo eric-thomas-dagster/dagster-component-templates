@@ -151,6 +151,26 @@ def find_component_dirs() -> list[Path]:
     return sorted(dirs, key=lambda d: d.name)
 
 
+FIELD_INDEX_PATH = REPO_ROOT / "field_index.json"
+
+
+def build_field_index(component_dirs: list[Path]) -> dict:
+    """{component id: its YAML field names} from each schema.json's attributes, so a registry UI can find
+    a component by a field (e.g. run_window_only_on) without fetching every schema."""
+    fields = {}
+    for d in component_dirs:
+        try:
+            with open(d / "schema.json", encoding="utf-8") as f:
+                attrs = json.load(f).get("attributes") or {}
+        except (OSError, ValueError):
+            continue
+        if isinstance(attrs, dict) and attrs:
+            fields[d.name] = sorted(attrs)
+    return {"description": "YAML field names of every component, from schema.json attributes "
+                           "(written by generate_manifest.py; search index for registry UIs).",
+            "components": dict(sorted(fields.items()))}
+
+
 def build_derivable_fields(component_dir: Path) -> dict:
     rel = component_dir.relative_to(REPO_ROOT)
     component_id = component_dir.name
@@ -239,15 +259,25 @@ def sync(check_only: bool) -> int:
     manifest["components"] = merged_components
     manifest["total"] = len(merged_components)
 
+    field_index = build_field_index(on_disk_dirs)
+    index_stale = True
+    if FIELD_INDEX_PATH.exists():
+        try:
+            index_stale = json.loads(FIELD_INDEX_PATH.read_text(encoding="utf-8")) != field_index
+        except ValueError:
+            pass
+
     if check_only:
         print(f"On disk: {len(on_disk_ids)} components. Manifest: {len(existing_by_id)}.")
+        if index_stale:
+            print("field_index.json is out of date (run generate_manifest.py).")
         if new_ids:
             print(f"Missing from manifest.json ({len(new_ids)}): {new_ids}")
         if stale_ids:
             print(f"Stale manifest.json entries, no longer on disk ({len(stale_ids)}): {stale_ids}")
         if updated_ids:
             print(f"Out of date (derivable fields changed) ({len(updated_ids)}): {updated_ids}")
-        if not (new_ids or stale_ids or updated_ids):
+        if not (new_ids or stale_ids or updated_ids or index_stale):
             print("manifest.json is in sync.")
             return 0
         return 1
@@ -255,6 +285,10 @@ def sync(check_only: bool) -> int:
     manifest["last_updated"] = date.today().isoformat()
     with open(MANIFEST_PATH, "w") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+    with open(FIELD_INDEX_PATH, "w", encoding="utf-8") as f:
+        json.dump(field_index, f, separators=(",", ":"), ensure_ascii=False)
         f.write("\n")
 
     print(f"Synced manifest.json: {len(merged_components)} components.")

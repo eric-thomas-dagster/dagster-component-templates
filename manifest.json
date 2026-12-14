@@ -31221,6 +31221,7 @@
     },
     {
       "id": "fabric_lakehouse_warehouse_copy",
+      "component_type": "dagster_community_components.FabricLakehouseWarehouseCopyComponent",
       "name": "Fabric Lakehouse <-> Warehouse Copy",
       "category": "ingestion",
       "description": "Copy a Fabric Lakehouse table (Delta on OneLake, via deltalake) to a SQL / Fabric Warehouse table (SQLAlchemy URL from an env var), or a SQL table / query into a Lakehouse table, as one asset: the Fabric Copy activity's LakehouseTableSource -> DataWarehouseSink and back, with tableOption autoCreate, append / overwrite, a pre-copy script and dry_run.",
@@ -44857,6 +44858,7 @@
     },
     {
       "id": "kusto_command_asset",
+      "component_type": "dagster_community_components.KustoCommandAssetComponent",
       "name": "Kusto Command",
       "category": "infrastructure",
       "description": "Run one Kusto control command (.set-or-append, .append, .drop table, .create-merge table, .alter policy, ...) against an Azure Data Explorer cluster or a Fabric Eventhouse KQL database as a pipeline step, with azure-kusto-data's execute_mgmt and an optional server timeout (the Fabric KustoQueryLanguage activity's command / commandTimeout).",

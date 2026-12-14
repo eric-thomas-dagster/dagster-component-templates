@@ -481,6 +481,45 @@ def _assert_valid_run_window_calendar(exclude_dates, only_on=None, holidays=None
 # END run_window
 
 
+# BEGIN depends-on-past (inlined per component; keep copies identical, see tests/test_depends_on_past.py)
+def _depends_on_past_dep(asset_key, partitions_def):
+    """Airflow's `depends_on_past`: the AssetDep that makes a time-partitioned asset depend on its own
+    previous partition (backfills then run partitions in order). Raises at load for a partitions_def
+    that isn't time-window based (static, dynamic, multi), where "previous" has no meaning."""
+    import dagster as _dg
+
+    if not isinstance(partitions_def, _dg.TimeWindowPartitionsDefinition):
+        raise ValueError(
+            "depends_on_past: true needs time-window partitions (partition_type daily / hourly / weekly / "
+            f"monthly / cron); this asset's partitions are {type(partitions_def).__name__ if partitions_def else 'none'}."
+        )
+    return _dg.AssetDep(asset_key, partition_mapping=_dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1))
+
+
+def _check_previous_partition(context, asset_key, partitions_def):
+    """Fail the step unless the partition before the run's first partition is materialized. The very
+    first partition of the definition goes ahead. Returns the previous key checked (or None)."""
+    try:
+        window = context.partition_time_window
+    except Exception:
+        window = None
+    if window is None:
+        return None
+    previous = partitions_def.get_prev_partition_window(window.start)
+    if previous is None:
+        return None
+    prev_key = partitions_def.get_partition_key_for_timestamp(previous.start.timestamp())
+    done = context.instance.get_materialized_partitions(asset_key)
+    if prev_key not in done:
+        raise RuntimeError(
+            f"depends_on_past: the previous partition {prev_key!r} of {asset_key.to_user_string()} has not "
+            "been materialized, so this partition does not run (Airflow's depends_on_past). Materialize "
+            f"{prev_key!r} first, or backfill the range in order."
+        )
+    return prev_key
+# END depends-on-past
+
+
 # BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
 def _run_template_vars(context):
     """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
@@ -979,6 +1018,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
 
+    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(
 
 
@@ -1181,7 +1221,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             name=component.asset_name,
             group_name=component.group_name,
             description=component.description,
-            deps=asset_deps,
+            deps=asset_deps + ([_depends_on_past_dep(dg.AssetKey(component.asset_name), partitions_def)] if component.depends_on_past else []),
             pool=component.pool,
             # Only with a window configured: lets on_window_closed='skip_downstream' skip (no
             # materialization, downstream skips). Unset -> required output, as before.
@@ -1206,6 +1246,8 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             yield _ssh_run(context)
 
         def _ssh_run(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            if component.depends_on_past:
+                _check_previous_partition(context, dg.AssetKey(component.asset_name), partitions_def)
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
 

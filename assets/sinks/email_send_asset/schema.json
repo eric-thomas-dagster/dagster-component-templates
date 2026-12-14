@@ -404,6 +404,13 @@
         "none",
         "warn"
       ]
+    },
+    "depends_on_past": {
+      "type": "boolean",
+      "label": "Depends On Past",
+      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "default": false,
+      "required": false
     }
   }
 }

@@ -70,3 +70,23 @@ def test_bad_partition_config_rejected_at_load(mod):
     comp = mod.DataprocJobAssetComponent(**BASE, cluster_name="etl", main_python_file_uri="gs://b/j.py", partition_type="daily")
     with pytest.raises(ValueError, match="partition_start"):
         comp.build_defs(context=None)
+
+
+def test_depends_on_past_waits_for_the_previous_partition(mod):
+    fake = FakeDataproc()
+    comp = mod.DataprocJobAssetComponent(
+        **BASE, cluster_name="etl", main_python_file_uri="gs://b/j.py", args=["{ds}"], template_vars=True,
+        partition_type="daily", partition_start="2026-01-01", depends_on_past=True,
+    )
+    asset_def = comp.build_defs(context=None).assets[0]
+    key = dg.AssetKey("sessions")
+    assert key in asset_def.dependency_keys
+    instance = dg.DagsterInstance.ephemeral()
+
+    def run(pk):
+        return dg.materialize([asset_def], partition_key=pk, instance=instance, raise_on_error=False,
+                              resources={"io_manager": dg.InMemoryIOManager(), "dataproc_resource": fake})
+
+    assert not run("2026-01-02").success and fake.calls == []  # fails before submitting anything
+    assert run("2026-01-01").success and run("2026-01-02").success
+    assert [c[5]["args"] for c in fake.calls] == [["2026-01-01"], ["2026-01-02"]]

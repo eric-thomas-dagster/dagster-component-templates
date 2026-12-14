@@ -3,7 +3,6 @@
   "description": "Run shell commands on a remote host via SSH as a Dagster asset.",
   "summary": "Run shell commands on a remote server over SSH.",
   "category": "ingestion",
-
   "vertical": "devops-observability",
   "icon": "ArrowUpFromLine",
   "x-dagster-io": {
@@ -434,6 +433,13 @@
       "type": "string",
       "label": "Run Window Holiday Calendar",
       "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
+      "required": false
+    },
+    "depends_on_past": {
+      "type": "boolean",
+      "label": "Depends On Past",
+      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "default": false,
       "required": false
     }
   },

@@ -33,12 +33,29 @@
       "label": "Asset Keys",
       "description": "Asset keys in definitions_module to run as an ad-hoc selection job. Set this or job_name, not both.",
       "required": false,
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "run_config": {
       "type": "object",
       "label": "Run Config",
       "description": "Run config passed to the triggered run.",
+      "required": false
+    },
+    "conf": {
+      "type": "object",
+      "label": "Conf",
+      "description": "Airflow's TriggerDagRunOperator conf: a dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config) and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before launch, so a conf key the target's config schema does not accept fails this step, not the triggered run. With template_vars, string values are rendered like run_config.",
+      "required": false
+    },
+    "conf_to": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Conf To",
+      "description": "Ops or asset keys (slash-delimited; the op is the key's python identifier, a/b -> a__b) in the target job that receive conf as their config: the tasks that read dag_run.conf. Required with conf; a name not in the target job fails the step before launch.",
       "required": false
     },
     "tags": {
@@ -232,6 +249,13 @@
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false
+    },
+    "depends_on_past": {
+      "type": "boolean",
+      "label": "Depends On Past",
+      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "default": false,
       "required": false
     }
   },

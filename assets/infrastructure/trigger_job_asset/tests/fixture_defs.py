@@ -27,7 +27,21 @@ def slow():
     return 1
 
 
+class LoadConf(dg.Config):
+    table: str
+    day: str = ""
+
+
+@dg.asset
+def conf_reader(context, config: LoadConf):
+    """A target that reads Airflow's dag_run.conf as its config (trigger_job_asset conf / conf_to)."""
+    context.add_output_metadata({"table": config.table, "day": config.day})
+    return 1
+
+
 named_job = dg.define_asset_job(name="named_job", selection=dg.AssetSelection.assets(a, b))
 slow_job = dg.define_asset_job(name="slow_job", selection=dg.AssetSelection.assets(slow))
 
-defs = dg.Definitions(assets=[a, b, boom, slow], jobs=[named_job, slow_job])
+conf_job = dg.define_asset_job(name="conf_job", selection=dg.AssetSelection.assets(conf_reader))
+
+defs = dg.Definitions(assets=[a, b, boom, slow, conf_reader], jobs=[named_job, slow_job, conf_job])

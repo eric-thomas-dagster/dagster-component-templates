@@ -1,4 +1,5 @@
-"""`depends_on_past` (Airflow row 21) on sql_asset, shell_command_asset, task_chain_asset and dbt_command_asset.
+"""`depends_on_past` (Airflow row 21) on sql_asset, shell_command_asset, task_chain_asset, dbt_command_asset,
+hive_query_asset, spark_submit_asset, dataproc_job_asset, trigger_job_asset, email_send_asset and ssh_asset.
 Components share no helpers, so the block is copied; this guards the copies and runs the behaviour through
 sql_asset on sqlite (the other three use the same two helpers at the same two places)."""
 import importlib.util
@@ -14,6 +15,12 @@ COMPONENTS = [
     "assets/infrastructure/shell_command_asset/component.py",
     "assets/infrastructure/task_chain_asset/component.py",
     "assets/infrastructure/dbt_command_asset/component.py",
+    "assets/infrastructure/hive_query_asset/component.py",
+    "assets/infrastructure/spark_submit_asset/component.py",
+    "assets/infrastructure/dataproc_job_asset/component.py",
+    "assets/infrastructure/trigger_job_asset/component.py",
+    "assets/sinks/email_send_asset/component.py",
+    "assets/ingestion/ssh_asset/component.py",
 ]
 
 
@@ -31,6 +38,8 @@ def test_every_component_has_the_field_and_wires_both_helpers():
         text = (ROOT / p).read_text(encoding="utf-8")
         assert "depends_on_past: bool = Field(default=False" in text, p
         assert ".depends_on_past else [])" in text and "_check_previous_partition(context," in text, p
+        for name in ("schema.json", "README.md"):
+            assert "depends_on_past" in (ROOT / p).with_name(name).read_text(encoding="utf-8"), (p, name)
 
 
 def _load(path, name):

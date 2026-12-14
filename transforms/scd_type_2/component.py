@@ -195,10 +195,72 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     business_key_columns: list = Field(description="Natural-key columns")
-    track_columns: list = Field(description="Columns whose changes trigger a new history row")
+    track_columns: Optional[list] = Field(
+        default=None,
+        description="Columns whose changes trigger a new history row (type 2). Same as type2_columns; set one of them.",
+    )
+    type2_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Historical attributes (SSIS 'Historical attribute'): a change expires the current row and "
+            "inserts a new version. Same as track_columns (this name wins when both are set)."
+        ),
+    )
+    type1_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Changing attributes (SSIS 'Changing attribute', type 1): a change is written in place on the "
+            "matching dimension row(s), no new version. Which rows: type1_update_scope. mode "
+            "'warehouse_merge' only."
+        ),
+    )
+    type1_update_scope: Literal["current", "all"] = Field(
+        default="current",
+        description=(
+            "Rows a type1_columns change updates: 'current' (default) the key's current row only; 'all' "
+            "every row of the key, history included (SSIS 'change all the matching records')."
+        ),
+    )
+    fixed_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Fixed attributes (SSIS 'Fixed attribute'): the run fails, before any write, when an incoming "
+            "row's value differs from the key's current row. mode 'warehouse_merge' only."
+        ),
+    )
+    current_row_where: Optional[str] = Field(
+        default=None,
+        description=(
+            "SQL predicate that finds a key's current row in target_table, instead of is_current_column = "
+            "TRUE (SSIS CurrentRowWhere), e.g. \"{t}.end_date IS NULL\". Write {t} where the target table "
+            "is referenced; the component substitutes its alias. Expiring a row must make the predicate false "
+            "(it sets effective_to_column, and is_current_column when that is set). mode 'warehouse_merge' only."
+        ),
+    )
+    end_date_is_null: bool = Field(
+        default=False,
+        description=(
+            "Shorthand for current_row_where: \"{t}.<effective_to_column> IS NULL\" (the end-date rule). "
+            "Combine with is_current_column: null when the table has no flag column. mode 'warehouse_merge' only."
+        ),
+    )
+    merge_syntax: Literal["merge", "update"] = Field(
+        default="merge",
+        description=(
+            "SQL used in mode 'warehouse_merge' for in-place changes: 'merge' (default) MERGE INTO; 'update' "
+            "UPDATE ... WHERE EXISTS with correlated subqueries, for databases without MERGE (SQLite, MySQL); "
+            "as_of_timestamp is then written as a plain string literal instead of CAST(... AS TIMESTAMP)."
+        ),
+    )
     effective_from_column: Union[str, int] = Field(default="effective_from", description="Column for version start")
     effective_to_column: Union[str, int] = Field(default="effective_to", description="Column for version end (NULL for current)")
-    is_current_column: Union[str, int] = Field(default="is_current")
+    is_current_column: Optional[Union[str, int]] = Field(
+        default="is_current",
+        description=(
+            "Boolean flag for the current row. Set null in mode 'warehouse_merge' with current_row_where / "
+            "end_date_is_null when the table has no flag column."
+        ),
+    )
     as_of_timestamp: Optional[str] = Field(default=None, description="ISO timestamp for the new version's effective_from (default: now UTC)")
 
     description: Optional[str] = Field(default=None)
@@ -268,7 +330,22 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Scd Type2', editable=True)
 
+    def _type2(self) -> List[str]:
+        return [str(c) for c in (self.type2_columns or self.track_columns or [])]
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self._type2() or self.type1_columns or self.fixed_columns):
+            raise ValueError("ScdType2Component: set track_columns / type2_columns (or type1_columns / fixed_columns).")
+        if self.mode != "warehouse_merge":
+            _wm_only = [n for n in ("type1_columns", "fixed_columns", "current_row_where") if getattr(self, n)]
+            if self.end_date_is_null:
+                _wm_only.append("end_date_is_null")
+            if self.is_current_column is None:
+                _wm_only.append("is_current_column: null")
+            if _wm_only:
+                raise ValueError(f"ScdType2Component: {', '.join(_wm_only)} need mode='warehouse_merge'.")
+        elif self.is_current_column is None and not (self.current_row_where or self.end_date_is_null):
+            raise ValueError("ScdType2Component: is_current_column: null needs current_row_where or end_date_is_null.")
         if self.mode == "warehouse_merge":
             if not self.target_table or not self.source or not self.source.get("sql"):
                 raise ValueError("ScdType2Component: mode='warehouse_merge' needs target_table and source.sql.")
@@ -366,7 +443,7 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             import datetime as dt
             as_of = pd.Timestamp(self.as_of_timestamp) if self.as_of_timestamp else pd.Timestamp.utcnow()
             keys = self.business_key_columns
-            track = self.track_columns
+            track = self._type2()
 
             target = target.copy()
             df = df.copy()
@@ -439,31 +516,87 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         return dg.Definitions(assets=[_asset])
 
     def _merge_statements(self, source_columns: List[str]) -> List[str]:
-        """The two pushdown statements: MERGE (expire changed current rows) then INSERT (new versions)."""
+        """The two pushdown statements: expire changed current rows, then INSERT new versions."""
+        st = self._scd_statements(source_columns)
+        return [st.get("expire", ""), st["insert"]]
+
+    def _current_pred(self, alias: str) -> str:
+        if self.current_row_where:
+            return "(" + self.current_row_where.replace("{t}", alias) + ")"
+        if self.end_date_is_null:
+            return f"{alias}.{self.effective_to_column} IS NULL"
+        return f"{alias}.{self.is_current_column} = TRUE"
+
+    def _scd_statements(self, source_columns: List[str]) -> Dict[str, str]:
+        """Pushdown statements, in run order: fixed_check (a SELECT COUNT that must be 0), type1
+        (in-place update), expire (type 2), insert (new keys and new versions)."""
         keys = [str(k) for k in self.business_key_columns]
-        track = [str(t) for t in self.track_columns]
-        eff_from, eff_to, cur = str(self.effective_from_column), str(self.effective_to_column), str(self.is_current_column)
+        type2 = self._type2()
+        type1 = [str(c) for c in (self.type1_columns or [])]
+        fixed = [str(c) for c in (self.fixed_columns or [])]
+        eff_from, eff_to = str(self.effective_from_column), str(self.effective_to_column)
+        cur = None if self.is_current_column is None else str(self.is_current_column)
+        tgt = self.target_table
         src = self.source["sql"].strip().rstrip(";")
+        _lit = "'" + str(self.as_of_timestamp).replace("'", "''") + "'"
+        # merge_syntax 'update' targets SQLite / MySQL, which have no TIMESTAMP cast (SQLite would
+        # turn CAST('2026-06-01' AS TIMESTAMP) into the number 2026): a plain literal is assigned.
         as_of = (
-            "CAST('" + str(self.as_of_timestamp).replace("'", "''") + "' AS TIMESTAMP)"
+            (_lit if self.merge_syntax == "update" else f"CAST({_lit} AS TIMESTAMP)")
             if self.as_of_timestamp else "CURRENT_TIMESTAMP"
         )
-        on = " AND ".join(f"t.{k} = s.{k}" for k in keys)
-        changed = " OR ".join(
-            f"(t.{c} <> s.{c} OR (t.{c} IS NULL AND s.{c} IS NOT NULL) OR (t.{c} IS NOT NULL AND s.{c} IS NULL))"
-            for c in track
-        )
-        merge = (
-            f"MERGE INTO {self.target_table} AS t USING ({src}) AS s ON {on} AND t.{cur} = TRUE "
-            f"WHEN MATCHED AND ({changed}) THEN UPDATE SET {eff_to} = {as_of}, {cur} = FALSE"
-        )
+
+        def changed(cols, t):
+            return " OR ".join(
+                f"({t}.{c} <> s.{c} OR ({t}.{c} IS NULL AND s.{c} IS NOT NULL) OR ({t}.{c} IS NOT NULL AND s.{c} IS NULL))"
+                for c in cols
+            )
+
+        def on(t):
+            return " AND ".join(f"{t}.{k} = s.{k}" for k in keys)
+
+        out: Dict[str, str] = {}
+        if fixed:
+            out["fixed_check"] = (
+                f"SELECT COUNT(*) FROM {tgt} AS t JOIN ({src}) AS s ON {on('t')} "
+                f"WHERE {self._current_pred('t')} AND ({changed(fixed, 't')})"
+            )
+        if type1:
+            if self.merge_syntax == "merge":
+                scope = f" AND {self._current_pred('t')}" if self.type1_update_scope == "current" else ""
+                out["type1"] = (
+                    f"MERGE INTO {tgt} AS t USING ({src}) AS s ON {on('t')}{scope} "
+                    f"WHEN MATCHED AND ({changed(type1, 't')}) THEN UPDATE SET "
+                    + ", ".join(f"{c} = s.{c}" for c in type1)
+                )
+            else:
+                scope = f"{self._current_pred(tgt)} AND " if self.type1_update_scope == "current" else ""
+                sets = ", ".join(f"{c} = (SELECT s.{c} FROM ({src}) AS s WHERE {on(tgt)})" for c in type1)
+                out["type1"] = (
+                    f"UPDATE {tgt} SET {sets} WHERE {scope}"
+                    f"EXISTS (SELECT 1 FROM ({src}) AS s WHERE {on(tgt)} AND ({changed(type1, tgt)}))"
+                )
+        if type2:
+            set_cur = f", {cur} = FALSE" if cur else ""
+            if self.merge_syntax == "merge":
+                out["expire"] = (
+                    f"MERGE INTO {tgt} AS t USING ({src}) AS s ON {on('t')} AND {self._current_pred('t')} "
+                    f"WHEN MATCHED AND ({changed(type2, 't')}) THEN UPDATE SET {eff_to} = {as_of}{set_cur}"
+                )
+            else:
+                out["expire"] = (
+                    f"UPDATE {tgt} SET {eff_to} = {as_of}{set_cur} WHERE {self._current_pred(tgt)} AND "
+                    f"EXISTS (SELECT 1 FROM ({src}) AS s WHERE {on(tgt)} AND ({changed(type2, tgt)}))"
+                )
         cols = [c for c in source_columns if c not in (eff_from, eff_to, cur)]
-        insert = (
-            f"INSERT INTO {self.target_table} ({', '.join(cols)}, {eff_from}, {eff_to}, {cur}) "
-            f"SELECT {', '.join('s.' + c for c in cols)}, {as_of}, NULL, TRUE FROM ({src}) AS s "
-            f"WHERE NOT EXISTS (SELECT 1 FROM {self.target_table} AS t WHERE {on} AND t.{cur} = TRUE)"
+        flag_col = f", {cur}" if cur else ""
+        flag_val = ", TRUE" if cur else ""
+        out["insert"] = (
+            f"INSERT INTO {tgt} ({', '.join(cols)}, {eff_from}, {eff_to}{flag_col}) "
+            f"SELECT {', '.join('s.' + c for c in cols)}, {as_of}, NULL{flag_val} FROM ({src}) AS s "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {tgt} AS t WHERE {on('t')} AND {self._current_pred('t')})"
         )
-        return [merge, insert]
+        return out
 
     def _build_warehouse_merge_defs(self, retry_policy, freshness_policy, partitions_def) -> dg.Definitions:
         _self = self
@@ -484,7 +617,22 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         )
         def _merge_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             probe = f"SELECT * FROM ({_self.source['sql'].strip().rstrip(';')}) AS _q WHERE 1 = 0"
-            counts: List[int] = []
+            counts: Dict[str, int] = {}
+
+            def _run(statements, execute, fetch_count):
+                for name, stmt in statements.items():
+                    context.log.info(stmt)
+                    if name == "fixed_check":
+                        n = int(fetch_count(stmt) or 0)
+                        if n:
+                            raise ValueError(
+                                f"ScdType2Component: {n} incoming row(s) change a fixed column "
+                                f"({', '.join(map(str, _self.fixed_columns))}) of their current dimension row; "
+                                "nothing was written."
+                            )
+                        continue
+                    counts[name] = execute(stmt)
+
             if resource_key and not hasattr(getattr(context.resources, resource_key), "get_engine"):
                 res = getattr(context.resources, resource_key)
                 if not hasattr(res, "get_connection"):
@@ -493,11 +641,17 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                     cur = conn.cursor()
                     cur.execute(probe)
                     columns = [d[0] for d in cur.description]
-                    statements = _self._merge_statements(columns)
-                    for stmt in statements:
-                        context.log.info(stmt)
+                    statements = _self._scd_statements(columns)
+
+                    def _exec(stmt):
                         cur.execute(stmt)
-                        counts.append(getattr(cur, "rowcount", -1))
+                        return getattr(cur, "rowcount", -1)
+
+                    def _count(stmt):
+                        cur.execute(stmt)
+                        return cur.fetchone()[0]
+
+                    _run(statements, _exec, _count)
                     if hasattr(conn, "commit"):
                         conn.commit()
             else:
@@ -511,17 +665,30 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                     engine = create_engine(url)
                 with engine.begin() as conn:
                     columns = list(conn.exec_driver_sql(probe).keys())
-                    statements = _self._merge_statements(columns)
-                    for stmt in statements:
-                        context.log.info(stmt)
-                        counts.append(conn.exec_driver_sql(stmt).rowcount)
-            return dg.MaterializeResult(metadata={
+                    statements = _self._scd_statements(columns)
+                    _run(
+                        statements,
+                        lambda stmt: conn.exec_driver_sql(stmt).rowcount,
+                        lambda stmt: conn.exec_driver_sql(stmt).scalar(),
+                    )
+
+            def _n(name):
+                v = counts.get(name)
+                return int(v) if v is not None else -1
+
+            md = {
                 "target_table": dg.MetadataValue.text(_self.target_table),
-                "rows_expired": dg.MetadataValue.int(int(counts[0]) if counts and counts[0] is not None else -1),
-                "rows_inserted": dg.MetadataValue.int(int(counts[1]) if len(counts) > 1 and counts[1] is not None else -1),
-                "merge_sql": dg.MetadataValue.text(statements[0]),
-                "insert_sql": dg.MetadataValue.text(statements[1]),
-            })
+                "rows_expired": dg.MetadataValue.int(_n("expire")),
+                "rows_inserted": dg.MetadataValue.int(_n("insert")),
+                "merge_sql": dg.MetadataValue.text(statements.get("expire", "")),
+                "insert_sql": dg.MetadataValue.text(statements["insert"]),
+            }
+            if "type1" in statements:
+                md["rows_type1_updated"] = dg.MetadataValue.int(_n("type1"))
+                md["type1_sql"] = dg.MetadataValue.text(statements["type1"])
+            if "fixed_check" in statements:
+                md["fixed_check_sql"] = dg.MetadataValue.text(statements["fixed_check"])
+            return dg.MaterializeResult(metadata=md)
 
         return dg.Definitions(assets=[_merge_asset])
 

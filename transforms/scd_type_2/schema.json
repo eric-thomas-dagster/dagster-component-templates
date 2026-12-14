@@ -49,9 +49,80 @@
     "track_columns": {
       "type": "array",
       "label": "Track Columns",
-      "description": "Columns whose changes trigger a new history row",
-      "required": true,
+      "description": "Columns whose changes trigger a new history row (type 2). Same as type2_columns; set one of them.",
+      "required": false,
       "x-dagster-widget": "columns"
+    },
+    "type2_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Type2 Columns",
+      "description": "Historical attributes (SSIS 'Historical attribute'): a change expires the current row and inserts a new version. Same as track_columns (this name wins when both are set).",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "columns"
+    },
+    "type1_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Type1 Columns",
+      "description": "Changing attributes (SSIS 'Changing attribute', type 1): a change is written in place on the matching dimension row(s), no new version. Which rows: type1_update_scope. mode 'warehouse_merge' only.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "columns"
+    },
+    "type1_update_scope": {
+      "type": "string",
+      "label": "Type1 Update Scope",
+      "description": "Rows a type1_columns change updates: 'current' (default) the key's current row only; 'all' every row of the key, history included (SSIS 'change all the matching records').",
+      "required": false,
+      "default": "current",
+      "enum": [
+        "current",
+        "all"
+      ],
+      "ui:widget": "select"
+    },
+    "fixed_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Fixed Columns",
+      "description": "Fixed attributes (SSIS 'Fixed attribute'): the run fails, before any write, when an incoming row's value differs from the key's current row. mode 'warehouse_merge' only.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "columns"
+    },
+    "current_row_where": {
+      "type": "string",
+      "label": "Current Row Where",
+      "description": "SQL predicate that finds a key's current row in target_table, instead of is_current_column = TRUE (SSIS CurrentRowWhere), e.g. \"{t}.end_date IS NULL\". Write {t} where the target table is referenced; the component substitutes its alias. Expiring a row must make the predicate false (it sets effective_to_column, and is_current_column when that is set). mode 'warehouse_merge' only.",
+      "required": false,
+      "default": null
+    },
+    "end_date_is_null": {
+      "type": "boolean",
+      "label": "End Date Is Null",
+      "description": "Shorthand for current_row_where: \"{t}.<effective_to_column> IS NULL\" (the end-date rule). Combine with is_current_column: null when the table has no flag column. mode 'warehouse_merge' only.",
+      "required": false,
+      "default": false
+    },
+    "merge_syntax": {
+      "type": "string",
+      "label": "Merge Syntax",
+      "description": "SQL used in mode 'warehouse_merge' for in-place changes: 'merge' (default) MERGE INTO; 'update' UPDATE ... WHERE EXISTS with correlated subqueries, for databases without MERGE (SQLite, MySQL); as_of_timestamp is then written as a plain string literal instead of CAST(... AS TIMESTAMP).",
+      "required": false,
+      "default": "merge",
+      "enum": [
+        "merge",
+        "update"
+      ],
+      "ui:widget": "select"
     },
     "effective_from_column": {
       "type": "string",
@@ -72,7 +143,7 @@
     "is_current_column": {
       "type": "string",
       "label": "Is Current Column",
-      "description": "Is Current Column",
+      "description": "Boolean flag for the current row. Set null in mode 'warehouse_merge' with current_row_where / end_date_is_null when the table has no flag column.",
       "required": false,
       "default": "is_current",
       "x-dagster-widget": "column"

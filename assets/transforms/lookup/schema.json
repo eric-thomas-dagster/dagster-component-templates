@@ -44,8 +44,44 @@
     "lookup_asset_key": {
       "type": "string",
       "label": "Lookup Asset Key",
-      "description": "LOOKUP (secondary/reference) stream asset key -- the table rows are matched against.",
-      "required": true
+      "description": "LOOKUP (secondary/reference) stream asset key -- the table rows are matched against. Set this OR reference_query.",
+      "required": false
+    },
+    "reference_query": {
+      "type": "string",
+      "label": "Reference Query",
+      "description": "Read the lookup (reference) side with this SQL query instead of from lookup_asset_key (SSIS Lookup's reference query). Runs once per materialization on database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "textarea"
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Url Env Var",
+      "description": "Env var holding the SQLAlchemy URL reference_query runs on.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "no_match": {
+      "type": "string",
+      "label": "No Match",
+      "description": "SSIS Lookup's no-match handling; overrides on_no_match when set. fail: raise when a row has no match (on_no_match='error'). ignore: the row passes with null lookup columns (on_no_match='pass'). output: unmatched rows leave the main output and become a second asset, no_match_asset_name (the primary columns only).",
+      "required": false,
+      "default": null,
+      "enum": [
+        "fail",
+        "ignore",
+        "output"
+      ],
+      "ui:widget": "select"
+    },
+    "no_match_asset_name": {
+      "type": "string",
+      "label": "No Match Asset Name",
+      "description": "Asset key for the unmatched rows with no_match='output' (default: <asset_name>_no_match).",
+      "required": false,
+      "default": null
     },
     "on": {
       "type": "array",

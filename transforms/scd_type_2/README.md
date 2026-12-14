@@ -38,6 +38,43 @@ attributes:
 
 The resource needs `.get_engine()` (SQLAlchemy) or `.get_connection()` (DB-API); `source.database_url_env_var` works too. Works on warehouses with `MERGE` and boolean TRUE/FALSE (Snowflake, Databricks, BigQuery, Postgres 15+, DuckDB). Rows are only expired and added, never deleted; re-running with the same input changes nothing. `as_of_timestamp` sets the version timestamp (default CURRENT_TIMESTAMP).
 
+### Per-column attribute types (SSIS Slowly Changing Dimension)
+
+In `mode: warehouse_merge` each column can have its own SCD type:
+
+- `type2_columns` (same as `track_columns`): historical attributes. A change expires the current row and inserts a new version.
+- `type1_columns`: changing attributes. A change is written in place. `type1_update_scope: current` (default) updates the current row; `all` updates every row of the key, history included.
+- `fixed_columns`: fixed attributes. The run fails before anything is written when an incoming row differs from the key's current row.
+
+The statements run in this order: fixed check (`SELECT COUNT(*)` must be 0), type 1 update, type 2 expire, insert.
+
+By default the current row is found with `is_current_column = TRUE`. Two options replace that:
+
+- `current_row_where`: a SQL predicate (SSIS `CurrentRowWhere`). Write `{t}` where the target table is referenced, e.g. `"{t}.end_date IS NULL"`.
+- `end_date_is_null: true`: shorthand for `{t}.<effective_to_column> IS NULL`.
+
+With either one, set `is_current_column: null` when the table has no flag column. Expiring a row sets `effective_to_column`, and `is_current_column` when it is set, so the predicate has to become false for the expired row.
+
+`merge_syntax: update` writes the in-place changes as `UPDATE ... WHERE EXISTS` with correlated subqueries, for SQLite and MySQL, which have no `MERGE`. `as_of_timestamp` is then written as a plain literal.
+
+```yaml
+attributes:
+  asset_name: dim_customer
+  mode: warehouse_merge
+  target_table: dim_customer
+  source: {kind: warehouse_query, database_url_env_var: DW_URL, sql: "SELECT customer_id, email, tier, birth_date FROM stg_customer"}
+  business_key_columns: [customer_id]
+  type1_columns: [email]
+  type2_columns: [tier]
+  fixed_columns: [birth_date]
+  end_date_is_null: true
+  is_current_column: null
+  effective_from_column: start_date
+  effective_to_column: end_date
+```
+
+The materialization metadata adds `rows_type1_updated`, `type1_sql` and `fixed_check_sql` when they apply. In mode `dataframe`, only `type2_columns` is supported (as `track_columns`); the other fields need `warehouse_merge`.
+
 ## Dependencies
 - `pandas`
 
@@ -51,7 +88,6 @@ The resource needs `.get_engine()` (SQLAlchemy) or `.get_connection()` (DB-API);
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `business_key_columns` | `list` | Natural-key columns |
-| `track_columns` | `list` | Columns whose changes trigger a new history row |
 
 ### Catalog metadata
 
@@ -101,9 +137,17 @@ The resource needs `.get_engine()` (SQLAlchemy) or `.get_connection()` (DB-API);
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream DataFrame asset key. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `upstream_target_key` | `str` | — | Existing SCD2 dimension (target) asset key. Required in mode 'dataframe'; unused in 'warehouse_merge'. |
+| `track_columns` | `list` | — | Columns whose changes trigger a new history row (type 2). Same as type2_columns; set one of them. |
+| `type2_columns` | `List[str]` | — | Historical attributes (SSIS 'Historical attribute'): a change expires the current row and inserts a new version. Same as track_columns (this name wins when both are set). |
+| `type1_columns` | `List[str]` | — | Changing attributes (SSIS 'Changing attribute', type 1): a change is written in place on the matching dimension row(s), no new version. Which rows: type1_update_scope. mode 'warehouse_merge' only. |
+| `type1_update_scope` | `Literal['current', 'all']` | `"current"` | Rows a type1_columns change updates: 'current' (default) the key's current row only; 'all' every row of the key, history included (SSIS 'change all the matching records'). |
+| `fixed_columns` | `List[str]` | — | Fixed attributes (SSIS 'Fixed attribute'): the run fails, before any write, when an incoming row's value differs from the key's current row. mode 'warehouse_merge' only. |
+| `current_row_where` | `str` | — | SQL predicate that finds a key's current row in target_table, instead of is_current_column = TRUE (SSIS CurrentRowWhere), e.g. "{t}.end_date IS NULL". Write {t} where the target table is referenced; the component substit… _(full docs in schema.json + component README)_ |
+| `end_date_is_null` | `bool` | `false` | Shorthand for current_row_where: "{t}.<effective_to_column> IS NULL" (the end-date rule). Combine with is_current_column: null when the table has no flag column. mode 'warehouse_merge' only. |
+| `merge_syntax` | `Literal['merge', 'update']` | `"merge"` | SQL used in mode 'warehouse_merge' for in-place changes: 'merge' (default) MERGE INTO; 'update' UPDATE ... WHERE EXISTS with correlated subqueries, for databases without MERGE (SQLite, MySQL); as_of_timestamp is then wri… _(full docs in schema.json + component README)_ |
 | `effective_from_column` | `Union[str, int]` | `"effective_from"` | Column for version start |
 | `effective_to_column` | `Union[str, int]` | `"effective_to"` | Column for version end (NULL for current) |
-| `is_current_column` | `Union[str, int]` | `"is_current"` | — |
+| `is_current_column` | `Union[str, int]` | `"is_current"` | Boolean flag for the current row. Set null in mode 'warehouse_merge' with current_row_where / end_date_is_null when the table has no flag column. |
 | `as_of_timestamp` | `str` | — | ISO timestamp for the new version's effective_from (default: now UTC) |
 | `include_preview_metadata` | `bool` | `true` | — |
 | `preview_rows` | `int` | `20` | — |

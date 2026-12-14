@@ -11,3 +11,8 @@ attributes:
   match_sort_ascending: false
   output_mode: columns
   group_name: transforms
+  # SSIS Lookup: reference side from SQL, unmatched rows as a second asset
+  # reference_query: "SELECT product_id, price, effective_date FROM dbo.price_history"
+  # database_url_env_var: DW_URL     # instead of lookup_asset_key
+  # no_match: output                 # fail | ignore | output
+  # no_match_asset_name: orders_without_price

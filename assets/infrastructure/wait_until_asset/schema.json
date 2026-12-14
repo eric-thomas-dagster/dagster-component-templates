@@ -398,6 +398,98 @@
       "required": false,
       "type": "string",
       "x-dagster-widget": "cron"
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into file_pattern, command, sftp_path, s3_key, gcs_blob_name, http_url, http_headers values and azure_path, once at the start of the step -- e.g. file_pattern: '/data/in/file_{ds_nodash}.csv'. Only these names are replaced (other braces and `${var}` are left alone). Default False: the strings are used exactly as written.",
+      "required": false
+    },
+    "min_age_seconds": {
+      "type": "number",
+      "label": "Min Age Seconds",
+      "description": "condition='file_exists' only: a matching file only counts once its last modification is at least this many seconds ago (Control-M's MinimalAge) -- e.g. wait until a file being written has stopped changing. Unset: any age.",
+      "required": false
+    },
+    "max_age_seconds": {
+      "type": "number",
+      "label": "Max Age Seconds",
+      "description": "condition='file_exists' only: a matching file only counts if its last modification is at most this many seconds ago (Control-M's MaximalAge) -- an old file left over from a previous cycle is ignored. Unset: any age.",
+      "required": false
+    },
+    "run_window": {
+      "type": "string",
+      "label": "Run Window",
+      "description": "'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of waiting or failing -- the condition is never checked, and real downstream dependents skip too (not fail; see on_window_closed). Checked once per materialization, at the start of the step, before dry_run or the first poll (the wait itself is not cut short when the window closes mid-wait -- timeout_seconds bounds that). A malformed spec fails open (never blocks). Unset (default): always runs.",
+      "required": false
+    },
+    "run_window_exclude_dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Exclude Dates",
+      "description": "Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day', 'month_end', 'month_start', 'weekend', 'business_day', 'holiday', a weekday 'mon'..'sun', or 'day_of_month:N' (1..31, or -1..-31 from the month end; -1 = last day) -- re-evaluated every run against the current month/week. Matched against run_window's own timezone; wins over run_window_only_on. Ignored if run_window and run_window_only_on are both unset.",
+      "required": false
+    },
+    "run_window_only_on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Only On",
+      "description": "Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend', 'holiday', 'mon'..'sun', 'day_of_month:N', or a literal ISO date (only that date). Checked first, then run_window_exclude_dates (exclude wins), then run_window's days/hours. With run_window unset, this alone implies run_window '00:00-24:00 UTC' (the whole day, dates judged in UTC) -- set run_window (e.g. '00:00-24:00 Europe/Berlin') to judge dates in another timezone. E.g. ['last_business_day'] for a month-end close job.",
+      "required": false
+    },
+    "run_window_holidays": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Window Holidays",
+      "description": "Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holiday' rule matches. Unset (and no calendar) -> business day = Mon-Fri, as before. Ignored if run_window and run_window_only_on are both unset.",
+      "required": false
+    },
+    "run_window_holiday_calendar": {
+      "type": "string",
+      "label": "Run Window Holiday Calendar",
+      "description": "Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added to run_window_holidays. Checked when the component loads (clear error if the package is missing or the code is unknown); if it fails at run time, only run_window_holidays is used.",
+      "required": false
+    },
+    "on_window_closed": {
+      "type": "string",
+      "enum": [
+        "skip_downstream",
+        "continue"
+      ],
+      "label": "On Window Closed",
+      "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
     }
   }
 }

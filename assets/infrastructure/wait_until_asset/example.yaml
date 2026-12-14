@@ -2,7 +2,13 @@ type: dagster_community_components.WaitUntilAssetComponent
 attributes:
   asset_name: wait_for_upstream_file
   condition: file_exists
-  file_pattern: "/data/inbox/orders_*.csv"
+  file_pattern: "/data/inbox/orders_{ds_nodash}_*.csv"
+  template_vars: true
+  min_age_seconds: 60
+  run_window: "06:00-22:00 America/New_York mon,tue,wed,thu,fri"
+  on_window_closed: skip_downstream
+  retry_policy_max_retries: 2
+  retry_policy_delay_seconds: 300
   poll_seconds: 30
   timeout_seconds: 1800
   on_timeout: fail

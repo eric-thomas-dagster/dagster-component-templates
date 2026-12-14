@@ -27,9 +27,8 @@ def materialize(component, **kwargs):
 
 
 def metadata_for(result, asset_name):
-    """Look up a materialization's metadata by asset key rather than by the internal op/node
-    name -- the op name is now derived per-instance (see component.py's `_sanitize_identifier`
-    use) to avoid collisions between multiple instances, so it no longer equals asset_name."""
+    """Look up a materialization's metadata by asset key rather than by the op/node name (the
+    op is named after the asset key's Python identifier, which differs for a key with '/')."""
     key = dg.AssetKey.from_user_string(asset_name)
     for event in result.get_asset_materialization_events():
         if event.asset_key == key:

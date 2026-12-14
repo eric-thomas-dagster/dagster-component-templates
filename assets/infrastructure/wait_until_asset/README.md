@@ -94,9 +94,63 @@ started executing.
 
 ## `on_timeout`
 
-`fail` (default): raises and fails the run. `skip`: materializes successfully with
-`timed_out: true` / `met: false` metadata — Dagster has no native per-asset "skipped" status
-for a single-asset op, same convention as `shell_command_asset`'s `skip_on_exit_code`.
+`fail` (default): raises and fails the run. `skip`: a real Dagster structural skip — the output
+is optional and is not yielded on timeout, so this asset and every asset downstream of it are
+skipped, not materialized (Airflow's `soft_fail`).
+
+## Op (step) name
+
+The op is named after the asset key (`asset_key.to_python_identifier()`, e.g. `fin_eod__wait` for
+`fin_eod/wait`), like every other component, so `event_automation`'s `step_error` patterns and the
+run log see the asset's own name. Earlier versions named it `_wait_until_<asset>` (the prefix only
+made the name unique per instance, which the asset key already does); a step_error pattern written
+for the old name must drop the `_wait_until_` prefix.
+
+## `template_vars` — dated paths (`file_{ds_nodash}.csv`)
+
+`template_vars: true` substitutes run-time values written as `{name}`, with the same names and rules
+as `shell_command_asset`'s `template_vars` (`{ds}`, `{ds_nodash}`, `{ts}`, `{ts_nodash}`,
+`{logical_date}`, `{data_interval_start}` / `{data_interval_end}`, `{prev_ds}` / `{next_ds}` (+
+`_nodash`), `{partition_key}`, `{partition_date}`, `{partition_start}` / `{partition_end}`,
+`{partition_<dimension>}`, `{run_id}`, and `{name:strftime}` such as `{ds:%Y/%m/%d}`), into
+`file_pattern`, `command`, `sftp_path`, `s3_key`, `gcs_blob_name`, `http_url`, `http_headers` values
+and `azure_path`. They are rendered once, at the start of the step. An unpartitioned run's `ds` is its
+schedule tick (else now, UTC). Default `false`: strings are used as written.
+
+```yaml
+condition: file_exists
+file_pattern: "/data/inbox/gl_extract_{ds_nodash}.csv"
+template_vars: true
+```
+
+## `min_age_seconds` / `max_age_seconds` (`file_exists`)
+
+A file matching `file_pattern` only counts when its last modification time is at least
+`min_age_seconds` ago (Control-M `MinimalAge`: the file has stopped growing) and at most
+`max_age_seconds` ago (Control-M `MaximalAge`: an old file from a previous cycle is ignored). Either
+can be set alone; unset means any age. Combines with `minimum_size`.
+
+## Run window: `run_window`, `run_window_only_on`, `run_window_exclude_dates`, holidays, `on_window_closed`
+
+The same fields, vocabulary and inlined checker as `shell_command_asset` (`run_window: "HH:MM-HH:MM
+tz [days]"`, `run_window_only_on`, `run_window_exclude_dates`, `run_window_holidays`,
+`run_window_holiday_calendar`). The window is checked once, at the start of the step, before
+`dry_run` and the first poll; a wait that is already polling is not cut short when the window closes
+(`timeout_seconds` bounds it). Outside the window nothing is checked or waited on, and
+`on_window_closed` decides what follows:
+
+- `skip_downstream` (default): the asset is not materialized, so its downstream assets skip.
+- `continue`: the asset materializes with no wait (metadata `skipped: true`,
+  `skip_reason: window_closed`, `run_window`), so the assets after it run.
+
+With no window configured the output stays required, exactly as before.
+
+## Retries: `retry_policy_max_retries` / `retry_policy_delay_seconds` / `retry_policy_backoff`
+
+The same fields as the other asset components: a Dagster `RetryPolicy` on the step
+(`fixed` (default) / `linear` / `exponential` backoff). A wait that fails (a timeout with
+`on_timeout: fail`, or a hard condition error) is retried as a whole -- Control-M's rerun limit on a
+file watcher. Unset (default): no retries.
 
 ## Freshness: `freshness_max_lag_minutes` / `freshness_cron`
 
@@ -146,6 +200,9 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `retry_exit_code` | `int` | — | condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling' (Airflow BashSensor's retry_exit_code). Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero… _(full docs in schema.json + component README)_ |
+| `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -193,6 +250,15 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | `azure_client_secret_env_var` | `str` | — | condition='adls_path_exists': service principal -- env var with the client secret. |
 | `minimum_size` | `int` | — | condition='adls_path_exists' or 'file_exists': a matching FILE only counts once it is at least this many bytes (ADF Validation activity's minimumSize) -- e.g. wait until a file being uploaded is non-empty. Ignored for fo… _(full docs in schema.json + component README)_ |
 | `child_items` | `bool` | — | condition='adls_path_exists' with azure_match_mode='exact', when azure_path is a folder (ADF Validation activity's childItems): true -- the folder must exist AND contain at least one item; false -- the folder must exist… _(full docs in schema.json + component README)_ |
+| `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}… _(full docs in schema.json + component README)_ |
+| `min_age_seconds` | `float` | — | condition='file_exists' only: a matching file only counts once its last modification is at least this many seconds ago (Control-M's MinimalAge) -- e.g. wait until a file being written has stopped changing. Unset: any age. |
+| `max_age_seconds` | `float` | — | condition='file_exists' only: a matching file only counts if its last modification is at most this many seconds ago (Control-M's MaximalAge) -- an old file left over from a previous cycle is ignored. Unset: any age. |
+| `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of waiting or failing -- the condition is never checked, and real downstream… _(full docs in schema.json + component README)_ |
+| `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
+| `run_window_only_on` | `List[str]` | — | Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'firs… _(full docs in schema.json + component README)_ |
+| `run_window_holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holi… _(full docs in schema.json + component README)_ |
+| `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
+| `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run. |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot coun… _(full docs in schema.json + component README)_ |
 | `on_timeout` | `Literal['fail', 'skip']` | `"fail"` | 'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not… _(full docs in schema.json + component README)_ |

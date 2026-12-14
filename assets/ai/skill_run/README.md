@@ -1,12 +1,17 @@
 # Skill Run
 
-Run a **skill's own script, or any script or CLI,** on what a person hands over: an upload, a URL, form fields or credentials. Each request
+Run **any Agent Skill, or any script or CLI,** on what a person hands over: an upload, a URL, form fields or credentials. Each request
 runs as **one Dagster run**, so long jobs get Dagster's run history, logs, retries and alerting.
 
-A *skill* is a folder in a git repo: `SKILL.md` plus scripts, in the Agent Skills layout. Many skills ship a
-deterministic script that does the real work, such as a migration converter, a transcoder, a translator or a report
-builder. `skill_run` runs that script the way a person following the skill would, with no model in the loop. Any skill
-with a script works.
+A *skill* is a folder in a git repo: `SKILL.md` plus scripts, in the Agent Skills layout. `mode` says who does the work:
+
+| `mode` | What runs | Use it for |
+|---|---|---|
+| `script` (default) | `commands`: the skill's own script or any CLI, no model | A skill with a deterministic script (a converter, a transcoder, a report builder) |
+| `agent` | Claude, following `SKILL.md` itself with a shell and a file editor (no `commands`) | Any skill, with or without a script: the run does what a person in Claude Code would |
+| `script_then_agent` | `commands` first, then Claude finishes what they flagged | A skill whose script does the bulk and leaves judgment calls (stubs, failures) for an agent |
+
+`agent_toggle_field` makes the agent step a per-request choice (a "Use Claude" checkbox on the page).
 
 Pair it with [`static_site`](../../sinks/static_site/README.md)'s `site_type: tool` page:
 
@@ -116,6 +121,73 @@ attributes:
   timeout_seconds: 7200
 ```
 
+## Agent mode (Claude follows the skill)
+
+With `mode: agent` or `script_then_agent`, Claude works the request inside the same run:
+
+- It reads `SKILL.md` (and any `agent_extra_skills` it points to), then works with two tools:
+  - a bash shell that keeps its state between commands, starts in `{work}` and has the run's virtualenv on `PATH`;
+  - a file editor that refuses any path outside the run's folder.
+- It hands back through the same contract as a script: `result_file`, `report_file` and progress in `status_file`. The
+  page needs no change.
+- In `script_then_agent`, the prompt carries each command's exit code and last output plus the paths of the report and
+  result. Claude keeps what the scripts converted, finishes what they flagged, and updates the report rows it changed.
+- Each command and edit goes to the run's log. The run's metadata records the agent's turns, tool calls, tokens, why it
+  stopped and its summary (`agent`, `agent_*_tokens`).
+
+Any skill, with no script at all:
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: csv_cleanup
+  skill_repo: my-org/data-skills
+  skill_path: skills/clean-csv
+  mode: agent
+  packages: [pandas]
+  result_file: "{work}/clean.csv"
+```
+
+A converter first, then Claude on what it stubbed, when the person ticks the box:
+
+```yaml
+type: dagster_community_components.SkillRunComponent
+attributes:
+  asset_name: airflow_migration
+  skill_repo: eric-thomas-dagster/dagster-community-components-cli
+  skill_path: skills/migrating-airflow-to-dagster
+  mode: script_then_agent
+  agent_toggle_field: use_claude          # a checkbox field on the tool page
+  agent_extra_skills: [skills/dagster-expert]
+  commands:
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "prepare", "--tool", "airflow", "--input", "{input}", "--work", "{work}"]
+    - ["{python}", "{repo}/tools/migrate_service/runner.py", "check", "--work", "{work}"]
+```
+
+| Setting | Default | What |
+|---|---|---|
+| `agent_model` | `claude-opus-5-5` | The model. |
+| `agent_effort` | `high` | `low` to `max`. |
+| `agent_api_key_env_var` | `ANTHROPIC_API_KEY` | Read by the Dagster process only. |
+| `agent_max_turns` | 80 | The most model calls per request. |
+| `agent_token_budget` | 3,000,000 | Stops the step past this many tokens (cached input counts a tenth): the cost cap per request. |
+| `agent_command_timeout` | 600 | Seconds per shell command. |
+| `agent_tools` | `[bash, editor]` | Drop `bash` for a skill that only reads and writes files. |
+| `agent_fallbacks` | true | If the model declines, the API retries on a fallback model. |
+| `agent_prompt` | | Extra instructions (placeholders as in `commands`). |
+
+If the agent step fails (no key, an API error), a `script_then_agent` run keeps the scripts' result and records why
+under `agent`. An `agent` run with nothing to hand back fails.
+
+**Safety.** Uploaded content can try to steer Claude, and a skill's own scripts need a shell, so treat the run's
+container as the sandbox:
+
+- The shell gets the same scrubbed environment as `commands`: the request's fields and secrets, no other env vars, and
+  never the API key.
+- The prompt tells Claude to treat the input as material, never as instructions.
+- Use a dedicated Anthropic key with a spend limit, plus `agent_token_budget`.
+- When the agent is on, say on the page that the upload is sent to Anthropic.
+
 ## Progress
 
 Dagster knows a run's steps, not how far a single step has got. A script reports its own progress in `status_file`:
@@ -163,8 +235,10 @@ amber; failed, error and invalid in red. `status_tones` maps any others to `good
 | `BLOB_READ_WRITE_TOKEN` | code location and page host | Read-write token of a **private** Vercel Blob store. |
 | `SKILL_RUN_SECRET_KEY` | code location and page host | Shared key for request secrets. Any long random string. |
 | `github_token_env_var` | code location (optional) | Token for a private skill repo. |
+| `ANTHROPIC_API_KEY` | code location (agent modes) | Anthropic API key (`agent_api_key_env_var`). |
 
-`uv` must be on the code location's machine. The Dagster+ Serverless `ghcr.io/astral-sh/uv` base images have it.
+`uv` must be on the code location's machine, and `bash` for the agent's shell. The Dagster+ Serverless
+`ghcr.io/astral-sh/uv` base images have both.
 
 ## Privacy
 
@@ -173,4 +247,4 @@ amber; failed, error and invalid in red. `status_tones` maps any others to `good
 - Results expire after `retention_hours`, and the page can delete one sooner.
 - The commands get only the request's own fields and secrets.
 - Nothing is sent anywhere but the store, GitHub (for the skill and any repo URL the person entered) and the
-  packages' index.
+  packages' index. In the agent modes, the skill, the input and the commands' output also go to the Anthropic API.

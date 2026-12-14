@@ -4,3 +4,5 @@ requests
 cryptography
 vercel>=0.13
 # uv on the machine that runs the code location (each run makes its own virtualenv with it)
+# mode agent or script_then_agent:
+#   pip install "anthropic>=0.75"   (and bash on that machine, for the agent's shell)

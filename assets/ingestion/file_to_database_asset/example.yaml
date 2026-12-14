@@ -1,0 +1,19 @@
+type: dagster_community_components.FileToDatabaseAssetComponent
+attributes:
+  asset_name: load_vendor_files
+  file_path: /data/incoming/vendors_*.txt   # or s3://bucket/incoming/vendors_*.txt
+  # storage_options_env_vars: {key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY}
+  delimiter: "|"
+  text_qualifier: '"'
+  code_page: 1252
+  header_row: true
+  header_rows_to_skip: 0
+  data_rows_to_skip: 0
+  file_name_column: source_file
+  destination_url_env_var: DW_URL
+  destination_schema: staging
+  destination_table: stg_vendors
+  if_exists: append
+  column_mapping: {VendorID: vendor_id, VendorName: vendor_name}
+  column_mapping_mode: rename_and_keep_all
+  # dry_run: true

@@ -1,0 +1,310 @@
+{
+  "component_type": "dagster_community_components.FileToDatabaseAssetComponent",
+  "description": "Read a flat file (or every file a glob matches) and write the rows to a database table in one step.",
+  "summary": "Load delimited or fixed-width files into a SQL table, with SSIS flat file settings and dry_run.",
+  "category": "ingestion",
+  "vertical": "database",
+  "icon": "FileText",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Load result with row and file counts"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset name",
+      "required": true
+    },
+    "file_path": {
+      "type": "string",
+      "label": "File Path",
+      "description": "File path or glob (e.g. /data/in/orders_*.csv, s3://bucket/in/*.txt). Local paths and fsspec URIs both work; every matching file is read, in sorted order, and written in one load.",
+      "required": true
+    },
+    "storage_options_env_vars": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Storage Options Env Vars",
+      "description": "fsspec storage options read from env vars: {option: ENV_VAR_NAME}, e.g. {key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY} for s3://, {account_name: AZ_ACCOUNT, account_key: AZ_KEY} for abfss://. Values never go in YAML.",
+      "required": false,
+      "default": null
+    },
+    "file_format": {
+      "type": "string",
+      "enum": [
+        "delimited",
+        "fixed_width"
+      ],
+      "ui:widget": "select",
+      "label": "File Format",
+      "description": "delimited (default): delimiter-separated columns. fixed_width: columns of column_widths characters.",
+      "required": false,
+      "default": "delimited"
+    },
+    "delimiter": {
+      "type": "string",
+      "label": "Delimiter",
+      "description": "Column delimiter for delimited files (e.g. ',', '|', '\\t').",
+      "required": false,
+      "default": ","
+    },
+    "text_qualifier": {
+      "type": "string",
+      "label": "Text Qualifier",
+      "description": "Character that quotes a value (SSIS text qualifier). Default '\"'. Set null for none.",
+      "required": false,
+      "default": "\""
+    },
+    "encoding": {
+      "type": "string",
+      "label": "Encoding",
+      "description": "Python codec of the file (e.g. utf-8, utf-16, cp1252, latin-1).",
+      "required": false,
+      "default": "utf-8"
+    },
+    "code_page": {
+      "type": "integer",
+      "label": "Code Page",
+      "description": "Windows code page number of the file, as in an SSIS flat file connection (1252, 65001 = UTF-8, 1200 = UTF-16LE, 20127 = ASCII, 28591 = Latin-1). Overrides encoding when set.",
+      "required": false,
+      "default": null
+    },
+    "header_row": {
+      "type": "boolean",
+      "label": "Header Row",
+      "description": "The first row (after header_rows_to_skip) holds column names (SSIS 'Column names in the first data row').",
+      "required": false,
+      "default": true
+    },
+    "column_names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Column Names",
+      "description": "Column names to use. Required when header_row is false; with header_row true they replace the file's names.",
+      "required": false,
+      "default": null
+    },
+    "header_rows_to_skip": {
+      "type": "integer",
+      "label": "Header Rows To Skip",
+      "description": "Rows to skip at the top of the file, before the header row (SSIS HeaderRowsToSkip).",
+      "required": false,
+      "default": 0
+    },
+    "data_rows_to_skip": {
+      "type": "integer",
+      "label": "Data Rows To Skip",
+      "description": "Data rows to skip after the header row (SSIS DataRowsToSkip).",
+      "required": false,
+      "default": 0
+    },
+    "column_widths": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "ui:widget": "list",
+      "label": "Column Widths",
+      "description": "file_format fixed_width only: width in characters of each column, in order.",
+      "required": false,
+      "default": null
+    },
+    "dtype": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Dtype",
+      "description": "Column types for reading, {column: pandas dtype} (e.g. {zip: str, amount: float64}).",
+      "required": false,
+      "default": null
+    },
+    "null_values": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Null Values",
+      "description": "Strings read as NULL (e.g. ['', 'NULL']). Unset: pandas' defaults.",
+      "required": false,
+      "default": null
+    },
+    "file_name_column": {
+      "type": "string",
+      "label": "File Name Column",
+      "description": "Add a column with this name holding each row's source file path (SSIS FileNameColumnName).",
+      "required": false,
+      "default": null
+    },
+    "if_no_files": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "skip"
+      ],
+      "ui:widget": "select",
+      "label": "If No Files",
+      "description": "When file_path matches no file: fail (default) or skip (materialize with 0 rows, nothing written).",
+      "required": false,
+      "default": "fail"
+    },
+    "destination_url_env_var": {
+      "type": "string",
+      "label": "Destination Url Env Var",
+      "description": "Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "destination_resource_key": {
+      "type": "string",
+      "label": "Destination Resource Key",
+      "description": "Key of a registered SQL resource to use for the destination connection instead of destination_url_env_var. The resource must expose a connection_string property.",
+      "required": false,
+      "default": null
+    },
+    "destination_table": {
+      "type": "string",
+      "label": "Destination Table",
+      "description": "Destination table name",
+      "required": true
+    },
+    "destination_schema": {
+      "type": "string",
+      "label": "Destination Schema",
+      "description": "Destination schema name",
+      "required": false,
+      "default": null
+    },
+    "if_exists": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "replace",
+        "append"
+      ],
+      "ui:widget": "select",
+      "label": "If Exists",
+      "description": "fail, replace, or append",
+      "required": false,
+      "default": "append"
+    },
+    "chunksize": {
+      "type": "integer",
+      "label": "Chunksize",
+      "description": "Rows written per INSERT batch",
+      "required": false,
+      "default": 10000
+    },
+    "column_mapping": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Column Mapping",
+      "description": "Rename columns: {file column: table column}",
+      "required": false,
+      "default": null
+    },
+    "column_mapping_mode": {
+      "type": "string",
+      "enum": [
+        "rename_and_keep_all",
+        "mapped_only"
+      ],
+      "ui:widget": "select",
+      "label": "Column Mapping Mode",
+      "description": "rename_and_keep_all (default): column_mapping renames matching columns, every other column still passes through. mapped_only: write ONLY the columns named in column_mapping (renamed). No effect when column_mapping is unset.",
+      "required": false,
+      "default": "rename_and_keep_all"
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the files file_path matches and the destination table, and read or write nothing (no database connection).",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name",
+      "required": false,
+      "default": "ingestion"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Deps",
+      "description": "Upstream asset keys this asset depends on",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Owners",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags applied to the asset.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog. Default ['file', 'sql'].",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "ingestion",
+    "file",
+    "csv",
+    "flat-file",
+    "database",
+    "asset"
+  ],
+  "name": "File to Database"
+}

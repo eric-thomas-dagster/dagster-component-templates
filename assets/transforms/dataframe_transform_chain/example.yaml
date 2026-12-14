@@ -1,0 +1,33 @@
+type: dagster_community_components.DataframeTransformChainComponent
+attributes:
+  asset_name: products_clean
+  upstream_asset_key: raw_products
+  reference_asset_keys:
+    categories: dim_category
+  steps:
+    - {type: convert, dtypes: {price: float64, launched: "datetime64[ns]"}, errors: coerce}
+    - {type: derived_column, column: name_clean, expression: "name.str.strip().str.upper()"}
+    # a translated SSIS expression as a Python callable (module importable in the code location)
+    # - {type: derived_column, column: label, callable: "my_project.ssis_exprs:label"}
+    - {type: row_count, variable: rows_read}
+    - type: lookup
+      reference: categories
+      "on": [category_id]
+      columns: [category_name]
+      no_match: output
+      no_match_output: unknown_category
+    - type: conditional_split
+      name: price band
+      cases:
+        - {output: expensive, condition: "price >= 100"}
+      default_output: regular
+      continue_with: regular
+    - {type: sort, by: [price], ascending: false}
+    - {type: row_count, variable: regular_rows}
+  branches:
+    unknown_category:
+      - {type: derived_column, column: category_name, expression: "'Unknown'"}
+  outputs:
+    expensive: products_expensive
+    unknown_category: products_unknown_category
+  group_name: transforms

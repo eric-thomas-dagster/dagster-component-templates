@@ -1,0 +1,150 @@
+{
+  "component_type": "dagster_community_components.JoinMultipleComponent",
+  "name": "Join Multiple",
+  "description": "Join N DataFrame assets on key fields in one step (Alteryx Join Multiple): full outer or inner, per-input key columns, clashing fields renamed Input_#n_<name>.",
+  "category": "transformation",
+  "icon": "GitMerge",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "Two or more input DataFrames (upstream_asset_keys)"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "Joined DataFrame"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "upstream_asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Upstream Asset Keys",
+      "description": "The inputs, in order (#1, #2, ...): two or more upstream DataFrame asset keys.",
+      "required": true,
+      "ui:widget": "list"
+    },
+    "on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "On",
+      "description": "Key column(s) with the same name in every input. Set this or join_keys.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "join_keys": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "label": "Join Keys",
+      "description": "Key column(s) per input, one list per upstream_asset_keys entry, in the same order (e.g. [[cust_id], [customer], [id]]). Set this or on.",
+      "required": false,
+      "default": null
+    },
+    "how": {
+      "type": "string",
+      "enum": [
+        "outer",
+        "inner"
+      ],
+      "label": "How",
+      "description": "'outer' (default): every record from every input. 'inner': only records that join from all inputs (Alteryx 'Output only records that join from all inputs').",
+      "required": false,
+      "default": "outer"
+    },
+    "clash_prefix": {
+      "type": "string",
+      "label": "Clash Prefix",
+      "description": "Prefix for a field whose name is already in the output; {n} is the input's 1-based position (default 'Input_#{n}_', Alteryx's naming).",
+      "required": false,
+      "default": "Input_#{n}_"
+    },
+    "on_many_to_many": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "warn",
+        "error"
+      ],
+      "label": "On Many To Many",
+      "description": "A key value repeated on both sides of a join multiplies rows: 'warn' (default) logs it, 'error' fails the run, 'allow' says nothing.",
+      "required": false,
+      "default": "warn"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds. Defaults to ['pandas'].",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    }
+  },
+  "tags": [
+    "transformation",
+    "dataframe",
+    "join",
+    "alteryx"
+  ]
+}

@@ -2,7 +2,6 @@ type: dagster_community_components.ScdType2Component
 attributes:
   asset_name: scd_type_2_output
   upstream_asset_key: upstream_data
-  upstream_target_key: secondary_data
   upstream_target_key: dim_customer_history
   business_key_columns: [customer_id]
   track_columns: [plan_tier, billing_address]
@@ -10,3 +9,9 @@ attributes:
   effective_to_column: effective_to
   is_current_column: is_current
   group_name: transforms
+  # mode: warehouse_merge with per-column SSIS SCD attribute types:
+  # type1_columns: [email]          # changing attribute: update in place
+  # type2_columns: [plan_tier]      # historical attribute: expire + insert
+  # fixed_columns: [birth_date]     # fixed attribute: fail the run on change
+  # end_date_is_null: true          # current row = effective_to IS NULL (or current_row_where: "{t}.end_date IS NULL")
+  # merge_syntax: update            # UPDATE ... WHERE EXISTS for SQLite / MySQL

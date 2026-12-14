@@ -18,7 +18,12 @@ This is a different problem than a plain left join (already covered by `datafram
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `lookup_asset_key` | `str` | LOOKUP (secondary/reference) stream asset key -- the table rows are matched against. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `database_url_env_var` | `str` | — | Env var holding the SQLAlchemy URL reference_query runs on. |
 
 ### Catalog metadata
 
@@ -78,9 +83,13 @@ This is a different problem than a plain left join (already covered by `datafram
 | `backend` | `str` | `"pandas"` | 'pandas' (default) or 'polars'. Polars uses .join() + .unique(keep=...) / .group_by().agg() for multiple-match resolution, with the same on/left_on/right_on semantics, and returns a polars DataFrame. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | PRIMARY stream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull the primary stream directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream… _(full docs in schema.json + component README)_ |
-| `on` | `List[str]` | — | Column(s) to match on (same name in both streams) |
-| `left_on` | `List[str]` | — | Primary-stream match columns (when column names differ) |
-| `right_on` | `List[str]` | — | Lookup-stream match columns (when column names differ) |
+| `lookup_asset_key` | `str` | — | LOOKUP (secondary/reference) stream asset key -- the table rows are matched against. Set this OR reference_query. |
+| `reference_query` | `str` | — | Read the lookup (reference) side with this SQL query instead of from lookup_asset_key (SSIS Lookup's reference query). Runs once per materialization on database_url_env_var. |
+| `no_match` | `Literal['fail', 'ignore', 'output']` | — | SSIS Lookup's no-match handling; overrides on_no_match when set. fail: raise when a row has no match (on_no_match='error'). ignore: the row passes with null lookup columns (on_no_match='pass'). output: unmatched rows lea… _(full docs in schema.json + component README)_ |
+| `no_match_asset_name` | `str` | — | Asset key for the unmatched rows with no_match='output' (default: <asset_name>_no_match). |
+| `on` | `_StrList` | — | Column(s) to match on (same name in both streams) |
+| `left_on` | `_StrList` | — | Primary-stream match columns (when column names differ) |
+| `right_on` | `_StrList` | — | Lookup-stream match columns (when column names differ) |
 | `multiple_match` | `str` | `"first"` | When several lookup rows match the same key: 'first' (default) \| 'last' -- deterministically resolved via `match_sort_by` (StreamSets Local Lookup / ADF Lookup's sort conditions; first-occurrence/arbitrary when `match_s… _(full docs in schema.json + component README)_ |
 | `on_no_match` | `str` | `"pass"` | What to do when a primary row has no match in the lookup stream: 'pass' (default) -- row passes through, added columns are null/NaN (or output_column=False in output_mode='is_match'). 'error' -- raise if any row has zero… _(full docs in schema.json + component README)_ |
 | `match_sort_by` | `List[str]` | — | multiple_match='first'/'last' only: sort candidate matches by these columns before picking one -- e.g. 'match the most recent effective_date' or 'match the highest priority'. ADF Lookup's sort conditions. |
@@ -141,6 +150,27 @@ on_no_match: pass   # default. Also: error
 ```
 
 `pass` leaves added columns null/NaN (or `output_column: false` in `is_match` mode). `error` raises if any primary row has zero matches in the lookup stream.
+
+## Lookup side from SQL (`reference_query`) and the no-match output (`no_match`)
+
+`reference_query` + `database_url_env_var` read the lookup side with a SQL query (SSIS Lookup's reference query) instead of from `lookup_asset_key`. Set exactly one of the two. The query runs once per materialization.
+
+`no_match` is SSIS Lookup's no-match handling and overrides `on_no_match` when set:
+
+- `fail`: the run fails when any row has no match (same as `on_no_match: error`).
+- `ignore`: the row passes with null lookup columns (same as `on_no_match: pass`).
+- `output`: unmatched rows are removed from the main output and become a second asset, `no_match_asset_name` (default `<asset_name>_no_match`), holding the primary columns only. The component is then a `multi_asset` with two outputs, and the main asset holds only matched rows. Downstream assets can union the two outputs, as an SSIS Union All after a Lookup does.
+
+```yaml
+attributes:
+  asset_name: products_with_category
+  upstream_asset_key: products
+  reference_query: "SELECT category_id, category_name FROM dbo.categories"
+  database_url_env_var: DW_URL
+  "on": [category_id]
+  no_match: output
+  no_match_asset_name: products_no_category
+```
 
 ## Restricting / renaming attached columns (`columns_to_add`, `rename`)
 

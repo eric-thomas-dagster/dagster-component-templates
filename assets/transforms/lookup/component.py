@@ -455,8 +455,37 @@ class LookupComponent(Component, Model, Resolvable):
             "Mutually exclusive with `upstream_asset_key` -- set exactly one."
         ),
     )
-    lookup_asset_key: str = Field(
-        description="LOOKUP (secondary/reference) stream asset key -- the table rows are matched against."
+    lookup_asset_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "LOOKUP (secondary/reference) stream asset key -- the table rows are matched against. "
+            "Set this OR reference_query."
+        ),
+    )
+    reference_query: Optional[str] = Field(
+        default=None,
+        description=(
+            "Read the lookup (reference) side with this SQL query instead of from lookup_asset_key "
+            "(SSIS Lookup's reference query). Runs once per materialization on database_url_env_var."
+        ),
+    )
+    database_url_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the SQLAlchemy URL reference_query runs on.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    no_match: Optional[Literal["fail", "ignore", "output"]] = Field(
+        default=None,
+        description=(
+            "SSIS Lookup's no-match handling; overrides on_no_match when set. fail: raise when a row "
+            "has no match (on_no_match='error'). ignore: the row passes with null lookup columns "
+            "(on_no_match='pass'). output: unmatched rows leave the main output and become a second "
+            "asset, no_match_asset_name (the primary columns only)."
+        ),
+    )
+    no_match_asset_name: Optional[str] = Field(
+        default=None,
+        description="Asset key for the unmatched rows with no_match='output' (default: <asset_name>_no_match).",
     )
     on: Optional[_StrList] = Field(default=None, description="Column(s) to match on (same name in both streams)")
     left_on: Optional[_StrList] = Field(default=None, description="Primary-stream match columns (when column names differ)")
@@ -721,6 +750,12 @@ class LookupComponent(Component, Model, Resolvable):
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
         if bool(self.upstream_asset_key) == bool(self.source):
             raise ValueError("LookupComponent: set exactly one of `upstream_asset_key` or `source`.")
+        if bool(self.lookup_asset_key) == bool(self.reference_query):
+            raise ValueError("LookupComponent: set exactly one of `lookup_asset_key` or `reference_query`.")
+        if self.reference_query and not self.database_url_env_var:
+            raise ValueError("LookupComponent: `reference_query` needs `database_url_env_var`.")
+        if self.no_match_asset_name and self.no_match != "output":
+            raise ValueError("LookupComponent: `no_match_asset_name` only applies with no_match='output'.")
         if not (self.on or (self.left_on and self.right_on)):
             raise ValueError("LookupComponent: set `on`, or both `left_on` and `right_on`.")
         if self.output_mode not in ("columns", "is_match"):
@@ -780,7 +815,11 @@ class LookupComponent(Component, Model, Resolvable):
         left_on = self.left_on
         right_on = self.right_on
         multiple_match = self.multiple_match
-        on_no_match = self.on_no_match
+        on_no_match = {"fail": "error", "ignore": "pass", "output": "pass"}.get(self.no_match or "", self.on_no_match)
+        no_match_output = self.no_match == "output"
+        no_match_asset_name = self.no_match_asset_name or f"{self.asset_name}_no_match"
+        reference_query = self.reference_query
+        reference_url_env_var = self.database_url_env_var
         match_sort_by = self.match_sort_by
         match_sort_ascending = self.match_sort_ascending
         output_mode = self.output_mode
@@ -841,26 +880,19 @@ class LookupComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        ins = {
-            "lookup": AssetIn(key=AssetKey.from_user_string(lookup_asset_key)),
-        }
+        ins = {}
+        if lookup_asset_key:
+            ins["lookup"] = AssetIn(key=AssetKey.from_user_string(lookup_asset_key))
         if upstream_asset_key:
             ins["primary"] = AssetIn(key=AssetKey.from_user_string(upstream_asset_key))
 
-        @asset(
-            key=AssetKey.from_user_string(asset_name),
-            ins=ins,
-            required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
-            partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
-            owners=owners,
-            tags=_all_tags,
-            freshness_policy=_freshness_policy,
-            group_name=group_name,
-            description=self.description or LookupComponent.get_description(),
-            retry_policy=_retry_policy,
-            deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
-        )
-        def _asset(context: AssetExecutionContext, lookup: pd.DataFrame, **kwargs) -> Any:
+        def _run(context, **kwargs):
+            """The lookup itself. Returns (output frame, unmatched primary rows or None)."""
+            lookup = kwargs.get("lookup")
+            if lookup is None:
+                lookup = _ingest_warehouse_query(
+                    {"sql": reference_query, "database_url_env_var": reference_url_env_var}, context
+                )
             primary = kwargs.get("primary")
             if primary is None:
                 primary = _ingest_warehouse_query(self.source, context)
@@ -924,6 +956,19 @@ class LookupComponent(Component, Model, Resolvable):
 
             l_keys = list(on) if on else list(left_on)
             r_keys = list(on) if on else list(right_on)
+
+            _unmatched = None
+            if no_match_output:
+                # SSIS "redirect rows to no match output": split the unmatched rows off
+                # before the join, so the main output holds only matched rows.
+                _lk = lookup[r_keys].drop_duplicates()
+                if r_keys != l_keys:
+                    _lk = _lk.rename(columns=dict(zip(r_keys, l_keys)))
+                _probe = primary[l_keys].merge(_lk, on=l_keys, how="left", indicator="__nm__")
+                _mask = (_probe["__nm__"] == "left_only").to_numpy()
+                _unmatched = primary[_mask]
+                primary = primary[~_mask]
+                context.log.info(f"Lookup: {int(_mask.sum())} row(s) with no match go to {no_match_asset_name!r}")
 
             if backend == "polars":
                 if pl is None:
@@ -1072,7 +1117,9 @@ class LookupComponent(Component, Model, Resolvable):
                         )
                 _emit_preview(context, merged_pl, include_preview, preview_rows)
                 context.add_output_metadata(_metadata)
-                return merged_pl
+                if _unmatched is not None:
+                    _unmatched = pl.from_pandas(_unmatched)
+                return merged_pl, _unmatched
 
             # --- pandas backend ---
             _added_cols_all = [c for c in lookup.columns if c not in r_keys]
@@ -1171,7 +1218,66 @@ class LookupComponent(Component, Model, Resolvable):
                     )
             _emit_preview(context, merged, include_preview, preview_rows)
             context.add_output_metadata(_metadata)
-            return merged
+            return merged, _unmatched
+
+        if not no_match_output:
+            @asset(
+                key=AssetKey.from_user_string(asset_name),
+                ins=ins,
+                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+                partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+                owners=owners,
+                tags=_all_tags,
+                freshness_policy=_freshness_policy,
+                group_name=group_name,
+                description=self.description or LookupComponent.get_description(),
+                retry_policy=_retry_policy,
+                deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            )
+            def _asset(context: AssetExecutionContext, **kwargs) -> Any:
+                return _run(context, **kwargs)[0]
+        else:
+            from dagster import AssetOut, Output, multi_asset
+
+            class _OutputContext:
+                """Routes add_output_metadata to the main output of the multi_asset."""
+
+                def __init__(self, ctx):
+                    self._ctx = ctx
+
+                def __getattr__(self, name):
+                    return getattr(self._ctx, name)
+
+                def add_output_metadata(self, metadata, output_name=None, **kw):
+                    self._ctx.add_output_metadata(metadata, output_name=output_name or "result", **kw)
+
+            _out_common = dict(group_name=group_name, owners=owners or None, tags=_all_tags or None)
+            _outs = {
+                "result": AssetOut(
+                    key=AssetKey.from_user_string(asset_name),
+                    description=self.description or LookupComponent.get_description(),
+                    **_out_common,
+                ),
+                "no_match": AssetOut(
+                    key=AssetKey.from_user_string(no_match_asset_name),
+                    description=f"Rows of {asset_name} with no match in the lookup (no_match='output').",
+                    **_out_common,
+                ),
+            }
+
+            @multi_asset(
+                outs=_outs,
+                ins=ins,
+                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+                partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+                retry_policy=_retry_policy,
+                deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+                name=asset_name.replace("/", "__").replace("-", "_"),
+            )
+            def _asset(context: AssetExecutionContext, **kwargs):
+                merged, unmatched = _run(_OutputContext(context), **kwargs)
+                yield Output(merged, output_name="result")
+                yield Output(unmatched, output_name="no_match", metadata={"dagster/row_count": MetadataValue.int(len(unmatched))})
 
         from dagster import build_column_schema_change_checks
 

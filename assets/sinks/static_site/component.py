@@ -887,6 +887,8 @@ class SitePage(dg.Model):
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook.")
     columns: Optional[Dict[str, str]] = Field(default=None, description="site_type directory / map: field mapping.")
+    upstream_asset_key: Optional[str] = Field(default=None, description="This page's own rows (an asset key), e.g. a second "
+                                              "workbook over another table. Unset: the site's upstream_asset_key.")
 
 
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -1403,13 +1405,15 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"<title>{esc(site['title'])}</title><link>{esc(base or './')}</link><description>{esc(site.get('tagline') or site['title'])}</description>"
                 + "".join(items) + "</channel></rss>\n")
 
-    def write(self, rows: Any = None, content: Any = None, now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
-        """Render and write every file; returns {output_dir, index_path, files, pages}. Usable without Dagster."""
+    def write(self, rows: Any = None, content: Any = None, now: Optional[_dt.datetime] = None,
+              page_rows: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Render and write every file; returns {output_dir, index_path, files, pages}. Usable without Dagster.
+        site_type pages: page_rows maps a page's own upstream_asset_key to its rows."""
         os.makedirs(self.output_dir, exist_ok=True)
         if self.site_type == "pages":
             files, n = [], 0
-            for here, comp in self._page_components():
-                got = comp.write(rows, content, now)
+            for pg, (here, comp) in zip(self.pages, self._page_components()):
+                got = comp.write((page_rows or {}).get(pg.upstream_asset_key) if pg.upstream_asset_key else rows, content, now)
                 files += [(here + "/" + f) if here else f for f in got["files"]]
                 n += got["pages"]
             if not any(pg.path.strip("/") == "" for pg in self.pages):  # no home page: send / to the first page
@@ -1670,6 +1674,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 [n.model_dump() for n in (self.nav or [])]
             attrs = dict(base, site_type=pg.site_type, output_dir=os.path.join(self.output_dir, *here.split("/")) if here else self.output_dir,
                          page_title=pg.page_title or pg.label, intro=pg.intro, nav=nav)
+            if pg.upstream_asset_key:
+                attrs["upstream_asset_key"] = pg.upstream_asset_key
             if pg.columns:
                 attrs["columns"] = pg.columns
             for key in ("summary", "dashboard", "workbook"):
@@ -1916,11 +1922,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             ins["rows"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))
         if self.content_asset_key:
             ins["content"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.content_asset_key))
+        page_ins: Dict[str, str] = {}  # input name -> a page's own upstream_asset_key
+        for key in dict.fromkeys(pg.upstream_asset_key for pg in (self.pages or []) if pg.upstream_asset_key):
+            name = f"page_rows_{len(page_ins)}"
+            page_ins[name] = key
+            ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
 
         @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={"html"},
                   description=self.description or f"Static {self.site_type} site rendered into {self.output_dir}.")
         def _site(context: dg.AssetExecutionContext, **kwargs):
-            result = component.write(kwargs.get("rows"), kwargs.get("content"))
+            result = component.write(kwargs.get("rows"), kwargs.get("content"),
+                                     page_rows={key: kwargs[name] for name, key in page_ins.items()} or None)
             context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]), "pages": result["pages"],
                                          "files": dg.MetadataValue.json(result["files"])})
             return result

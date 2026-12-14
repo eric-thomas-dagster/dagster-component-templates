@@ -121,3 +121,27 @@ def test_filter_dropdown_checkboxes_keep_their_size(mod):
     css = mod.SITE_TEMPLATE
     assert ".ddpanel input{" not in css
     assert ".ddpanel input[type=search]{width:100%" in css and ".ddopt input{width:auto" in css
+
+
+def test_a_page_can_have_its_own_rows(mod, tmp_path):
+    """A second workbook over another asset: the asset takes it as its own input, and that page gets those rows."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    import dagster as dg
+
+    pages = PAGES + [{"path": "answers", "label": "Answers", "site_type": "workbook", "upstream_asset_key": "answers"}]
+
+    @dg.asset(name="runs")
+    def runs():
+        return _runs()
+
+    @dg.asset(name="answers")
+    def answers():
+        return pd.DataFrame({"question": ["q1", "q2"], "score": [7, 9]})
+
+    site = _site(mod, tmp_path, pages)
+    result = dg.materialize([runs, answers, *site.build_defs(None).assets], resources={"io_manager": dg.mem_io_manager})
+    assert result.success
+    assert pq.read_table(tmp_path / "site" / "answers" / "data.parquet").column("question").to_pylist() == ["q1", "q2"]
+    assert pq.read_table(tmp_path / "site" / "workbook" / "data.parquet").num_rows == 7
+    nav = (tmp_path / "site" / "answers" / "index.html").read_text(encoding="utf-8")
+    assert 'href="./" class="on"' in nav and 'href="../workbook/"' in nav

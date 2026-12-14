@@ -11,3 +11,6 @@ attributes:
   # column_mapping: {CustName: customer_name}
   # column_mapping_mode: mapped_only   # write ONLY the mapped columns, drop the rest
   # pre_copy_script: "TRUNCATE TABLE raw_contacts"
+  # source_query: "EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff"
+  # source_parameters: {last_cutoff: {run_config: last_cutoff}, new_cutoff: {env: ETL_NEW_CUTOFF}}
+  # destination_options: {table_lock: true, keep_identity: true, batch_size: 5000}

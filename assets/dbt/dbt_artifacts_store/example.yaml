@@ -1,0 +1,12 @@
+type: dagster_community_components.DbtArtifactsStoreComponent
+attributes:
+  asset_name: dbt_prod_state_upload
+  store_url: s3://acme-dbt/state/prod
+  project_dir: "{{ project_root }}/dbt"
+  after_asset_keys:            # the dbt models the upload runs after (same job)
+    - marts/orders
+    - marts/customers
+  download_at_load: true       # puts the stored manifest at <project_dir>/state on load
+  storage_options:
+    region_name: us-east-1
+  group_name: dbt

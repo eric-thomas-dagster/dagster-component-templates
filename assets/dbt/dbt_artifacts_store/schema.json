@@ -1,0 +1,111 @@
+{
+  "component_type": "dagster_community_components.DbtArtifactsStoreComponent",
+  "description": "Keep a dbt project's production state (target/manifest.json, run_results.json) in object storage: an upload asset runs after the dbt assets you name and copies the artifacts to an fsspec URL (S3, GCS, ADLS, local), and download_at_load puts them back at the project's state_path when definitions load, for dbt --state / --defer and state:modified selection -- what dbt Cloud kept for you.",
+  "category": "integration",
+  "icon": "si:dbt",
+  "tags": [
+    "dbt",
+    "state",
+    "defer",
+    "slim-ci",
+    "manifest",
+    "object-storage"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Upload asset metadata: store_url, uploaded files (name, url, bytes), manifest_generated_at, dbt_invocation_id."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Key of the upload asset."
+    },
+    "store_url": {
+      "type": "string",
+      "label": "Store Url",
+      "required": true,
+      "description": "fsspec folder URL holding the production state, e.g. 's3://acme-dbt/state/prod' or 'gs://acme-dbt/state/prod' (one per deployment). Files are written as <store_url>/<name>."
+    },
+    "project_dir": {
+      "type": "string",
+      "label": "Project Dir",
+      "required": true,
+      "description": "The dbt project folder (where dbt_project.yml is)."
+    },
+    "target_path": {
+      "type": "string",
+      "label": "Target Path",
+      "required": false,
+      "description": "Where dbt writes its artifacts: absolute, or relative to project_dir. Default 'target'."
+    },
+    "after_asset_keys": {
+      "type": "array",
+      "label": "After Asset Keys",
+      "required": true,
+      "description": "The dbt assets (or any assets) the upload runs after, e.g. the DbtProjectComponent's model keys. Put the upload asset in the same job: when one of these fails, the upload is skipped."
+    },
+    "artifacts": {
+      "type": "array",
+      "label": "Artifacts",
+      "required": false,
+      "default": [
+        "manifest.json",
+        "run_results.json"
+      ],
+      "description": "Files of the target folder to upload and download. manifest.json must exist at upload time; others are skipped when missing."
+    },
+    "state_path": {
+      "type": "string",
+      "label": "State Path",
+      "required": false,
+      "description": "Where download_at_load puts the files: absolute, or relative to project_dir. Default 'state', matching DbtProjectComponent `project: {project_dir: ..., state_path: state}`."
+    },
+    "download_at_load": {
+      "type": "boolean",
+      "label": "Download At Load",
+      "required": false,
+      "default": false,
+      "description": "Download the stored artifacts to state_path when definitions load (each run process loads them, so the run sees the latest production state). A missing store or file is skipped with a warning."
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "required": false,
+      "description": "fsspec storage_options (endpoint_url, client_kwargs, ...). No secrets: use storage_options_env_vars."
+    },
+    "storage_options_env_vars": {
+      "type": "object",
+      "label": "Storage Options Env Vars",
+      "required": false,
+      "description": "storage_options key -> environment variable name, read when used (e.g. {key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY}). Merged over storage_options."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description."
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "description": "Asset owners -- team names ('team:analytics') or email addresses."
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags applied to the asset."
+    }
+  }
+}

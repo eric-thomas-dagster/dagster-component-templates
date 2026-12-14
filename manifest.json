@@ -23180,6 +23180,66 @@
       "unavailable_reason": "pip install ibm_db ibm_db_sa (missing in the environment that generated this manifest)"
     },
     {
+      "id": "dbt_artifacts_store",
+      "component_type": "dagster_community_components.DbtArtifactsStoreComponent",
+      "name": "Dbt Artifacts Store",
+      "category": "integration",
+      "description": "Keep a dbt project's production state (target/manifest.json, run_results.json) in object storage: an upload asset runs after the dbt assets you name and copies the artifacts to an fsspec URL (S3, GCS, ADLS, local), and download_at_load puts them back at the project's state_path when definitions load, for dbt --state / --defer and state:modified selection -- what dbt Cloud kept for you.",
+      "path": "assets/dbt/dbt_artifacts_store",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "si:dbt",
+      "tags": [
+        "dbt",
+        "state",
+        "defer",
+        "slim-ci",
+        "manifest",
+        "object-storage"
+      ],
+      "keywords": [
+        "dbt manifest",
+        "dbt state",
+        "dbt defer",
+        "state:modified",
+        "slim ci",
+        "production manifest",
+        "run_results.json"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_artifacts_store/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_artifacts_store/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_artifacts_store/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_artifacts_store/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_artifacts_store/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User runs dbt in Dagster and needs a stored production manifest for --state / --defer / state:modified selection or slim CI (dbt Cloud kept these artifacts; Dagster runs are ephemeral). The upload asset runs after the dbt assets in the same job and copies target/manifest.json (+ run_results.json) to an fsspec URL; download_at_load puts them at the DbtProjectComponent's state_path.",
+        "typical_upstream": "The dbt model assets of a DbtProjectComponent (after_asset_keys), or a dbt_command_asset.",
+        "typical_downstream": "A DbtProjectComponent with project.state_path pointing at the same folder; a CI job running dbt with --state.",
+        "example_prompts": [
+          "Keep our production dbt manifest in S3 so we can defer to it",
+          "Set up slim CI for dbt: we need the prod manifest somewhere",
+          "Upload run_results.json after the nightly dbt build"
+        ],
+        "requires_pip": [
+          "fsspec"
+        ]
+      },
+      "validation": {
+        "level": "tested",
+        "evidence": "Unit tests on local fsspec folders: upload after the dbt asset with manifest metadata, upload skipped when the dbt asset fails, missing manifest fails, download_at_load fills state_path and survives a missing store.",
+        "last_validated": "2026-12-14"
+      }
+    },
+    {
       "id": "dbt_cloud_job_sensor",
       "component_type": "dagster_community_components.DbtCloudJobSensorComponent",
       "name": "dbt Cloud Job Sensor",
@@ -23417,6 +23477,65 @@
       ],
       "icon": "si:dbt",
       "vendor": "dbt"
+    },
+    {
+      "id": "dbt_docs_site",
+      "component_type": "dagster_community_components.DbtDocsSiteComponent",
+      "name": "Dbt Docs Site",
+      "category": "integration",
+      "description": "Build a dbt project's docs site (dbt docs generate, with profiles_dir / profile / target) and publish index.html, manifest.json and catalog.json -- or one static_index.html -- to object storage or a folder (any fsspec URL): the hosted dbt Cloud docs as an asset, with the docs URL as metadata.",
+      "path": "assets/dbt/dbt_docs_site",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "si:dbt",
+      "tags": [
+        "dbt",
+        "docs",
+        "static-site",
+        "documentation",
+        "object-storage"
+      ],
+      "keywords": [
+        "dbt docs",
+        "dbt docs generate",
+        "dbt documentation site",
+        "catalog.json",
+        "static website",
+        "hosted dbt docs"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "fsspec"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_docs_site/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_docs_site/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_docs_site/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_docs_site/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/dbt/dbt_docs_site/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User wants the dbt docs site that dbt Cloud hosted: run `dbt docs generate` (profiles_dir / profile / target) and publish index.html, manifest.json and catalog.json (or the single --static page) to an S3 / GCS / Azure static website or a folder, with the URL recorded as metadata.",
+        "typical_upstream": "The dbt model assets (deps), so catalog.json describes the freshly built tables.",
+        "typical_downstream": "enriched_dbt_project (dbt_docs_url) or a link in a static_site page.",
+        "example_prompts": [
+          "Publish our dbt docs to S3 every night",
+          "Replace dbt Cloud's hosted docs with something in Dagster",
+          "Generate dbt docs after the build and put them on our docs bucket"
+        ],
+        "requires_pip": [
+          "fsspec",
+          "dbt-core"
+        ]
+      },
+      "validation": {
+        "level": "tested",
+        "evidence": "Unit tests with a fake dbt executable (a real subprocess writing the docs files): publish to a local fsspec folder, --static single page, dbt failure uploads nothing, missing dbt fails with the install hint.",
+        "last_validated": "2026-12-14"
+      }
     },
     {
       "id": "dbt_run_job",
@@ -81673,6 +81792,63 @@
       "produces": [
         "asset"
       ]
+    },
+    {
+      "id": "uv_script_asset",
+      "component_type": "dagster_community_components.UvScriptAssetComponent",
+      "name": "Uv Script Asset",
+      "category": "infrastructure",
+      "description": "Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>): the Airflow @task.virtualenv / PythonVirtualenvOperator equivalent with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
+      "path": "assets/infrastructure/uv_script_asset",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "icon": "si:python",
+      "tags": [
+        "python",
+        "pipes",
+        "uv",
+        "virtualenv",
+        "script",
+        "infrastructure"
+      ],
+      "keywords": [
+        "uv run",
+        "virtualenv",
+        "python script",
+        "dagster pipes",
+        "requirements at run time",
+        "PythonVirtualenvOperator",
+        "task.virtualenv"
+      ],
+      "produces": [
+        "asset"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/uv_script_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/uv_script_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/uv_script_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/uv_script_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/uv_script_asset/requirements.txt",
+      "agent_hints": {
+        "when_to_use": "User wants to run a Python script that needs its own packages (pinned versions, conflicting with the code location, or a different Python) without building or maintaining a virtualenv: uv builds the environment at run time from `requirements` and the script talks to Dagster through Pipes. The Airflow @task.virtualenv / PythonVirtualenvOperator equivalent.",
+        "typical_upstream": "Any asset whose value the script needs (upstream_asset_keys: passed in context.extras['inputs'], DataFrames as row dicts).",
+        "typical_downstream": "Any asset consuming the script's value (its last report_custom_message), or checks on its reported metadata.",
+        "example_prompts": [
+          "Run score.py with pandas 2.2 and scikit-learn without touching our code location's packages",
+          "Convert this Airflow PythonVirtualenvOperator task to Dagster",
+          "Run a Python 3.11 script with its own requirements through Pipes"
+        ],
+        "requires_pip": []
+      },
+      "validation": {
+        "level": "tested",
+        "evidence": "Unit tests: command line, inputs/deps wiring, missing-uv failure; a real run of a script through uv + PipesSubprocessClient passing an upstream DataFrame and extras and returning the custom message as the value.",
+        "last_validated": "2026-12-14"
+      }
     },
     {
       "id": "vanta_controls_ingestion",

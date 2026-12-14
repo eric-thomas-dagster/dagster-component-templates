@@ -1,0 +1,13 @@
+type: dagster_community_components.UvScriptAssetComponent
+attributes:
+  asset_name: scored_orders
+  script_path: scripts/score_orders.py   # relative to this folder, or absolute
+  requirements:
+    - pandas==2.2.2
+    - scikit-learn>=1.5
+  python_version: "3.11"
+  upstream_asset_keys:
+    - raw/orders                         # passed as context.extras["inputs"]["raw/orders"]
+  extras:
+    threshold: 0.8
+  group_name: ml

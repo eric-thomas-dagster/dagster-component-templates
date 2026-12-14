@@ -1,0 +1,143 @@
+{
+  "component_type": "dagster_community_components.DbtDocsSiteComponent",
+  "description": "Build a dbt project's docs site (dbt docs generate, with profiles_dir / profile / target) and publish index.html, manifest.json and catalog.json -- or one static_index.html -- to object storage or a folder (any fsspec URL): the hosted dbt Cloud docs as an asset, with the docs URL as metadata.",
+  "category": "integration",
+  "icon": "si:dbt",
+  "tags": [
+    "dbt",
+    "docs",
+    "static-site",
+    "documentation",
+    "object-storage"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "docs_url, published files (name, url, bytes), dbt_command, dbt_log_tail."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset key."
+    },
+    "project_dir": {
+      "type": "string",
+      "label": "Project Dir",
+      "required": true,
+      "description": "The dbt project folder (where dbt_project.yml is)."
+    },
+    "site_url": {
+      "type": "string",
+      "label": "Site Url",
+      "required": true,
+      "description": "fsspec folder URL the docs are published to, e.g. 's3://acme-dbt-docs/prod' (a static-website bucket), 'gs://...', 'abfs://$web/dbt' or a local folder. Files are written as <site_url>/<name>."
+    },
+    "public_url": {
+      "type": "string",
+      "label": "Public Url",
+      "required": false,
+      "description": "The address people open (e.g. 'https://dbt-docs.acme.com'); recorded as docs_url. Default: <site_url>/index.html."
+    },
+    "profiles_dir": {
+      "type": "string",
+      "label": "Profiles Dir",
+      "required": false,
+      "description": "Folder holding profiles.yml (dbt's default: the project folder, then ~/.dbt)."
+    },
+    "profile": {
+      "type": "string",
+      "label": "Profile",
+      "required": false,
+      "description": "--profile: the profiles.yml profile to use instead of the one dbt_project.yml names."
+    },
+    "target": {
+      "type": "string",
+      "label": "Target",
+      "required": false,
+      "description": "dbt target (profiles.yml output) to use, e.g. 'prod'."
+    },
+    "target_path": {
+      "type": "string",
+      "label": "Target Path",
+      "required": false,
+      "description": "--target-path: where dbt writes the docs files (default 'target' inside project_dir)."
+    },
+    "static": {
+      "type": "boolean",
+      "label": "Static",
+      "required": false,
+      "default": false,
+      "description": "Pass --static and publish dbt's single-file static_index.html as index.html (no separate JSON files to fetch; opens from any host). Default False: index.html + manifest.json + catalog.json."
+    },
+    "extra_args": {
+      "type": "array",
+      "label": "Extra Args",
+      "required": false,
+      "description": "Extra `dbt docs generate` arguments, e.g. ['--no-compile']."
+    },
+    "dbt_executable": {
+      "type": "string",
+      "label": "Dbt Executable",
+      "required": false,
+      "default": "dbt",
+      "description": "The dbt executable (a name on PATH or a path)."
+    },
+    "env": {
+      "type": "object",
+      "label": "Env",
+      "required": false,
+      "description": "Extra environment variables for dbt (e.g. the DBT_ENV_SECRET_* names profiles.yml reads). Use Dagster env templating for secret values."
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "required": false,
+      "description": "Kill dbt and fail the asset after this many seconds."
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "required": false,
+      "description": "fsspec storage_options (endpoint_url, client_kwargs, ...). No secrets: use storage_options_env_vars."
+    },
+    "storage_options_env_vars": {
+      "type": "object",
+      "label": "Storage Options Env Vars",
+      "required": false,
+      "description": "storage_options key -> environment variable name, read at run time. Merged over storage_options."
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "required": false,
+      "description": "Upstream assets to build the docs after (e.g. the dbt models, so catalog.json sees the new tables)."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description."
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "description": "Asset owners -- team names ('team:analytics') or email addresses."
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags applied to the asset."
+    }
+  }
+}

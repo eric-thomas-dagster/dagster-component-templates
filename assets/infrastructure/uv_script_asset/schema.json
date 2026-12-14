@@ -1,0 +1,125 @@
+{
+  "component_type": "dagster_community_components.UvScriptAssetComponent",
+  "description": "Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>): the Airflow @task.virtualenv / PythonVirtualenvOperator equivalent with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
+  "category": "infrastructure",
+  "icon": "si:python",
+  "tags": [
+    "python",
+    "pipes",
+    "uv",
+    "virtualenv",
+    "script",
+    "infrastructure"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "any",
+      "description": "The last value the script sends with context.report_custom_message() (None if it sends none); metadata from report_asset_materialization() plus uv_command."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset key emitted by this component."
+    },
+    "script_path": {
+      "type": "string",
+      "label": "Script Path",
+      "required": true,
+      "description": "The Python script to run (absolute, relative to the working directory, or relative to this component's folder). It calls dagster_pipes.open_dagster_pipes(); see the README."
+    },
+    "requirements": {
+      "type": "array",
+      "label": "Requirements",
+      "required": false,
+      "description": "Package specs installed into the run-time environment with `uv run --with`, e.g. ['pandas==2.2.2', 'requests>=2.31']. dagster-pipes is always added."
+    },
+    "python_version": {
+      "type": "string",
+      "label": "Python Version",
+      "required": false,
+      "description": "Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice (the first Python on PATH)."
+    },
+    "index_urls": {
+      "type": "array",
+      "label": "Index Urls",
+      "required": false,
+      "description": "Package indexes: the first becomes --index-url, the rest --extra-index-url (pip's index_urls convention). Put credentials in UV_INDEX_* env vars, not in the URL."
+    },
+    "extras": {
+      "type": "object",
+      "label": "Extras",
+      "required": false,
+      "description": "JSON passed to the script as Pipes extras (context.extras / context.get_extra(name))."
+    },
+    "upstream_asset_keys": {
+      "type": "array",
+      "label": "Upstream Asset Keys",
+      "required": false,
+      "description": "Upstream assets whose values are passed to the script in context.extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON."
+    },
+    "args": {
+      "type": "array",
+      "label": "Args",
+      "required": false,
+      "description": "Command-line arguments after the script path."
+    },
+    "env_vars": {
+      "type": "object",
+      "label": "Env Vars",
+      "required": false,
+      "description": "Extra environment variables for the script (merged over the process environment). Not for secrets in YAML: use Dagster env templating."
+    },
+    "cwd": {
+      "type": "string",
+      "label": "Cwd",
+      "required": false,
+      "description": "Working directory for the script."
+    },
+    "uv_executable": {
+      "type": "string",
+      "label": "Uv Executable",
+      "required": false,
+      "default": "uv",
+      "description": "The uv executable (a name on PATH or a path)."
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "required": false,
+      "description": "Upstream Dagster asset keys for lineage only (no value passed)."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name."
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description."
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "description": "Asset owners -- team names ('team:analytics') or email addresses."
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags applied to the asset."
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "required": false,
+      "description": "Asset kinds for the catalog (auto-includes 'python')."
+    }
+  }
+}

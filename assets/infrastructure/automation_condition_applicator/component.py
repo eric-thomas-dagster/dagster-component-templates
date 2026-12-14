@@ -102,6 +102,248 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN calendar-condition helpers (inlined per component; kept identical in
+# automation_condition_applicator -- see its tests/test_calendar_block_drift.py)
+_CALENDAR_CONDITIONS = ("last_day_of_month", "last_business_day_of_month", "first_business_day_of_month")
+_CALENDAR_WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_CALENDAR_WEEKDAY_FULL = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+    "friday": "fri", "saturday": "sat", "sunday": "sun",
+}
+# Same calendar vocabulary as the run_window_only_on field of the run-window asset components
+# (the original three *_of_month names stay accepted).
+_CALENDAR_ALIASES = {
+    "last_day_of_month": "month_end",
+    "last_business_day_of_month": "last_business_day",
+    "first_business_day_of_month": "first_business_day",
+}
+_CALENDAR_NAMED = frozenset(
+    {"month_start", "month_end", "first_business_day", "last_business_day", "business_day",
+     "weekend", "holiday"} | set(_CALENDAR_WEEKDAYS)
+)
+_CALENDAR_VOCABULARY = (
+    "last_day_of_month, last_business_day_of_month, first_business_day_of_month, month_start, "
+    "month_end, first_business_day, last_business_day, business_day, weekend, holiday, "
+    "mon..sun (or monday..sunday), day_of_month:N (1..31, or -1..-31 from the month end; "
+    "-1 = last day)"
+)
+
+
+def _normalize_calendar_condition(condition: str) -> str:
+    key = condition.strip().lower()
+    key = _CALENDAR_WEEKDAY_FULL.get(key, key)
+    key = _CALENDAR_ALIASES.get(key, key)
+    if key.startswith("day_of_month:"):
+        key = "day_of_month:" + key.split(":", 1)[1].strip()
+    return key
+
+
+def _assert_valid_calendar_condition(condition: str) -> None:
+    key = _normalize_calendar_condition(condition)
+    if key in _CALENDAR_NAMED:
+        return
+    if key.startswith("day_of_month:"):
+        try:
+            n = int(key.split(":", 1)[1])
+        except ValueError:
+            n = 0
+        if n != 0 and -31 <= n <= 31:
+            return
+        raise ValueError(
+            f"calendar_condition={condition!r}: day_of_month:N needs N in 1..31 or -1..-31 "
+            f"(-1 = last day of the month)."
+        )
+    raise ValueError(f"calendar_condition must be one of: {_CALENDAR_VOCABULARY}; got {condition!r}.")
+
+
+def _load_holiday_calendar(name: str, years):
+    """Build the holiday calendar named by holiday_calendar via the optional `holidays` package
+    (imported lazily): an ISO country code with an optional subdivision ('US', 'DE-BY',
+    'GB-ENG'; subdivision matched case-insensitively) or a financial market ('NYSE'). Raises
+    ImportError if the package is missing, ValueError for an unknown code."""
+    import holidays as _holidays_pkg
+
+    code, _, subdiv = name.strip().partition("-")
+    code, subdiv = code.strip().upper(), (subdiv.strip() or None)
+    if code in _holidays_pkg.list_supported_financial():
+        if subdiv:
+            raise ValueError(f"holiday_calendar={name!r}: financial market calendars take no subdivision.")
+        return _holidays_pkg.financial_holidays(code, years=years)
+    countries = _holidays_pkg.list_supported_countries()
+    if code not in countries:
+        raise ValueError(
+            f"holiday_calendar={name!r}: unknown country/market code {code!r} -- use an ISO "
+            f"country code with an optional subdivision (e.g. 'US', 'DE-BY', 'GB-ENG') or a "
+            f"financial market (e.g. 'NYSE')."
+        )
+    if subdiv:
+        by_upper = {s.upper(): s for s in countries[code]}
+        if subdiv.upper() not in by_upper:
+            raise ValueError(
+                f"holiday_calendar={name!r}: unknown subdivision {subdiv!r} for {code}; "
+                f"known: {', '.join(countries[code])}."
+            )
+        subdiv = by_upper[subdiv.upper()]
+    return _holidays_pkg.country_holidays(code, subdiv=subdiv, years=years)
+
+
+def _holiday_set(day, holidays=None, holiday_calendar=None) -> set:
+    """ISO date strings counted as holidays for `day`'s year: `holidays` plus the named calendar's
+    dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
+    only the explicit dates are used -- never fails the tick."""
+    result = {str(h).strip() for h in (holidays or [])}
+    if holiday_calendar:
+        try:
+            cal = _load_holiday_calendar(holiday_calendar, [day.year])
+            result.update(d.isoformat() for d in cal.keys())
+        except Exception:
+            pass
+    return result
+
+
+def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
+    """`day` is a datetime.date (the tick's own scheduled_execution_time date). 'business day' is
+    Mon-Fri and, when holiday_set is non-empty (holidays / holiday_calendar), not a holiday;
+    with no holidays it is plain Mon-Fri (weekday() < 5), exactly as before."""
+    import calendar as _calendar_mod
+
+    holiday_set = holiday_set or set()
+
+    def _is_business(d) -> bool:
+        return d.weekday() < 5 and d.isoformat() not in holiday_set
+
+    key = _normalize_calendar_condition(condition)
+    days_in_month = _calendar_mod.monthrange(day.year, day.month)[1]
+
+    if key == "month_end":
+        return day.day == days_in_month
+    if key == "month_start":
+        return day.day == 1
+    if key == "last_business_day":
+        for n in range(days_in_month, 0, -1):  # walk back from month-end past Sat/Sun/holidays
+            if _is_business(day.replace(day=n)):
+                return day.day == n
+        return False
+    if key == "first_business_day":
+        for n in range(1, days_in_month + 1):  # walk forward from the 1st past Sat/Sun/holidays
+            if _is_business(day.replace(day=n)):
+                return day.day == n
+        return False
+    if key == "business_day":
+        return _is_business(day)
+    if key == "weekend":
+        return day.weekday() >= 5
+    if key == "holiday":
+        return day.isoformat() in holiday_set
+    if key in _CALENDAR_WEEKDAYS:
+        return day.weekday() == _CALENDAR_WEEKDAYS[key]
+    if key.startswith("day_of_month:"):
+        n = int(key.split(":", 1)[1])
+        return day.day == (n if n > 0 else days_in_month + 1 + n)
+
+    raise ValueError(f"unknown calendar_condition: {condition!r}")  # unreachable -- validated at model-validation time
+# END calendar-condition helpers
+
+
+_CRON_TICK_RULE_KEYS = ("cron", "all_deps_updated_since_cron", "any_deps_updated_since_cron")
+CALENDAR_SENSOR_NAME = "automation_condition_applicator_calendar_sensor"
+
+
+class _CalendarGate(dg.AutomationCondition):
+    """True when the most recent tick of `cron` (at or before the evaluation time) fell on a
+    day matching `calendar_condition` (cron_schedule's calendar vocabulary, holiday-aware).
+
+    Gating on the tick's date rather than the evaluation time keeps a cron rule from firing
+    late: a tick on a non-matching day stays false until the next tick, so a Saturday tick
+    skipped by 'business_day' does not fire at midnight Monday. Arbitrary Python, so it is
+    evaluated on the code server (apply_rules adds an AutomationConditionSensorDefinition with
+    use_user_code_server=True for the gated assets)."""
+
+    def __init__(self, calendar_condition, cron, cron_timezone="UTC", holidays=(), holiday_calendar=None):
+        self.calendar_condition = calendar_condition
+        self.cron = cron
+        self.cron_timezone = cron_timezone or "UTC"
+        self.holidays = tuple(str(h).strip() for h in (holidays or ()))
+        self.holiday_calendar = holiday_calendar
+
+    @property
+    def requires_cursor(self) -> bool:
+        return False
+
+    @property
+    def name(self) -> str:
+        return "calendar_condition"
+
+    @property
+    def description(self) -> str:
+        extra = ""
+        if self.holidays or self.holiday_calendar:
+            extra = f", holidays={list(self.holidays)}, holiday_calendar={self.holiday_calendar!r}"
+        return f"calendar_condition({self.calendar_condition!r}) on the latest tick of {self.cron!r} ({self.cron_timezone}){extra}"
+
+    def latest_tick_day(self, when):
+        from dagster._utils.schedules import reverse_cron_string_iterator
+
+        tick = next(iter(reverse_cron_string_iterator(when.timestamp(), self.cron, self.cron_timezone)))
+        return tick.date()
+
+    def matches_at(self, when) -> bool:
+        day = self.latest_tick_day(when)
+        hs = _holiday_set(day, self.holidays, self.holiday_calendar) if (self.holidays or self.holiday_calendar) else None
+        return _calendar_condition_matches(self.calendar_condition, day, hs)
+
+    def evaluate(self, context):
+        if self.matches_at(context.evaluation_time):
+            true_subset = context.candidate_subset
+        else:
+            true_subset = context.get_empty_subset()
+        return dg.AutomationResult(context=context, true_subset=true_subset)
+
+
+def _calendar_gate_for_rule(rule: dict) -> Optional["_CalendarGate"]:
+    """The calendar gate a cron-tick rule asks for (calendar_condition / holidays /
+    holiday_calendar), validated; None when the rule has no calendar_condition."""
+    name = rule.get("name", "<unnamed>")
+    cond = rule.get("calendar_condition")
+    if not cond:
+        if rule.get("holidays") or rule.get("holiday_calendar"):
+            raise ValueError(f"rule {name!r}: holidays / holiday_calendar only affect calendar_condition -- set calendar_condition.")
+        return None
+    cron_key = next((k for k in _CRON_TICK_RULE_KEYS if rule.get(k)), None)
+    if cron_key is None:
+        raise ValueError(
+            f"rule {name!r}: calendar_condition needs a cron tick to gate -- use it with 'cron', "
+            "'all_deps_updated_since_cron' or 'any_deps_updated_since_cron'."
+        )
+    _assert_valid_calendar_condition(cond)
+    hol = rule.get("holidays") or []
+    if isinstance(hol, str):
+        hol = [h.strip() for h in hol.split(",") if h.strip()]
+    import datetime as _dt
+    for h in hol:
+        try:
+            _dt.datetime.strptime(str(h).strip(), "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"rule {name!r}: holidays: {h!r} is not an ISO 'YYYY-MM-DD' date.")
+    if rule.get("holiday_calendar"):
+        try:
+            _load_holiday_calendar(rule["holiday_calendar"], [_dt.date.today().year])
+        except ImportError:
+            raise ValueError(
+                f"rule {name!r}: holiday_calendar={rule['holiday_calendar']!r} needs the optional "
+                "`holidays` package: pip install holidays (or list the dates in `holidays`)."
+            )
+    if _normalize_calendar_condition(cond) == "holiday" and not (hol or rule.get("holiday_calendar")):
+        raise ValueError(f"rule {name!r}: calendar_condition='holiday' needs holidays and/or holiday_calendar.")
+    return _CalendarGate(cond, rule[cron_key], rule.get("cron_timezone") or "UTC", hol, rule.get("holiday_calendar"))
+
+
+def _contains_calendar_gate(condition) -> bool:
+    if isinstance(condition, _CalendarGate):
+        return True
+    return any(_contains_calendar_gate(c) for c in (getattr(condition, "children", None) or []))
+
+
 # --------------------------------------------------------------------------
 # Rule application logic
 # --------------------------------------------------------------------------
@@ -300,7 +542,9 @@ def _build_condition_for_rule(
     # ---- Explicit cron ---------------------------------------------------
     elif rule.get("cron"):
         cron = rule["cron"]
-        condition = _apply_dep_selection(dg.AutomationCondition.on_cron(cron), rule)
+        condition = _apply_dep_selection(
+            dg.AutomationCondition.on_cron(cron, rule.get("cron_timezone") or "UTC"), rule
+        )
 
     # ---- Derive from upstreams ------------------------------------------
     elif rule.get("derive_from_upstreams"):
@@ -323,16 +567,38 @@ def _build_condition_for_rule(
         # between ticks, so without these guards it would re-request on
         # every single automation-sensor evaluation while that's the case.
         condition = (
-            dg.AutomationCondition.all_deps_updated_since_cron(rule["all_deps_updated_since_cron"])
+            dg.AutomationCondition.all_deps_updated_since_cron(
+                rule["all_deps_updated_since_cron"], rule.get("cron_timezone") or "UTC"
+            )
             & ~dg.AutomationCondition.any_deps_in_progress()
             & ~dg.AutomationCondition.in_progress()
         )
 
+    # ---- Any dependency updated since a cron tick (OR), then run once ----
+    elif rule.get("any_deps_updated_since_cron"):
+        # The OR counterpart of all_deps_updated_since_cron: fire once ANY
+        # dependency has updated since the latest tick. cron_tick_passed(...)
+        # .since_last_handled() makes it once per tick: it turns false when
+        # this asset is requested and re-arms at the next tick.
+        _cron = rule["any_deps_updated_since_cron"]
+        _tz = rule.get("cron_timezone") or "UTC"
+        condition = (
+            dg.AutomationCondition.any_deps_match(
+                dg.AutomationCondition.newly_updated().since(
+                    dg.AutomationCondition.cron_tick_passed(_cron, _tz)
+                )
+                | dg.AutomationCondition.will_be_requested()
+            ).with_label(f"any_deps_updated_since_cron({_cron}, {_tz})")
+            & dg.AutomationCondition.cron_tick_passed(_cron, _tz).since_last_handled()
+            & ~dg.AutomationCondition.in_progress()
+        )
+        condition = _apply_dep_selection(condition, rule)
+
     else:
         raise ValueError(
             f"rule {rule.get('name', '<unnamed>')!r}: must specify one of "
-            "'python', 'preset', 'cron', 'all_deps_updated_since_cron', or "
-            "'derive_from_upstreams'."
+            "'python', 'preset', 'cron', 'all_deps_updated_since_cron', "
+            "'any_deps_updated_since_cron', or 'derive_from_upstreams'."
         )
 
     if condition is None:
@@ -349,6 +615,10 @@ def _build_condition_for_rule(
             days=rule.get("business_days", "1-5"),
             rule_name=rule.get("name", "<unnamed>"),
         )
+
+    gate = _calendar_gate_for_rule(rule)
+    if gate is not None:
+        condition = condition & gate
 
     if rule.get("require_blocking_checks_passed"):
         # Orthogonal to the rule shape above -- composes with any of them
@@ -900,10 +1170,25 @@ def apply_rules(
     if not mappable:
         return defs
 
+    # Calendar-gated rules are arbitrary Python, which the daemon's default
+    # automation sensor can't evaluate: give those assets their own sensor on
+    # the code server (they then leave the default sensor's coverage).
+    sensors = list(defs.sensors or [])
+    gated_keys = [k for k, c in asset_conditions.items() if _contains_calendar_gate(c)]
+    if gated_keys and not any(getattr(s, "name", None) == CALENDAR_SENSOR_NAME for s in sensors):
+        sensors.append(
+            dg.AutomationConditionSensorDefinition(
+                CALENDAR_SENSOR_NAME,
+                target=dg.AssetSelection.assets(*gated_keys),
+                use_user_code_server=True,
+                default_status=dg.DefaultSensorStatus.RUNNING,
+            )
+        )
+
     trimmed = dg.Definitions(
         assets=mappable,
         schedules=defs.schedules,
-        sensors=defs.sensors,
+        sensors=sensors,
         jobs=defs.jobs,
         resources=defs.resources,
         executor=defs.executor,
@@ -1072,10 +1357,26 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             "Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', "
             "'none_failed_min_one_success', 'any_of_updated'), "
             "'all_deps_updated_since_cron' (wait for every dependency since a cron tick, "
-            "then run once), 'derive_from_upstreams: true' (+ optional 'strategy'), or "
-            "'python' (escape hatch). Any rule can also set "
+            "then run once), 'any_deps_updated_since_cron' (run once when ANY dependency "
+            "has updated since a cron tick), 'derive_from_upstreams: true' (+ optional "
+            "'strategy'), or 'python' (escape hatch). Any rule can also set "
             "'require_blocking_checks_passed: true' to additionally gate on "
-            "all_deps_blocking_checks_passed()."
+            "all_deps_blocking_checks_passed(). The three cron-tick shapes also take "
+            "'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / "
+            "'holiday_calendar'; cron_schedule's vocabulary: business_day, "
+            "last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which "
+            "gates the rule on the date of the cron's latest tick."
+        ),
+    )
+
+    if_not_applied: str = Field(
+        default="warn",
+        description=(
+            "What build_defs does when the rules will not be applied, i.e. the project is "
+            "not loaded through defs_with_automation_rules(__file__) and its definitions.py "
+            "does not call .apply(...) / apply_rules: 'warn' (default: log a warning), "
+            "'error' (fail the load, so `dg check defs` catches a project assembled without "
+            "the wiring), or 'ignore'."
         ),
     )
 
@@ -1102,10 +1403,17 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
         # defs_with_automation_rules() sets _APPLYING_RULES while it loads
         # the defs folder: the rules ARE applied then, so the warning would
         # be a false alarm in every correctly wired project.
-        if self.rules and not _APPLYING_RULES.get():
-            import logging
-
-            logging.getLogger(__name__).warning(
+        # With the .apply(defs) / apply_rules flavor the load isn't marked, so
+        # also look at the project's definitions.py before warning.
+        if self.if_not_applied not in ("warn", "error", "ignore"):
+            raise ValueError(f"if_not_applied must be 'warn', 'error' or 'ignore'; got {self.if_not_applied!r}.")
+        if (
+            self.rules
+            and self.if_not_applied != "ignore"
+            and not _APPLYING_RULES.get()
+            and not _definitions_py_applies_rules(context)
+        ):
+            msg = (
                 f"AutomationConditionApplicatorComponent has {len(self.rules)} rule(s) configured, "
                 "but this component does nothing by itself -- it has no effect until something "
                 "calls defs_with_automation_rules(__file__) (or this component's own "
@@ -1113,6 +1421,11 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
                 "silently ignored and no automation_condition is ever applied. See this "
                 "component's README for the one-line fix."
             )
+            if self.if_not_applied == "error":
+                raise ValueError(msg + " (if_not_applied: error)")
+            import logging
+
+            logging.getLogger(__name__).warning(msg)
         return dg.Definitions(assets=[])
 
     def apply(self, base_defs: dg.Definitions) -> dg.Definitions:
@@ -1135,6 +1448,32 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
 _APPLYING_RULES: "contextvars.ContextVar[bool]" = contextvars.ContextVar(
     "automation_condition_applicator_applying_rules", default=False
 )
+
+
+def _definitions_py_applies_rules(context) -> bool:
+    """True when the project's definitions.py (nearest one above this component's folder)
+    applies rules itself -- calls .apply(...) or apply_rules -- the wiring flavor that the
+    _APPLYING_RULES flag can't see. A definitions.py that only calls
+    defs_with_automation_rules doesn't count: that call marks its own load, so reaching here
+    means the project was loaded some other way."""
+    from pathlib import Path as _Path
+
+    start = getattr(context, "path", None)
+    if start is None:
+        return False
+    try:
+        here = _Path(start).resolve()
+    except Exception:  # noqa: BLE001
+        return False
+    for folder in [here, *here.parents][:8]:
+        candidate = folder / "definitions.py"
+        if candidate.is_file():
+            try:
+                text = candidate.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return False
+            return "apply_rules" in text or ".apply(" in text
+    return False
 
 
 def defs_with_automation_rules(dunder_file: str) -> "dg.Definitions":

@@ -39,6 +39,15 @@ attributes:
       all_deps_updated_since_cron: "30 18 * * 1-5"
       require_blocking_checks_passed: true
 
+    # Business days only (the gate reads the date of the cron's latest tick),
+    # and run once EITHER feed has landed since 06:00.
+    - name: gl_post_business_days
+      selection: "key:gl_post"
+      any_deps_updated_since_cron: "0 6 * * *"
+      cron_timezone: America/New_York
+      calendar_condition: business_day
+      holidays: ["2026-12-25"]
+
     # Preset for everything else — eager() plus a safe one-time backfill of
     # the latest missing partition (for turning automation on against a
     # graph that already has its upstream data), gated on blocking checks.

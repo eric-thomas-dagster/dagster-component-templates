@@ -86,6 +86,11 @@
                     "job"
                   ]
                 }
+              },
+              "monitor_all_code_locations": {
+                "type": "boolean",
+                "default": false,
+                "description": "Watch runs in every code location of the deployment (run_status_sensor(monitor_all_code_locations=True)); pick jobs with job_name / job_name_pattern / run_tags. Exclusive with monitored_locations / monitored_jobs."
               }
             },
             "required": [
@@ -277,6 +282,11 @@
                     "job"
                   ]
                 }
+              },
+              "monitor_all_code_locations": {
+                "type": "boolean",
+                "default": false,
+                "description": "Watch runs in every code location of the deployment (run_status_sensor(monitor_all_code_locations=True)); pick jobs with job_name / job_name_pattern / run_tags. Exclusive with monitored_locations / monitored_jobs."
               }
             },
             "required": [
@@ -626,6 +636,13 @@
               "minimum_interval_seconds": {
                 "type": "integer",
                 "default": 60
+              },
+              "asset_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional asset keys: fire only for a failed step that produces one of these assets, whatever the op is named (resolved from the run's execution plan). Composes with step_key_pattern."
               }
             },
             "required": [
@@ -1464,6 +1481,16 @@
               },
               "tags": {
                 "type": "object"
+              },
+              "if_running": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "skip",
+                  "queue"
+                ],
+                "default": "allow",
+                "description": "When job_name already has a queued or in-progress run: allow (launch anyway), skip (request nothing), or queue (tag 'if_running/job: <job_name>' for an instance run_queue.tag_concurrency_limits entry with applyLimitPerUniqueValue: true, limit: 1)."
               }
             },
             "required": [

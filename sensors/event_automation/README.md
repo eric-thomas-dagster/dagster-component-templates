@@ -99,7 +99,9 @@ Prefect-Automations-style declarative event → action wiring in one YAML compon
 | `run_command` | Run a shell command on the Dagster daemon's host (`subprocess.run(..., shell=True)`), templated like every other action. `fail_on_nonzero_exit` (default false) turns a non-zero exit or a timeout into a raised error — surfacing as a failed sensor tick — instead of just a logged warning. |
 | `python_callable` | Call a Python function (`callable_path: 'module.path:function_name'`, resolved via `importlib`) with the event's token context as one positional dict argument — the Airflow `on_success_callback`/`on_failure_callback` equivalent. Only fires while the sensor daemon is running, and there's no Airflow task-instance object to hand it — the context is the same token dict every other action's templates draw from. `fail_on_exception` (default false) turns an exception into a raised error instead of a logged warning. |
 
-**Template tokens available in every action:** `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{partition_key}`, `{status}`, `{timestamp}`, `{message}`, `{url}`. Partition-emitting triggers also expose per-dimension tokens like `{partition_date}` / `{partition_region}` when the event is on a `MultiPartitionsDefinition`.
+**Template tokens available in every action:** `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{step_key}`, `{partition_key}`, `{logical_date}`, `{status}`, `{timestamp}`, `{message}`, `{url}`. Partition-emitting triggers also expose per-dimension tokens like `{partition_date}` / `{partition_region}` when the event is on a `MultiPartitionsDefinition`.
+
+On `step_error`, `run_status`, `run_duration` and `asset_materialized`, the run-derived tokens are filled from the run: `{job_name}`, `{partition_key}` (the run's `dagster/partition` tag, or the materialized partition) and `{logical_date}` (`YYYY-MM-DD`: the run's `logical_date` tag, as `cron_schedule`'s `add_logical_date_tag` writes it, else the schedule's `dagster/scheduled_execution_time` tag, else a date-shaped partition key, else empty). `step_error` also sets `{step_key}` and `{asset_key}` (the asset the failed step produces, from the run's execution plan; the step key for a plain op). One automation can then mail many jobs with the job and date in the subject (Control-M `%%JOBNAME` / `%%ODATE`).
 
 ## Dagster+ authentication
 
@@ -175,7 +177,20 @@ The recommended pattern is a single `alerts_location` code location that observe
            repository: __repository__     # optional; defaults to __repository__ (create-dagster convention)
    ```
 
-   The two fields compose as a union. Same shape on `run_duration`.
+   The two fields compose as a union. Same shape on `run_duration`. To watch every code location
+   (e.g. a job in another project triggers this one), set `monitor_all_code_locations: true` and
+   pick the job with `job_name` / `job_name_pattern` / `run_tags` (exclusive with the two fields):
+
+   ```yaml
+   when:
+     - type: run_status
+       status: SUCCESS
+       monitor_all_code_locations: true
+       job_name: upstream_finance_job
+   then:
+     - type: launch_job
+       job_name: downstream_job
+   ```
 
 2. **Asset-selection *strings* only resolve against sibling assets** in the same defs folder. In a dedicated alerts location with no sibling assets, `asset_keys: "group:marts"` won't find anything. Options:
    - Use explicit lists: `asset_keys: [marts/orders, marts/customers]` — works cross-location because the event-log lookup is by raw key.
@@ -421,7 +436,10 @@ default_status: RUNNING
   step_key_pattern: ".*etl.*"             # optional regex
   exception_pattern: "OOMKilled|Timeout"  # optional regex
   only_final_failures: true               # skip attempts that will be retried
+  asset_keys: [fin_eod/waitforglextract]  # optional: only steps that produce these assets
 ```
+
+`asset_keys` matches by what the failed step produces (read from the run's execution plan), so it works whatever a component names its op (e.g. `wait_until_asset`'s `_wait_until_<asset>`); it composes with `step_key_pattern`.
 
 Set `only_final_failures: true` when the op has a `RetryPolicy` — otherwise every intermediate attempt fires a pager. Under the hood, the sensor checks `instance.get_run_step_stats()` at fire time and only pages when the step's current status is definitively FAILURE (not `RETRY_REQUESTED` / `IN_PROGRESS` / `SUCCESS`). `run_status: FAILURE` already fires only on terminal runs, so this flag is specific to step-level failures.
 
@@ -835,7 +853,7 @@ Substring match, so `daemon_heartbeat` matches the auto-generated name `ops_aler
 
 ## Action reference
 
-Every action gets template tokens: `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{status}`, `{timestamp}`, `{message}`, `{url}`.
+Every action gets template tokens: `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{step_key}`, `{partition_key}`, `{logical_date}`, `{status}`, `{timestamp}`, `{message}`, `{url}`.
 
 ### Dagster runs
 
@@ -868,6 +886,19 @@ Every action gets template tokens: `{event_type}`, `{run_id}`, `{job_name}`, `{a
 - type: launch_job
   job_name: cleanup
   tags: {priority: high}
+  if_running: skip      # allow (default) | skip | queue
+```
+
+`if_running`: `skip` requests nothing while `job_name` has a run queued or in progress; `queue`
+launches it tagged `if_running/job: <job_name>`, for an instance run-queue limit (`dagster.yaml`,
+which no component can set):
+
+```yaml
+run_queue:
+  tag_concurrency_limits:
+    - key: "if_running/job"
+      value: {applyLimitPerUniqueValue: true}
+      limit: 1
 ```
 
 **`cancel_run`** — terminate a run via `instance.run_launcher.terminate(run_id)`.

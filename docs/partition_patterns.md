@@ -114,13 +114,67 @@ def _asset(context, upstream):
 
 ## dbt models
 
-**Handled by the official `dagster_dbt.DbtProjectComponent`** (which our `DbtDocsEnrichedProjectComponent` inherits from). When a dbt model has `partitions_def` set (via `post_processing` OR via v0.10.49's `meta.dagster.partitions_def`), the parent component threads `partition_key_start` / `partition_key_end` into `dbt run` as `--vars`. The dbt model's SQL then has to use them:
+**Use the official `dagster_dbt.DbtProjectComponent`** (which our `DbtDocsEnrichedProjectComponent`
+inherits from). It does **not** pass the partition to dbt on its own: two things are needed, a
+`partitions_def` on the assets and `--vars` in `cli_args` built from the partition window.
+
+1. A template var that returns the partitions definition, in a module next to `defs.yaml`:
+
+```python
+# defs/dbt_nightly/template_vars.py
+import dagster as dg
+
+
+@dg.template_var
+def daily_partitions_def() -> dg.DailyPartitionsDefinition:
+    return dg.DailyPartitionsDefinition(start_date="2024-01-01")  # add timezone= for a non-UTC DAG
+```
+
+2. `defs.yaml`: `post_processing` puts the partitions on every dbt asset, and `cli_args` passes the
+   window as `--vars` (Dagster JSON-encodes the mapping for the dbt CLI):
+
+```yaml
+type: dagster_dbt.DbtProjectComponent
+
+template_vars_module: .template_vars
+attributes:
+  project: '{{ context.project_root }}/dbt'
+  cli_args:
+    - build
+    - --vars:
+        ds: "{{ partition_time_window.start.strftime('%Y-%m-%d') }}"           # Airflow's {{ ds }}
+        data_interval_start: "{{ partition_time_window.start.isoformat() }}"
+        data_interval_end: "{{ partition_time_window.end.isoformat() }}"
+
+post_processing:
+  assets:
+    - target: "*"
+      attributes:
+        partitions_def: "{{ daily_partitions_def }}"
+```
+
+The dbt models read the vars:
 
 ```sql
 {% if is_incremental() %}
-  WHERE event_date >= '{{ var("partition_key_start") }}'
-    AND event_date <  '{{ var("partition_key_end") }}'
+  WHERE event_date >= '{{ var("data_interval_start") }}'
+    AND event_date <  '{{ var("data_interval_end") }}'
 {% endif %}
 ```
 
-That contract is on your dbt model file, not on our component. Nothing extra for us to add.
+Notes for a converter writing this from Airflow `dbt run --vars '{"ds": "{{ ds }}"}'` tasks:
+
+- `partition_key`, `partition_key_range` and `partition_time_window` are top-level names when
+  `cli_args` is resolved (per the dagster-dbt docs for Dagster 1.12 / 1.13; an older docs example
+  writes `context.partition_time_window`, so check which form your dagster-dbt resolves). On an
+  unpartitioned run they are `None`, so use them only when every asset of the component is partitioned.
+- A backfill run that covers several partitions gets one window spanning them all
+  (`partition_time_window.start` of the first, `.end` of the last). A model that must run once per
+  day needs a backfill that launches one run per partition, or keeps a `dbt_command_asset` per step.
+- `translation: {partitions_def: ...}` works too when the partitions differ per model.
+- The registry's `enriched_dbt_project` (`DbtDocsEnrichedProjectComponent`) also reads a per-model
+  `meta.dagster.partitions_def` from the dbt YAML; the `cli_args` `--vars` above are still needed.
+- Downstream registry components declared with the same `partition_type` / `partition_start` line up
+  with the dbt assets partition for partition, so a DAG triggered by the dbt DAG keeps its partitions.
+- Not run in this registry's tests: the component is dagster-dbt's, and the recipe above follows its
+  documentation.

@@ -51,6 +51,45 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
 # END generic timeout wrapper
 
 
+# BEGIN depends-on-past (inlined per component; keep copies identical, see tests/test_depends_on_past.py)
+def _depends_on_past_dep(asset_key, partitions_def):
+    """Airflow's `depends_on_past`: the AssetDep that makes a time-partitioned asset depend on its own
+    previous partition (backfills then run partitions in order). Raises at load for a partitions_def
+    that isn't time-window based (static, dynamic, multi), where "previous" has no meaning."""
+    import dagster as _dg
+
+    if not isinstance(partitions_def, _dg.TimeWindowPartitionsDefinition):
+        raise ValueError(
+            "depends_on_past: true needs time-window partitions (partition_type daily / hourly / weekly / "
+            f"monthly / cron); this asset's partitions are {type(partitions_def).__name__ if partitions_def else 'none'}."
+        )
+    return _dg.AssetDep(asset_key, partition_mapping=_dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1))
+
+
+def _check_previous_partition(context, asset_key, partitions_def):
+    """Fail the step unless the partition before the run's first partition is materialized. The very
+    first partition of the definition goes ahead. Returns the previous key checked (or None)."""
+    try:
+        window = context.partition_time_window
+    except Exception:
+        window = None
+    if window is None:
+        return None
+    previous = partitions_def.get_prev_partition_window(window.start)
+    if previous is None:
+        return None
+    prev_key = partitions_def.get_partition_key_for_timestamp(previous.start.timestamp())
+    done = context.instance.get_materialized_partitions(asset_key)
+    if prev_key not in done:
+        raise RuntimeError(
+            f"depends_on_past: the previous partition {prev_key!r} of {asset_key.to_user_string()} has not "
+            "been materialized, so this partition does not run (Airflow's depends_on_past). Materialize "
+            f"{prev_key!r} first, or backfill the range in order."
+        )
+    return prev_key
+# END depends-on-past
+
+
 # BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
 def _run_template_vars(context):
     """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
@@ -284,6 +323,29 @@ def _reconstruct_job(definitions_module: str, job_name: Optional[str], asset_key
     return job_def.resolve(asset_graph=defs.resolve_asset_graph())
 
 
+def _apply_conf(job_def, run_config, conf, conf_to):
+    """Airflow's `conf` (TriggerDagRunOperator(conf=...), read in the target as dag_run.conf): put
+    `conf` under `ops: {<node>: {config: ...}}` of each node named in `conf_to` (an op name, or an
+    asset key whose op is named key.to_python_identifier()), merged over any config run_config
+    already gives that node, then validate the whole run_config against the target job so a key
+    the target does not accept fails here, before any run is launched. Returns the new run_config."""
+    import copy
+
+    out = copy.deepcopy(run_config or {})
+    ops = out.setdefault("ops", {})
+    for name in conf_to:
+        node = name
+        if not job_def.graph.has_node_named(node):
+            node = dg.AssetKey.from_user_string(name).to_python_identifier()
+        if not job_def.graph.has_node_named(node):
+            known = sorted(n.name for n in job_def.graph.nodes)
+            raise dg.Failure(description=f"conf_to: {name!r} is not an op or asset in job {job_def.name!r} (ops: {known}).")
+        entry = ops.setdefault(node, {})
+        entry["config"] = {**(entry.get("config") or {}), **conf}
+    dg.validate_run_config(job_def, out)  # raises DagsterInvalidConfigError on a key the target rejects
+    return out
+
+
 def _this_module_name() -> str:
     """The module name `build_reconstructable_job` needs to re-import this file in the
     executing process. `__spec__.name` holds the real dotted path under a normal import --
@@ -449,6 +511,8 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: Optional[List[str]] = Field(default=None, description="Asset keys in definitions_module to run as an ad-hoc selection job. Set this or job_name, not both.")
     run_config: Optional[Dict[str, Any]] = Field(default=None, description="Run config passed to the triggered run.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Extra tags on the triggered run (in addition to dagster-community/triggered-by).")
+    conf: Optional[Dict[str, Any]] = Field(default=None, description="Airflow's TriggerDagRunOperator conf: a dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config), and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before it is launched, so a conf key the target's config schema does not accept fails this step instead of the triggered run. With template_vars, string values are rendered like run_config.")
+    conf_to: Optional[List[str]] = Field(default=None, description="Ops or asset keys (slash-delimited; the op is key.to_python_identifier()) in the target job that receive conf as their config -- in Airflow terms, the tasks that read dag_run.conf. Required with conf; a name that is not in the target job fails the step before launching.")
     partition_key: Optional[str] = Field(default=None, description="Partition key for the triggered run, if the target job/assets are partitioned. With template_vars it can be computed from this run at run time, e.g. '{partition_key}' (the same key), '{prev_ds}' (the previous day) or '{ds_nodash}'.")
     template_vars: bool = Field(
         default=False,
@@ -552,6 +616,7 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
+    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on THIS trigger asset's own step if it fails. Defines a RetryPolicy -- re-triggers the downstream job again on retry (dagster.execute_job has no built-in retry of its own).")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
@@ -596,6 +661,8 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _validate_target(self):
         if bool(self.job_name) == bool(self.asset_keys):
             raise ValueError("TriggerJobAssetComponent: set exactly one of `job_name` or `asset_keys`.")
+        if bool(self.conf is not None) != bool(self.conf_to):
+            raise ValueError("TriggerJobAssetComponent: `conf` and `conf_to` go together -- conf_to names the target ops/assets that receive conf as config.")
         if not self.wait and self.timeout_seconds:
             raise ValueError("TriggerJobAssetComponent: `timeout_seconds` has nothing to bound when `wait=False` (fire-and-forget) -- unset one of them.")
         return self
@@ -640,7 +707,7 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.asset(
             key=dg.AssetKey(component.asset_key.split("/")),
-            deps=deps_keys,
+            deps=deps_keys + ([_depends_on_past_dep(dg.AssetKey(component.asset_key.split("/")), partitions_def)] if component.depends_on_past else []),
             group_name=component.group_name,
             description=component.description,
             owners=component.owners or [],
@@ -652,6 +719,8 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=backfill_policy,
         )
         def _trigger(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            if component.depends_on_past:
+                _check_previous_partition(context, dg.AssetKey(component.asset_key.split("/")), partitions_def)
             from dagster._core.definitions.reconstruct import build_reconstructable_job
 
             reconstructable_job = build_reconstructable_job(
@@ -666,11 +735,18 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             run_config = component.run_config
             extra_tags = dict(component.tags or {})
             partition_key = component.partition_key
+            conf = component.conf
             if component.template_vars:
                 tokens = _run_template_vars(context)
-                partition_key, run_config, extra_tags = _render_run_template([partition_key, run_config, extra_tags], tokens)
+                partition_key, run_config, extra_tags, conf = _render_run_template([partition_key, run_config, extra_tags, conf], tokens)
                 context.log.info(f"template_vars: partition_key={partition_key!r}")
             run_tags = {"dagster-community/triggered-by": str(context.asset_key), **extra_tags}
+            if conf is not None:
+                import json as _json
+
+                run_config = _apply_conf(reconstructable_job.get_definition(), run_config, conf, component.conf_to)
+                run_tags["dagster-community/conf"] = _json.dumps(conf, sort_keys=True, default=str)
+                context.log.info(f"conf -> {component.conf_to}: {conf}")
             if partition_key:
                 run_tags["dagster/partition"] = partition_key
             context.log.info(

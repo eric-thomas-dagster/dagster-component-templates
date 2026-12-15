@@ -63,6 +63,13 @@
       "default": null,
       "ui:widget": "env_var"
     },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "No database access. reference_query is logged, not run: the output is the primary frame with the lookup's known output columns added as nulls (columns_to_add after rename, match_flag_column, or output_column for output_mode='is_match'); when columns_to_add is unset the lookup columns are unknown, so the primary frame passes through unchanged. A `source` primary query is logged and yields an empty frame. A lookup from lookup_asset_key is pure pandas/polars and runs normally. database_url_env_var is never read and source's resource_key is not required. Output metadata includes dry_run: true.",
+      "required": false,
+      "default": false
+    },
     "no_match": {
       "type": "string",
       "label": "No Match",

@@ -100,6 +100,7 @@ column_naming_pattern: "$V_$N"
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream DataFrame asset key. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
+| `dry_run` | `bool` | `false` | Pivot has no side effects, so with `upstream_asset_key` it runs normally and just records `dry_run: true` metadata. With `source` the query is logged and not run (no engine, env var never read) and the pivot runs on an empty frame. |
 | `value_column` | `Union[str, int]` | — | Column whose values fill the pivoted cells. Required unless `value_columns` is set. |
 | `agg_func` | `str` | `"sum"` | Aggregation when (index, pivot) collides: sum \| mean \| count \| min \| max \| first \| last |
 | `fill_value` | `float` | — | Fill NaN cells with this value |

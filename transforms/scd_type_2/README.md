@@ -73,6 +73,14 @@ attributes:
   effective_to_column: end_date
 ```
 
+### End-date-only tables
+
+Set `effective_from_column: null` for a dimension with no start-date column. No start date is written or read: a new version gets `effective_to_column` NULL (and `is_current_column` TRUE when set), and a changed row's current version is closed by setting only `effective_to_column`. Combine it with `end_date_is_null: true` and `is_current_column: null` when the end date is the only history column. The default (`effective_from`) is unchanged.
+
+### Dry run
+
+`dry_run: true` writes nothing and opens no connection. In `warehouse_merge` it logs the target table and the statements that would run, built from the declared key and attribute columns because the source query is not probed. `source.database_url_env_var` is never read. In `dataframe` mode the pandas comparison runs as usual, and a `source` query is logged but not run. The materialization records `dry_run: true`.
+
 The materialization metadata adds `rows_type1_updated`, `type1_sql` and `fixed_check_sql` when they apply. In mode `dataframe`, only `type2_columns` is supported (as `track_columns`); the other fields need `warehouse_merge`.
 
 ## Dependencies
@@ -145,10 +153,11 @@ The materialization metadata adds `rows_type1_updated`, `type1_sql` and `fixed_c
 | `current_row_where` | `str` | — | SQL predicate that finds a key's current row in target_table, instead of is_current_column = TRUE (SSIS CurrentRowWhere), e.g. "{t}.end_date IS NULL". Write {t} where the target table is referenced; the component substit… _(full docs in schema.json + component README)_ |
 | `end_date_is_null` | `bool` | `false` | Shorthand for current_row_where: "{t}.<effective_to_column> IS NULL" (the end-date rule). Combine with is_current_column: null when the table has no flag column. mode 'warehouse_merge' only. |
 | `merge_syntax` | `Literal['merge', 'update']` | `"merge"` | SQL used in mode 'warehouse_merge' for in-place changes: 'merge' (default) MERGE INTO; 'update' UPDATE ... WHERE EXISTS with correlated subqueries, for databases without MERGE (SQLite, MySQL); as_of_timestamp is then wri… _(full docs in schema.json + component README)_ |
-| `effective_from_column` | `Union[str, int]` | `"effective_from"` | Column for version start |
+| `effective_from_column` | `Union[str, int]` | `"effective_from"` | Column for version start. Set null for an end-date-only table (no start date written or read; history tracked with `effective_to_column`, plus `is_current_column` when set). |
 | `effective_to_column` | `Union[str, int]` | `"effective_to"` | Column for version end (NULL for current) |
 | `is_current_column` | `Union[str, int]` | `"is_current"` | Boolean flag for the current row. Set null in mode 'warehouse_merge' with current_row_where / end_date_is_null when the table has no flag column. |
 | `as_of_timestamp` | `str` | — | ISO timestamp for the new version's effective_from (default: now UTC) |
+| `dry_run` | `bool` | `false` | Write nothing and open no connection. `warehouse_merge`: log the target and the statements that would run. `dataframe`: the comparison runs as usual and a `source` query is logged, not run. Records `dry_run: true` metadata. |
 | `include_preview_metadata` | `bool` | `true` | — |
 | `preview_rows` | `int` | `20` | — |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |

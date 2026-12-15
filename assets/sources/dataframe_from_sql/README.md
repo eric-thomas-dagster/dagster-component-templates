@@ -20,6 +20,7 @@ Executes an arbitrary SQL query against a relational database and returns the re
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Environment variable containing the database connection URL |
+| `dry_run` | `bool` | `false` | Log the resolved query and return an empty DataFrame (columns from `column_lineage` when declared, else none) without creating an engine or reading `database_url_env_var`. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 

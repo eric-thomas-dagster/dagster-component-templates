@@ -266,6 +266,13 @@
       "required": false,
       "default": null
     },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the target table and what would be written (row count, columns, operation / if_exists) and write nothing -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened, and database_url / database_url_env_var are never read (so the env var need not be set). Output metadata includes dry_run: true.",
+      "required": false,
+      "default": false
+    },
     "resource_key": {
       "type": "string",
       "label": "Resource Key",

@@ -367,6 +367,12 @@ class DataframeToTableComponent(Component, Model, Resolvable):
             "same as always."
         ),
     )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log the target table and what would be written (row count, columns, operation / if_exists) and write nothing -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened, and database_url / database_url_env_var are never read (so the env var need not be set). Output metadata includes dry_run: true."
+        ),
+    )
     resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -670,6 +676,7 @@ class DataframeToTableComponent(Component, Model, Resolvable):
 
 
         resource_key = self.resource_key
+        dry_run = self.dry_run
 
         _backfill_policy_obj = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -681,7 +688,7 @@ class DataframeToTableComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, required_resource_keys=({resource_key} if resource_key else None),
+        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, required_resource_keys=({resource_key} if resource_key and not dry_run else None),
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             partitions_def=partitions_def,
@@ -737,6 +744,19 @@ group_name=group_name,
                     if _match:
                         _partition_match_keys.append(_match)
                 upstream = upstream[_keep]
+            if dry_run:
+                _target = f"{schema}.{table_name}" if schema else table_name
+                _mode = operation if not (operation_column or delete_column) else f"per_row ({operation_column or delete_column})"
+                context.log.info(
+                    f"[dry_run] would write {len(upstream)} rows to {_target} "
+                    f"(operation={_mode}, if_exists={if_exists}); columns: {list(map(str, upstream.columns))}"
+                )
+                return MaterializeResult(metadata={
+                    "dry_run": MetadataValue.bool(True),
+                    "target_table": MetadataValue.text(_target),
+                    "row_count": len(upstream),
+                    "dagster/row_count": MetadataValue.int(len(upstream)),
+                })
             try:
                 import sqlalchemy
             except ImportError:

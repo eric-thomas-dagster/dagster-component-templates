@@ -260,6 +260,15 @@ class DataframeFromSqlComponent(Component, Model, Resolvable):
         description="Environment variable containing the database connection URL",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Log the fully-resolved query and return an empty DataFrame without running it -- no "
+            "SQLAlchemy engine is created, no connection is opened, and database_url_env_var is never "
+            "read (so it need not be set). The empty frame carries the column_lineage output columns "
+            "when declared, else no columns. Output metadata includes dry_run: true."
+        ),
+    )
     parse_dates: Optional[List[str]] = Field(
         default=None, description="Columns to parse as dates"
     )
@@ -447,6 +456,7 @@ class DataframeFromSqlComponent(Component, Model, Resolvable):
         parse_dates = self.parse_dates
         deps = self.deps
         group_name = self.group_name
+        dry_run = self.dry_run
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -556,6 +566,15 @@ group_name=group_name,
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
             query = _substitute_partition(query, tokens)
+            if dry_run:
+                context.log.info(f"[dry_run] would run: {query}")
+                _cols = [str(c) for c in (column_lineage or {})]
+                context.add_output_metadata({
+                    "dry_run": MetadataValue.bool(True),
+                    "query": MetadataValue.text(query),
+                    "dagster/row_count": MetadataValue.int(0),
+                })
+                return pd.DataFrame(columns=_cols)
             try:
                 import sqlalchemy
             except ImportError:

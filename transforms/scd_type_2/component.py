@@ -252,7 +252,15 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             "as_of_timestamp is then written as a plain string literal instead of CAST(... AS TIMESTAMP)."
         ),
     )
-    effective_from_column: Union[str, int] = Field(default="effective_from", description="Column for version start")
+    effective_from_column: Optional[Union[str, int]] = Field(
+        default="effective_from",
+        description=(
+            "Column for version start. Set null for an end-date-only table with no start-date column: no "
+            "start date is written or read, and history is tracked with effective_to_column alone (plus "
+            "is_current_column when set) -- a new version gets effective_to NULL, a changed row's current "
+            "version is closed by setting effective_to."
+        ),
+    )
     effective_to_column: Union[str, int] = Field(default="effective_to", description="Column for version end (NULL for current)")
     is_current_column: Optional[Union[str, int]] = Field(
         default="is_current",
@@ -262,6 +270,17 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     as_of_timestamp: Optional[str] = Field(default=None, description="ISO timestamp for the new version's effective_from (default: now UTC)")
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Write nothing and open no connection. mode 'warehouse_merge': log the target table and the "
+            "statements that would run (built from the declared business key / attribute columns, since the "
+            "source query is not probed) -- no resource is looked up, no engine is created, and "
+            "source.database_url_env_var is never read. mode 'dataframe': the comparison is pure pandas and runs "
+            "normally; a `source` query is logged and not run (the incoming frame is empty). Output metadata "
+            "includes dry_run: true."
+        ),
+    )
 
     description: Optional[str] = Field(default=None)
     group_name: str = Field(default="transforms")
@@ -420,7 +439,7 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                 **({"df": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else {}),
                 "target_df": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_target_key)),
             },
-            required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+            required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not self.dry_run) else None),
             owners=self.owners or None,
             tags=self.asset_tags or None,
             retry_policy=retry_policy,
@@ -429,7 +448,15 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         )
         def _asset(context: dg.AssetExecutionContext, target_df: pd.DataFrame, **kwargs) -> pd.DataFrame:
             df = kwargs.get("df")
-            if df is None:
+            if _self.dry_run:
+                context.add_output_metadata({"dry_run": dg.MetadataValue.bool(True)})
+            if df is None and _self.dry_run:
+                context.log.info(f"[dry_run] would run source query: {(_self.source or {}).get('sql')}")
+                # Empty incoming frame shaped like the dimension (minus the SCD columns): every current
+                # row is then kept as-is.
+                _meta = {_self.effective_from_column, _self.effective_to_column, _self.is_current_column}
+                df = pd.DataFrame(columns=[c for c in target_df.columns if c not in _meta])
+            elif df is None:
                 df = _ingest_warehouse_query(_self.source, context)
             # partition bridge dict-concat: when an unpartitioned
             # asset consumes a partitioned upstream, Dagster's IO
@@ -444,6 +471,7 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             as_of = pd.Timestamp(self.as_of_timestamp) if self.as_of_timestamp else pd.Timestamp.utcnow()
             keys = self.business_key_columns
             track = self._type2()
+            eff_from = self.effective_from_column  # None: end-date-only table, no start date written or read
 
             target = target.copy()
             df = df.copy()
@@ -458,7 +486,8 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                 if row["_merge"] == "right_only":
                     # net-new dimension key
                     new = {**{k: row[k] for k in keys}, **{c: row[c] for c in df.columns if c not in keys}}
-                    new[self.effective_from_column] = as_of
+                    if eff_from is not None:
+                        new[eff_from] = as_of
                     new[self.effective_to_column] = pd.NaT
                     new[self.is_current_column] = True
                     new_versions.append(new)
@@ -466,7 +495,8 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                     # row absent from incoming — keep current row as-is
                     old = {c.replace("_old", ""): row[c] for c in row.index if c.endswith("_old")}
                     old.update({k: row[k] for k in keys})
-                    old[self.effective_from_column] = row.get(self.effective_from_column)
+                    if eff_from is not None:
+                        old[eff_from] = row.get(eff_from)
                     old[self.effective_to_column] = row.get(self.effective_to_column)
                     old[self.is_current_column] = True
                     unchanged.append(old)
@@ -477,13 +507,15 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                         # expire old
                         old = {c.replace("_old", ""): row[c] for c in row.index if c.endswith("_old")}
                         old.update({k: row[k] for k in keys})
-                        old[self.effective_from_column] = row.get(self.effective_from_column)
+                        if eff_from is not None:
+                            old[eff_from] = row.get(eff_from)
                         old[self.effective_to_column] = as_of
                         old[self.is_current_column] = False
                         expired_versions.append(old)
                         # insert new
                         new = {**{k: row[k] for k in keys}, **{c: row[c] for c in df.columns if c not in keys}}
-                        new[self.effective_from_column] = as_of
+                        if eff_from is not None:
+                            new[eff_from] = as_of
                         new[self.effective_to_column] = pd.NaT
                         new[self.is_current_column] = True
                         new_versions.append(new)
@@ -491,7 +523,8 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
                         # unchanged — keep current
                         keep = {c.replace("_old", ""): row[c] for c in row.index if c.endswith("_old")}
                         keep.update({k: row[k] for k in keys})
-                        keep[self.effective_from_column] = row.get(self.effective_from_column)
+                        if eff_from is not None:
+                            keep[eff_from] = row.get(eff_from)
                         keep[self.is_current_column] = True
                         unchanged.append(keep)
 
@@ -534,7 +567,8 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         type2 = self._type2()
         type1 = [str(c) for c in (self.type1_columns or [])]
         fixed = [str(c) for c in (self.fixed_columns or [])]
-        eff_from, eff_to = str(self.effective_from_column), str(self.effective_to_column)
+        eff_from = None if self.effective_from_column is None else str(self.effective_from_column)
+        eff_to = str(self.effective_to_column)
         cur = None if self.is_current_column is None else str(self.is_current_column)
         tgt = self.target_table
         src = self.source["sql"].strip().rstrip(";")
@@ -591,9 +625,12 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
         cols = [c for c in source_columns if c not in (eff_from, eff_to, cur)]
         flag_col = f", {cur}" if cur else ""
         flag_val = ", TRUE" if cur else ""
+        # effective_from_column null: end-date-only table -- the new version gets no start date.
+        from_col = f"{eff_from}, " if eff_from else ""
+        from_val = f"{as_of}, " if eff_from else ""
         out["insert"] = (
-            f"INSERT INTO {tgt} ({', '.join(cols)}, {eff_from}, {eff_to}{flag_col}) "
-            f"SELECT {', '.join('s.' + c for c in cols)}, {as_of}, NULL{flag_val} FROM ({src}) AS s "
+            f"INSERT INTO {tgt} ({', '.join(cols)}, {from_col}{eff_to}{flag_col}) "
+            f"SELECT {', '.join('s.' + c for c in cols)}, {from_val}NULL{flag_val} FROM ({src}) AS s "
             f"WHERE NOT EXISTS (SELECT 1 FROM {tgt} AS t WHERE {on('t')} AND {self._current_pred('t')})"
         )
         return out
@@ -608,7 +645,7 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             group_name=self.group_name,
             kinds=set(self.kinds or ['scd', 'scd-2', 'dimension', 'history']),
             deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
-            required_resource_keys=({resource_key} if resource_key else None),
+            required_resource_keys=({resource_key} if resource_key and not self.dry_run else None),
             owners=self.owners or None,
             tags=self.asset_tags or None,
             retry_policy=retry_policy,
@@ -616,6 +653,27 @@ class ScdType2Component(dg.Component, dg.Model, dg.Resolvable):
             partitions_def=partitions_def,
         )
         def _merge_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            if _self.dry_run:
+                # No probe (that needs a connection): build the statements from the declared columns.
+                _declared = list(dict.fromkeys(
+                    [str(c) for c in _self.business_key_columns] + _self._type2()
+                    + [str(c) for c in (_self.type1_columns or [])] + [str(c) for c in (_self.fixed_columns or [])]
+                ))
+                statements = _self._scd_statements(_declared)
+                context.log.info(f"[dry_run] would merge into {_self.target_table}; nothing is written.")
+                for stmt in statements.values():
+                    context.log.info(f"[dry_run] would run: {stmt}")
+                md = {
+                    "dry_run": dg.MetadataValue.bool(True),
+                    "target_table": dg.MetadataValue.text(_self.target_table),
+                    "merge_sql": dg.MetadataValue.text(statements.get("expire", "")),
+                    "insert_sql": dg.MetadataValue.text(statements["insert"]),
+                }
+                if "type1" in statements:
+                    md["type1_sql"] = dg.MetadataValue.text(statements["type1"])
+                if "fixed_check" in statements:
+                    md["fixed_check_sql"] = dg.MetadataValue.text(statements["fixed_check"])
+                return dg.MaterializeResult(metadata=md)
             probe = f"SELECT * FROM ({_self.source['sql'].strip().rstrip(';')}) AS _q WHERE 1 = 0"
             counts: Dict[str, int] = {}
 

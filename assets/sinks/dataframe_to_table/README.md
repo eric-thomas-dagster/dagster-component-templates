@@ -23,6 +23,7 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Env var containing the SQLAlchemy database URL. Defaults to DATABASE_URL. Set this OR database_url. |
 | `schema` | `str` | — | Database schema |
 | `resource_key` | `str` | — | Optional key of a registered SQL resource component exposing get_engine() or a SQLAlchemy-URL connection_string (e.g. PostgresResourceComponent, MssqlResourceComponent, ClickHouseResourceComponent). When set, connection… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | Log the target table and what would be written (row count, columns, operation / if_exists) and write nothing. No resource lookup, no engine, and `database_url_env_var` is never read. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 

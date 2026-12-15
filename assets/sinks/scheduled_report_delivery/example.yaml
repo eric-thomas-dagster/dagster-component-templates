@@ -1,0 +1,32 @@
+type: dagster_community_components.ScheduledReportDeliveryComponent
+attributes:
+  asset_name: ops_weekly_report_data_platform
+  title: "Pipeline ops: Data Platform"
+  page_url: https://ops-site.example.com/dashboard/   # the live page: the link, and what's rendered
+  upstream_asset_key: runs                            # the rows the dashboard is built from
+  filters: {team: Data Platform}                      # this dashboard, filtered to one team
+  date_from: 14d
+  time_column: started_at
+  period: week                                        # headline numbers: last 7 days vs the 7 before
+  headlines:
+    - {label: Runs}
+    - {label: Failures, where: {status: FAILURE}, good: down}
+    - {label: Credits, value: credits, agg: sum, format: compact, good: down}
+  intro: Weekly snapshot of **Data Platform** runs.
+  render: png
+  render_header_env_vars: {x-vercel-protection-bypass: VERCEL_BYPASS_TOKEN}
+  email:
+    to: [data-platform@example.com]
+    from_addr: Reports <reports@example.com>
+    provider: resend
+    api_key_env_var: RESEND_API_KEY
+  slack:
+    bot_token_env_var: SLACK_BOT_TOKEN
+    channel: C0123456789
+  teams:
+    webhook_url_env_var: TEAMS_WEBHOOK_URL
+  cron_schedule: "0 8 * * 1"                          # Mondays 08:00
+  timezone: America/New_York
+  schedule_default_status: STOPPED                    # turn it on in the UI
+  dry_run: false
+  group_name: reports

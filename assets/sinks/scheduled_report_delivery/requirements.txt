@@ -1,0 +1,5 @@
+dagster
+requests
+# render: png / pdf only (render: none needs neither). Also run once on the run host:
+#   python -m playwright install --with-deps chromium
+playwright>=1.45

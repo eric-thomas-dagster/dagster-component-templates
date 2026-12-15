@@ -1,0 +1,966 @@
+"""Scheduled report delivery: on a cron schedule, send a snapshot of a site page (a static_site dashboard, workbook
+or summary, or any web page) by email and / or to Slack and Microsoft Teams.
+
+Each delivery carries:
+
+- a rendered **image (PNG) or PDF** of the page, taken in headless Chromium with Playwright (`render: png | pdf`);
+  `render: none` skips the browser (the lighter path: no Chromium needed on the run host),
+- the **headline numbers** inline, computed in Python from the same rows the page is built from (`upstream_asset_key`
+  + `headlines`), each with its change since the previous period when `period` is set,
+- a **link to the live page**, with the delivery's filters encoded the way the page reads them, so "this dashboard,
+  filtered to team X" opens on exactly what was sent.
+
+Filters (`filters`, `search`, `ranges`, `date_from` / `date_to`, `tab`) are applied three ways at once: to the page
+that is rendered, to the link, and to the rows the headline numbers come from. A static_site dashboard reads them
+from the query string (`?f.team=X|Y&r.cost=0~100&from=2026-01-01`), a workbook from `#v=<base64 JSON>`; `page_type:
+auto` picks the encoding from the page itself.
+
+What is rendered:
+
+- `site_asset_key` (a static_site asset built earlier in the same run, or kept on persistent storage) or `site_dir`
+  (a folder): the folder is served on 127.0.0.1 for the length of the render, and `page_path` (e.g. `dashboard`) is
+  opened in it. Pages that fetch files (a workbook's data.parquet) need this rather than file://.
+- otherwise `page_url`, the published page (Vercel, Netlify, GitHub Pages...). `render_header_env_vars` adds headers
+  from env vars, e.g. a deployment-protection bypass token.
+
+Channels (each optional; every secret is an env var NAME, read at run time):
+
+- `email`: provider `smtp` (host / port / STARTTLS, username and password env vars), `resend` or `sendgrid` (API key
+  env var). HTML body with the headline cards, the image inline (cid) and the PNG / PDF attached.
+- `slack`: an incoming-webhook URL env var (Block Kit message; the image shows when `snapshot_base_url` makes it
+  public), or a bot token env var + channel (the image is uploaded to the message's thread).
+- `teams`: a Teams Workflows / incoming-webhook URL env var (an Adaptive Card; the image shows when public).
+
+`dry_run: true` builds everything (the snapshot, the email as a .eml file, the Slack and Teams JSON) into
+`output_dir` and sends nothing.
+"""
+import base64
+import functools
+import html
+import http.server
+import json
+import math
+import mimetypes
+import os
+import re
+import smtplib
+import threading
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import make_msgid
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+
+import dagster as dg
+from pydantic import Field, model_validator
+
+
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
+# ---------------------------------------------------------------------------- rows, filters, headline numbers
+
+_PERIOD_DAYS = {"day": 1, "week": 7, "month": 30, "quarter": 90}
+
+
+def to_records(value: Any) -> List[Dict[str, Any]]:
+    """A DataFrame (pandas / polars), a list of dicts, or {rows: [...]} -> list of dicts."""
+    if value is None:
+        return []
+    if hasattr(value, "to_dicts"):  # polars
+        return list(value.to_dicts())
+    if hasattr(value, "to_dict") and hasattr(value, "columns"):  # pandas
+        return list(value.to_dict(orient="records"))
+    if isinstance(value, dict):
+        for k in ("rows", "records", "data", "items"):
+            if isinstance(value.get(k), list):
+                return [dict(r) for r in value[k] if isinstance(r, dict)]
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [dict(r) for r in value if isinstance(r, dict)]
+    raise TypeError(f"rows: expected a DataFrame or a list of dicts, got {type(value).__name__}")
+
+
+def _is_null(v: Any) -> bool:
+    return v is None or v == "" or (isinstance(v, float) and math.isnan(v)) or (hasattr(v, "__class__") and v.__class__.__name__ in ("NaTType", "NAType"))
+
+
+def parse_time(v: Any) -> Optional[datetime]:
+    """A datetime, date, pandas Timestamp, epoch seconds / ms, or an ISO string -> aware UTC datetime."""
+    if _is_null(v):
+        return None
+    if hasattr(v, "to_pydatetime"):
+        v = v.to_pydatetime()
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    if hasattr(v, "year") and hasattr(v, "month") and hasattr(v, "day"):  # a date
+        return datetime(v.year, v.month, v.day, tzinfo=timezone.utc)
+    if isinstance(v, (int, float)):
+        return datetime.fromtimestamp(v / 1000 if v > 1e12 else v, tz=timezone.utc)
+    s = str(v).strip().replace("Z", "+00:00")
+    try:
+        d = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def resolve_date(value: Optional[str], now: Optional[datetime] = None) -> Optional[str]:
+    """'2026-01-31' stays; a preset like 30d / 12w / 6m / 1y becomes the date that far back (UTC), as the dashboard's presets do."""
+    if not value:
+        return None
+    m = re.fullmatch(r"\s*(\d+)\s*([dwmy])\s*", str(value))
+    if not m:
+        return str(value).strip()
+    now = now or datetime.now(timezone.utc)
+    n, unit = int(m.group(1)), m.group(2)
+    if unit == "d":
+        d = now - timedelta(days=n)
+    elif unit == "w":
+        d = now - timedelta(weeks=n)
+    elif unit == "m":
+        month = now.month - n
+        year = now.year + (month - 1) // 12
+        month = (month - 1) % 12 + 1
+        d = now.replace(year=year, month=month, day=min(now.day, 28))
+    else:
+        d = now.replace(year=now.year - n)
+    return d.date().isoformat()
+
+
+def _key(v: Any) -> str:
+    return "(empty)" if _is_null(v) else str(v)
+
+
+def _as_list(v: Any) -> List[Any]:
+    if v is None:
+        return []
+    return list(v) if isinstance(v, (list, tuple, set)) else [v]
+
+
+def filter_rows(rows: List[Dict[str, Any]], *, filters: Optional[Dict[str, Any]] = None, search: Optional[Dict[str, str]] = None,
+                ranges: Optional[Dict[str, List[Optional[float]]]] = None, time_column: Optional[str] = None,
+                date_from: Optional[str] = None, date_to: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The rows a static_site dashboard shows for these filters: value lists ('(empty)' matches a blank), case-insensitive
+    contains, inclusive numeric ranges, and an inclusive date range on time_column (date_to covers that whole day)."""
+    fsets = {c: {_key(x) if x is not None else "(empty)" for x in _as_list(v)} for c, v in (filters or {}).items() if _as_list(v)}
+    qs = {c: str(t).lower() for c, t in (search or {}).items() if t not in (None, "")}
+    rs = {c: (r + [None, None])[:2] for c, r in ((c, _as_list(r)) for c, r in (ranges or {}).items())}
+    lo = parse_time(resolve_date(date_from)) if date_from else None
+    hi = parse_time(resolve_date(date_to)) + timedelta(days=1) - timedelta(microseconds=1) if date_to else None
+    out = []
+    for r in rows:
+        if time_column and (lo or hi):
+            t = parse_time(r.get(time_column))
+            if t is None or (lo and t < lo) or (hi and t > hi):
+                continue
+        if any(_key(r.get(c)) not in s for c, s in fsets.items()):
+            continue
+        if any(q not in ("" if _is_null(r.get(c)) else str(r.get(c))).lower() for c, q in qs.items()):
+            continue
+        ok = True
+        for c, (a, b) in rs.items():
+            try:
+                x = float(r.get(c))
+            except (TypeError, ValueError):
+                ok = False
+                break
+            if math.isnan(x) or (a is not None and x < float(a)) or (b is not None and x > float(b)):
+                ok = False
+                break
+        if ok:
+            out.append(r)
+    return out
+
+
+def matches_where(r: Dict[str, Any], where: Optional[Dict[str, Any]]) -> bool:
+    return all(_key(r.get(c)) in {_key(x) for x in _as_list(v)} for c, v in (where or {}).items())
+
+
+def aggregate(rows: List[Dict[str, Any]], agg: str = "count", value: Optional[str] = None,
+              where: Optional[Dict[str, Any]] = None) -> Optional[float]:
+    """count / count_distinct / sum / avg / min / max over rows matching where, as the dashboard aggregates
+    (blank and non-numeric values are skipped; count counts rows)."""
+    sel = [r for r in rows if matches_where(r, where)]
+    if agg == "count":
+        return float(len(sel)) if value is None else float(sum(1 for r in sel if not _is_null(r.get(value))))
+    if agg == "count_distinct":
+        return float(len({_key(r.get(value)) for r in sel if not _is_null(r.get(value))}))
+    nums = []
+    for r in sel:
+        try:
+            x = float(r.get(value))
+        except (TypeError, ValueError):
+            continue
+        if not math.isnan(x):
+            nums.append(x)
+    if agg == "sum":
+        return float(sum(nums))
+    if not nums:
+        return None
+    return {"avg": sum(nums) / len(nums), "min": min(nums), "max": max(nums)}[agg]
+
+
+def period_windows(rows: List[Dict[str, Any]], time_column: str, period: str, anchor: str = "now",
+                   now: Optional[datetime] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], datetime]:
+    """(this period's rows, the previous period's rows, the anchor): the last day / 7 / 30 / 90 days ending now (or at
+    the newest row with anchor latest) and the same length before that."""
+    times = [(parse_time(r.get(time_column)), r) for r in rows]
+    if anchor == "latest":
+        known = [t for t, _ in times if t is not None]
+        end = max(known) if known else (now or datetime.now(timezone.utc))
+        end = end + timedelta(microseconds=1)
+    else:
+        end = now or datetime.now(timezone.utc)
+    span = timedelta(days=_PERIOD_DAYS[period])
+    cur = [r for t, r in times if t is not None and end - span <= t < end]
+    prev = [r for t, r in times if t is not None and end - 2 * span <= t < end - span]
+    return cur, prev, end
+
+
+def format_value(v: Optional[float], fmt: str = "number", currency: str = "USD") -> str:
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "–"
+    if fmt == "percent":
+        return f"{v * 100:.1f}%"
+    if fmt == "duration":
+        s = int(round(v))
+        h, rem = divmod(s, 3600)
+        m, sec = divmod(rem, 60)
+        return f"{h}h {m}m" if h else (f"{m}m {sec}s" if m else f"{sec}s")
+    if fmt == "compact":
+        for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+            if abs(v) >= div:
+                return f"{v / div:.1f}{suf}"
+        return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}"
+    if fmt == "currency":
+        sym = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}.get(currency.upper(), currency.upper() + " ")
+        return f"{'-' if v < 0 else ''}{sym}{abs(v):,.2f}"
+    return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}"
+
+
+def change_text(cur: Optional[float], prev: Optional[float], good: str = "up") -> Tuple[str, str]:
+    """('+12.5%', 'good' | 'bad' | 'flat') for the change from prev to cur."""
+    if cur is None or prev is None:
+        return "", "flat"
+    if prev == 0:
+        if cur == 0:
+            return "0%", "flat"
+        pct_text, up = "new", cur > 0
+    else:
+        pct = (cur - prev) / abs(prev) * 100
+        if abs(pct) < 0.05:
+            return "0%", "flat"
+        pct_text, up = f"{pct:+.1f}%", pct > 0
+    tone = "flat" if good == "none" else ("good" if up == (good == "up") else "bad")
+    return pct_text, tone
+
+
+# ---------------------------------------------------------------------------- the page link
+
+def dashboard_query(filters: Optional[Dict[str, Any]] = None, search: Optional[Dict[str, str]] = None,
+                    ranges: Optional[Dict[str, List[Optional[float]]]] = None, date_from: Optional[str] = None,
+                    date_to: Optional[str] = None, tab: Optional[str] = None) -> str:
+    """The query string a static_site dashboard reads its filter state from: f.<col>=a|b, q.<col>=text,
+    r.<col>=lo~hi, from, to, tab."""
+    p: List[Tuple[str, str]] = []
+    for c, v in (filters or {}).items():
+        vals = ["(empty)" if x is None else str(x) for x in _as_list(v)]
+        if vals:
+            p.append((f"f.{c}", "|".join(vals)))
+    for c, t in (search or {}).items():
+        if t not in (None, ""):
+            p.append((f"q.{c}", str(t)))
+    for c, r in (ranges or {}).items():
+        a, b = (_as_list(r) + [None, None])[:2]
+        if a is not None or b is not None:
+            p.append((f"r.{c}", f"{'' if a is None else _num(a)}~{'' if b is None else _num(b)}"))
+    if date_from:
+        p.append(("from", resolve_date(date_from) or ""))
+    if date_to:
+        p.append(("to", resolve_date(date_to) or ""))
+    if tab:
+        p.append(("tab", tab))
+    return urlencode(p, quote_via=quote, safe="|~()")
+
+
+def _num(x: Any) -> str:
+    f = float(x)
+    return str(int(f)) if f.is_integer() else str(f)
+
+
+def workbook_hash(filters: Optional[Dict[str, Any]] = None, search: Optional[Dict[str, str]] = None,
+                  ranges: Optional[Dict[str, List[Optional[float]]]] = None, time_column: Optional[str] = None,
+                  date_from: Optional[str] = None, date_to: Optional[str] = None) -> str:
+    """'v=<base64url JSON>' a static_site workbook reads its view from (only its filters, q, are set)."""
+    q: Dict[str, Any] = {}
+    for c, v in (filters or {}).items():
+        if _as_list(v):
+            q[c] = {"v": [None if x is None or x == "(empty)" else str(x) for x in _as_list(v)]}
+    for c, t in (search or {}).items():
+        if t not in (None, ""):
+            q[c] = {"s": str(t)}
+    for c, r in (ranges or {}).items():
+        a, b = (_as_list(r) + [None, None])[:2]
+        q[c] = {"lo": "" if a is None else a, "hi": "" if b is None else b}
+    if time_column and (date_from or date_to):
+        q[time_column] = {"from": resolve_date(date_from) or "", "to": resolve_date(date_to) or ""}
+    raw = json.dumps({"q": q}, separators=(",", ":")).encode("utf-8")
+    return "v=" + base64.b64encode(raw).decode("ascii").replace("+", "-").replace("/", "_").rstrip("=")
+
+
+def with_state(url: str, page_type: str, *, filters=None, search=None, ranges=None, time_column=None, date_from=None,
+               date_to=None, tab=None, extra_query: Optional[str] = None) -> str:
+    """url with the filter state encoded the way that page type reads it (query string, or #v= for a workbook)."""
+    parts = urlsplit(url)
+    query, frag = parts.query, parts.fragment
+    if page_type == "workbook":
+        frag = workbook_hash(filters, search, ranges, time_column, date_from, date_to) if (filters or search or ranges or date_from or date_to) else frag
+    else:
+        q = dashboard_query(filters, search, ranges, date_from, date_to, tab)
+        query = "&".join(x for x in (query, q) if x)
+    if extra_query:
+        query = "&".join(x for x in (query, extra_query.lstrip("?&")) if x)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, frag))
+
+
+def detect_page_type(page_html: str) -> str:
+    """dashboard / workbook from a static_site page's config block; anything else is a plain page (filters not encoded)."""
+    if 'id="dashcfg"' in page_html:
+        return "dashboard"
+    if 'id="wbcfg"' in page_html:
+        return "workbook"
+    return "page"
+
+
+# ---------------------------------------------------------------------------- rendering
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):  # noqa: D401 - keep the run log clean
+        pass
+
+
+def serve_dir(directory: str) -> Tuple[str, http.server.ThreadingHTTPServer]:
+    """Serve a folder on 127.0.0.1 (a free port) in a daemon thread; returns (base URL, server)."""
+    handler = functools.partial(_QuietHandler, directory=directory)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_address[1]}/", server
+
+
+def render_page(url: str, out_path: str, fmt: str = "png", *, width: int = 1280, height: int = 900, full_page: bool = True,
+                scale: float = 1.0, wait_ms: int = 1500, wait_for_selector: Optional[str] = None, timeout_ms: int = 45000,
+                headers: Optional[Dict[str, str]] = None, color_scheme: str = "light") -> Dict[str, Any]:
+    """Open url in headless Chromium, wait for it to settle, and save a PNG or PDF. Returns render info
+    (console errors, the final URL, the page title)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as e:  # pragma: no cover - exercised only without playwright
+        raise dg.Failure("render needs playwright: pip install playwright && python -m playwright install chromium "
+                         "(or set render: none to send the headline numbers and link only)") from e
+    errors: List[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        try:
+            ctx = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=scale,
+                                      color_scheme=color_scheme, extra_http_headers=headers or None)
+            page = ctx.new_page()
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            resp = page.goto(url, wait_until="load", timeout=timeout_ms)
+            if resp is not None and resp.status >= 400:
+                raise dg.Failure(f"{url} answered HTTP {resp.status}")
+            try:
+                page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 8000))
+            except Exception:  # a page that keeps polling never goes idle; the wait below still applies
+                pass
+            if wait_for_selector:
+                page.wait_for_selector(wait_for_selector, timeout=timeout_ms)
+            if wait_ms:
+                page.wait_for_timeout(wait_ms)
+            os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+            if fmt == "pdf":
+                page.emulate_media(media="screen")
+                page.pdf(path=out_path, width=f"{width}px", print_background=True,
+                         height=f"{max(height, page.evaluate('document.documentElement.scrollHeight'))}px" if full_page else f"{height}px")
+            else:
+                page.screenshot(path=out_path, full_page=full_page)
+            info = {"final_url": page.url, "title": page.title(), "console_errors": errors[:20]}
+        finally:
+            browser.close()
+    return info
+
+
+# ---------------------------------------------------------------------------- messages
+
+def _md_inline(text: str) -> str:
+    """Escape, then **bold**, *italic* and [links](https://...) for the email body."""
+    s = html.escape(text or "")
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', s)
+
+
+def filters_label(filters=None, search=None, ranges=None, date_from=None, date_to=None) -> str:
+    bits = [f"{c}: {', '.join(str(x) for x in _as_list(v))}" for c, v in (filters or {}).items() if _as_list(v)]
+    bits += [f"{c} contains “{t}”" for c, t in (search or {}).items() if t]
+    for c, r in (ranges or {}).items():
+        a, b = (_as_list(r) + [None, None])[:2]
+        bits.append(f"{c} {'≥ ' + _num(a) if a is not None else ''}{' and ' if a is not None and b is not None else ''}{'≤ ' + _num(b) if b is not None else ''}")
+    if date_from or date_to:
+        bits.append(f"{resolve_date(date_from) or '…'} to {resolve_date(date_to) or 'now'}")
+    return " · ".join(bits)
+
+
+_TONE = {"good": "#15803d", "bad": "#b91c1c", "flat": "#6b7280"}
+
+
+def email_html(title: str, intro: Optional[str], headlines: List[Dict[str, Any]], link: Optional[str], link_label: str,
+               image_cid: Optional[str], subtitle: str, accent: str = "#4f43dd") -> str:
+    cards = "".join(
+        f'<td style="padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;vertical-align:top">'
+        f'<div style="font-size:12px;color:#6b7280">{html.escape(h["label"])}</div>'
+        f'<div style="font-size:22px;font-weight:600;color:#111827">{html.escape(h["text"])}</div>'
+        + (f'<div style="font-size:12px;color:{_TONE[h["tone"]]}">{html.escape(h["change"])} vs previous {html.escape(h.get("period") or "period")}</div>' if h.get("change") else "")
+        + "</td><td style='width:8px'></td>" for h in headlines)
+    parts = [
+        '<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">',
+        '<div style="max-width:760px;margin:0 auto;padding:24px">',
+        f'<h1 style="font-size:20px;margin:0 0 4px;color:#111827">{html.escape(title)}</h1>',
+        f'<div style="font-size:13px;color:#6b7280;margin-bottom:14px">{html.escape(subtitle)}</div>',
+    ]
+    if intro:
+        parts.append(f'<p style="font-size:14px;color:#374151">{_md_inline(intro)}</p>')
+    if cards:
+        parts.append(f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 16px"><tr>{cards}</tr></table>')
+    if image_cid:
+        img = f'<img src="cid:{image_cid}" alt="{html.escape(title)}" style="max-width:100%;border:1px solid #e5e7eb;border-radius:8px">'
+        parts.append(f'<a href="{html.escape(link)}">{img}</a>' if link else img)
+    if link:
+        parts.append(f'<p style="margin:18px 0"><a href="{html.escape(link)}" style="background:{accent};color:#fff;text-decoration:none;'
+                     f'padding:10px 16px;border-radius:6px;font-size:14px">{html.escape(link_label)}</a></p>')
+    parts.append("</div></body></html>")
+    return "".join(parts)
+
+
+def email_text(title: str, intro: Optional[str], headlines: List[Dict[str, Any]], link: Optional[str], subtitle: str) -> str:
+    lines = [title, subtitle, ""]
+    if intro:
+        lines += [intro, ""]
+    for h in headlines:
+        lines.append(f"{h['label']}: {h['text']}" + (f" ({h['change']} vs previous {h.get('period') or 'period'})" if h.get("change") else ""))
+    if link:
+        lines += ["", f"Open: {link}"]
+    return "\n".join(lines)
+
+
+def slack_blocks(title: str, intro: Optional[str], headlines: List[Dict[str, Any]], link: Optional[str], link_label: str,
+                 image_url: Optional[str], subtitle: str) -> List[Dict[str, Any]]:
+    blocks: List[Dict[str, Any]] = [{"type": "header", "text": {"type": "plain_text", "text": title[:150]}},
+                                    {"type": "context", "elements": [{"type": "mrkdwn", "text": subtitle[:300] or " "}]}]
+    if intro:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": slack_mrkdwn(intro)[:3000]}})
+    fields = []
+    for h in headlines[:10]:
+        arrow = {"good": ":large_green_circle:", "bad": ":red_circle:", "flat": ""}[h["tone"]] if h.get("change") else ""
+        fields.append({"type": "mrkdwn", "text": f"*{h['label']}*\n{h['text']}" + (f"  {arrow} {h['change']}" if h.get("change") else "")})
+    if fields:
+        blocks.append({"type": "section", "fields": fields})
+    if image_url:
+        blocks.append({"type": "image", "image_url": image_url, "alt_text": title[:2000]})
+    if link:
+        blocks.append({"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": link_label[:75]}, "url": link}]})
+    return blocks
+
+
+def slack_mrkdwn(text: str) -> str:
+    """Light markdown -> Slack mrkdwn: **bold** -> *bold*, [label](url) -> <url|label>."""
+    s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text or "")
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<\2|\1>", s)
+
+
+def teams_card(title: str, intro: Optional[str], headlines: List[Dict[str, Any]], link: Optional[str], link_label: str,
+               image_url: Optional[str], subtitle: str) -> Dict[str, Any]:
+    body: List[Dict[str, Any]] = [{"type": "TextBlock", "text": title, "size": "Large", "weight": "Bolder", "wrap": True},
+                                  {"type": "TextBlock", "text": subtitle, "isSubtle": True, "spacing": "None", "wrap": True}]
+    if intro:
+        body.append({"type": "TextBlock", "text": intro, "wrap": True})
+    if headlines:
+        body.append({"type": "FactSet", "facts": [{"title": h["label"], "value": h["text"] + (f" ({h['change']})" if h.get("change") else "")} for h in headlines]})
+    if image_url:
+        body.append({"type": "Image", "url": image_url, "altText": title, "size": "Stretch", **({"selectAction": {"type": "Action.OpenUrl", "url": link}} if link else {})})
+    card: Dict[str, Any] = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body}
+    if link:
+        card["actions"] = [{"type": "Action.OpenUrl", "title": link_label, "url": link}]
+    return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "contentUrl": None, "content": card}]}
+
+
+def _env(name: Optional[str], what: str) -> str:
+    v = os.environ.get(name or "")
+    if not v:
+        raise dg.Failure(f"{what}: env var {name!r} is not set")
+    return v
+
+
+def _post_json(url: str, payload: Dict[str, Any], headers: Optional[Dict[str, str]] = None, timeout: int = 30) -> Any:
+    import requests
+    r = requests.post(url, json=payload, headers=headers or {}, timeout=timeout)
+    if r.status_code >= 400:
+        raise dg.Failure(f"POST {urlsplit(url).netloc}{urlsplit(url).path} -> HTTP {r.status_code}: {r.text[:300]}")
+    try:
+        return r.json()
+    except ValueError:
+        return r.text
+
+
+# ---------------------------------------------------------------------------- config
+
+class EmailTarget(dg.Model):
+    to: List[str] = Field(description="Recipients.")
+    cc: Optional[List[str]] = Field(default=None, description="Cc recipients.")
+    from_addr: str = Field(description="Sender address, e.g. 'Reports <reports@example.com>' (a verified sender for resend / sendgrid).")
+    provider: Literal["smtp", "resend", "sendgrid"] = Field(default="smtp", description="smtp, resend (api.resend.com) or sendgrid (v3 mail/send).")
+    smtp_host: Optional[str] = Field(default=None, description="smtp: server host, e.g. smtp.office365.com.")
+    smtp_port: int = Field(default=587, description="smtp: port (587 STARTTLS, 465 SSL, 25 plain).")
+    smtp_security: Literal["starttls", "ssl", "none"] = Field(default="starttls", description="smtp: connection security.")
+    smtp_username_env_var: Optional[str] = Field(default=None, description="smtp: env var with the username (unset: no login).")
+    smtp_password_env_var: Optional[str] = Field(default=None, description="smtp: env var with the password or app password.")
+    api_key_env_var: Optional[str] = Field(default=None, description="resend / sendgrid: env var with the API key "
+                                                                      "(default RESEND_API_KEY / SENDGRID_API_KEY).")
+    attach_snapshot: bool = Field(default=True, description="Attach the snapshot as a file (a PDF always; a PNG when it isn't shown inline).")
+    inline_image: bool = Field(default=True, description="Show a PNG snapshot in the body (cid image).")
+
+
+class SlackTarget(dg.Model):
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Env var with an incoming-webhook URL. The image shows only "
+                                                                          "when snapshot_base_url makes it public.")
+    bot_token_env_var: Optional[str] = Field(default=None, description="Or: env var with a bot token (chat:write, files:write) to post "
+                                                                       "to channel and upload the snapshot into the message's thread.")
+    channel: Optional[str] = Field(default=None, description="Bot token: channel ID, e.g. C0123456789.")
+    upload_snapshot: bool = Field(default=True, description="Bot token: upload the PNG / PDF to the thread.")
+
+
+class TeamsTarget(dg.Model):
+    webhook_url_env_var: str = Field(description="Env var with a Teams Workflows ('Post to a channel when a webhook request is received') "
+                                                 "or incoming-webhook URL. The image shows only when snapshot_base_url makes it public.")
+
+
+class HeadlineMetric(dg.Model):
+    label: str = Field(description="Card title, e.g. 'Failed runs'.")
+    value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
+    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}.")
+    format: Literal["number", "compact", "percent", "currency", "duration"] = Field(default="number", description="percent: 0.12 shows as 12%; duration: seconds.")
+    good: Literal["up", "down", "none"] = Field(default="up", description="Which direction of change is good (colors it).")
+
+
+class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
+    """Send a snapshot (PNG / PDF) of a site page, its headline numbers and a filtered link by email, Slack and / or Teams, on a cron schedule."""
+
+    asset_name: str = Field(description="Name of the delivery asset (one materialization per send).")
+    title: str = Field(description="Report title: the email subject's default and the message heading.")
+    page_url: Optional[str] = Field(default=None, description="The live page, e.g. https://ops.example.com/dashboard/. The message links "
+                                                              "to it (with the filters), and it is what's rendered when no site folder is given.")
+    site_asset_key: Optional[str] = Field(default=None, description="A static_site asset whose output folder is rendered (served on "
+                                                                    "127.0.0.1 for the render). Falls back to page_url if the folder is gone.")
+    site_dir: Optional[str] = Field(default=None, description="Or: a site folder to render.")
+    page_path: str = Field(default="", description="Page inside the site folder, e.g. 'dashboard' or 'workbook' (a pages site); '' = the home page.")
+    page_type: Literal["auto", "dashboard", "workbook", "summary", "page"] = Field(
+        default="auto", description="How filters are put in the URL: dashboard (query string), workbook (#v=), summary / page (not encoded). "
+                                    "auto: read from the page when a site folder is rendered, else dashboard.")
+    filters: Optional[Dict[str, Any]] = Field(default=None, description="Value filters {column: value or [values]}, e.g. {team: Data Platform}. "
+                                                                        "Applied to the render, the link and the headline rows.")
+    search: Optional[Dict[str, str]] = Field(default=None, description="Contains filters {column: text}.")
+    ranges: Optional[Dict[str, List[Optional[float]]]] = Field(default=None, description="Numeric range filters {column: [low, high]} (either may be null).")
+    date_from: Optional[str] = Field(default=None, description="Start date (YYYY-MM-DD) or a preset counted back from the send: 7d, 4w, 3m, 1y.")
+    date_to: Optional[str] = Field(default=None, description="End date (YYYY-MM-DD), inclusive.")
+    time_column: Optional[str] = Field(default=None, description="Date column of the rows: what date_from / date_to and period apply to "
+                                                                 "(and a workbook's date filter).")
+    tab: Optional[str] = Field(default=None, description="Dashboard tab to open.")
+    extra_query: Optional[str] = Field(default=None, description="More query-string parameters added as they are, e.g. 't0.kind=bar'.")
+    upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="The rows the page is built from (a DataFrame asset): "
+                                                                                          "the headline numbers are computed from them.")
+    headlines: Optional[List[HeadlineMetric]] = Field(default=None, description="Headline numbers shown inline (needs upstream_asset_key).")
+    period: Optional[Literal["day", "week", "month", "quarter"]] = Field(default=None, description="With time_column: headline numbers cover the "
+                                                                                                   "last day / 7 / 30 / 90 days, each with its change vs the period before.")
+    anchor: Literal["now", "latest"] = Field(default="now", description="Periods end at the send time, or at the newest row (data that lags).")
+    currency: str = Field(default="USD", description="Currency for format: currency.")
+    intro: Optional[str] = Field(default=None, description="A line of text under the title (light markdown).")
+    subject: Optional[str] = Field(default=None, description="Email subject / message title template: {title}, {date}, {filters}. Default '{title} · {date}'.")
+    link_label: str = Field(default="Open the live page", description="Link button text.")
+    render: Literal["png", "pdf", "none"] = Field(default="png", description="Snapshot format. none: no browser, headline numbers and the link only.")
+    viewport_width: int = Field(default=1280, description="Browser width in px.")
+    viewport_height: int = Field(default=900, description="Browser height in px (the image is the whole page when full_page).")
+    full_page: bool = Field(default=True, description="Capture the whole scrolling page, not just the first screen.")
+    device_scale_factor: float = Field(default=1.0, description="2 = sharper (retina) images, 4x the bytes.")
+    color_scheme: Literal["light", "dark"] = Field(default="light", description="prefers-color-scheme for the render.")
+    embed: bool = Field(default=False, description="Render with ?embed=1 (static_site pages hide their header nav and footer).")
+    wait_for_selector: Optional[str] = Field(default=None, description="CSS selector to wait for before the capture (default: the "
+                                                                       "page's main container for static_site pages).")
+    wait_ms: int = Field(default=1500, description="Extra wait after load for charts to draw, in ms.")
+    render_timeout_ms: int = Field(default=45000, description="Page load timeout, in ms.")
+    render_header_env_vars: Optional[Dict[str, str]] = Field(default=None, description="Request headers for the render from env vars, "
+                                                                                       "{header: ENV_VAR}, e.g. {x-vercel-protection-bypass: VERCEL_BYPASS_TOKEN}.")
+    output_dir: str = Field(default="out/report_delivery", description="Folder for the snapshot (and dry-run payloads), one subfolder per send.")
+    snapshot_base_url: Optional[str] = Field(default=None, description="Public URL output_dir is served at (e.g. a bucket or the published site): "
+                                                                       "Slack webhooks and Teams cards show the image from <snapshot_base_url>/<file>.")
+    email: Optional[EmailTarget] = Field(default=None, description="Send by email.")
+    slack: Optional[SlackTarget] = Field(default=None, description="Post to Slack.")
+    teams: Optional[TeamsTarget] = Field(default=None, description="Post to Microsoft Teams.")
+    dry_run: bool = Field(default=False, description="Build the snapshot and every payload (email .eml, Slack / Teams JSON) into output_dir; send nothing.")
+    fail_on_send_error: bool = Field(default=True, description="Fail the asset when a channel's send fails (otherwise record it and go on).")
+    cron_schedule: Optional[str] = Field(default=None, description="Cron for the delivery, e.g. '0 8 * * 1' (Mondays 08:00). Adds a job and a schedule.")
+    timezone: str = Field(default="UTC", description="Schedule timezone, e.g. America/New_York.")
+    schedule_default_status: Literal["RUNNING", "STOPPED"] = Field(default="STOPPED", description="Whether the schedule starts on (RUNNING) "
+                                                                                                   "or waits to be turned on in the UI (STOPPED).")
+    job_selection: Optional[List[str]] = Field(default=None, description="More asset keys the scheduled job materializes before the delivery, "
+                                                                         "e.g. the rows and the site, so the render sees fresh data.")
+    deps: Optional[List[str]] = Field(default=None, description="Other upstream asset keys this delivery runs after.")
+    group_name: Optional[str] = Field(default=None, description="Asset group.")
+    description: Optional[str] = Field(default=None, description="Asset description.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not (self.page_url or self.site_asset_key or self.site_dir):
+            raise ValueError("set page_url, site_asset_key or site_dir")
+        if self.headlines and not self.upstream_asset_key:
+            raise ValueError("headlines need upstream_asset_key (the rows the page is built from)")
+        if self.period and not self.time_column:
+            raise ValueError("period needs time_column")
+        if self.slack and not (self.slack.webhook_url_env_var or (self.slack.bot_token_env_var and self.slack.channel)):
+            raise ValueError("slack: set webhook_url_env_var, or bot_token_env_var + channel")
+        if self.email and self.email.provider == "smtp" and not self.email.smtp_host:
+            raise ValueError("email provider smtp needs smtp_host")
+        return self
+
+    # ---------------------------------------------------------------- one delivery
+
+    def headline_values(self, rows: List[Dict[str, Any]], now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        rows = filter_rows(rows, filters=self.filters, search=self.search, ranges=self.ranges, time_column=self.time_column,
+                           date_from=self.date_from, date_to=self.date_to)
+        cur, prev = rows, None
+        if self.period and self.time_column:
+            cur, prev, _ = period_windows(rows, self.time_column, self.period, self.anchor, now)
+        out = []
+        for m in self.headlines or []:
+            v = aggregate(cur, m.agg, m.value, m.where)
+            pv = aggregate(prev, m.agg, m.value, m.where) if prev is not None else None
+            ch, tone = change_text(v, pv, m.good) if prev is not None else ("", "flat")
+            out.append({"label": m.label, "value": v, "previous": pv, "text": format_value(v, m.format, self.currency),
+                        "change": ch, "tone": tone, "period": self.period})
+        return out
+
+    def link(self, page_type: str) -> Optional[str]:
+        if not self.page_url:
+            return None
+        return with_state(self.page_url, page_type, filters=self.filters, search=self.search, ranges=self.ranges,
+                          time_column=self.time_column, date_from=self.date_from, date_to=self.date_to, tab=self.tab,
+                          extra_query=self.extra_query)
+
+    def deliver(self, log, *, rows: Optional[List[Dict[str, Any]]] = None, site_value: Any = None,
+                now: Optional[datetime] = None) -> Dict[str, Any]:
+        now = now or datetime.now(timezone.utc)
+        stamp = now.strftime("%Y%m%dT%H%M%SZ")
+        run_dir = os.path.abspath(os.path.join(self.output_dir, stamp))
+        os.makedirs(run_dir, exist_ok=True)
+
+        # which page, and how its filters are encoded
+        folder = self.site_dir
+        if isinstance(site_value, dict) and site_value.get("output_dir"):
+            folder = site_value["output_dir"]
+        if folder and not os.path.isdir(folder):
+            if not self.page_url:
+                raise dg.Failure(f"site folder {folder} does not exist on this host and page_url is unset")
+            log.warning(f"site folder {folder} is not on this host; rendering page_url instead")
+            folder = None
+        page_type = self.page_type
+        page_file = os.path.join(folder, self.page_path, "index.html") if folder else None
+        if page_type == "auto":
+            page_type = "dashboard"
+            if page_file and os.path.isfile(page_file):
+                with open(page_file, encoding="utf-8", errors="replace") as f:
+                    page_type = detect_page_type(f.read())
+        link = self.link(page_type)
+
+        headlines = self.headline_values(rows or [], now) if self.headlines else []
+        flabel = filters_label(self.filters, self.search, self.ranges, self.date_from, self.date_to)
+        subtitle = " · ".join(x for x in (now.strftime("%Y-%m-%d %H:%M UTC"), flabel) if x)
+        subject = (self.subject or "{title} · {date}").format(title=self.title, date=now.strftime("%Y-%m-%d"), filters=flabel or "all")
+
+        # the snapshot
+        snapshot, render_info = None, {}
+        if self.render != "none":
+            server = None
+            try:
+                if folder:
+                    base, server = serve_dir(folder)
+                    target = base + (self.page_path.strip("/") + "/" if self.page_path.strip("/") else "")
+                else:
+                    target = self.page_url
+                target = with_state(target, page_type, filters=self.filters, search=self.search, ranges=self.ranges,
+                                    time_column=self.time_column, date_from=self.date_from, date_to=self.date_to, tab=self.tab,
+                                    extra_query="&".join(x for x in (self.extra_query, "embed=1" if self.embed else None) if x) or None)
+                selector = self.wait_for_selector or {"dashboard": "#dash", "workbook": "body"}.get(page_type)
+                headers = {h: _env(e, f"render_header_env_vars.{h}") for h, e in (self.render_header_env_vars or {}).items()}
+                snapshot = os.path.join(run_dir, f"snapshot.{self.render}")
+                log.info(f"rendering {target} -> {snapshot}")
+                render_info = render_page(target, snapshot, self.render, width=self.viewport_width, height=self.viewport_height,
+                                          full_page=self.full_page, scale=self.device_scale_factor, wait_ms=self.wait_ms,
+                                          wait_for_selector=selector, timeout_ms=self.render_timeout_ms, headers=headers,
+                                          color_scheme=self.color_scheme)
+            finally:
+                if server is not None:
+                    server.shutdown()
+                    server.server_close()
+        snap_bytes = open(snapshot, "rb").read() if snapshot else None
+        image_url = None
+        if snapshot and self.render == "png" and self.snapshot_base_url:
+            image_url = self.snapshot_base_url.rstrip("/") + f"/{stamp}/{os.path.basename(snapshot)}"
+
+        sent: List[Dict[str, Any]] = []
+        payload_files: Dict[str, str] = {}
+
+        def attempt(channel: str, fn):
+            try:
+                detail = fn()
+                sent.append({"channel": channel, "ok": True, "dry_run": self.dry_run, **(detail or {})})
+            except Exception as e:  # noqa: BLE001 - record, then fail or go on per fail_on_send_error
+                sent.append({"channel": channel, "ok": False, "error": str(e)[:500]})
+                if self.fail_on_send_error:
+                    raise
+                log.warning(f"{channel} send failed: {e}")
+
+        if self.email:
+            attempt("email", lambda: self._send_email(subject, headlines, link, subtitle, snapshot, snap_bytes, run_dir, payload_files))
+        if self.slack:
+            attempt("slack", lambda: self._send_slack(subject, headlines, link, subtitle, image_url, snapshot, snap_bytes, run_dir, payload_files))
+        if self.teams:
+            attempt("teams", lambda: self._send_teams(subject, headlines, link, subtitle, image_url, run_dir, payload_files))
+        return {"snapshot": snapshot, "image_url": image_url, "link": link, "page_type": page_type, "subject": subject,
+                "headlines": headlines, "sent": sent, "payload_files": payload_files, "dry_run": self.dry_run, "render": render_info}
+
+    def _send_email(self, subject, headlines, link, subtitle, snapshot, snap_bytes, run_dir, payload_files):
+        e = self.email
+        cid = make_msgid(domain="report.local")[1:-1] if (snap_bytes and self.render == "png" and e.inline_image) else None
+        body_html = email_html(subject, self.intro, headlines, link, self.link_label, cid, subtitle)
+        body_text = email_text(subject, self.intro, headlines, link, subtitle)
+        fname = os.path.basename(snapshot) if snapshot else None
+        ctype = (mimetypes.guess_type(fname)[0] or "application/octet-stream") if fname else None
+        if e.provider == "smtp":
+            msg = EmailMessage()
+            msg["Subject"], msg["From"], msg["To"] = subject, e.from_addr, ", ".join(e.to)
+            if e.cc:
+                msg["Cc"] = ", ".join(e.cc)
+            msg.set_content(body_text)
+            msg.add_alternative(body_html, subtype="html")
+            if cid:
+                maintype, subtype = ctype.split("/")
+                msg.get_payload()[1].add_related(snap_bytes, maintype=maintype, subtype=subtype, cid=f"<{cid}>", filename=fname,
+                                                 disposition="inline")
+            if snap_bytes and e.attach_snapshot and not cid:
+                maintype, subtype = ctype.split("/")
+                msg.add_attachment(snap_bytes, maintype=maintype, subtype=subtype, filename=fname)
+            if self.dry_run:
+                path = os.path.join(run_dir, "email.eml")
+                with open(path, "wb") as f:
+                    f.write(bytes(msg))
+                payload_files["email"] = path
+                return {"to": e.to, "file": path}
+            user = os.environ.get(e.smtp_username_env_var) if e.smtp_username_env_var else None
+            pwd = _env(e.smtp_password_env_var, "email.smtp_password_env_var") if e.smtp_password_env_var else None
+            cls = smtplib.SMTP_SSL if e.smtp_security == "ssl" else smtplib.SMTP
+            with cls(e.smtp_host, e.smtp_port, timeout=60) as s:
+                if e.smtp_security == "starttls":
+                    s.starttls()
+                if user:
+                    s.login(user, pwd or "")
+                s.send_message(msg, to_addrs=list(e.to) + list(e.cc or []))
+            return {"to": e.to}
+        b64 = base64.b64encode(snap_bytes).decode("ascii") if snap_bytes else None
+        if e.provider == "resend":
+            payload: Dict[str, Any] = {"from": e.from_addr, "to": e.to, "subject": subject, "html": body_html, "text": body_text}
+            if e.cc:
+                payload["cc"] = e.cc
+            atts = []
+            if cid:
+                atts.append({"filename": fname, "content": b64, "content_type": ctype, "content_id": cid})
+            if b64 and e.attach_snapshot and not cid:
+                atts.append({"filename": fname, "content": b64, "content_type": ctype})
+            if atts:
+                payload["attachments"] = atts
+            url, key_env = "https://api.resend.com/emails", e.api_key_env_var or "RESEND_API_KEY"
+        else:
+            personal: Dict[str, Any] = {"to": [{"email": x} for x in e.to]}
+            if e.cc:
+                personal["cc"] = [{"email": x} for x in e.cc]
+            m = re.match(r"\s*(.*?)\s*<([^>]+)>\s*$", e.from_addr)
+            sender = {"email": m.group(2), "name": m.group(1)} if m else {"email": e.from_addr}
+            payload = {"personalizations": [personal], "from": sender, "subject": subject,
+                       "content": [{"type": "text/plain", "value": body_text}, {"type": "text/html", "value": body_html}]}
+            atts = []
+            if cid:
+                atts.append({"content": b64, "type": ctype, "filename": fname, "disposition": "inline", "content_id": cid})
+            if b64 and e.attach_snapshot and not cid:
+                atts.append({"content": b64, "type": ctype, "filename": fname, "disposition": "attachment"})
+            if atts:
+                payload["attachments"] = atts
+            url, key_env = "https://api.sendgrid.com/v3/mail/send", e.api_key_env_var or "SENDGRID_API_KEY"
+        if self.dry_run:
+            path = os.path.join(run_dir, f"email.{e.provider}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"url": url, "api_key_env_var": key_env, "body": payload}, f, indent=2)
+            payload_files["email"] = path
+            return {"to": e.to, "file": path}
+        _post_json(url, payload, {"Authorization": f"Bearer {_env(key_env, 'email.api_key_env_var')}"})
+        return {"to": e.to}
+
+    def _send_slack(self, subject, headlines, link, subtitle, image_url, snapshot, snap_bytes, run_dir, payload_files):
+        s = self.slack
+        blocks = slack_blocks(subject, self.intro, headlines, link, self.link_label, image_url, subtitle)
+        text = f"{subject}" + (f" – {link}" if link else "")
+        use_bot = bool(s.bot_token_env_var and s.channel)
+        payload: Dict[str, Any] = {"text": text, "blocks": blocks, **({"channel": s.channel} if use_bot else {})}
+        upload = bool(use_bot and s.upload_snapshot and snap_bytes)
+        if self.dry_run:
+            path = os.path.join(run_dir, "slack.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"via": "chat.postMessage" if use_bot else "webhook",
+                           "env_var": s.bot_token_env_var if use_bot else s.webhook_url_env_var,
+                           "payload": payload, "upload_to_thread": os.path.basename(snapshot) if upload else None}, f, indent=2)
+            payload_files["slack"] = path
+            return {"file": path}
+        if not use_bot:
+            import requests
+            r = requests.post(_env(s.webhook_url_env_var, "slack.webhook_url_env_var"), json=payload, timeout=30)
+            if r.status_code >= 400:
+                raise dg.Failure(f"Slack webhook -> HTTP {r.status_code}: {r.text[:300]}")
+            return {"via": "webhook"}
+        import requests
+        token = _env(s.bot_token_env_var, "slack.bot_token_env_var")
+        auth = {"Authorization": f"Bearer {token}"}
+        res = _post_json("https://slack.com/api/chat.postMessage", payload, auth)
+        if not res.get("ok"):
+            raise dg.Failure(f"Slack chat.postMessage: {res.get('error')}")
+        ts = res.get("ts")
+        if upload:
+            fname = os.path.basename(snapshot)
+            u = requests.get("https://slack.com/api/files.getUploadURLExternal", headers=auth,
+                             params={"filename": fname, "length": len(snap_bytes)}, timeout=30).json()
+            if not u.get("ok"):
+                raise dg.Failure(f"Slack files.getUploadURLExternal: {u.get('error')}")
+            requests.post(u["upload_url"], data=snap_bytes, timeout=60).raise_for_status()
+            done = _post_json("https://slack.com/api/files.completeUploadExternal",
+                              {"files": [{"id": u["file_id"], "title": subject}], "channel_id": s.channel, "thread_ts": ts}, auth)
+            if not done.get("ok"):
+                raise dg.Failure(f"Slack files.completeUploadExternal: {done.get('error')}")
+        return {"via": "bot", "ts": ts}
+
+    def _send_teams(self, subject, headlines, link, subtitle, image_url, run_dir, payload_files):
+        payload = teams_card(subject, self.intro, headlines, link, self.link_label, image_url, subtitle)
+        if self.dry_run:
+            path = os.path.join(run_dir, "teams.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"env_var": self.teams.webhook_url_env_var, "payload": payload}, f, indent=2)
+            payload_files["teams"] = path
+            return {"file": path}
+        _post_json(_env(self.teams.webhook_url_env_var, "teams.webhook_url_env_var"), payload)
+        return {"via": "webhook"}
+
+    # ---------------------------------------------------------------- definitions
+
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        ins: Dict[str, dg.AssetIn] = {}
+        if self.upstream_asset_key:
+            ins["rows"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))
+        if self.site_asset_key:
+            ins["site"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.site_asset_key))
+        component = self
+
+        @dg.asset(name=self.asset_name, ins=ins, deps=[dg.AssetKey.from_user_string(d) for d in self.deps or []],
+                  group_name=self.group_name, kinds={c for c, on in (("email", self.email), ("slack", self.slack), ("teams", self.teams)) if on} or None,
+                  description=self.description or f"Delivers '{self.title}' ({self.render}) by "
+                                                  + ", ".join(c for c, on in (("email", self.email), ("Slack", self.slack), ("Teams", self.teams)) if on))
+        def _delivery(context: dg.AssetExecutionContext, **kwargs) -> dg.MaterializeResult:
+            rows = to_records(kwargs.get("rows")) if "rows" in kwargs else None
+            out = component.deliver(context.log, rows=rows, site_value=kwargs.get("site"))
+            md: Dict[str, Any] = {
+                "link": dg.MetadataValue.url(out["link"]) if out["link"] else "",
+                "subject": out["subject"],
+                "page_type": out["page_type"],
+                "dry_run": out["dry_run"],
+                "channels": dg.MetadataValue.json(out["sent"]),
+            }
+            if out["snapshot"]:
+                md["snapshot"] = dg.MetadataValue.path(out["snapshot"])
+            if out["headlines"]:
+                md["headlines"] = dg.MetadataValue.md("| metric | value | change |\n|---|---|---|\n" + "\n".join(
+                    f"| {h['label']} | {h['text']} | {h['change']} |" for h in out["headlines"]))
+            if out["render"].get("console_errors"):
+                md["page_console_errors"] = dg.MetadataValue.json(out["render"]["console_errors"])
+            for k, p in out["payload_files"].items():
+                md[f"payload_{k}"] = dg.MetadataValue.path(p)
+            return dg.MaterializeResult(metadata=md)
+
+        schedules, jobs = [], []
+        if self.cron_schedule:
+            sel = [dg.AssetKey.from_user_string(k) for k in (self.job_selection or [])] + [dg.AssetKey([self.asset_name])]
+            job = dg.define_asset_job(f"{self.asset_name}_job", selection=dg.AssetSelection.keys(*sel))
+            jobs.append(job)
+            schedules.append(dg.ScheduleDefinition(
+                name=f"{self.asset_name}_schedule", cron_schedule=self.cron_schedule, job=job, execution_timezone=self.timezone,
+                default_status=dg.DefaultScheduleStatus.RUNNING if self.schedule_default_status == "RUNNING" else dg.DefaultScheduleStatus.STOPPED))
+        return dg.Definitions(assets=[_delivery], jobs=jobs, schedules=schedules)

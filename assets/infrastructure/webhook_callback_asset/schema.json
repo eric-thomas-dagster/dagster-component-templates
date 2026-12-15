@@ -51,6 +51,13 @@
       "required": false,
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "HTTP Resource Key",
+      "description": "Optional key of an http_resource (HTTPResource) the request is sent through: its session supplies the auth (basic / bearer / OAuth2 client credentials / Azure managed identity or service principal via azure_scope / azure_client_certificate / mutual-TLS client certificate / raw header; ADF WebHook authentication) and its base_url resolves a relative url. headers / header_env_vars are still added. Unset: a plain request with only headers / header_env_vars.",
+      "required": false,
+      "default": null
+    },
     "header_env_vars": {
       "type": "object",
       "label": "Header Env Vars",

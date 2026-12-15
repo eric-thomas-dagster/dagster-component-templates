@@ -19,6 +19,13 @@ How the callback reaches the asset (`callback_mode`):
 
 The random token in the path is what makes the callback URL unguessable; nothing else
 authenticates the callback.
+
+Authenticating the outgoing request (ADF WebHook `authentication`): by default only `headers` /
+`header_env_vars`. Set `resource_key` to the key of an `http_resource` (HTTPResource) and the
+request is sent through that resource's session, so every auth mode it has applies unchanged
+(basic, bearer, OAuth2 client credentials / refresh token, Azure managed identity or a service
+principal certificate for an `azure_scope`, mutual-TLS client certificate, raw header), and a
+relative `url` is joined to its base_url. Same pattern as http_file_download_asset's resource_key.
 """
 import http.server
 import json
@@ -211,6 +218,16 @@ class WebhookCallbackAssetComponent(Component, Model, Resolvable):
         description="JSON object sent as the request body; the callback URL is added to it under callback_uri_property.",
     )
     headers: Optional[Dict[str, str]] = Field(default=None, description="Literal request headers (no secrets).")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional key of an http_resource (HTTPResource) the request is sent through: its session supplies the auth "
+            "(basic / bearer / OAuth2 client credentials / Azure managed identity or service principal via azure_scope / "
+            "azure_client_certificate / mutual-TLS client certificate / raw header; ADF WebHook authentication) and its "
+            "base_url resolves a relative `url`. headers / header_env_vars are still added. Unset: a plain request with "
+            "only headers / header_env_vars."
+        ),
+    )
     header_env_vars: Optional[Dict[str, str]] = Field(
         default=None,
         description="Request headers whose values come from env vars at run time: {header name: env var name} (API keys, bearer tokens).",
@@ -270,13 +287,24 @@ class WebhookCallbackAssetComponent(Component, Model, Resolvable):
 
         body = dict(self.body or {})
         body[self.callback_uri_property] = callback_url
-        resp = requests.request(
-            self.method, self.url, json=body, headers=self._headers(), timeout=self.request_timeout_seconds
-        )
-        context.log.info(f"{self.method} {self.url} -> {resp.status_code}; waiting for the callback")
+        url = self.url
+        resource = getattr(context.resources, self.resource_key) if self.resource_key else None
+        if resource is not None:
+            # The http_resource's session carries its auth (Authorization header, session.auth or
+            # a client certificate); our headers are merged over the session's per request.
+            session = resource.get_session()
+            url = resource._resolve_url(self.url)
+            resp = session.request(
+                self.method, url, json=body, headers=self._headers(), timeout=self.request_timeout_seconds
+            )
+        else:
+            resp = requests.request(
+                self.method, url, json=body, headers=self._headers(), timeout=self.request_timeout_seconds
+            )
+        context.log.info(f"{self.method} {url} -> {resp.status_code}; waiting for the callback")
         if not 200 <= resp.status_code < 300:
             raise Failure(
-                description=f"webhook_callback_asset: {self.method} {self.url} returned {resp.status_code}: {resp.text[:500]}"
+                description=f"webhook_callback_asset: {self.method} {url} returned {resp.status_code}: {resp.text[:500]}"
             )
 
     def run_webhook(self, context) -> Dict[str, Any]:
@@ -333,6 +361,7 @@ class WebhookCallbackAssetComponent(Component, Model, Resolvable):
             owners=self.owners or [],
             kinds=set(self.kinds or ["http", "webhook"]),
             deps=[AssetKey.from_user_string(d) for d in (self.deps or [])],
+            required_resource_keys={self.resource_key} if (self.resource_key and not self.dry_run) else set(),
         )
         def webhook_callback(context: AssetExecutionContext) -> MaterializeResult:
             md = {"url": MetadataValue.text(cfg.url), "method": MetadataValue.text(cfg.method)}

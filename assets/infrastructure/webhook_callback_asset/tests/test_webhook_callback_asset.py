@@ -175,3 +175,86 @@ def test_timeout_parsing():
     assert mod._parse_timeout("00:10:00") == 600
     assert mod._parse_timeout("1.00:00:01") == 86401
     assert mod._parse_timeout(None) == 600
+
+
+def _run_with_resources(resources, **attrs):
+    attrs.setdefault("asset_name", "hook")
+    attrs.setdefault("listen_host", "127.0.0.1")
+    comp = mod.WebhookCallbackAssetComponent(**attrs)
+    return dg.materialize(comp.build_defs(context=None).assets, resources=resources, raise_on_error=False)
+
+
+def _load_http_resource_module():
+    import importlib.util
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parents[4] / "resources" / "http_resource" / "component.py"
+    spec = importlib.util.spec_from_file_location("http_resource_component_for_webhook_test", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_resource_key_sends_through_a_real_http_resource_with_basic_auth_and_base_url():
+    import base64
+
+    http_mod = _load_http_resource_module()
+    callee = _Callee(callback_body={"Output": {"ok": 1}})
+    base = callee.url.rsplit("/", 1)[0]
+    try:
+        res = http_mod.HTTPResource(base_url=base, auth_type="basic", auth_username="svc", auth_password="pw")
+        result = _run_with_resources({"jobs_api": res}, url="/jobs", resource_key="jobs_api", timeout="5",
+                                     headers={"X-Extra": "1"})
+    finally:
+        callee.close()
+    assert result.success
+    (req,) = callee.requests
+    assert req["headers"]["Authorization"] == "Basic " + base64.b64encode(b"svc:pw").decode()
+    assert req["headers"]["X-Extra"] == "1"
+    assert req["body"]["callBackUri"].startswith("http://127.0.0.1:")
+
+
+class _TokenResource(dg.ConfigurableResource):
+    """Stands in for an http_resource whose auth (e.g. azure_managed_identity) yields a bearer token."""
+
+    token: str = "tok"
+
+    def get_session(self):
+        import requests
+
+        s = requests.Session()
+        s.headers["Authorization"] = f"Bearer {self.token}"
+        return s
+
+    def _resolve_url(self, path):
+        return path
+
+
+def test_resource_key_uses_the_resources_session_auth():
+    callee = _Callee(callback_body={})
+    try:
+        result = _run_with_resources({"api": _TokenResource(token="aad-token")}, url=callee.url,
+                                     resource_key="api", timeout="5")
+    finally:
+        callee.close()
+    assert result.success
+    assert callee.requests[0]["headers"]["Authorization"] == "Bearer aad-token"
+
+
+def test_no_resource_key_sends_no_authorization_header():
+    callee = _Callee(callback_body={})
+    try:
+        result = _run(url=callee.url, timeout="5")
+    finally:
+        callee.close()
+    assert result.success
+    assert "Authorization" not in callee.requests[0]["headers"]
+
+
+def test_resource_key_is_required_unless_dry_run():
+    comp = mod.WebhookCallbackAssetComponent(asset_name="h", url="http://x", resource_key="api")
+    (a,) = comp.build_defs(context=None).assets
+    assert "api" in a.required_resource_keys
+    comp = mod.WebhookCallbackAssetComponent(asset_name="h", url="http://x", resource_key="api", dry_run=True)
+    (a,) = comp.build_defs(context=None).assets
+    assert "api" not in a.required_resource_keys

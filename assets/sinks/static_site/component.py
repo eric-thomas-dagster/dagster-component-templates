@@ -909,8 +909,13 @@ class SitePage(dg.Model):
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook.")
     columns: Optional[Dict[str, str]] = Field(default=None, description="site_type directory / map: field mapping.")
-    upstream_asset_key: Optional[str] = Field(default=None, description="This page's own rows (an asset key), e.g. a second "
+    upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="This page's own rows (an asset key), e.g. a second "
                                               "workbook over another table. Unset: the site's upstream_asset_key.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
 
 
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):

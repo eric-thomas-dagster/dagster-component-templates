@@ -37,7 +37,7 @@ def vec(text):
     return [x / n for x in v]
 
 
-def fake_embedding(model, input, api_key=None):
+def fake_embedding(model, input, api_key=None, **kwargs):
     resp = MagicMock()
     resp.data = [{"embedding": vec(t)} for t in input]
     return resp

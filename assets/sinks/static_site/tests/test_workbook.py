@@ -250,3 +250,77 @@ def test_sql_mode_result_table(mod, tmp_path):
     con.execute("CREATE VIEW data AS SELECT * FROM base")
     con.execute(sql)
     assert con.execute("SELECT * FROM wbsql").fetchall() == [("b", 12.0), (None, 6.0)]
+
+
+def _teams():
+    return pd.DataFrame({"id": [1, 2], "team": ["data", "ml"], "secret": ["s", "s"],
+                         "since": pd.to_datetime(["2026-01-01", "2026-02-01"]).tz_localize("UTC")})
+
+
+def _wb_tables(mod, tmp_path, **workbook):
+    runs = _runs().assign(team_id=[1, 2, 1, 3])
+    workbook = {"tables": [{"name": "teams", "upstream_asset_key": "team_table", "exclude": ["secret"]}], **workbook}
+    return _wb(mod, tmp_path, **workbook).write(runs, page_rows={"team_table": _teams()})
+
+
+def test_tables_are_written_as_their_own_parquet(mod, tmp_path):
+    out = _wb_tables(mod, tmp_path, joins=[{"table": "teams", "on": {"team_id": "id"}}], group_by=["teams.team"],
+                     formulas=[{"name": "is_ml", "formula": 'If([teams.team] = "ml", 1, 0)'}])
+    assert "table_teams.parquet" in out["files"]
+    t = pd.read_parquet(tmp_path / "site" / "table_teams.parquet")
+    assert list(t.columns) == ["id", "team", "since"] and t["since"].dt.tz is None  # excluded, times naive UTC like the rows
+    _, cfg = _cfg(tmp_path)
+    assert cfg["tables"] == [{"name": "teams", "label": "teams", "data": "table_teams.parquet", "columns": ["id", "team", "since"], "rows": 2}]
+    assert cfg["joins"] == [{"table": "teams", "on": {"team_id": "id"}, "how": "left"}]
+    assert "team_table" not in json.dumps(cfg)  # asset keys stay out of the page
+    data = json.loads((tmp_path / "site" / "data.json").read_text())
+    assert data["workbook"]["tables"][0]["data"] == "table_teams.parquet"
+
+
+@pytest.mark.parametrize("workbook, msg", [
+    ({"joins": [{"table": "users", "on": {"team_id": "id"}}]}, "isn't in workbook.tables"),
+    ({"joins": [{"table": "teams", "on": {"nope": "id"}}]}, "nope"),
+    ({"joins": [{"table": "teams", "on": {"team_id": "nope"}}]}, "nope"),
+    ({"joins": [{"table": "teams", "on": {}}]}, "needs on"),
+    ({"group_by": ["teams.team"]}, "teams.team"),  # joined columns only exist with the join
+])
+def test_tables_reject_bad_config(mod, tmp_path, workbook, msg):
+    with pytest.raises(ValueError, match=msg):
+        _wb_tables(mod, tmp_path, **workbook)
+
+
+def test_tables_need_names_and_rows(mod, tmp_path):
+    with pytest.raises(ValueError, match="lowercase"):
+        _wb(mod, tmp_path, tables=[{"name": "data", "upstream_asset_key": "x"}]).write(_runs())
+    with pytest.raises(ValueError, match="no rows for teams"):
+        _wb(mod, tmp_path, tables=[{"name": "teams", "upstream_asset_key": "x"}]).write(_runs())
+
+
+def test_tables_become_asset_inputs(mod, tmp_path):
+    comp = _wb(mod, tmp_path, tables=[{"name": "teams", "upstream_asset_key": "team_table"}])
+    asset = list(comp.build_defs(None).assets)[0]
+    keys = {k.to_user_string() for k in asset.keys_by_input_name.values()}
+    assert keys == {"runs", "team_table"}
+
+
+def test_join_sql(mod, tmp_path):
+    """Left and inner joins, a key of another type compared as text, and a second join keyed on the first's column."""
+    runs = pd.DataFrame({"run": ["a", "b", "c", "d"], "team_id": [1, 2, 1, 9]})
+    teams = pd.DataFrame({"id": ["1", "2"], "team": ["data", "ml"], "region_id": [10, 20]})
+    regions = pd.DataFrame({"id": [10, 20], "region": ["us", "eu"]})
+    cols = {"base": [{"name": "run", "type": "VARCHAR"}, {"name": "team_id", "type": "BIGINT"}],
+            "teams": [{"name": "id", "type": "VARCHAR"}, {"name": "team", "type": "VARCHAR"}, {"name": "region_id", "type": "BIGINT"}],
+            "regions": [{"name": "id", "type": "BIGINT"}, {"name": "region", "type": "VARCHAR"}]}
+    js = [{"t": "teams", "on": [["team_id", "id"]], "h": "left"}, {"t": "regions", "on": [["teams.region_id", "id"]], "h": "left"}]
+    sql = _sqlgen(mod, tmp_path, "joinSql(%s, %s)" % (json.dumps(js), json.dumps(cols)))
+    assert "CAST(b.\"team_id\" AS VARCHAR) = CAST(t1.\"id\" AS VARCHAR)" in sql and 't1."region_id" = t2."id"' in sql
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    for n, f in (("base", runs), ("teams", teams), ("regions", regions)):
+        con.register(n, f)
+    out = con.execute(sql + " ORDER BY run").fetchdf()
+    assert list(out.columns) == ["run", "team_id", "teams.id", "teams.team", "teams.region_id", "regions.id", "regions.region"]
+    assert list(out["regions.region"].fillna("-")) == ["us", "eu", "us", "-"]  # left join keeps the run without a team
+    js[0]["h"] = "inner"
+    inner = _sqlgen(mod, tmp_path, "joinSql(%s, %s)" % (json.dumps(js), json.dumps(cols)))
+    assert len(con.execute(inner).fetchall()) == 3

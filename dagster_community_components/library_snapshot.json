@@ -502006,6 +502006,18 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Version"
+        },
         "asset_name": {
           "description": "Name of the asset to create",
           "title": "Asset Name",
@@ -502766,6 +502778,7 @@
         "password",
         "security_token",
         "resource_key",
+        "api_version",
         "sf_objects",
         "where_clause",
         "incremental_field",

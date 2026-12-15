@@ -359,3 +359,26 @@ def test_missing_companion_skill_is_skipped(mod, skill_md, monkeypatch):
     res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip"})
     assert res.success and res.asset_materializations_for_node("demo_tool")[0].metadata["agent"].value["stop"] == "end_turn"
     assert "nope" not in seen["task"] and "Companion skills" in seen["task"]
+
+
+@pytest.mark.parametrize("agent_secrets,seen_count", [(None, "2"), (["github_token"], "1"), ([], "0")])
+def test_agent_secrets_limits_what_the_agent_shell_sees(mod, skill_md, monkeypatch, agent_secrets, seen_count):
+    if not shutil.which("bash"):
+        pytest.skip("bash not installed")
+    seen = {}
+
+    def turn1(msgs):
+        seen["task"] = msgs[0]["content"]
+        return [_tool("bash", {"command": "env | grep -c '^SKILL_SECRET_' || true"}, 1)], "tool_use"
+
+    def turn2(msgs):
+        seen["bash"] = _results(msgs)["t1"]["content"]
+        return [_text("Done.")], "end_turn"
+
+    _install_fake(monkeypatch, [turn1, turn2])
+    comp = _component(mod, mode="agent", commands=[], result_file=None, agent_secrets=agent_secrets)
+    secrets = mod.encrypt_secrets({"github_token": "gh-x", "dbt_cloud_token": "dbt-x"}, "k" * 32)
+    res = _materialize(mod, comp, {"input": "tool/in/me/1/dags.zip", "secrets": secrets})
+    assert res.success
+    assert seen["bash"].splitlines()[-1].strip() == seen_count
+    assert ("SKILL_SECRET_DBT_CLOUD_TOKEN" in seen["task"]) == (agent_secrets is None)

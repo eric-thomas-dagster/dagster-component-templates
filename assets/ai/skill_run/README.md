@@ -172,6 +172,7 @@ attributes:
 | `agent_max_turns` | 80 | The most model calls per request. |
 | `agent_token_budget` | 3,000,000 | Stops the step past this many tokens (cached input counts a tenth): the cost cap per request. |
 | `agent_command_timeout` | 600 | Seconds per shell command. |
+| `agent_secrets` | all | The form's secret fields (by name) the agent's shell may see. `[]` keeps them all from the agent: use it when a secret is only for the commands (an API token a fetch step uses), since uploaded files reach the agent too. |
 | `agent_tools` | `[bash, editor]` | Drop `bash` for a skill that only reads and writes files. |
 | `agent_fallbacks` | true | If the model declines, the API retries on a fallback model. |
 | `agent_prompt` | | Extra instructions (placeholders as in `commands`). |

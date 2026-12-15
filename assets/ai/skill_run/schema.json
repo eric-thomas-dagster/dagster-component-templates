@@ -241,6 +241,15 @@
       "description": "A form field that turns the agent step on for one request (a checkbox: true/1/yes/on). Unset: the agent step runs on every request when mode includes it.",
       "required": false
     },
+    "agent_secrets": {
+      "type": "array",
+      "label": "Agent Secrets",
+      "description": "The form's secret fields (by name) the agent's shell may see. Unset: all of them. [] keeps every secret from the agent: use it when the secrets are only for the commands (an API token a fetch step uses), since uploaded files reach the agent too and could ask it for them.",
+      "required": false,
+      "items": {
+        "type": "string"
+      }
+    },
     "agent_tools": {
       "type": "array",
       "label": "Agent Tools",

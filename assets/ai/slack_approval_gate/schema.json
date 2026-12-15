@@ -291,6 +291,19 @@
       "description": "target: run_request only. True (default): a rejection (reject quorum, or a timeout with on_timeout: reject) also launches the run, tagged '{prefix}/approved: false', so the launched step must check that tag. False: only an approval launches a run; a rejection is resolved and logged on the sensor tick without launching anything.",
       "default": true,
       "required": false
+    },
+    "run_request_forward_tags": {
+      "type": "array",
+      "items": {"type": "string"},
+      "label": "Run Request Forward Tags",
+      "description": "target: run_request only. Run tags copied from the run that posted the approval onto the run the decision launches, e.g. ['jira/issue_key', 'jira/url'] so the step that acts knows which ticket was approved ({tag.jira/issue_key} in an agent prompt). A tag the posting run doesn't have is skipped.",
+      "required": false
+    },
+    "approval_key_tag": {
+      "type": "string",
+      "label": "Approval Key Tag",
+      "description": "Unpartitioned gates only. A run tag whose value keys the approval (one Slack message per value) instead of the partition key, e.g. 'jira/issue_key' when each run handles one ticket. Without it an unpartitioned gate keys every approval 'default', and a re-materialization within history_lookback_hours reuses the earlier message instead of posting. A run without the tag is keyed by its run id.",
+      "required": false
     }
   },
   "tags": [

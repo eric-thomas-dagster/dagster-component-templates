@@ -418,6 +418,124 @@
         "none",
         "warn"
       ]
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "run",
+        "monitor",
+        "raise_event",
+        "watch_event"
+      ],
+      "label": "Operation",
+      "description": "background_job mode only. 'run' (default): start a job as before. 'monitor': start nothing -- poll the existing job job_name + job_count (or job_count_selector) until it finishes. 'raise_event': raise the SAP background event event_id (+ event_param) with BAPI_XBP_EVENT_RAISE and materialize. 'watch_event': wait until event_id (+ event_param) is raised in SAP (polls event_history_function for an entry not there when the run started).",
+      "required": false
+    },
+    "job_select_params": {
+      "type": "object",
+      "label": "Job Select Params",
+      "description": "job_count_selector only: extra/overriding fields of BAPI_XBP_JOB_SELECT's JOB_SELECT_PARAM (e.g. USERNAME).",
+      "required": false
+    },
+    "variant_parameters": {
+      "type": "object",
+      "label": "Variant Parameters",
+      "description": "Set the variant's selection values at run time before the step is added (Control-M VariantParameters): BAPI_XBP_VARIANT_CHANGE on program_name/variant_name. A value is a parameter (scalar), a list (several EQ rows of a select-option) or a dict {low, high?, sign? (I), option? (EQ/BT...), kind? (P/S)}. Needs variant_name. Values take {partition_key} / {partition.<column>} in a partitioned run.",
+      "required": false
+    },
+    "variant_change_function": {
+      "type": "string",
+      "label": "Variant Change Function",
+      "description": "Function module used by variant_parameters (XBP 3.0).",
+      "required": false
+    },
+    "variant_change_table": {
+      "type": "string",
+      "label": "Variant Change Table",
+      "description": "Name of the selection-table parameter variant_parameters' rows are passed in (rows: SELNAME, KIND, SIGN, OPTION, LOW, HIGH). Check it in SE37 on your release.",
+      "required": false
+    },
+    "start_condition": {
+      "type": "string",
+      "enum": [
+        "immediately",
+        "after_event"
+      ],
+      "label": "Start Condition",
+      "description": "'immediately' (default, as before): BAPI_XBP_JOB_START_IMMEDIATELY. 'after_event' (Control-M StartCondition AfterEvent): the created/copied job is released to start when SAP event start_event_id (+ start_event_param) is raised -- BAPI_XBP_JOB_HEADER_MODIFY with the event in JOB_HEADER -- then polled until it finishes (timeout_seconds applies).",
+      "required": false
+    },
+    "start_event_id": {
+      "type": "string",
+      "label": "Start Event Id",
+      "description": "start_condition 'after_event': the SAP event ID (SM62).",
+      "required": false
+    },
+    "start_event_param": {
+      "type": "string",
+      "label": "Start Event Param",
+      "description": "start_condition 'after_event': the event parameter (optional).",
+      "required": false
+    },
+    "start_condition_params": {
+      "type": "object",
+      "label": "Start Condition Params",
+      "description": "start_condition 'after_event': extra/overriding parameters of BAPI_XBP_JOB_HEADER_MODIFY (e.g. a different JOB_HEADER field name on your release).",
+      "required": false
+    },
+    "event_id": {
+      "type": "string",
+      "label": "Event Id",
+      "description": "operation 'raise_event' / 'watch_event': the SAP event ID.",
+      "required": false
+    },
+    "event_param": {
+      "type": "string",
+      "label": "Event Param",
+      "description": "operation 'raise_event' / 'watch_event': the event parameter (optional).",
+      "required": false
+    },
+    "event_history_function": {
+      "type": "string",
+      "label": "Event History Function",
+      "description": "operation 'watch_event': function module that lists raised events (XBP 3.0 event history). Rows are matched on EVENTID/EVTID and EVENTPARM/EVTPARM.",
+      "required": false
+    },
+    "wait_for_child_jobs": {
+      "type": "boolean",
+      "label": "Wait For Child Jobs",
+      "description": "Spawned-job detection (Control-M DetectSpawnedJob): after the job finishes, list the jobs it spawned (BAPI_XBP_JOB_CHILDREN_GET, XBP 3.0 parent/child; the parent-child function must be switched on in SAP) and wait for each; any child failing fails the run.",
+      "required": false
+    },
+    "job_log_to_run_log": {
+      "type": "boolean",
+      "label": "Job Log To Run Log",
+      "description": "Copy the SAP job log (BAPI_XBP_JOB_JOBLOG_READ) into the Dagster run log after the job ends (Control-M PostJobAction JobLog). Default False: read only on failure, as before.",
+      "required": false
+    },
+    "job_log_path": {
+      "type": "string",
+      "label": "Job Log Path",
+      "description": "Also write the job log to this local file after the job ends. Tokens: {job_name}, {job_count}, {run_id}.",
+      "required": false
+    },
+    "spool_path": {
+      "type": "string",
+      "label": "Spool Path",
+      "description": "Write the spool list of step spool_step_number (BAPI_XBP_JOB_SPOOLLIST_READ) to this local file after a successful job (Control-M PostJobAction Spool). Tokens as job_log_path.",
+      "required": false
+    },
+    "spool_step_number": {
+      "type": "integer",
+      "label": "Spool Step Number",
+      "description": "spool_path only: the job step whose spool list is read.",
+      "required": false
+    },
+    "restart_failed_chain_attempts": {
+      "type": "integer",
+      "label": "Restart Failed Chain Attempts",
+      "description": "process_chain only: when the chain fails, restart it from the failed process up to this many times (RSPC_API_CHAIN_RESTART with the run's log id, Control-M RerunOption) and keep polling the same run. Default 0: a failure fails the asset, as before.",
+      "required": false
     }
   }
 }

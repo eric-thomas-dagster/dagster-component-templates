@@ -76,6 +76,24 @@ Same conventions as `sql_asset`/`task_chain_asset`: `run_window` skips cleanly o
 
 For calendar days (month-end, last business day, holidays), use `run_window_only_on`, `run_window_holidays` and `run_window_holiday_calendar`. They work the same as in `task_chain_asset`; see its README section "Calendar rules: `run_window_only_on`, holidays, business days".
 
+## `resource_gate`: several units, several resources, shared or exclusive (opt-in)
+
+`pool` gives a step one slot in one pool. `resource_gate` holds units of named counters and shared /
+exclusive locks of a [`resource_gate_resource`](../../../resources/resource_gate_resource/README.md) for
+as long as the step runs (Control-M quantitative and control resources). The step waits until everything
+it asks for is free, then takes it all at once. A dry run, or a closed run window, takes nothing.
+
+```yaml
+  resource_gate:
+    resource_key: resource_gate      # default; a ResourceGateResourceComponent with this key
+    counters: {db_connections: 3}    # units of declared counters
+    locks: {gl_ledger: exclusive}    # shared | exclusive
+    timeout_seconds: 3600            # unset: wait forever; past it the step fails
+```
+
+The gate is held for the whole step, from the RFC trigger through polling to the job's end. Unset (the
+default), the asset needs no extra resource and behaves as before.
+
 ## `on_window_closed`: what a closed run window does to the assets after this one
 
 By default (`on_window_closed: skip_downstream`) an asset whose run window is closed (`run_window`,
@@ -311,6 +329,7 @@ write program; `RSBDCSUB` with the session name in `variant_parameters`).
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. a cap on concurrent SAP background-job triggers). The pool's own slot… _(full docs in schema.json + component README)_ |
+| `resource_gate` | `dict` | — | Hold counters / locks of a resource_gate_resource while the step runs; see the section above. |
 | `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `continue_on_failure` | `bool` | `false` | If True, a failed SAP run (a failure status, a BAPI error, a timeout, a manual abort) still materializes the asset successfully, with metadata `failed: true` and `failure_reason` (the job log included), so downstream ass… _(full docs in schema.json + component README)_ |
 | `failure_check` | `Literal['none', 'warn']` | `"none"` | 'warn': declare an asset check `tolerated_failure` on this asset that fails with WARN severity when its latest materialization recorded a failure that continue_on_failure tolerated (metadata `failed: true`), so the carri… _(full docs in schema.json + component README)_ |

@@ -143,6 +143,12 @@
       "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. a cap on concurrent SAP background-job triggers). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
+    "resource_gate": {
+      "type": "object",
+      "label": "Resource Gate",
+      "description": "Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this step runs (several units, several resources, shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate (default), counters: {db_connections: 3}, locks: {gl_ledger: exclusive | shared}, timeout_seconds: 3600 (unset waits forever)}. The step waits until everything is free, then holds it all; a dry run or a closed run window takes nothing. Default: none.",
+      "required": false
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

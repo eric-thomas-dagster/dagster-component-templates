@@ -329,6 +329,22 @@ attributes:
      format_rules: [{column: status, op: "=", value: refunded, color: bad}, {column: revenue, op: ">=", value: 500, background: good}]}
   ```
 - **Top N + Other.** `top_n: 5` on a categorical `bar`, `line`, `area`, `pie`, grouped `table`, `rose`, `polar`, `funnel` or `waffle` keeps the five biggest categories and folds the rest into one *Other (n)* entry, so the total still adds up. Clicking *Other* doesn't filter. Viewers can change it from the tile menu (**Show**).
+- **Drill to detail and drill by.** `drill: true` (under `dashboard`) makes a click on a bar, slice, point, cell or row open a menu instead of filtering at once:
+  - **Filter the dashboard by this** does what a click does without `drill` (when `cross_filter` is on).
+  - **Show rows** opens a table of the rows behind what you clicked (every filter, the tile's `where`, and the click), with a CSV download and, when the dashboard has a workbook (`site_type: pages` or `workbook_url`), **Open in workbook** with those rows already filtered. A time bucket opens there as a date range.
+  - **Drill by *column*** re-splits that tile by another column, narrowed to what you clicked: *Product H* → by region. A breadcrumb under the title steps back, and drills chain (*2026-10* → by product → *Product H* → by channel). Drills stay in the URL, and *Reset tile* clears them.
+  ```yaml
+  dashboard:
+    drill: true
+    tiles: [...]
+  ```
+- **Cascading filters.** `depends_on: [column, ...]` on a filter narrows its options to the values left by the filters it depends on, and shows how many rows each value has. List the `time_column` to narrow by the date range too. Values already picked stay listed (with 0) so they can be cleared.
+  ```yaml
+  filters:
+    - {column: region}
+    - {column: country, depends_on: [region]}
+    - {column: product, depends_on: [region, country, ordered_at]}
+  ```
 - **Text tiles.** `kind: text` with `text:` in markdown puts a note, a heading for a section, or links on the dashboard. It grows to fit its text.
 - **Clicking filters.** Clicking a bar, slice, cell, node, region or row filters the other tiles. Clicking again clears the filter. The clicked tile keeps everything visible and dims what's left out.
 - **Tile menu (⋯).** Every tile can change its type and its fields from this menu, and offers CSV and PNG downloads.

@@ -1,0 +1,163 @@
+"""Failure alert sensor against a real (ephemeral) Dagster instance: real runs, real event logs, dry-run payloads."""
+import importlib.util
+import json
+import logging
+import os
+
+import dagster as dg
+import pytest
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location("failure_alert_sensor_component", os.path.join(HERE, "component.py"))
+mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mod)
+FailureAlertSensorComponent = mod.FailureAlertSensorComponent
+
+LOG = logging.getLogger("test")
+STATE = {"orders_fail": False, "check_pass": True}
+
+
+@dg.asset(key=["raw", "orders"])
+def orders():
+    if STATE["orders_fail"]:
+        raise Exception("source API returned 503")
+    return 1
+
+
+@dg.asset
+def other():
+    return 2
+
+
+@dg.asset_check(asset=orders, name="has_rows")
+def has_rows():
+    return dg.AssetCheckResult(passed=STATE["check_pass"])
+
+
+@dg.asset_check(asset=orders, name="soft", )
+def soft():
+    return dg.AssetCheckResult(passed=False, severity=dg.AssetCheckSeverity.WARN)
+
+
+def _run(instance, *assets, checks=(), fail_ok=True):
+    return dg.materialize(list(assets), instance=instance, raise_on_error=False,
+                          selection=None) if not checks else dg.materialize(list(assets) + list(checks), instance=instance, raise_on_error=False)
+
+
+def _component(tmp_path, **kw):
+    attrs = dict(sensor_name="notify_orders", assets=["raw/orders"], checks=["raw/orders:has_rows", "raw/orders:soft"],
+                 ui_url="https://acme.dagster.cloud/prod", slack={"webhook_url_env_var": "SLACK_WEBHOOK_URL", "mention": "<!here>"},
+                 teams={"webhook_url_env_var": "TEAMS_WEBHOOK_URL"}, dry_run=True, output_dir=str(tmp_path / "out"))
+    attrs.update(kw)
+    return FailureAlertSensorComponent(**attrs)
+
+
+def test_alerts_once_per_failure_streak_and_on_recovery(tmp_path):
+    instance = dg.DagsterInstance.ephemeral()
+    c = _component(tmp_path, notify_on_recovery=True)
+    cursor, res = c.tick(instance, None, LOG, now=0)          # first tick only sets the cursor
+    assert res == [] and json.loads(cursor)["after"] == 0
+
+    STATE.update(orders_fail=True)
+    _run(instance, orders, other)
+    cursor, res = c.tick(instance, cursor, LOG)
+    assert [r["message"]["title"] for r in res] == ["🔴 asset raw/orders failed"]
+    m = res[0]["message"]
+    assert "source API returned 503" in m["body"]
+    assert m["link"].startswith("https://acme.dagster.cloud/prod/runs/")
+    assert dict(m["facts"])["Launched by"] == "unknown"
+    assert {s["channel"] for s in res[0]["sent"]} == {"slack", "teams"} and all(s["ok"] and s["dry_run"] for s in res[0]["sent"])
+    slack = json.load(open([s for s in res[0]["sent"] if s["channel"] == "slack"][0]["file"]))
+    assert slack["via"] == "webhook" and slack["payload"]["text"].startswith("<!here> 🔴")
+    assert json.loads(cursor)["failing"].keys() == {"raw/orders"}
+
+    _run(instance, orders)                                      # still failing: no second alert
+    cursor, res = c.tick(instance, cursor, LOG)
+    assert res == []
+
+    cursor, res = c.tick(instance, cursor, LOG)                 # nothing new
+    assert res == []
+
+    STATE.update(orders_fail=False)
+    _run(instance, orders)
+    cursor, res = c.tick(instance, cursor, LOG)
+    assert [r["message"]["title"] for r in res] == ["✅ asset raw/orders recovered"]
+    assert "materialized" in res[0]["message"]["body"]
+    assert json.loads(cursor)["failing"] == {}
+
+
+def test_checks_fail_and_warnings_are_opt_in(tmp_path):
+    instance = dg.DagsterInstance.ephemeral()
+    c = _component(tmp_path, assets=None)
+    cursor, _ = c.tick(instance, None, LOG, now=0)
+    STATE.update(orders_fail=False, check_pass=False)
+    _run(instance, orders, checks=[has_rows, soft])
+    cursor, res = c.tick(instance, cursor, LOG)
+    assert [r["message"]["title"] for r in res] == ["🔴 check has_rows on raw/orders failed"]   # soft is WARN: skipped
+
+    c2 = _component(tmp_path, assets=None, include_warnings=True)
+    cur2, _ = c2.tick(instance, None, LOG, now=0)
+    cur2, res2 = c2.tick(instance, cur2, LOG)
+    assert sorted(r["message"]["title"] for r in res2) == ["🔴 check has_rows on raw/orders failed", "🔴 check soft on raw/orders failed"]
+
+    STATE.update(check_pass=True)
+    _run(instance, orders, checks=[has_rows])
+    cursor, res = c.tick(instance, cursor, LOG)                 # recovery without notify_on_recovery: silent, but cleared
+    assert res == [] and json.loads(cursor)["failing"] == {}
+    STATE.update(check_pass=True)
+
+
+def test_a_check_that_never_ran_in_a_failed_run_counts_as_failed(tmp_path):
+    instance = dg.DagsterInstance.ephemeral()
+    c = _component(tmp_path, assets=None, checks=["raw/orders:has_rows"])
+    cursor, _ = c.tick(instance, None, LOG, now=0)
+    STATE.update(orders_fail=True)
+    _run(instance, orders, checks=[has_rows])
+    cursor, res = c.tick(instance, cursor, LOG)
+    STATE.update(orders_fail=False)
+    assert [r["message"]["title"] for r in res] == ["🔴 check has_rows on raw/orders failed"]
+    assert "503" in res[0]["message"]["body"]
+
+
+def test_runs_launched_by_a_schedule_or_retry_say_so():
+    assert mod.launched_by({"dagster/schedule_name": "daily"}) == "schedule daily"
+    assert mod.launched_by({"dagster/parent_run_id": "abcdef123456", "dagster/schedule_name": "daily"}) == "retry of abcdef12"
+    assert mod.launched_by({"dagster/sensor_name": "s"}) == "sensor s"
+    assert mod.launched_by({"user": "pat@acme.com"}) == "pat@acme.com"
+
+
+def test_label_and_email_payload(tmp_path):
+    note = {"kind": "alert", "target": "raw/orders", "why": "boom",
+            "run": {"run_id": "1234567890ab", "status": "FAILURE", "ts": 10, "tags": {"dagster/sensor_name": "s"}, "job": "nightly"}}
+    m = mod.message(note, None, "Orders sync")
+    assert m["title"] == "🔴 Orders sync failed" and m["link"] is None and ("Job", "nightly") in m["facts"]
+    email = mod.EmailTarget(to=["pat@acme.com"], from_addr="alerts@acme.com", provider="resend")
+    sent = mod.send_notifications(kind="alert", title=m["title"], body=m["body"], facts=m["facts"], link=None, link_label="Open",
+                                  email=email, slack=None, teams=None, dry_run=True, out_dir=str(tmp_path), log=LOG)
+    body = json.load(open(sent[0]["file"]))
+    assert body["api_key_env_var"] == "RESEND_API_KEY" and body["body"]["to"] == ["pat@acme.com"]
+
+
+def test_validation():
+    base = dict(sensor_name="n", slack={"webhook_url_env_var": "SLACK_WEBHOOK_URL"})
+    with pytest.raises(Exception, match="assets and / or checks"):
+        FailureAlertSensorComponent(**base)
+    with pytest.raises(Exception, match="<asset key>:<check name>"):
+        FailureAlertSensorComponent(**base, checks=["orders"])
+    with pytest.raises(Exception, match="at least one of"):
+        FailureAlertSensorComponent(sensor_name="n", assets=["a"])
+    with pytest.raises(Exception, match="environment variable"):
+        FailureAlertSensorComponent(sensor_name="n", assets=["a"], slack={"webhook_url_env_var": "https://hooks.slack.com/x"})
+    with pytest.raises(Exception, match="dry_run needs output_dir"):
+        FailureAlertSensorComponent(**base, assets=["a"], dry_run=True)
+
+
+def test_builds_a_sensor(tmp_path):
+    c = _component(tmp_path, default_status="stopped", requested_by="@pat")
+    defs = c.build_defs(None)
+    s = defs.resolve_sensor_def("notify_orders")
+    assert s.default_status == dg.DefaultSensorStatus.STOPPED and "Requested by @pat" in s.description
+    instance = dg.DagsterInstance.ephemeral()
+    ctx = dg.build_sensor_context(instance=instance)
+    result = s(ctx)
+    assert json.loads(result.cursor)["failing"] == {}

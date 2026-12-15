@@ -32165,6 +32165,77 @@
       "icon": "si:slack"
     },
     {
+      "id": "failure_alert_sensor",
+      "component_type": "dagster_community_components.FailureAlertSensorComponent",
+      "name": "Failure Alert Sensor",
+      "category": "sensor",
+      "description": "A sensor that notifies Slack, Microsoft Teams or email when watched assets fail to materialize or watched asset checks fail (WARN only if asked), once per failure streak, and optionally when they recover. Reads finished runs instance-wide, so it watches assets in any code location; state is kept in the sensor cursor. What the ingestion and asset check monitor sites' Notify me button opens as a pull request. Secrets are env var names; dry_run writes payloads without sending.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "sensors/failure_alert_sensor",
+      "tags": [
+        "sensor",
+        "alert",
+        "notification",
+        "failure",
+        "asset-check",
+        "slack",
+        "teams",
+        "email",
+        "monitoring"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/requirements.txt",
+      "icon": "BellRing",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-14",
+        "notes": "Ticked against an ephemeral instance with real failing and recovering runs (asset failures with root-cause errors, failed and errored checks, WARN opt-in, one alert per streak, recovery); Slack/Teams/email payloads in dry run. No message sent to a real service."
+      },
+      "consumes": [],
+      "produces": [
+        "sensor"
+      ],
+      "agent_hints": {
+        "when_to_use": "Tell a person or channel when specific assets or asset checks fail (and recover), without writing a run-failure sensor by hand; one YAML per subscription.",
+        "example_prompts": [
+          "Ping #data-alerts when the orders sync fails",
+          "Email me when the not_null check on customers fails, and when it passes again"
+        ],
+        "requires_pip": [
+          "dagster",
+          "requests"
+        ],
+        "requires_env_vars": [
+          "SLACK_WEBHOOK_URL | SLACK_BOT_TOKEN",
+          "TEAMS_WEBHOOK_URL",
+          "SMTP_PASSWORD | RESEND_API_KEY | SENDGRID_API_KEY"
+        ],
+        "outputs": "Slack / Teams / email message per failure (and recovery); no runs"
+      },
+      "keywords": [
+        "failure alert",
+        "notify on failure",
+        "run failure sensor",
+        "asset check alert",
+        "subscription",
+        "notify me",
+        "on-call",
+        "slack alert",
+        "teams alert",
+        "email alert"
+      ]
+    },
+    {
       "id": "feast_asset",
       "component_type": "dagster_community_components.FeastAssetComponent",
       "name": "Feast Feature Store Asset",
@@ -89077,5 +89148,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1620
+  "total": 1621
 }

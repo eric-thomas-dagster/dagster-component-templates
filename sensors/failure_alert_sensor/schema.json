@@ -1,0 +1,204 @@
+{
+  "component_type": "dagster_community_components.FailureAlertSensorComponent",
+  "description": "Notify Slack, Teams or email when watched assets fail to materialize or watched asset checks fail (and when they recover). What the monitor sites' Notify me button writes.",
+  "category": "sensor",
+  "icon": "BellRing",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "Notification",
+      "description": "Slack / Teams / email message per failure (and recovery); no runs"
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Unique sensor name, e.g. notify_orders_failures.",
+      "required": true
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Assets",
+      "description": "Asset keys to watch, slash-separated (e.g. raw/orders).",
+      "required": false
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Checks",
+      "description": "Asset checks to watch, as <asset key>:<check name> (e.g. raw/orders:not_null_id).",
+      "required": false
+    },
+    "label": {
+      "type": "string",
+      "label": "Label",
+      "description": "Name used in messages instead of the asset or check (e.g. Orders sync).",
+      "required": false
+    },
+    "include_warnings": {
+      "type": "boolean",
+      "label": "Include Warnings",
+      "description": "Also alert on checks that fail with WARN severity.",
+      "required": false,
+      "default": false
+    },
+    "notify_on_recovery": {
+      "type": "boolean",
+      "label": "Notify On Recovery",
+      "description": "Also notify when a failing target succeeds again.",
+      "required": false,
+      "default": false
+    },
+    "ui_url": {
+      "type": "string",
+      "label": "Ui Url",
+      "description": "Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod.",
+      "required": false
+    },
+    "requested_by": {
+      "type": "string",
+      "label": "Requested By",
+      "description": "Who asked for this subscription (shown in the sensor description).",
+      "required": false
+    },
+    "email": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Recipients."
+        },
+        "from_addr": {
+          "type": "string",
+          "description": "Sender address (a verified sender for resend / sendgrid)."
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "smtp",
+            "resend",
+            "sendgrid"
+          ],
+          "description": "smtp, resend or sendgrid.",
+          "default": "smtp"
+        },
+        "smtp_host": {
+          "type": "string",
+          "description": "smtp: server host."
+        },
+        "smtp_port": {
+          "type": "integer",
+          "description": "smtp: port.",
+          "default": 587
+        },
+        "smtp_security": {
+          "type": "string",
+          "enum": [
+            "starttls",
+            "ssl",
+            "none"
+          ],
+          "description": "smtp: connection security.",
+          "default": "starttls"
+        },
+        "smtp_username_env_var": {
+          "type": "string",
+          "description": "smtp: env var with the username (unset: no login)."
+        },
+        "smtp_password_env_var": {
+          "type": "string",
+          "description": "smtp: env var with the password."
+        },
+        "api_key_env_var": {
+          "type": "string",
+          "description": "resend / sendgrid: env var with the API key (default RESEND_API_KEY / SENDGRID_API_KEY)."
+        }
+      },
+      "required": false,
+      "label": "Email",
+      "description": "Send an email."
+    },
+    "slack": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "description": "Env var with an incoming-webhook URL."
+        },
+        "bot_token_env_var": {
+          "type": "string",
+          "description": "Or: env var with a bot token (chat:write) to post to channel."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Bot token: channel ID."
+        },
+        "mention": {
+          "type": "string",
+          "description": "Prefix alerts with a mention, e.g. <!here> or <@U0123>."
+        }
+      },
+      "label": "Slack",
+      "description": "Post to Slack (webhook, or bot token + channel).",
+      "required": false
+    },
+    "teams": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "description": "Env var with a Teams Workflows / incoming-webhook URL."
+        }
+      },
+      "required": false,
+      "label": "Teams",
+      "description": "Post to a Microsoft Teams channel."
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Write the payloads to output_dir instead of sending.",
+      "required": false,
+      "default": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Where dry_run writes payloads.",
+      "required": false
+    },
+    "runs_per_tick": {
+      "type": "integer",
+      "label": "Runs Per Tick",
+      "description": "Finished runs read per tick (the rest are read on the next ticks).",
+      "required": false,
+      "default": 50
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Seconds between ticks.",
+      "required": false,
+      "default": 60
+    },
+    "default_status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "stopped"
+      ],
+      "label": "Default Status",
+      "description": "Whether the sensor starts running when deployed. Running by default: merging the subscription is the opt-in.",
+      "required": false,
+      "default": "running"
+    }
+  }
+}

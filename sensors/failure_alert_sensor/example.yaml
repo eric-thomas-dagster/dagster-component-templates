@@ -1,0 +1,19 @@
+# Tell #data-alerts when the orders sync fails or its not_null check fails, and when either recovers.
+# This is the shape the monitor sites' "Notify me" button writes (one defs.yaml per subscription, opened as a pull request).
+type: dagster_community_components.FailureAlertSensorComponent
+attributes:
+  sensor_name: notify_raw_orders
+  assets: [raw/orders]
+  checks: ["raw/orders:not_null_id"]
+  label: Orders sync
+  notify_on_recovery: true
+  ui_url: https://my-org.dagster.cloud/prod
+  requested_by: "@pat"
+  slack:
+    webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL
+    mention: "<!here>"
+  email:
+    to: [pat@example.com]
+    from_addr: Dagster alerts <alerts@example.com>
+    provider: resend
+    api_key_env_var: RESEND_API_KEY

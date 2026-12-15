@@ -659,6 +659,7 @@ _CLASS_PATHS: dict[str, str] = {
     "FacebookAdsResource": "resources/facebook_ads_resource/component.py",
     "FacebookAdsResourceComponent": "resources/facebook_ads_resource/component.py",
     "FailedRunAgentSensorComponent": "sensors/failed_run_agent_sensor/component.py",
+    "FailureAlertSensorComponent": "sensors/failure_alert_sensor/component.py",
     "FeastAssetComponent": "assets/analytics/feast_asset/component.py",
     "FeatureScalerComponent": "assets/transforms/feature_scaler/component.py",
     "FhirResourceNormalizerComponent": "assets/transforms/fhir_resource_normalizer/component.py",

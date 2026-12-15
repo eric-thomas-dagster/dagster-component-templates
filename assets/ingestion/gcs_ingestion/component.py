@@ -606,6 +606,14 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "cheaply, not for routine use. Never applied unless you set it."
         ),
     )
+    persist_only: bool = Field(
+        default=True,
+        description="Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every object's rows are added to table_name). 'replace': each arrived object replaces the table's contents (the CSV chunks of one object are appended after its first chunk). 'merge' needs a primary key on the resource.",
+    )
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
@@ -1076,6 +1084,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                             csv_kwargs["escapechar"] = _self.csv_escapechar
                         content = blob.download_as_bytes()
                         buf = BytesIO(content)
+                        _disposition = _self.write_disposition or "append"
                         for chunk in pd.read_csv(buf, **csv_kwargs):
                             if max_rows_per_resource and remaining <= 0:
                                 truncated = True
@@ -1083,9 +1092,11 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                             _check_not_all_null(chunk, name)
                             chunk = _stamp(chunk)
                             pipeline.run(
-                                _load_input(chunk, remaining), table_name=_self.table_name, write_disposition="append",
+                                _load_input(chunk, remaining), table_name=_self.table_name, write_disposition=_disposition,
                                 schema_contract=_resolve_schema_contract(on_schema_change),
                             )
+                            if _disposition == "replace":
+                                _disposition = "append"  # later chunks of the same object add to it
                             n_loaded = min(len(chunk), remaining) if max_rows_per_resource else len(chunk)
                             if max_rows_per_resource:
                                 remaining -= n_loaded
@@ -1110,7 +1121,7 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         _check_not_all_null(df, name)
                         df = _stamp(df)
                         pipeline.run(
-                            _load_input(df, remaining), table_name=_self.table_name, write_disposition="append",
+                            _load_input(df, remaining), table_name=_self.table_name, write_disposition=_self.write_disposition or "append",
                             schema_contract=_resolve_schema_contract(on_schema_change),
                         )
                         n_loaded = min(len(df), remaining) if max_rows_per_resource else len(df)
@@ -1157,6 +1168,20 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         context.log.warning(f"preview emission failed: {_e}")
                 if self_resolving and new_watermark_state is not None:
                     metadata[_INGEST_WATERMARK_METADATA_KEY] = MetadataValue.json(new_watermark_state)
+                if not _self.persist_only and not is_non_sql:
+                    returned_df = None
+                    if files_loaded:
+                        try:
+                            _placeholders = ", ".join(["%s"] * len(files_loaded))
+                            with pipeline.sql_client() as _sql:
+                                with _sql.execute_query(
+                                    f"SELECT * FROM {dataset_name}.{_self.table_name} WHERE _source_file IN ({_placeholders})",
+                                    *files_loaded,
+                                ) as cur:
+                                    returned_df = cur.df()
+                        except Exception as e:
+                            context.log.warning(f"Could not read this run's rows back from {dataset_name}.{_self.table_name}: {e}")
+                    return dg.Output(value=returned_df if returned_df is not None else pd.DataFrame(), metadata=metadata)
                 return dg.MaterializeResult(metadata=metadata)
 
             except _ENVIRONMENT_EXCEPTION_TYPES:

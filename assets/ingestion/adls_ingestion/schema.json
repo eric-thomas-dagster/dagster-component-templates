@@ -206,7 +206,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -231,7 +231,7 @@
       "required": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,
@@ -514,11 +514,20 @@
         ]
       }
     },
+    "persist_only": {
+      "type": "boolean",
+      "label": "Persist Only",
+      "description": "Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
     "write_disposition": {
       "type": "string",
       "label": "Write Disposition",
-      "description": "Override the dlt write disposition for every load this component runs. Unset (default): 'append' (each arrived file adds its rows). 'replace' keeps only the latest file's rows; 'merge' needs a primary key on the table.",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every file's rows are added to table_name). 'replace': each arrived file replaces the table's contents (the CSV chunks of one file are appended after its first chunk). 'merge' needs a primary key on the resource.",
       "required": false,
+      "default": null,
       "enum": [
         "append",
         "replace",

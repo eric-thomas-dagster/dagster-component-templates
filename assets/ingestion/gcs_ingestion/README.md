@@ -135,5 +135,7 @@ attributes:
 | `hash_salt` | `str` | — | Salt for hash_columns. Keep it stable across runs: changing it changes every hash. |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run time. |
 | `max_rows_per_resource` | `int` | — | Caps the rows loaded from each object (a chunked object's chunks count together). Real rows into the real destination, for a cheap first run -- not routine use. An object cut short by the cap is left in place (on_success is not applied) and listed under `files_truncated_by_max_rows_per_resource`; note that dedup_mode='skip_if_loaded' will then treat it as loaded. |
+| `persist_only` | `bool` | `True` | Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every object's rows are added to table_name). 'replace': each arrived object replaces the table's contents (the CSV chunks of one object are appended after its first chunk). 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)

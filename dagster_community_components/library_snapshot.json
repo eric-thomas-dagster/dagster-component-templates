@@ -52357,6 +52357,22 @@
           "default": null,
           "title": "Pool Id"
         },
+        "reference_files": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Files"
+        },
         "resource_files": {
           "anyOf": [
             {
@@ -52451,6 +52467,7 @@
         "environment",
         "environment_env_vars",
         "extended_properties",
+        "reference_files",
         "run_elevated",
         "max_wall_clock_seconds",
         "max_task_retry_count",
@@ -92680,6 +92697,23 @@
           "default": null,
           "title": "Headerless Column Prefix"
         },
+        "if_exists": {
+          "anyOf": [
+            {
+              "enum": [
+                "overwrite",
+                "fail",
+                "skip"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "overwrite",
+          "title": "If Exists"
+        },
         "json_path_mappings": {
           "anyOf": [
             {
@@ -93310,6 +93344,7 @@
         "merge_skip_header_rows",
         "modified_after",
         "modified_before",
+        "if_exists",
         "delete_source_after_copy",
         "file_operation",
         "fail_if_directory_exists",
@@ -139188,6 +139223,18 @@
           "default": null,
           "title": "Description"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -139523,6 +139570,7 @@
         "asset_name",
         "query",
         "database_url_env_var",
+        "dry_run",
         "parse_dates",
         "deps",
         "group_name",
@@ -159353,6 +159401,18 @@
           "default": true,
           "title": "Drop Timezone"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -159801,6 +159861,7 @@
         "drop_timezone",
         "chunksize",
         "match_table_columns",
+        "dry_run",
         "resource_key",
         "group_name",
         "partition_type",
@@ -361656,6 +361717,18 @@
           "default": null,
           "title": "Description"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -362226,6 +362299,7 @@
         "lookup_asset_key",
         "reference_query",
         "database_url_env_var",
+        "dry_run",
         "no_match",
         "no_match_asset_name",
         "on",
@@ -408302,6 +408376,22 @@
           "default": false,
           "title": "Recursive"
         },
+        "resource_gate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Gate"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -408558,6 +408648,7 @@
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
+        "resource_gate",
         "pool",
         "timeout_seconds"
       ],
@@ -448379,6 +448470,18 @@
           "default": null,
           "title": "Description"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -448730,6 +448833,7 @@
         "asset_name",
         "upstream_asset_key",
         "source",
+        "dry_run",
         "index_columns",
         "pivot_column",
         "value_column",
@@ -505738,6 +505842,22 @@
           "title": "Private Key Path Env Var",
           "ui:widget": "env_var"
         },
+        "resource_gate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Gate"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -505970,6 +506090,7 @@
         "template_vars",
         "success_exit_codes",
         "dry_run",
+        "resource_gate",
         "pool",
         "on_window_closed",
         "run_window",
@@ -509069,7 +509190,7 @@
   },
   "SalesforceResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a Salesforce REST API resource for use by other components.\n\n    Two auth modes \u2014 pick one:\n\n    - `auth_mode: password` (default) \u2014 OAuth 2.0 password grant against a\n      Connected App. Simple, works everywhere, but SF is deprecating for new\n      orgs. Requires: `password_env_var`, `security_token_env_var` (optional),\n      `consumer_key_env_var`, `consumer_secret_env_var`.\n\n    - `auth_mode: jwt_bearer` \u2014 OAuth 2.0 JWT Bearer flow. Modern headless\n      auth using a certificate uploaded to the Connected App. Requires:\n      `private_key_pem_env_var`, `consumer_key_env_var`. Optional:\n      `jwt_subject` (defaults to `username`).\n\n    Pairs with:\n      - `salesforce_ingestion` \u2014 bulk pull from Salesforce (dlt-backed).\n      - `salesforce_record_upsert` \u2014 reverse-ETL sink (native External-ID\n        upsert; composite mode + Bulk 2.0 mode).\n\n    Example (password auth, production org):\n\n        ```yaml\n        type: dagster_community_components.SalesforceResourceComponent\n        attributes:\n          resource_key: salesforce\n          username: svc-account@mycompany.com\n          auth_mode: password\n          password_env_var: SF_PASSWORD\n          security_token_env_var: SF_SECURITY_TOKEN\n          consumer_key_env_var: SF_CONSUMER_KEY\n          consumer_secret_env_var: SF_CONSUMER_SECRET\n          domain: login\n          api_version: \"58.0\"\n        ```\n\n    Example (JWT Bearer auth):\n\n        ```yaml\n        type: dagster_community_components.SalesforceResourceComponent\n        attributes:\n          resource_key: salesforce\n          username: svc-account@mycompany.com\n          auth_mode: jwt_bearer\n          consumer_key_env_var: SF_CONSUMER_KEY\n          private_key_pem_env_var: SF_PRIVATE_KEY_PEM   # full PEM contents\n          domain: login\n        ```\n    ",
+    "doc": "Register a Salesforce REST API resource for use by other components.\n\n    Two auth modes \u2014 pick one:\n\n    - `auth_mode: password` (default) \u2014 OAuth 2.0 password grant against a\n      Connected App. Simple, works everywhere, but SF is deprecating for new\n      orgs. Requires: `password_env_var`, `security_token_env_var` (optional),\n      `consumer_key_env_var`, `consumer_secret_env_var`.\n\n    - `auth_mode: jwt_bearer` \u2014 OAuth 2.0 JWT Bearer flow. Modern headless\n      auth using a certificate uploaded to the Connected App. Requires:\n      `private_key_pem_env_var`, `consumer_key_env_var`. Optional:\n      `jwt_subject` (defaults to `username`).\n\n    - `auth_mode: soap` \u2014 SOAP API login() with username + password (+ security\n      token). No Connected App. Requires: `password_env_var`.\n\n    - `auth_mode: client_credentials` \u2014 OAuth 2.0 client-credentials flow (the\n      Connected App's \"Run As\" user; no username or password). Requires:\n      `consumer_key_env_var`, `consumer_secret_env_var`, and `domain` set to the\n      org's My Domain (e.g. `mycompany.my`). ADF SalesforceV2\n      `authenticationType: OAuth2ClientCredential`.\n\n    Pairs with:\n      - `salesforce_ingestion` \u2014 bulk pull from Salesforce (dlt-backed).\n      - `salesforce_record_upsert` \u2014 reverse-ETL sink (native External-ID\n        upsert; composite mode + Bulk 2.0 mode).\n\n    Example (password auth, production org):\n\n        ```yaml\n        type: dagster_community_components.SalesforceResourceComponent\n        attributes:\n          resource_key: salesforce\n          username: svc-account@mycompany.com\n          auth_mode: password\n          password_env_var: SF_PASSWORD\n          security_token_env_var: SF_SECURITY_TOKEN\n          consumer_key_env_var: SF_CONSUMER_KEY\n          consumer_secret_env_var: SF_CONSUMER_SECRET\n          domain: login\n          api_version: \"58.0\"\n        ```\n\n    Example (JWT Bearer auth):\n\n        ```yaml\n        type: dagster_community_components.SalesforceResourceComponent\n        attributes:\n          resource_key: salesforce\n          username: svc-account@mycompany.com\n          auth_mode: jwt_bearer\n          consumer_key_env_var: SF_CONSUMER_KEY\n          private_key_pem_env_var: SF_PRIVATE_KEY_PEM   # full PEM contents\n          domain: login\n        ```\n    ",
     "module": "dagster_community_components.resources.salesforce_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -509208,14 +509329,11 @@
           "ui:widget": "env_var"
         },
         "username": {
-          "description": "Salesforce username (usually an email).",
+          "default": "",
           "title": "Username",
           "type": "string"
         }
       },
-      "required": [
-        "username"
-      ],
       "title": "Salesforce Resource",
       "type": "object",
       "ui:order": [
@@ -514880,6 +514998,18 @@
           "default": null,
           "title": "Description"
         },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -514899,6 +515029,9 @@
             },
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
             }
           ],
           "default": "effective_from",
@@ -515315,6 +515448,7 @@
         "effective_to_column",
         "is_current_column",
         "as_of_timestamp",
+        "dry_run",
         "description",
         "group_name",
         "deps",
@@ -556865,6 +556999,22 @@
           "default": null,
           "title": "Repositories"
         },
+        "resource_gate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Gate"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -557153,6 +557303,7 @@
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
+        "resource_gate",
         "pool",
         "timeout_seconds",
         "pre_commands",
@@ -638358,6 +638509,22 @@
           "default": null,
           "title": "Pool"
         },
+        "resource_gate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Gate"
+        },
         "retry_exit_code": {
           "anyOf": [
             {
@@ -638738,6 +638905,7 @@
         "run_window_holiday_calendar",
         "on_window_closed",
         "dry_run",
+        "resource_gate",
         "pool",
         "poll_seconds",
         "timeout_seconds",
@@ -647469,6 +647637,18 @@
           "default": 60.0,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "timeout": {
           "anyOf": [
             {
@@ -647499,6 +647679,7 @@
         "method",
         "body",
         "headers",
+        "resource_key",
         "header_env_vars",
         "callback_uri_property",
         "timeout",

@@ -351,6 +351,14 @@ attributes:
     editable: true
     tiles: [...]
   ```
+- **Ask for a tile.** `ask: {}` (under `dashboard`) adds an Ask box to the filter bar. Viewers type a question such as "revenue by region per month", and a new tile for it is added in edit mode, so they can adjust it with ⋯ and keep it with **Export YAML**. Setting `ask` turns `editable` on. The page posts the question to a serverless function written next to it: `api/dash_ask.js` for Vercel, or `netlify/functions/dash_ask.mjs` for Netlify. That function asks Claude for one tile using the host's Anthropic key, which never reaches the page. Claude sees the dashboard's columns, their types and a few of their values, plus the tile settings. The function then checks the reply: known settings, a known kind, and only this dashboard's columns. If a check fails, it asks Claude once more with what was wrong. A question the columns can't answer comes back as a short explanation. The function only answers requests from this site's own pages (the Origin must match). Each question costs a model call on your key, so put a public site behind sign-in (`static_site_publish` `vercel_signin`) if that matters. The function needs a dashboard site, or the home page of a `pages` site, because it lives in `api/` at the site root.
+  ```yaml
+  dashboard:
+    ask:
+      anthropic_api_key_env_var: ANTHROPIC_API_KEY   # the env var's NAME on the host; set the key there
+      # model: claude-opus-5-5   effort: low   max_tokens: 4000   max_question_chars: 500   placeholder: "..."
+    tiles: [...]
+  ```
 - **Text tiles.** `kind: text` with `text:` in markdown puts a note, a heading for a section, or links on the dashboard. It grows to fit its text.
 - **Clicking filters.** Clicking a bar, slice, cell, node, region or row filters the other tiles. Clicking again clears the filter. The clicked tile keeps everything visible and dims what's left out.
 - **Tile menu (⋯).** Every tile can change its type and its fields from this menu, and offers CSV and PNG downloads.

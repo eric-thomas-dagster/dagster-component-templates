@@ -44,7 +44,7 @@ component does the same; unset, nothing changes (`extended_properties` still arr
       - name: InputFiles
         properties: {type: Binary, linkedServiceName: {referenceName: BlobStore, type: LinkedServiceReference}}
     upload_container_url_env_var: REFERENCE_FILES_SAS_URL   # optional, see delivery
-    os: linux                         # command-line delivery only: linux | windows
+    os: linux                         # command-line delivery only: linux | windows | auto
 ```
 
 `activity.json` is ADF's shape, built from this component's fields:
@@ -70,7 +70,11 @@ Delivery:
   base64-encoded inline, into the working directory and then runs `command_line`, exiting with its
   exit code. `os: linux` gives `/bin/sh -c '...printf %s <b64> | base64 -d > activity.json && <command>'`;
   `os: windows` gives `powershell.exe -EncodedCommand <...>` that writes the files and runs
-  `cmd.exe /c <command>`. Keep the declared objects small (the command line is limited to a few
+  `cmd.exe /c <command>`. `os: auto` reads the pool from Batch when the task is added (the
+  `pool_id` pool, or the pool of `job_id`, including an auto pool's specification) and picks
+  `windows` when its node agent SKU is `batch.node.windows ...` (or it is a Cloud Services pool),
+  `linux` otherwise; the result is logged and recorded as `pool_os` metadata. It needs the account
+  key to allow reading pools, and fails if the pool has no node agent SKU. Keep the declared objects small (the command line is limited to a few
   tens of KB, less on Windows); use the upload delivery for large ones.
 
 Resource file entries are Batch `ResourceFile` fields: one of `http_url`, `storage_container_url`,

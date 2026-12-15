@@ -88,8 +88,8 @@ def _validate_reference_files(spec: Dict[str, Any]) -> None:
     unknown = set(spec) - _REFERENCE_FILE_KEYS
     if unknown:
         raise ValueError(f"azure_batch_task_asset: reference_files has unknown keys {sorted(unknown)}; allowed: {sorted(_REFERENCE_FILE_KEYS)}.")
-    if spec.get("os", "linux") not in ("linux", "windows"):
-        raise ValueError("azure_batch_task_asset: reference_files.os must be 'linux' or 'windows'.")
+    if spec.get("os", "linux") not in ("linux", "windows", "auto"):
+        raise ValueError("azure_batch_task_asset: reference_files.os must be 'linux', 'windows' or 'auto'.")
     for key in ("linked_services", "datasets"):
         items = spec.get(key)
         if items is not None and not (isinstance(items, list) and all(isinstance(x, dict) for x in items)):
@@ -112,6 +112,36 @@ def _put_blob(url: str, data: bytes) -> None:
     with urllib.request.urlopen(req, timeout=60) as resp:
         if resp.status not in (200, 201):
             raise Failure(description=f"azure_batch_task_asset: uploading a reference file returned {resp.status}.")
+
+
+def _os_family_of_pool(pool) -> str:
+    """'windows' or 'linux' from a Batch pool (or an auto-pool's pool specification): the node
+    agent SKU names the OS family ('batch.node.windows amd64', 'batch.node.ubuntu 22.04', ...);
+    a Cloud Services pool is always Windows."""
+    vm = getattr(pool, "virtual_machine_configuration", None)
+    sku = str(getattr(vm, "node_agent_sku_id", None) or "").strip().lower()
+    if sku.startswith("batch.node.windows"):
+        return "windows"
+    if sku:
+        return "linux"
+    if getattr(pool, "cloud_service_configuration", None) is not None:
+        return "windows"
+    raise Failure(
+        description="azure_batch_task_asset: reference_files.os is 'auto' but the pool's OS could not be read "
+        "(no virtualMachineConfiguration.nodeAgentSKUId); set reference_files.os to linux or windows."
+    )
+
+
+def pool_os_family(client, pool_id: Optional[str] = None, job_id: Optional[str] = None) -> str:
+    """The OS family of the pool a task will run on: pool_id's pool, or the pool of job_id (its
+    poolInfo.poolId, or the pool specification of its auto pool)."""
+    if not pool_id:
+        info = getattr(client.job.get(job_id), "pool_info", None)
+        pool_id = getattr(info, "pool_id", None)
+        if not pool_id:
+            auto = getattr(info, "auto_pool_specification", None)
+            return _os_family_of_pool(getattr(auto, "pool", None))
+    return _os_family_of_pool(client.pool.get(pool_id))
 
 
 def wrap_command_line(command_line: str, files: Dict[str, bytes], os_family: str) -> str:
@@ -214,7 +244,7 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
             "retentionTimeInDays), activity_name?: str (default the asset name), linked_services?: [linked service objects] "
             "(linkedServices.json), datasets?: [dataset objects] (datasets.json), upload_container_url_env_var?: env var with a "
             "blob container SAS URL (write + read) -> files uploaded and attached as Batch resource files; unset -> the command "
-            "line is wrapped to write them first, os?: linux (default, /bin/sh) | windows (PowerShell)}. Declared values only: "
+            "line is wrapped to write them first, os?: linux (default, /bin/sh) | windows (PowerShell) | auto (read the pool's OS from Batch at run time)}. Declared values only: "
             "literal secrets (password, connectionString, accountKey, ...) are refused; pass secrets with environment_env_vars."
         ),
     )
@@ -278,7 +308,8 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
             out["datasets.json"] = json.dumps(spec["datasets"], indent=2).encode("utf-8")
         return out
 
-    def task_parameter(self, task_id: str, job_id: str = ""):
+    def task_parameter(self, task_id: str, job_id: str = "", resolve_os=None):
+        """resolve_os: a callable returning the pool's OS family, used when reference_files.os is 'auto'."""
         import azure.batch.models as bm
 
         files = []
@@ -314,7 +345,12 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
                     _put_blob(blob_url, data)
                     files.append(bm.ResourceFile(http_url=blob_url, file_path=name))
             elif contents:
-                command_line = wrap_command_line(command_line, contents, self.reference_files.get("os", "linux"))
+                os_family = self.reference_files.get("os", "linux")
+                if os_family == "auto":
+                    if resolve_os is None:
+                        raise Failure(description="azure_batch_task_asset: reference_files.os is 'auto' but no Batch client was given to read the pool's OS.")
+                    os_family = resolve_os()
+                command_line = wrap_command_line(command_line, contents, os_family)
         constraints = None
         if any(v is not None for v in (self.max_wall_clock_seconds, self.max_task_retry_count, self.retention_days)):
             constraints = bm.TaskConstraints(
@@ -369,7 +405,16 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
                 client.job.add(bm.JobAddParameter(id=job_id, pool_info=bm.PoolInformation(pool_id=cfg.pool_id)))
                 created_job = True
             try:
-                client.task.add(job_id=job_id, task=cfg.task_parameter(task_id, job_id))
+                resolved = {}
+
+                def _resolve_os():
+                    if "os" not in resolved:
+                        resolved["os"] = pool_os_family(client, cfg.pool_id, None if cfg.pool_id else job_id)
+                        context.log.info(f"reference_files.os=auto: the pool runs {resolved['os']}")
+                        md["pool_os"] = MetadataValue.text(resolved["os"])
+                    return resolved["os"]
+
+                client.task.add(job_id=job_id, task=cfg.task_parameter(task_id, job_id, resolve_os=_resolve_os))
                 context.log.info(f"Batch task {task_id} added to job {job_id}")
                 waited = 0.0
                 while True:

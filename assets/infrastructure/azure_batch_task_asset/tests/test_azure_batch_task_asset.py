@@ -25,6 +25,11 @@ class _Enum:
         self.value = value
 
 
+def _vm_pool(sku):
+    return types.SimpleNamespace(virtual_machine_configuration=types.SimpleNamespace(node_agent_sku_id=sku),
+                                 cloud_service_configuration=None)
+
+
 @pytest.fixture
 def batch(monkeypatch):
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
@@ -36,13 +41,16 @@ def batch(monkeypatch):
     models.AutoUserScope = types.SimpleNamespace(pool="pool", task="task")
     models.ElevationLevel = types.SimpleNamespace(admin="admin", non_admin="nonadmin")
     state = types.SimpleNamespace(calls=[], states=["active", "running", "completed"], exit_code=0, result="success",
-                                  failure=None, files={"stdout.txt": b"scored 3 files"})
+                                  failure=None, files={"stdout.txt": b"scored 3 files"},
+                                  pool=_vm_pool("batch.node.ubuntu 22.04"), job=None)
 
     class Client:
         def __init__(self, creds, batch_url):
             state.calls.append(("client", creds.args, batch_url))
             self.job = types.SimpleNamespace(add=lambda p: state.calls.append(("job.add", p)),
-                                             delete=lambda j: state.calls.append(("job.delete", j)))
+                                             delete=lambda j: state.calls.append(("job.delete", j)),
+                                             get=lambda j: (state.calls.append(("job.get", j)), state.job)[1])
+            self.pool = types.SimpleNamespace(get=lambda p: (state.calls.append(("pool.get", p)), state.pool)[1])
             self.task = types.SimpleNamespace(
                 add=lambda job_id, task: state.calls.append(("task.add", job_id, task)),
                 get=lambda job_id, task_id: types.SimpleNamespace(
@@ -243,3 +251,58 @@ def test_windows_wrapper_runs_under_real_powershell(tmp_path):
     assert proc.returncode == 4
     assert '{"k": 1}' in proc.stdout and '"a b"' in proc.stdout
     assert (tmp_path / "activity.json").read_bytes() == b'{"k": 1}'
+
+
+# --- reference_files.os: auto -- the pool's OS read from Batch -----------------------------------
+
+def test_os_auto_reads_a_windows_pool(batch):
+    batch.pool = _vm_pool("batch.node.windows amd64")
+    res = _run(command_line="run.bat", reference_files={"datasets": DS, "os": "auto"})
+    assert res.success
+    assert _call(batch, "pool.get") == [("pool.get", "pool1")]
+    assert _call(batch, "task.add")[0][2].command_line.startswith("powershell.exe ")
+    md = res.asset_materializations_for_node(res.all_node_events[0].node_name)[0].metadata
+    assert md["pool_os"].value == "windows"
+
+
+def test_os_auto_reads_a_linux_pool(batch):
+    assert _run(command_line="cat activity.json", reference_files={"datasets": DS, "os": "auto"}).success
+    assert _call(batch, "task.add")[0][2].command_line.startswith("/bin/sh -c '")
+
+
+def test_os_auto_with_an_existing_job_reads_its_pool(batch):
+    batch.pool = _vm_pool("batch.node.windows amd64")
+    batch.job = types.SimpleNamespace(pool_info=types.SimpleNamespace(pool_id="win-pool", auto_pool_specification=None))
+    assert _run(pool_id=None, job_id="adf-job", command_line="run.bat", reference_files={"datasets": DS, "os": "auto"}).success
+    assert _call(batch, "job.get") == [("job.get", "adf-job")]
+    assert _call(batch, "pool.get") == [("pool.get", "win-pool")]
+    assert _call(batch, "task.add")[0][2].command_line.startswith("powershell.exe ")
+
+
+def test_os_auto_with_an_auto_pool_job_reads_its_specification(batch):
+    spec = types.SimpleNamespace(pool=_vm_pool("batch.node.windows amd64"))
+    batch.job = types.SimpleNamespace(pool_info=types.SimpleNamespace(pool_id=None, auto_pool_specification=spec))
+    assert _run(pool_id=None, job_id="adf-job", command_line="run.bat", reference_files={"datasets": DS, "os": "auto"}).success
+    assert _call(batch, "pool.get") == []
+    assert _call(batch, "task.add")[0][2].command_line.startswith("powershell.exe ")
+
+
+def test_cloud_services_pool_is_windows():
+    pool = types.SimpleNamespace(virtual_machine_configuration=None, cloud_service_configuration=object())
+    assert mod._os_family_of_pool(pool) == "windows"
+
+
+def test_os_auto_fails_when_the_pool_os_is_unknown(batch):
+    batch.pool = types.SimpleNamespace(virtual_machine_configuration=None, cloud_service_configuration=None)
+    res = _run(command_line="run.bat", reference_files={"datasets": DS, "os": "auto"})
+    assert not res.success
+    assert _call(batch, "task.add") == []
+
+
+def test_os_auto_reads_nothing_with_upload_delivery_or_by_default(batch, monkeypatch):
+    monkeypatch.setenv("T_REF_SAS", "https://st.blob.core.windows.net/refs?sv=1&sig=abc")
+    monkeypatch.setattr(mod, "_put_blob", lambda url, data: None)
+    assert _run(reference_files={"datasets": DS, "os": "auto", "upload_container_url_env_var": "T_REF_SAS"}).success
+    batch.states = ["completed"]
+    assert _run(reference_files={"datasets": DS}).success
+    assert _call(batch, "pool.get") == [] and _call(batch, "job.get") == []

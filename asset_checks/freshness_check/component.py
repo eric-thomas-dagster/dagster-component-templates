@@ -165,9 +165,34 @@ class FreshnessCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Defaults to '<last asset-key segment>_data_freshness_check'.",
     )
 
-    resource_key: str = Field(
+    resource_key: Optional[str] = Field(
+        default=None,
         description="Dagster resource key of a registered SQL resource exposing "
-        ".get_connection() or .get_engine() (e.g. duckdb_resource, postgres_resource).",
+        ".get_connection() or .get_engine() (e.g. duckdb_resource, postgres_resource). "
+        "Required unless evaluation is 'dbt'.",
+    )
+    evaluation: Literal["sql", "dbt"] = Field(
+        default="sql",
+        description="'sql' (default): query MAX(timestamp) through resource_key. 'dbt': run "
+        "`dbt source freshness --select source:<dbt_source>` with the dbt project's own "
+        "profiles.yml and read target sources.json -- dbt applies loaded_at_field / "
+        "loaded_at_query (Jinja included), the filter and warn_after / error_after, so no second "
+        "warehouse credential is needed and any dbt adapter works. Needs dbt_source and "
+        "dbt_project_dir.",
+    )
+    dbt_project_dir: Optional[str] = Field(
+        default=None,
+        description="evaluation 'dbt': the dbt project directory (absolute, relative to the working "
+        "directory, or to this component's folder).",
+    )
+    dbt_profiles_dir: Optional[str] = Field(
+        default=None,
+        description="evaluation 'dbt': directory holding profiles.yml (default: dbt's own lookup).",
+    )
+    dbt_target: Optional[str] = Field(default=None, description="evaluation 'dbt': --target.")
+    dbt_profile: Optional[str] = Field(default=None, description="evaluation 'dbt': --profile.")
+    dbt_executable: str = Field(
+        default="dbt", description="evaluation 'dbt': the dbt executable (name on PATH or a path)."
     )
     table_name: Optional[str] = Field(
         default=None,
@@ -219,6 +244,14 @@ class FreshnessCheckComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_sources(self):
+        if self.evaluation == "dbt":
+            if not self.dbt_source or not self.dbt_project_dir:
+                raise ValueError("FreshnessCheckComponent: evaluation 'dbt' needs dbt_source and dbt_project_dir.")
+            if self.dbt_source.count(".") != 1:
+                raise ValueError(f"dbt_source must be '<source>.<table>', got {self.dbt_source!r}")
+            return self
+        if not self.resource_key:
+            raise ValueError("FreshnessCheckComponent: set resource_key (or evaluation: dbt).")
         if bool(self.dbt_source) != bool(self.dbt_manifest_path):
             raise ValueError("FreshnessCheckComponent: set dbt_source and dbt_manifest_path together.")
         if not self.dbt_source:
@@ -275,8 +308,79 @@ class FreshnessCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Freshness Check", editable=True)
 
+    def _resolve_dir(self, context, path: Optional[str]) -> Optional[str]:
+        if not path or os.path.isabs(path) or os.path.exists(path) or getattr(context, "path", None) is None:
+            return path
+        return os.path.join(str(context.path), path)
+
+    def _build_dbt_check(self, context, asset_key: dg.AssetKey) -> dg.Definitions:
+        import subprocess
+        import tempfile
+
+        project_dir = os.path.abspath(self._resolve_dir(context, self.dbt_project_dir))
+        profiles_dir = self._resolve_dir(context, self.dbt_profiles_dir)
+        profiles_dir = os.path.abspath(profiles_dir) if profiles_dir else None
+        source_name, table = self.dbt_source.split(".")
+        severity = dg.AssetCheckSeverity[self.severity]
+        check_name = self.check_name or f"{asset_key.path[-1]}_data_freshness_check"
+        executable = self.dbt_executable
+        target, profile = self.dbt_target, self.dbt_profile
+
+        @dg.asset_check(
+            asset=asset_key, name=check_name, blocking=self.blocking,
+            description=f"dbt source freshness of source:{self.dbt_source} (thresholds from the dbt project).",
+        )
+        def _check(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = os.path.join(tmp, "sources.json")
+                cmd = [executable, "source", "freshness", "--select", f"source:{source_name}.{table}",
+                       "--project-dir", project_dir, "--output", out]
+                if profiles_dir:
+                    cmd += ["--profiles-dir", profiles_dir]
+                if target:
+                    cmd += ["--target", target]
+                if profile:
+                    cmd += ["--profile", profile]
+                proc = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir)
+                tail = ((proc.stdout or "") + (proc.stderr or ""))[-2000:]
+                result = None
+                if os.path.exists(out):
+                    with open(out, encoding="utf-8") as f:
+                        for r in json.load(f).get("results") or []:
+                            if str(r.get("unique_id", "")).endswith(f".{source_name}.{table}"):
+                                result = r
+                                break
+            if result is None:
+                return dg.AssetCheckResult(passed=False, severity=severity, metadata={
+                    "error": dg.MetadataValue.text(f"dbt source freshness gave no result for source:{source_name}.{table} "
+                                                   f"(exit {proc.returncode})"),
+                    "dbt_output": dg.MetadataValue.text(tail)})
+            status = str(result.get("status") or "")
+            metadata = {"dbt_status": dg.MetadataValue.text(status),
+                        "dbt_source": dg.MetadataValue.text(str(result.get("unique_id")))}
+            if result.get("max_loaded_at"):
+                metadata["last_timestamp"] = dg.MetadataValue.text(str(result["max_loaded_at"]))
+            if result.get("max_loaded_at_time_ago_in_s") is not None:
+                metadata["age_minutes"] = dg.MetadataValue.float(round(float(result["max_loaded_at_time_ago_in_s"]) / 60.0, 2))
+            crit = result.get("criteria") or {}
+            for key, label in (("warn_after", "warn_lag_minutes"), ("error_after", "max_lag_minutes")):
+                minutes = _dbt_threshold_minutes(crit.get(key))
+                if minutes is not None:
+                    metadata[label] = dg.MetadataValue.int(minutes)
+            if status == "pass":
+                return dg.AssetCheckResult(passed=True, metadata=metadata)
+            if status == "warn":
+                return dg.AssetCheckResult(passed=False, severity=dg.AssetCheckSeverity.WARN, metadata=metadata)
+            if result.get("message") or status == "runtime error":
+                metadata["error"] = dg.MetadataValue.text(str(result.get("message") or tail))
+            return dg.AssetCheckResult(passed=False, severity=severity, metadata=metadata)
+
+        return dg.Definitions(asset_checks=[_check])
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         asset_key = dg.AssetKey.from_user_string(self.asset_key)
+        if self.evaluation == "dbt":
+            return self._build_dbt_check(context, asset_key)
         resource_key = self.resource_key
         settings = self._resolved_settings(context)
         table_name = settings["table_name"] or "(loaded_at_query)"

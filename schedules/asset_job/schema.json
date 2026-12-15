@@ -60,6 +60,12 @@
       "label": "Asset Checks",
       "description": "'all' (default): the job also runs every asset check defined on the selected assets. 'listed': it runs the selected assets WITHOUT their checks (AssetSelection.assets(...).without_checks()) plus exactly the checks in asset_check_keys.",
       "required": false
+    },
+    "dbt_selection": {
+      "type": "object",
+      "label": "Dbt Selection",
+      "description": "A dbt selection resolved when definitions load, against the manifest of the dbt assets in this code location (e.g. a DbtProjectComponent), instead of a fixed list of keys: {select: 'tag:finance', exclude: 'tag:weekly', selector: <yaml selector name>, project: <dbt project name, when the location has several>}. A model that later gets the tag joins the job without editing YAML. Selected dbt tests come in as asset checks, with dbt's indirect exclusion enforced: a test with an excluded parent is left out (some dagster-dbt versions keep it). Requires dagster-dbt; fails at load if no dbt assets match. Combines (union) with asset_keys / asset_check_keys.",
+      "required": false
     }
   },
   "tags": [

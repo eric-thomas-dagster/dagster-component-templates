@@ -47,6 +47,25 @@ def accurate_enough(loop):
 - **Repeat a whole multi-task group.** Airflow's `.loop()` repeats an entire `@task_group` — potentially many tasks wired together. This component repeats **one callable**. If the thing that needs to repeat is itself a multi-step pipeline, write it as one function that internally calls several others, or compose several `loop_gate_asset`s if the steps need to be independently observable/retryable.
 - **Preserve per-iteration retry.** A real Airflow gate's `retries` stay within the **same iteration** — only that one bad `until` call is retried; the body's prior iterations are untouched. This component's `retry_policy_max_retries` instead retries the **whole loop from its first iteration**, because the entire loop is one Dagster step. If per-iteration retry/idempotency matters to your pipeline, handle it inside the body callable itself (e.g. make each iteration safe to re-run from scratch) rather than relying on `retry_policy_max_retries` for that guarantee.
 
+## Feedback mode (Alteryx iterative macro)
+
+`feedback_mode: true` turns the loop into an Alteryx iterative macro. The starting frame is the
+`feedback_input` upstream (from `inputs`). Each iteration calls the body with the current frame
+(bound to the parameter named like that input; `iteration_number`, 0-based, if declared). The
+body returns `(iteration_df, output_df)` or a dict of named DataFrames with one key named
+`feedback_iteration_output` (default `iteration`). The iteration frame is fed back until it is
+empty or `max_iterations` is reached; the other outputs are unioned across iterations. The asset
+returns the unioned output (tuple form, or `feedback_output`, or the only named output), else a
+dict `{name: DataFrame}`. `feedback_on_max_iterations`: `warn` (default), `fail` or
+`append_remaining` (Alteryx's iteration-limit choices).
+
+```yaml
+  callable_path: myproject.macros:one_pass     # def one_pass(frame, iteration_number): return again, done
+  feedback_mode: true
+  inputs: {frame: staged_rows}
+  max_iterations: 100
+```
+
 ## Concurrency, retries, and timeouts
 
 - `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
@@ -99,6 +118,11 @@ def accurate_enough(loop):
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `until_callable_path` | `str` | — | 'module.path:function_name'. Called as until_fn(loop=LoopState(...)) after every iteration. Must return bool or (stop: bool, reason). Omit for a fixed-count loop (runs max_iterations times, always succeeds). |
+| `feedback_mode` | `bool` | `false` | Alteryx iterative macro: feed the body's iteration frame back as input until empty, union the other outputs. |
+| `feedback_input` | `str` | — | `inputs` key holding the starting frame (optional with one input). |
+| `feedback_iteration_output` | `str` | `"iteration"` | Dict returns: key of the frame fed back. |
+| `feedback_output` | `str` | — | Dict returns: which unioned output to return (default: the only one, else a dict of all). |
+| `feedback_on_max_iterations` | `str` | `"warn"` | `warn`, `fail` or `append_remaining` when rows are still iterating at max_iterations. |
 | `args` | `List[Any]` | — | Static positional arguments passed to the body callable on every iteration. |
 | `kwargs` | `Dict[str, Any]` | — | Static keyword arguments passed to the body callable on every iteration. |
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (TaskFlow-style) -- same shap… _(full docs in schema.json + component README)_ |

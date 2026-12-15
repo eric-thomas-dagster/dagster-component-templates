@@ -5,4 +5,6 @@ attributes:
   # Optional: limit to specific columns. Default = auto-detect dict/list columns.
   # columns: [resource_labels, labels, json_payload]
   # exclude_columns: [some_already_string_column]
+  # expand_arrays: true
+  # expand_document_arrays: true   # Alteryx names: Revisions.0.Applications.0.FileName
   group_name: warehouse

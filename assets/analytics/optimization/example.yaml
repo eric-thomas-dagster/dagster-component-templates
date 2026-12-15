@@ -7,3 +7,9 @@ attributes:
   bounds_upper_column: max_weight
   maximize: true
   group_name: analytics
+  # Alteryx Optimization (matrix mode): integer variables + a constraints frame
+  # method: milp
+  # variable_name_column: asset
+  # variable_type_column: var_type          # continuous / integer / binary
+  # constraints_asset_key: portfolio_constraints   # columns: constraint, <one per variable>, dir, rhs
+  # objective_value_column: objective

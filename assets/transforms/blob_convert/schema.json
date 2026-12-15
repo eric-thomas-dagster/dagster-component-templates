@@ -35,7 +35,7 @@
       "x-dagster-widget": "column"
     },
     "operation": {
-      "description": "One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes",
+      "description": "One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes, from_bson. from_bson decodes a BSON document (bytes; a str is read as base64) into JSON text, relaxed Extended JSON (ObjectId -> {\"$oid\": ...}, dates -> {\"$date\": ...}); it needs pymongo installed (bson module, imported lazily).",
       "type": "string",
       "enum": [
         "to_base64",
@@ -43,7 +43,8 @@
         "to_hex",
         "from_hex",
         "to_text",
-        "to_bytes"
+        "to_bytes",
+        "from_bson"
       ],
       "label": "Operation",
       "required": true

@@ -68,7 +68,14 @@ The `OptimizationComponent` takes a DataFrame where each row represents a decisi
 | `constraint_rhs_column` | `Union[str, int]` | — | Column with constraint right-hand side values |
 | `bounds_lower_column` | `Union[str, int]` | — | Column with lower bounds per variable |
 | `bounds_upper_column` | `Union[str, int]` | — | Column with upper bounds per variable |
-| `method` | `str` | `"linprog"` | Solver method: 'linprog' (linear), 'milp' (mixed integer) |
+| `method` | `str` | `"linprog"` | Solver method: 'linprog' (scipy linprog / HiGHS) or 'milp' (scipy.optimize.milp, honors integer/binary variables) |
+| `variable_name_column` | `str` | — | Column naming each variable; constraint columns / long-form rows refer to these names. Required with constraints_asset_key. |
+| `variable_type_column` | `str` | — | Variable type per row: continuous (C), integer (I), binary (B; also bounded 0..1). Sent to the solver as integrality. |
+| `constraints_asset_key` | `str` | — | Second upstream with the constraints (any number, each with dir `<=`/`>=`/`=` and rhs). Replaces constraint_columns / constraint_rhs_column when set. |
+| `constraints_format` | `str` | `"matrix"` | `matrix`: one row per constraint, one coefficient column per variable. `long`: one row per constraint/variable pair. |
+| `constraints_name_column` / `constraints_direction_column` / `constraints_rhs_column` | `str` | `constraint` / `dir` / `rhs` | Column names in the constraints frame. |
+| `constraints_variable_column` / `constraints_coefficient_column` | `str` | `variable` / `coefficient` | Long form only. |
+| `objective_value_column` | `str` | — | Column receiving the optimal objective value. Always also emitted as `objective_value` metadata (with `solver_success`, `solver_status`). |
 | `maximize` | `bool` | `false` | If True, maximize the objective (default is minimize) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
@@ -95,6 +102,15 @@ The upstream DataFrame should have one row per decision variable:
 | `bounds_upper_column` | float | No | Upper bound for variable |
 | `constraint_columns` | float | No | One column per inequality constraint |
 | `constraint_rhs_column` | float | No | Right-hand side for constraints |
+| `variable_type_column` | text | No | continuous / integer / binary (C / I / B) |
+
+Alteryx Optimization (matrix mode) constraints go in a second frame (`constraints_asset_key`), e.g.
+
+| constraint | a | b | c | dir | rhs |
+|---|---|---|---|---|---|
+| budget | 2 | 3 | 1 | <= | 7.5 |
+
+The legacy `constraint_columns` / `constraint_rhs_column` path (one rhs per variable row, `<=` only) still works.
 
 ## Output Schema
 

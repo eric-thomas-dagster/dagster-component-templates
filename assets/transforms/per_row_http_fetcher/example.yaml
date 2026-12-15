@@ -21,3 +21,10 @@ attributes:
 #   body_template: '{{"product_id": {id}, "name": "{name}"}}'
 #   auth_type: bearer
 #   auth_token_env_var: PRODUCT_API_TOKEN
+#
+# Alteryx Download options:
+#   header_fields: {X-Api-Key: api_key}          # headers from fields
+#   body_fields: [id, name]                      # body from several fields
+#   body_fields_format: form                     # or json
+#   response_headers_column: DownloadHeaders
+#   output_file_template: downloads/{id}.csv     # or output_file_column: target_path

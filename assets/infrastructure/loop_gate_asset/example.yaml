@@ -8,3 +8,6 @@ attributes:
     raw_text: raw/documents
   group_name: infrastructure
   description: "Refines an embedding batch, re-running until quality crosses a threshold or 10 attempts are exhausted."
+# Alteryx iterative macro instead (body returns (iteration_df, output_df)):
+#   feedback_mode: true
+#   feedback_on_max_iterations: warn   # or fail / append_remaining

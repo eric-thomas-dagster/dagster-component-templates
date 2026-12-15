@@ -287,6 +287,24 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
 # END upstream-asset-key normalization
 
 
+# BEGIN file-name-field helper (inlined per file reader; keep copies identical)
+def _file_name_value(path, fmt):
+    """The source file's name as Alteryx 'Output File Name as Field' gives it: full_path (absolute
+    for a local file), name (with extension) or stem (without extension)."""
+    import os as _os
+
+    path = _os.fspath(path) if not isinstance(path, str) else path
+    if fmt == "full_path":
+        return path if "://" in path else _os.path.abspath(path)
+    name = path[max(path.rfind("/"), path.rfind("\\")) + 1:]
+    if fmt == "name":
+        return name
+    if fmt == "stem":
+        return _os.path.splitext(name)[0]
+    raise ValueError(f"file_name_format must be full_path, name or stem (got {fmt!r}).")
+# END file-name-field helper
+
+
 class DataframeFromExcelComponent(Component, Model, Resolvable):
     """Read an Excel workbook (.xlsx/.xlsm/.xls) and output a DataFrame."""
 
@@ -333,6 +351,20 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
     )
     parse_dates: Optional[List[str]] = Field(
         default=None, description="Columns to parse as dates"
+    )
+    file_name_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Add a column with this name holding the source file's name (Alteryx 'Output File Name "
+            "as Field'); file_name_format sets its form. Default unset: no column."
+        ),
+    )
+    file_name_format: Literal["full_path", "name", "stem"] = Field(
+        default="name",
+        description=(
+            "With file_name_field: full_path (absolute path), name (default, file name with "
+            "extension) or stem (file name without extension)."
+        ),
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -644,6 +676,12 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
                     "this component outputs a single DataFrame -- set sheet_name to one sheet."
                 )
 
+            if self.file_name_field:
+                if isinstance(resolved_path, str):
+                    df[self.file_name_field] = _file_name_value(resolved_path, self.file_name_format)
+                else:
+                    context.log.warning("file_name_field: the workbook came from upstream bytes, so there is no file name.")
+                    df[self.file_name_field] = None
             context.log.info(f"Loaded {len(df)} rows and {len(df.columns)} columns from Excel")
             from dagster import TableSchema, TableColumn, TableColumnLineage, TableColumnDep
             _col_schema = TableSchema(columns=[

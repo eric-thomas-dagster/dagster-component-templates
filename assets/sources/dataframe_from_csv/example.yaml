@@ -15,3 +15,7 @@ attributes:
   group_name: ingestion
   # on_missing_file: fail    # Alteryx errors on a missing file (default: empty DataFrame)
   # keep_default_na: false   # keep empty cells as "" instead of null
+  # has_header: false        # no header row: columns are Field_1..Field_n
+  # read_mode: lines         # one row per line, kept as is, in one column (line_column_name)
+  # file_name_field: SourceFile   # add the source file name ...
+  # file_name_format: stem        # ... as full_path | name | stem

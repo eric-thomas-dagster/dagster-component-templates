@@ -132,6 +132,8 @@ from_run_config:
 | `fixed_width_names` | `List[str]` | — | For `format: fixed_width` only — column names list. Required unless the file has a header row (then set `header_row: 0`). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
+| `file_name_field` | `string` | `null` | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
+| `file_name_format` | `full_path \| name \| stem` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
 
 [//]: # (FIELDS:END)
 

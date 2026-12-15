@@ -76,6 +76,8 @@ dagster-component add dataframe_from_yxdb --auto-install
 | `if_missing` | `str` | `"raise"` | Behavior when the file_path doesn't exist: 'raise' (default — fail loudly), 'empty' (return an empty DataFrame and log a warning so downstream assets continue with empty inputs). Useful for importer-generated demos where… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `file_name_field` | `string` | `null` | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
+| `file_name_format` | `full_path \| name \| stem` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
 
 [//]: # (FIELDS:END)
 

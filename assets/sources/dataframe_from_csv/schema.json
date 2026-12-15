@@ -26,7 +26,7 @@
     "delimiter": {
       "type": "string",
       "label": "Delimiter",
-      "description": "Column delimiter character",
+      "description": "Column delimiter character. Default `auto` uses csv.Sniffer on the first 4 KB to detect , ; | tab. Pass an explicit char to skip the sniff.",
       "required": false,
       "default": "auto"
     },
@@ -333,6 +333,58 @@
       "required": false,
       "default": true,
       "ui:widget": "checkbox"
+    },
+    "filename_column_name": {
+      "type": "string",
+      "label": "Filename Column Name",
+      "description": "Name of the auto-added filename column (only used when add_filename_column=True).",
+      "required": false,
+      "default": "FileName"
+    },
+    "file_name_field": {
+      "type": "string",
+      "label": "File Name Field",
+      "description": "Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column.",
+      "required": false,
+      "default": null
+    },
+    "file_name_format": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "name",
+        "stem"
+      ],
+      "label": "File Name Format",
+      "description": "With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension).",
+      "required": false,
+      "default": "name"
+    },
+    "has_header": {
+      "type": "boolean",
+      "label": "Has Header",
+      "description": "true (default): the first line holds the column names. false: every line is data and the columns are named Field_1..Field_n (Alteryx 'First Row Contains Field Names' unchecked); dtype / parse_dates may then name Field_<n> columns.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "read_mode": {
+      "type": "string",
+      "enum": [
+        "delimited",
+        "lines"
+      ],
+      "label": "Read Mode",
+      "description": "delimited (default): parse columns. lines: one row per line in a single text column, each line kept as is (no splitting, quoting or trimming), as Alteryx reads a file with delimiter \\0. With has_header the first line is the column name.",
+      "required": false,
+      "default": "delimited"
+    },
+    "line_column_name": {
+      "type": "string",
+      "label": "Line Column Name",
+      "description": "read_mode lines: name of the text column. Default: the first line when has_header is true, else Field_1.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

@@ -1,0 +1,6 @@
+dagster
+pandas
+# optional, per file format read:
+# openpyxl  (excel)
+# pyarrow  (parquet)
+# fsspec + s3fs / gcsfs / adlfs  (remote paths)

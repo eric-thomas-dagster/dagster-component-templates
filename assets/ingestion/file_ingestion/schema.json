@@ -37,7 +37,7 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Path or fsspec URI. Local (/tmp/x.csv) and remote (s3://, gs://, abfss://) both work. Mutually exclusive with from_upstream / from_run_config.",
+      "description": "Path to the CSV file to ingest — a local path, fsspec URI (s3://, gs://, abfss://, …), or an http(s):// URL. Mutually exclusive with `from_upstream` — set exactly one.",
       "required": false,
       "default": null
     },
@@ -400,6 +400,49 @@
       "description": "Required for http_auth_type='bearer'.",
       "required": false,
       "ui:widget": "env_var"
+    },
+    "file_name_field": {
+      "type": "string",
+      "label": "File Name Field",
+      "description": "Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column.",
+      "required": false,
+      "default": null
+    },
+    "file_name_format": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "name",
+        "stem"
+      ],
+      "label": "File Name Format",
+      "description": "With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension).",
+      "required": false,
+      "default": "name"
+    },
+    "fixed_width_colspecs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Fixed Width Colspecs",
+      "description": "For `format: fixed_width` only — list of [start, end] character positions (0-indexed, exclusive end) per column. Example for a mainframe COBOL layout:\n  fixed_width_colspecs:\n    - [0, 10]      # 10-char customer ID\n    - [10, 40]     # 30-char name\n    - [40, 48]     # 8-char date (YYYYMMDD)\n    - [48, 58]     # 10-char amount with decimals\nIf omitted, pandas attempts to auto-infer column boundaries from whitespace in the first row (usually unreliable for tight EBCDIC layouts — set this explicitly).",
+      "required": false,
+      "default": null
+    },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "required": false,
+      "default": null
+    },
+    "partition_static_column": {
+      "type": "string",
+      "label": "Partition Static Column",
+      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "required": false,
+      "default": null
     }
   },
   "name": "File Ingestion"

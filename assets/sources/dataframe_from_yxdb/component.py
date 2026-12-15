@@ -66,6 +66,24 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN file-name-field helper (inlined per file reader; keep copies identical)
+def _file_name_value(path, fmt):
+    """The source file's name as Alteryx 'Output File Name as Field' gives it: full_path (absolute
+    for a local file), name (with extension) or stem (without extension)."""
+    import os as _os
+
+    path = _os.fspath(path) if not isinstance(path, str) else path
+    if fmt == "full_path":
+        return path if "://" in path else _os.path.abspath(path)
+    name = path[max(path.rfind("/"), path.rfind("\\")) + 1:]
+    if fmt == "name":
+        return name
+    if fmt == "stem":
+        return _os.path.splitext(name)[0]
+    raise ValueError(f"file_name_format must be full_path, name or stem (got {fmt!r}).")
+# END file-name-field helper
+
+
 class DataframeFromYxdbComponent(Component, Model, Resolvable):
     """Materialize a .yxdb file as a pandas DataFrame asset.
 
@@ -101,6 +119,20 @@ class DataframeFromYxdbComponent(Component, Model, Resolvable):
         ),
     )
 
+    file_name_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Add a column with this name holding the source file's name (Alteryx 'Output File Name "
+            "as Field'); file_name_format sets its form. Default unset: no column."
+        ),
+    )
+    file_name_format: Literal["full_path", "name", "stem"] = Field(
+        default="name",
+        description=(
+            "With file_name_field: full_path (absolute path), name (default, file name with "
+            "extension) or stem (file name without extension)."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
 
     partition_type: Optional[str] = Field(
@@ -286,6 +318,8 @@ class DataframeFromYxdbComponent(Component, Model, Resolvable):
                 raise FileNotFoundError(f"yxdb file not found: {resolved_path}")
 
             df = _read_yxdb(resolved_path, nrows=nrows, log=context.log)
+            if self.file_name_field:
+                df[self.file_name_field] = _file_name_value(resolved_path, self.file_name_format)
 
             context.add_output_metadata({
                 "yxdb_path": MetadataValue.text(resolved_path),

@@ -310,6 +310,34 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "file_name_from_field": {
+      "type": "string",
+      "label": "File Name From Field",
+      "description": "Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file.",
+      "required": false,
+      "default": null
+    },
+    "file_name_mode": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "replace_name",
+        "prefix",
+        "suffix"
+      ],
+      "label": "File Name Mode",
+      "description": "With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension.",
+      "required": false,
+      "default": "replace_name"
+    },
+    "keep_file_name_field": {
+      "type": "boolean",
+      "label": "Keep File Name Field",
+      "description": "With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

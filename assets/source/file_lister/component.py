@@ -1,6 +1,6 @@
 """File Lister — list files matching a glob from any fsspec location into a DataFrame."""
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 import pandas as pd
 from dagster import (
     Component,
@@ -128,7 +128,7 @@ def _build_partitions_def(
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
 
-def _list_files(path: str, max_files: Optional[int]) -> List[Dict[str, Any]]:
+def _list_files(path: str, max_files: Optional[int], recursive: bool = False) -> List[Dict[str, Any]]:
     """List every file matching `path` (a glob pattern or fsspec URI —
     s3://, gs://, abfss:// / abfs:// / az://, or a local path) via
     fsspec's protocol-agnostic filesystem interface. Returns one dict per
@@ -145,7 +145,9 @@ def _list_files(path: str, max_files: Optional[int]) -> List[Dict[str, Any]]:
     # The natural thing a user types is "point me at this folder", not
     # a glob -- auto-expand a lone directory result into its immediate
     # children rather than making every caller remember to append `/*`.
-    if len(paths) == 1 and fs.isdir(paths[0]):
+    if recursive:
+        paths = _list_recursive(fs, path, paths)
+    elif len(paths) == 1 and fs.isdir(paths[0]):
         paths = [p for p in fs.ls(paths[0], detail=False) if not fs.isdir(p)]
     if max_files is not None:
         paths = paths[:max_files]
@@ -160,6 +162,7 @@ def _list_files(path: str, max_files: Optional[int]) -> List[Dict[str, Any]]:
         protocol = fs.protocol if isinstance(fs.protocol, str) else (fs.protocol[0] if fs.protocol else "file")
         full_uri = p if protocol == "file" else f"{protocol}://{p}"
         out.append({
+            "_protocol": protocol,
             "path": full_uri,
             "_fs_path": p,
             "filename": p.rsplit("/", 1)[-1],
@@ -168,6 +171,83 @@ def _list_files(path: str, max_files: Optional[int]) -> List[Dict[str, Any]]:
         })
     return out, fs
 
+
+
+def _list_recursive(fs, pattern, matched):
+    """Files under a directory and all its subdirectories (Alteryx Directory 'Include Subdirectories').
+
+    A directory lists everything below it; a glob whose wildcards are all in its last part
+    (e.g. /data/*.csv) matches that file pattern in the directory and every subdirectory."""
+    import fnmatch
+
+    from fsspec.core import strip_protocol
+
+    stripped = strip_protocol(pattern) if "://" in pattern else fs._strip_protocol(pattern)
+    if len(matched) == 1 and fs.isdir(matched[0]):
+        return sorted(fs.find(matched[0]))
+    cut = stripped.rstrip("/").rfind("/")
+    base, spec = (stripped[:cut], stripped[cut + 1:]) if cut >= 0 else ("", stripped)
+    if any(c in base for c in "*?[") or not any(c in spec for c in "*?["):
+        return [p for p in matched if not fs.isdir(p)]
+    return sorted(p for p in fs.find(base or ".") if fnmatch.fnmatch(p.rsplit("/", 1)[-1], spec))
+
+
+def _short_name(path):
+    """The 8.3 short file name on Windows (GetShortPathNameW); the plain name elsewhere."""
+    import os
+
+    name = os.path.basename(path)
+    if os.name != "nt":
+        return name
+    try:
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, 1024):
+            return os.path.basename(buf.value) or name
+    except Exception:
+        pass
+    return name
+
+
+def _extended_row(m, protocol):
+    """One row of Alteryx Directory's columns. Local files get times and attribute flags from
+    os.stat; remote ones get what fsspec reports (path, name, size, modified time)."""
+    import os
+    import stat as _stat
+    from datetime import datetime
+
+    if protocol != "file":
+        full = m["path"]
+        modified = m.get("modified_at")
+        return {
+            "FullPath": full, "Directory": full.rsplit("/", 1)[0], "FileName": m["filename"],
+            "ShortFileName": m["filename"], "CreationTime": None, "LastAccessTime": None,
+            "LastWriteTime": pd.to_datetime(modified, errors="coerce") if modified else None,
+            "Size": m.get("size"), "ReadOnly": None, "Hidden": None, "System": None, "Archive": None,
+        }
+    full = os.path.normpath(os.path.abspath(m["_fs_path"]))
+    st = os.stat(full)
+    ts = lambda v: datetime.fromtimestamp(v) if v is not None else None  # noqa: E731 -- local time, as Alteryx shows it
+    created = getattr(st, "st_birthtime", None)
+    if created is None and os.name == "nt":
+        created = st.st_ctime  # creation time on Windows
+    attrs = getattr(st, "st_file_attributes", None)  # Windows only
+    if attrs is not None:
+        read_only, hidden, system, archive = (bool(attrs & 0x1), bool(attrs & 0x2), bool(attrs & 0x4), bool(attrs & 0x20))
+    else:
+        read_only = not bool(st.st_mode & _stat.S_IWUSR)
+        hidden, system, archive = os.path.basename(full).startswith("."), False, False
+    return {
+        "FullPath": full, "Directory": os.path.dirname(full), "FileName": os.path.basename(full),
+        "ShortFileName": _short_name(full), "CreationTime": ts(created), "LastAccessTime": ts(st.st_atime),
+        "LastWriteTime": ts(st.st_mtime), "Size": st.st_size,
+        "ReadOnly": read_only, "Hidden": hidden, "System": system, "Archive": archive,
+    }
+
+
+EXTENDED_COLUMNS = ["FullPath", "Directory", "FileName", "ShortFileName", "CreationTime", "LastAccessTime",
+                   "LastWriteTime", "Size", "ReadOnly", "Hidden", "System", "Archive"]
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -245,6 +325,25 @@ class FileListerComponent(Component, Model, Resolvable):
             "Local directory to cache downloaded files in. Auto-generated "
             "under the system temp dir (per asset_name) if unset. Ignored "
             "when download is false."
+        ),
+    )
+    recursive: bool = Field(
+        default=False,
+        description=(
+            "List subdirectories too (Alteryx Directory 'Include Subdirectories'): a directory path "
+            "lists every file below it; a glob like /data/*.csv matches *.csv in /data and all its "
+            "subdirectories. Default false: one level."
+        ),
+    )
+    column_set: Literal["default", "extended"] = Field(
+        default="default",
+        description=(
+            "default: path, local_path, filename, size, modified_at. extended: the columns of a full directory listing (as Alteryx Directory gives them) "
+            "FullPath, Directory, FileName, ShortFileName (8.3 name on Windows, else the "
+            "name), CreationTime, LastAccessTime, LastWriteTime, Size and the ReadOnly, Hidden, "
+            "System, Archive flags (from os.stat; Windows file attributes when available, elsewhere "
+            "ReadOnly = not owner-writable, Hidden = dot file). Remote files get path, name, size and "
+            "LastWriteTime only. local_path is added when download is true."
         ),
     )
     max_files: Optional[int] = Field(
@@ -425,7 +524,7 @@ class FileListerComponent(Component, Model, Resolvable):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             context.log.info(f"Listing files matching {_substitute_partition(path_pattern, _partition_vars(context))!r}")
-            matches, fs = _list_files(_substitute_partition(path_pattern, _partition_vars(context)), max_files)
+            matches, fs = _list_files(_substitute_partition(path_pattern, _partition_vars(context)), max_files, self.recursive)
             context.log.info(f"Found {len(matches)} file(s)")
 
             if download and matches:
@@ -449,10 +548,17 @@ class FileListerComponent(Component, Model, Resolvable):
                 for m in matches:
                     m["local_path"] = m["path"] if download is False else None
 
-            df = pd.DataFrame(
-                [{k: v for k, v in m.items() if not k.startswith("_")} for m in matches],
-                columns=["path", "local_path", "filename", "size", "modified_at"],
-            )
+            if self.column_set == "extended":
+                _cols = EXTENDED_COLUMNS + (["local_path"] if download else [])
+                df = pd.DataFrame(
+                    [{**_extended_row(m, m["_protocol"]), "local_path": m.get("local_path")} for m in matches],
+                    columns=_cols,
+                )
+            else:
+                df = pd.DataFrame(
+                    [{k: v for k, v in m.items() if not k.startswith("_")} for m in matches],
+                    columns=["path", "local_path", "filename", "size", "modified_at"],
+                )
             context.add_output_metadata({
                 "file_count": len(df),
                 "path_pattern": _substitute_partition(path_pattern, _partition_vars(context)),

@@ -24,3 +24,6 @@ attributes:
 
   group_name: notifications
   dry_run: true             # flip to false for live sending
+  # host_env_var: SMTP_HOST     # instead of a literal host
+  # sender_env_var: SMTP_FROM   # instead of a literal sender
+  # leave username_env_var / password_env_var unset for a relay without authentication

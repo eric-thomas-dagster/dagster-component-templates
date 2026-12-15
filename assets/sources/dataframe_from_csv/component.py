@@ -237,6 +237,24 @@ def _substitute_partition(value, tokens):
 # END partition-vars helper
 
 
+# BEGIN file-name-field helper (inlined per file reader; keep copies identical)
+def _file_name_value(path, fmt):
+    """The source file's name as Alteryx 'Output File Name as Field' gives it: full_path (absolute
+    for a local file), name (with extension) or stem (without extension)."""
+    import os as _os
+
+    path = _os.fspath(path) if not isinstance(path, str) else path
+    if fmt == "full_path":
+        return path if "://" in path else _os.path.abspath(path)
+    name = path[max(path.rfind("/"), path.rfind("\\")) + 1:]
+    if fmt == "name":
+        return name
+    if fmt == "stem":
+        return _os.path.splitext(name)[0]
+    raise ValueError(f"file_name_format must be full_path, name or stem (got {fmt!r}).")
+# END file-name-field helper
+
+
 class DataframeFromCsvComponent(Component, Model, Resolvable):
     """Read a CSV file and output a DataFrame."""
 
@@ -289,6 +307,43 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
             "WITHOUT extension (e.g. `bodies_karts` instead of `bodies_karts.csv`). "
             "Matches Alteryx's Input Data 'Output File Name as Field' semantics. "
             "Only meaningful when add_filename_column=True."
+        ),
+    )
+    file_name_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Add a column with this name holding the source file's name (Alteryx 'Output File Name "
+            "as Field'); file_name_format sets its form. Default unset: no column."
+        ),
+    )
+    file_name_format: Literal["full_path", "name", "stem"] = Field(
+        default="name",
+        description=(
+            "With file_name_field: full_path (absolute path), name (default, file name with "
+            "extension) or stem (file name without extension)."
+        ),
+    )
+    has_header: bool = Field(
+        default=True,
+        description=(
+            "true (default): the first line holds the column names. false: every line is data and "
+            "the columns are named Field_1..Field_n (Alteryx 'First Row Contains Field Names' "
+            "unchecked); dtype / parse_dates may then name Field_<n> columns."
+        ),
+    )
+    read_mode: Literal["delimited", "lines"] = Field(
+        default="delimited",
+        description=(
+            "delimited (default): parse columns. lines: one row per line in a single text column, "
+            "each line kept as is (no splitting, quoting or trimming), as Alteryx reads a file with "
+            "delimiter \\0. With has_header the first line is the column name."
+        ),
+    )
+    line_column_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "read_mode lines: name of the text column. Default: the first line when has_header is "
+            "true, else Field_1."
         ),
     )
     sinks: Optional[List[Dict[str, Any]]] = Field(
@@ -512,8 +567,23 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
         nrows = self.nrows
         on_missing_file = self.on_missing_file
         keep_default_na = self.keep_default_na
-        add_filename_column = self.add_filename_column
-        filename_column_name = self.filename_column_name
+        # file_name_field / file_name_format (all readers) win over the older add_filename_column trio.
+        if self.file_name_field:
+            add_filename_column, filename_column_name, _fn_format = True, self.file_name_field, self.file_name_format
+        else:
+            add_filename_column = self.add_filename_column
+            filename_column_name = self.filename_column_name
+            _fn_format = "stem" if self.filename_strip_extension else "name"
+        has_header = self.has_header
+        read_mode = self.read_mode
+        line_column_name = self.line_column_name
+
+        def _field_n(key):
+            """Field_<n> -> the 0-based position pandas uses for a header-less file."""
+            import re as _re
+
+            m = _re.fullmatch(r"Field_(\d+)", str(key))
+            return int(m.group(1)) - 1 if m else key
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -708,17 +778,43 @@ group_name=group_name,
                         _encodings.append(_fallback)
                 _last_err = None
                 for _enc in _encodings:
+                    if read_mode == "lines":
+                        try:
+                            with open(path, "r", encoding=_enc, newline="") as _fh:
+                                _text = _fh.read()
+                        except UnicodeDecodeError as _e:
+                            _last_err = _e
+                            continue
+                        import re as _re
+
+                        if _text.startswith("\ufeff"):
+                            _text = _text[1:]
+                        _lines = _re.split(r"\r\n|\n|\r", _text)
+                        if _lines and _lines[-1] == "":
+                            _lines.pop()  # the file's final line break
+                        _lines = _lines[skiprows or 0:]
+                        _name = "Field_1"
+                        if has_header and _lines:
+                            _name = _lines.pop(0)
+                        if line_column_name:
+                            _name = line_column_name
+                        if nrows is not None:
+                            _lines = _lines[:nrows]
+                        return pd.DataFrame({_name: pd.Series(_lines, dtype=object)})
                     try:
                         _df = pd.read_csv(
                             path,
                             delimiter=_user_delim,
                             encoding=_enc,
-                            parse_dates=parse_dates or False,
-                            dtype=dtype,
+                            header="infer" if has_header else None,
+                            parse_dates=(parse_dates if has_header else [_field_n(c) for c in parse_dates]) if parse_dates else False,
+                            dtype=dtype if (has_header or not isinstance(dtype, dict)) else {_field_n(k): v for k, v in dtype.items()},
                             skiprows=skiprows,
                             nrows=nrows,
                             keep_default_na=keep_default_na,
                         )
+                        if not has_header:
+                            _df.columns = [f"Field_{i + 1}" for i in range(len(_df.columns))]
                         # Belt-and-suspenders: strip any literal BOM that
                         # snuck into a column name (happens when the user
                         # configures `encoding=latin-1` on a file that's
@@ -746,8 +842,7 @@ group_name=group_name,
                 raise RuntimeError("read failed but no exception captured")
 
             def _fn_value(p):
-                bn = os.path.basename(p)
-                return os.path.splitext(bn)[0] if self.filename_strip_extension else bn
+                return _file_name_value(p, _fn_format)
 
             if not _candidates or all(not os.path.exists(p) for p in _candidates):
                 if on_missing_file == "fail":

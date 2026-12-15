@@ -59,14 +59,15 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Destination file path. Required unless exports: is set. Supports env var substitution e.g. ${OUTPUT_DIR}/results.csv",
+      "description": "Destination file path or fsspec URI. Local paths (`/tmp/out.csv`) and remote URIs (`s3://bucket/out.csv`, `gs://bucket/out.csv`, `az://container/out.csv`) both work — pandas' `to_csv()` accepts fsspec URIs natively when the matching driver (`s3fs` / `gcsfs` / `adlfs`) is installed. Supports env-var substitution (e.g. `${OUTPUT_DIR}/results.csv`) and opt-in placeholders substituted at materialization time: `{partition_key}` (stringified `context.partition_key`), `{run_id}` (`context.run.run_id`), and — for `MultiPartitionKey` — any axis name as `{<dim>}` (e.g. `{date}`, `{customer}`). Legacy placeholders `{partition_date}` / `{partition_date_next}` remain supported for daily-partitioned assets.",
       "required": false,
-      "ui:widget": "file"
+      "ui:widget": "file",
+      "default": null
     },
     "delimiter": {
       "type": "string",
       "label": "Delimiter",
-      "description": "Column delimiter",
+      "description": "Column delimiter. An empty string writes a single-column frame as is: one value per line, no quoting and no delimiter (Alteryx 'Delimiter: \\0', for flat text output).",
       "required": false,
       "default": ","
     },
@@ -327,6 +328,49 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "header": {
+      "type": "boolean",
+      "label": "Header",
+      "description": "Write the column names as the first line (default true; false = Alteryx 'First Row Contains Field Names' unchecked).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "line_terminator": {
+      "type": "string",
+      "label": "Line Terminator",
+      "description": "Line ending, e.g. \"\\n\" or \"\\r\\n\". Default unset: pandas' default (os.linesep for a local file).",
+      "required": false,
+      "default": null
+    },
+    "file_name_from_field": {
+      "type": "string",
+      "label": "File Name From Field",
+      "description": "Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file.",
+      "required": false,
+      "default": null
+    },
+    "file_name_mode": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "replace_name",
+        "prefix",
+        "suffix"
+      ],
+      "label": "File Name Mode",
+      "description": "With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension.",
+      "required": false,
+      "default": "replace_name"
+    },
+    "keep_file_name_field": {
+      "type": "boolean",
+      "label": "Keep File Name Field",
+      "description": "With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

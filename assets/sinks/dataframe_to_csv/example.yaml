@@ -11,3 +11,9 @@ attributes:
     - revenue
     - region
   group_name: output
+  # header: false               # no header line
+  # line_terminator: "\r\n"
+  # delimiter: ""                # one column written as is, one value per line, no quoting
+  # file_name_from_field: region # one file per region value ...
+  # file_name_mode: suffix       # ... monthly_reportEMEA.csv (full_path | replace_name | prefix | suffix)
+  # keep_file_name_field: false

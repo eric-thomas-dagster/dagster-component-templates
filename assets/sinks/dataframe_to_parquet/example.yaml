@@ -9,3 +9,5 @@ attributes:
     - month
   index: false
   group_name: output
+  # file_name_from_field: region   # one file per value (file_name_mode: full_path | replace_name | prefix | suffix)
+  # keep_file_name_field: false

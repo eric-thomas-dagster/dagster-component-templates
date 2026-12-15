@@ -32,7 +32,7 @@
       "type": "string",
       "label": "File Path",
       "required": true,
-      "description": "Output PDF path (local or fsspec URL: s3://, gs://, abfs://)"
+      "description": "Output PDF path (local or fsspec URL: s3://, gs://, abfs://, etc.). ~ and ${ENV_VAR} / %VAR% are expanded. template='html_rows': a per-row path template, {column} placeholders filled from each row (e.g. ${OUT_DIR}/invoice_{InvoiceID}.pdf), unless output_path_column is set."
     },
     "title": {
       "description": "Report title shown at the top of the first page",
@@ -41,7 +41,7 @@
       "label": "Title"
     },
     "template": {
-      "description": "Rendering mode: 'table' (DataFrame as a tabular PDF via reportlab) or 'template_html' (render a Jinja2 HTML template + convert via weasyprint). When template_html, set `html_template` to a path / inline string.",
+      "description": "Rendering mode: 'table' (DataFrame as a tabular PDF via reportlab), 'report' (designed report from the built-in template, filled from content_asset_key and the DataFrame; via weasyprint), or 'template_html' (your own Jinja2 HTML template + weasyprint; set html_template or template_url), or 'html_rows' (Alteryx Render to PDF: one PDF per row from the HTML in html_column, via weasyprint).",
       "type": "string",
       "enum": [
         "table",
@@ -49,7 +49,8 @@
         "template_html"
       ],
       "default": "table",
-      "label": "Template Mode"
+      "label": "Template Mode",
+      "required": false
     },
     "html_template": {
       "type": "string",
@@ -341,6 +342,20 @@
       "description": "template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN).",
       "required": false,
       "ui:widget": "env_var"
+    },
+    "html_column": {
+      "type": "string",
+      "label": "Html Column",
+      "description": "template='html_rows': column holding each row's HTML document. Required for that mode.",
+      "required": false,
+      "default": null
+    },
+    "output_path_column": {
+      "type": "string",
+      "label": "Output Path Column",
+      "description": "template='html_rows': column holding each row's output path (env vars and ~ expanded); a value without a directory is written next to file_path. Default unset: file_path is the per-row template.",
+      "required": false,
+      "default": null
     }
   }
 }

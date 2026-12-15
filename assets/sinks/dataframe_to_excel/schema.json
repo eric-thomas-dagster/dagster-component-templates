@@ -30,9 +30,10 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/report.xlsx",
+      "description": "Destination path or fsspec URI. Local (`/tmp/out.xlsx`) and remote URIs (`s3://...`, `gs://...`, `abfss://...`) both work — pandas' `to_excel()` accepts fsspec URIs when the matching driver (`s3fs` / `gcsfs` / `adlfs`) is installed. Supports env-var substitution. Required unless output_bytes is true.",
       "required": false,
-      "ui:widget": "file"
+      "ui:widget": "file",
+      "default": null
     },
     "sheet_name": {
       "type": "string",
@@ -322,6 +323,34 @@
       "label": "Output Bytes",
       "description": "Also return the workbook as the asset's value (.xlsx bytes, handled by the IO manager), for a downstream asset to upload or attach. With output_bytes, file_path is optional (set it to write the file too). Default false: the asset only writes file_path.",
       "required": false
+    },
+    "file_name_from_field": {
+      "type": "string",
+      "label": "File Name From Field",
+      "description": "Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file.",
+      "required": false,
+      "default": null
+    },
+    "file_name_mode": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "replace_name",
+        "prefix",
+        "suffix"
+      ],
+      "label": "File Name Mode",
+      "description": "With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension.",
+      "required": false,
+      "default": "replace_name"
+    },
+    "keep_file_name_field": {
+      "type": "boolean",
+      "label": "Keep File Name Field",
+      "description": "With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked).",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
     }
   },
   "tags": [

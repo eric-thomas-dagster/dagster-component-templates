@@ -150,7 +150,12 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output asset name (summary row).")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream DataFrame asset key.")
 
-    host: str = Field(description="SMTP server hostname.")
+    host: str = Field(default="", description="SMTP server hostname. Set this or host_env_var.")
+    host_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the SMTP hostname, used when host is empty.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
     port: int = Field(default=587, description="SMTP port (587 STARTTLS, 465 SSL, 25 plain).")
     use_ssl: bool = Field(
         default=False,
@@ -161,14 +166,29 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         description="Issue STARTTLS upgrade on a plain connection (port 587).",
     )
 
-    username_env_var: str = Field(description="Env var with SMTP username.", json_schema_extra={"ui:widget": "env_var"})
-    password_env_var: str = Field(description="Env var with SMTP password (Gmail: app password).", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with SMTP username. Leave both env vars unset for a relay without authentication (no login).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    password_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var with SMTP password (Gmail: app password). Unset with username_env_var: no login.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     sender: str = Field(
+        default="",
         description=(
             "From address. Either bare 'alerts@me.com' or display form "
-            "'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user."
+            "'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user. "
+            "Set this or sender_env_var."
         )
+    )
+    sender_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the From address, used when sender is empty.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     mode: str = Field(
@@ -317,6 +337,14 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
+    @model_validator(mode="after")
+    def _check_host_and_sender(self):
+        if not (self.host or self.host_env_var):
+            raise ValueError("smtp_send_asset: set host or host_env_var.")
+        if not (self.sender or self.sender_env_var):
+            raise ValueError("smtp_send_asset: set sender or sender_env_var.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -388,7 +416,9 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
 
         asset_name = self.asset_name
         upstream_key = AssetKey.from_user_string(self.upstream_asset_key)
-        host = self.host
+        host = self.host or (f"${{{self.host_env_var}}}" if self.host_env_var else "")
+        host_env = self.host_env_var
+        sender_env = self.sender_env_var
         port = self.port
         use_ssl = self.use_ssl
         use_starttls = self.use_starttls
@@ -459,15 +489,24 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                         _pk_filtered = True
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-            username = EnvVar(user_env).get_value()
-            password = EnvVar(pass_env).get_value()
-            if not (username and password):
+            # host / sender: the literal, else the named env var (resolved at run time).
+            smtp_host = self.host or (EnvVar(host_env).get_value() if host_env else None)
+            from_addr = self.sender or (EnvVar(sender_env).get_value() if sender_env else None)
+            if not smtp_host and not dry:
+                raise ValueError(f"SMTP host missing — set host, or the env var {host_env!r}.")
+            if not from_addr:
+                raise ValueError(f"SMTP sender missing — set sender, or the env var {sender_env!r}.")
+            # Authentication is optional: with neither env var named, no login is attempted.
+            use_auth = bool(user_env or pass_env)
+            username = EnvVar(user_env).get_value() if user_env else None
+            password = EnvVar(pass_env).get_value() if pass_env else None
+            if use_auth and not (username and password):
                 raise ValueError(f"SMTP creds missing — set {user_env!r} and {pass_env!r}.")
 
             def build_message(row: Dict[str, Any], body_text: str, body_html: Optional[str],
                               extra_attachments: List[str]) -> EmailMessage:
                 m = EmailMessage()
-                m["From"] = sender
+                m["From"] = from_addr
                 m["To"] = _render(to_t, row)
                 if cc_t:
                     cc = _render(cc_t, row)
@@ -541,13 +580,15 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
             else:
                 ctx = ssl.create_default_context()
                 conn_cls = smtplib.SMTP_SSL if use_ssl else smtplib.SMTP
-                with conn_cls(host, port) as server:
+                with conn_cls(smtp_host, port) as server:
                     if not use_ssl and use_starttls:
                         server.starttls(context=ctx)
                     # Skip LOGIN if the server doesn't advertise AUTH —
                     # supports auth-less local/dev relays (aiosmtpd, mailpit, etc.)
                     server.ehlo_or_helo_if_needed()
-                    if "auth" in server.esmtp_features:
+                    if not use_auth:
+                        context.log.info("No SMTP credentials configured — sending without login.")
+                    elif "auth" in server.esmtp_features:
                         server.login(username, password)
                     else:
                         context.log.info(
@@ -565,7 +606,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
 
             # Emit a one-row summary
             summary = pd.DataFrame([{
-                "host": host,
+                "host": smtp_host or host,
                 "port": port,
                 "mode": mode,
                 "messages_sent": sent,
@@ -578,7 +619,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                     "messages_sent": MetadataValue.int(sent),
                     "messages_failed": MetadataValue.int(failed),
                     "dry_run": MetadataValue.bool(dry),
-                    "host": MetadataValue.text(f"{host}:{port}"),
+                    "host": MetadataValue.text(f"{smtp_host or host}:{port}"),
                 },
             )
 

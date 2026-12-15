@@ -158,14 +158,21 @@ class PdfReportComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    file_path: str = Field(description="Output PDF path (local or fsspec URL: s3://, gs://, abfs://, etc.)")
+    file_path: str = Field(
+        description=(
+            "Output PDF path (local or fsspec URL: s3://, gs://, abfs://, etc.). ~ and ${ENV_VAR} / %VAR% are "
+            "expanded. template='html_rows': a per-row path template, {column} placeholders filled from each "
+            "row (e.g. ${OUT_DIR}/invoice_{InvoiceID}.pdf), unless output_path_column is set."
+        )
+    )
     title: str = Field(default="Report", description="Report title shown at the top of the first page")
     template: str = Field(
         default="table",
         description=(
             "Rendering mode: 'table' (DataFrame as a tabular PDF via reportlab), 'report' (designed report from the "
             "built-in template, filled from content_asset_key and the DataFrame; via weasyprint), or "
-            "'template_html' (your own Jinja2 HTML template + weasyprint; set html_template or template_url)."
+            "'template_html' (your own Jinja2 HTML template + weasyprint; set html_template or template_url), or "
+            "'html_rows' (Alteryx Render to PDF: one PDF per row from the HTML in html_column, via weasyprint)."
         ),
     )
     content_asset_key: Optional[str] = Field(
@@ -195,6 +202,17 @@ class PdfReportComponent(Component, Model, Resolvable):
     html_template: Optional[str] = Field(
         default=None,
         description="Jinja2 HTML template (file path OR inline string). Required when template='template_html'.",
+    )
+    html_column: Optional[str] = Field(
+        default=None,
+        description="template='html_rows': column holding each row's HTML document. Required for that mode.",
+    )
+    output_path_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "template='html_rows': column holding each row's output path (env vars and ~ expanded); a value "
+            "without a directory is written next to file_path. Default unset: file_path is the per-row template."
+        ),
     )
     rows_per_page: int = Field(
         default=40,
@@ -294,8 +312,10 @@ class PdfReportComponent(Component, Model, Resolvable):
 
     @model_validator(mode="after")
     def _check_report(self):
-        if self.template not in ("table", "report", "template_html"):
-            raise ValueError("template must be 'table', 'report' or 'template_html'")
+        if self.template not in ("table", "report", "template_html", "html_rows"):
+            raise ValueError("template must be 'table', 'report', 'template_html' or 'html_rows'")
+        if self.template == "html_rows" and not self.html_column:
+            raise ValueError("template='html_rows' needs html_column")
         if self.template == "template_html" and not (self.html_template or self.template_url):
             raise ValueError("template='template_html' needs html_template or template_url")
         if self.template_url and not self.template_url.startswith("https://"):
@@ -385,10 +405,20 @@ class PdfReportComponent(Component, Model, Resolvable):
             {"content": AssetIn(key=AssetKey.from_user_string(self.content_asset_key))} if self.content_asset_key else {}
         )
 
-        def _do_render(df: pd.DataFrame, context: AssetExecutionContext, content: Any = None) -> str:
+        def _do_render(df: pd.DataFrame, context: AssetExecutionContext, content: Any = None) -> Any:
             if _self.columns is not None:
                 df = df[[c for c in _self.columns if c in df.columns]]
-            file_path = os.path.expanduser(_self.file_path)
+            file_path = os.path.expanduser(os.path.expandvars(_self.file_path))
+            if _self.template == "html_rows":
+                paths = _render_html_rows(df, file_path, _self.html_column, _self.output_path_column)
+                context.log.info(f"pdf_report: rendered {len(paths)} PDF(s), one per row of {_self.html_column!r}")
+                context.add_output_metadata({
+                    "dagster/row_count": MetadataValue.int(len(df)),
+                    "file_count": MetadataValue.int(len(paths)),
+                    "file_paths": MetadataValue.json(paths),
+                    "template": MetadataValue.text(_self.template),
+                })
+                return paths
             if _self.template == "report":
                 _write_pdf_from_html(_self.report_html(df, content), file_path)
             elif _self.template == "template_html":
@@ -417,7 +447,7 @@ class PdfReportComponent(Component, Model, Resolvable):
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
                 backfill_policy=backfill_policy,
             )
-            def _asset(context: AssetExecutionContext, upstream: Any, **inputs: Any) -> str:
+            def _asset(context: AssetExecutionContext, upstream: Any, **inputs: Any) -> Any:
                 # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
                 # Tolerates upstream authors who annotate `-> Output` or
                 # return `Output(value=df, ...)` / `MaterializeResult(value=df)`.
@@ -467,7 +497,7 @@ class PdfReportComponent(Component, Model, Resolvable):
                 owners=self.owners or [],
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             )
-            def _asset(context: AssetExecutionContext, **inputs: Any) -> str:
+            def _asset(context: AssetExecutionContext, **inputs: Any) -> Any:
                 return _do_render(pd.DataFrame(), context, inputs.get("content"))
 
         return Definitions(assets=[_asset])
@@ -708,11 +738,32 @@ def render_report(context: Dict[str, Any], template_source: str, **style: Any) -
     return env.from_string(template_source).render(**{**context, **style})
 
 
+def _render_html_rows(df: "pd.DataFrame", file_path: str, html_column: str, output_path_column: Optional[str]) -> List[str]:
+    """Alteryx Render to PDF: one PDF per row from the HTML in html_column. Returns the paths written."""
+    if html_column not in df.columns:
+        raise ValueError(f"pdf_report: html_column {html_column!r} is not in the DataFrame.")
+    if output_path_column and output_path_column not in df.columns:
+        raise ValueError(f"pdf_report: output_path_column {output_path_column!r} is not in the DataFrame.")
+    base_dir = file_path[: max(file_path.rfind("/"), file_path.rfind("\\")) + 1]
+    paths = []
+    for row in df.to_dict(orient="records"):
+        if output_path_column:
+            path = os.path.expanduser(os.path.expandvars(str(row[output_path_column])))
+            if not any(sep in path for sep in ("/", "\\")):
+                path = base_dir + path
+        else:
+            path = file_path.format_map({str(k): ("" if v is None or (isinstance(v, float) and v != v) else v) for k, v in row.items()})
+        html = row[html_column]
+        _write_pdf_from_html("" if html is None or (isinstance(html, float) and html != html) else str(html), path)
+        paths.append(path)
+    return paths
+
+
 def _write_pdf_from_html(html: str, file_path: str) -> None:
     try:
         from weasyprint import HTML
     except ImportError as exc:
-        raise ImportError("weasyprint is required for pdf_report (template='report'): pip install weasyprint") from exc
+        raise ImportError("weasyprint is required for pdf_report (template='report' / 'html_rows'): pip install weasyprint") from exc
     if "://" in file_path:
         import fsspec
         with fsspec.open(file_path, "wb") as f:

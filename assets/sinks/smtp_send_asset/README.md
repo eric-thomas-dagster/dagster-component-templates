@@ -109,6 +109,8 @@ attributes:
 | `max_send` | `int` | — | Hard cap on emails sent per run. None = no limit. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
+| `host_env_var` | `string` | `null` | Env var holding the SMTP hostname, used when host is empty. |
+| `sender_env_var` | `string` | `null` | Env var holding the From address, used when sender is empty. |
 
 [//]: # (FIELDS:END)
 

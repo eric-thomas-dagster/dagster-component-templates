@@ -431,6 +431,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DataframeFlattenNestedColumnsComponent": "assets/transforms/dataframe_flatten_nested_columns/component.py",
     "DataframeFromCsvComponent": "assets/sources/dataframe_from_csv/component.py",
     "DataframeFromExcelComponent": "assets/sources/dataframe_from_excel/component.py",
+    "DataframeFromFileListComponent": "assets/sources/dataframe_from_file_list/component.py",
     "DataframeFromKustoComponent": "assets/sources/dataframe_from_kusto/component.py",
     "DataframeFromPrometheusComponent": "assets/sources/dataframe_from_prometheus/component.py",
     "DataframeFromSqlComponent": "assets/sources/dataframe_from_sql/component.py",

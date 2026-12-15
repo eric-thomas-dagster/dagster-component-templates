@@ -481,6 +481,19 @@ def _safe_preview_markdown(df, preview_rows: int, max_cell_chars: int = 200) -> 
 # END preview-safe metadata
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class CloudDocumentsComponent(Component, Model, Resolvable):
     """Extract document file CONTENT (real text extraction) from cloud storage / file-sharing
     providers, for RAG pipelines. See the module docstring for the full design and the real
@@ -590,6 +603,7 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
         default=None,
         description="Required alongside client_id for onedrive/sharepoint/box/dropbox -- the matching OAuth app client secret.",
     )
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # --- onedrive-specific -------------------------------------------------------------------
 
@@ -630,6 +644,7 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
         default=None,
         description="Required for provider='dropbox': OAuth2 refresh token obtained once via Dropbox's OAuth consent flow (token_access_type=offline) -- Dropbox deprecated long-lived static access tokens. Mirrors dropbox_ingestion's own field name.",
     )
+    refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     folder_path: Optional[str] = Field(
         default="",
         description="provider='dropbox' only: Dropbox folder path to list, e.g. '/Reports'. Empty string (default) lists the root.",
@@ -906,6 +921,7 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'chunk_text': ['content']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     @model_validator(mode="before")
     @classmethod
@@ -919,15 +935,15 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
             raise ValueError(f"CloudDocumentsComponent: source_path is required when provider={p!r}.")
         if p == "webdav" and not self.webdav_base_url:
             raise ValueError("CloudDocumentsComponent: webdav_base_url is required when provider='webdav'.")
-        if p in ("onedrive", "sharepoint") and not (self.tenant_id and self.client_id and self.client_secret):
+        if p in ("onedrive", "sharepoint") and not (self.tenant_id and self.client_id and (self.client_secret or self.client_secret_env_var)):
             raise ValueError(f"CloudDocumentsComponent: tenant_id/client_id/client_secret are required when provider={p!r}.")
         if p == "onedrive" and not self.drive_id:
             raise ValueError("CloudDocumentsComponent: drive_id is required when provider='onedrive'.")
         if p == "sharepoint" and not (self.site_hostname and self.site_path):
             raise ValueError("CloudDocumentsComponent: site_hostname/site_path are required when provider='sharepoint'.")
-        if p == "box" and not (self.client_id and self.client_secret and self.box_subject_type and self.box_subject_id):
+        if p == "box" and not (self.client_id and (self.client_secret or self.client_secret_env_var) and self.box_subject_type and self.box_subject_id):
             raise ValueError("CloudDocumentsComponent: client_id/client_secret/box_subject_type/box_subject_id are required when provider='box'.")
-        if p == "dropbox" and not (self.client_id and self.client_secret and self.refresh_token):
+        if p == "dropbox" and not (self.client_id and (self.client_secret or self.client_secret_env_var) and (self.refresh_token or self.refresh_token_env_var)):
             raise ValueError("CloudDocumentsComponent: client_id/client_secret/refresh_token are required when provider='dropbox'.")
         return self
 
@@ -1019,14 +1035,12 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
         webdav_token_env_var = self.webdav_token_env_var
         tenant_id = self.tenant_id
         client_id = self.client_id
-        client_secret = self.client_secret
         drive_id = self.drive_id
         site_hostname = self.site_hostname
         site_path = self.site_path
         box_subject_type = self.box_subject_type
         box_subject_id = self.box_subject_id
         folder_id = self.folder_id
-        refresh_token = self.refresh_token
         folder_path = self.folder_path
         recursive = self.recursive
 
@@ -1092,7 +1106,7 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -1107,6 +1121,8 @@ class CloudDocumentsComponent(Component, Model, Resolvable):
             import hashlib
 
             context.log.info(f"Starting cloud_documents ingestion, provider={provider}, destination={destination or 'duckdb (in-memory)'}")
+            client_secret = _resolve_secret(component.client_secret, component.client_secret_env_var, "client_secret")
+            refresh_token = _resolve_secret(component.refresh_token, component.refresh_token_env_var, "refresh_token")
 
             extensions = ['.txt', '.md', '.pdf', '.doc', '.docx', '.html', '.htm', '.pptx', '.xlsx', '.xls', '.epub', '.mp3', '.wav', '.m4a']
             rows: List[Dict[str, Any]] = []

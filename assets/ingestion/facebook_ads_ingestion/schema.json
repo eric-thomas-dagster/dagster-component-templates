@@ -588,7 +588,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Dimension name for the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Cannot be 'date'.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -734,6 +734,37 @@
       "type": "integer",
       "label": "Max Rows Per Resource",
       "description": "Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
+      "required": false
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "app_secret_env_var": {
+      "type": "string",
+      "label": "App Secret Env Var",
+      "description": "Env var holding the app secret; read at run time. Alternative to app_secret, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
       "required": false
     }
   },

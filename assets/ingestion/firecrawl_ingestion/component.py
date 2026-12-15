@@ -750,6 +750,15 @@ class FirecrawlIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'chunk_text': ['markdown']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     @model_validator(mode="before")
     @classmethod
@@ -828,6 +837,8 @@ class FirecrawlIngestionComponent(Component, Model, Resolvable):
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         _column_lineage_md = _column_lineage_metadata(self)
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
         component = self
         asset_name = self.asset_name
         description = self.description or (
@@ -919,7 +930,7 @@ class FirecrawlIngestionComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             key=AssetKey.from_user_string(asset_name),
             description=description,
@@ -1112,6 +1123,7 @@ class FirecrawlIngestionComponent(Component, Model, Resolvable):
                     context.log.warning(f"Could not read back pages table: {e}")
                     df = pd.DataFrame(rows)
 
+            df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
             df, duplicate_rows_removed = _dedupe_by_doc_id(df)
             if duplicate_rows_removed:
                 context.log.warning(
@@ -1190,3 +1202,31 @@ def _column_lineage_metadata(component):
         deps[str(out_col)] = refs
     return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
 # END column-lineage helper
+
+
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper

@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class EgnyteIngestionComponent(Component, Model, Resolvable):
     """Ingest Egnyte file/folder listings, users, and groups using dlt's generic REST API source.
 
@@ -340,6 +353,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
     domain: str = Field(description='Egnyte domain (for mycompany.egnyte.com).')
 
     access_token: Optional[str] = Field(default=None, description="OAuth2 access token from Egnyte's authorization flow. Egnyte tokens issued to internal/first-party apps are often long-lived; verify your token's actual expiry.")
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     folder_path: Optional[str] = Field(default=None, description="Folder path to list files/folders from (enables the files resource), e.g. '/Shared/Reports'.")
 
@@ -627,6 +641,8 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -792,7 +808,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
             return out
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -809,16 +825,16 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Egnyte ingestion, destination={destination or 'duckdb (in-memory)'}")
 
 
-                if self.access_token is None:
+                if _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
                     raise ValueError(
-                        f"{self.asset_name}: access_token is not set. If it's templated from an "
+                        f"{self.asset_name}: access_token is not set (nor access_token_env_var). If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                         "variable has a value before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": f"https://{self.domain}.egnyte.com",
-                        "auth": {"type": "bearer", "token": self.access_token},
+                        "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
                     },
                     "resources": _build_egnyte_resources(resources_list, context.log),
                 }
@@ -846,7 +862,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Egnyte data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Egnyte data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -929,6 +945,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -955,16 +972,16 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self.access_token is None:
+            if _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
                 raise ValueError(
-                    f"{self.asset_name}: access_token is not set. If it's templated from an "
+                    f"{self.asset_name}: access_token is not set (nor access_token_env_var). If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                     "variable has a value before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": f"https://{self.domain}.egnyte.com",
-                    "auth": {"type": "bearer", "token": self.access_token},
+                    "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
                 },
                 "resources": _build_egnyte_resources(selected_names, context.log),
             }
@@ -992,7 +1009,7 @@ class EgnyteIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Egnyte data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Egnyte data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

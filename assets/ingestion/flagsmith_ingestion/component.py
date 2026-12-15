@@ -330,6 +330,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class FlagsmithIngestionComponent(Component, Model, Resolvable):
     """Ingest Flagsmith feature flag and project data using dlt's generic REST API source.
 
@@ -347,6 +360,7 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_token: Optional[str] = Field(default=None, description="Flagsmith Organisation API token (Settings > API Keys in the dashboard). Sent as 'Api-Key <token>' per docs.flagsmith.com's Admin API authentication docs. Required.")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     base_url: Optional[str] = Field(default='https://api.flagsmith.com/api/v1', description="Base URL of the API (e.g. a self-hosted instance root, or the cloud default).")
 
 
@@ -636,6 +650,8 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -800,7 +816,7 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in _resources_list_outer}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -810,13 +826,13 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
                             )
             def flagsmith_ingestion_asset(context: AssetExecutionContext):
-                if not component.api_token:
+                if not _resolve_secret(component.api_token, component.api_token_env_var, "api_token"):
                     raise ValueError("FlagsmithIngestionComponent: api_token is required.")
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
                 from dlt.sources.rest_api import rest_api_source
 
-                api_token = component.api_token
+                api_token = _resolve_secret(component.api_token, component.api_token_env_var, "api_token")
 
                 context.log.info(f"Starting Flagsmith ingestion, destination={destination or 'duckdb (in-memory)'}")
 
@@ -859,7 +875,7 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Flagsmith data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -942,6 +958,7 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -951,11 +968,11 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
                     )
         def flagsmith_ingestion_assets(context: AssetExecutionContext):
-            if not component.api_token:
+            if not _resolve_secret(component.api_token, component.api_token_env_var, "api_token"):
                 raise ValueError("FlagsmithIngestionComponent: api_token is required.")
             from dlt.sources.rest_api import rest_api_source
 
-            api_token = component.api_token
+            api_token = _resolve_secret(component.api_token, component.api_token_env_var, "api_token")
 
             try:
                 selected_output_names = set(context.op_execution_context.selected_output_names)
@@ -1006,7 +1023,7 @@ class FlagsmithIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Flagsmith data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Flagsmith data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

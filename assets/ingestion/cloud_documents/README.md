@@ -60,6 +60,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 |---|---|---|---|
 | `client_id` | `str` | — | Required for provider='onedrive'/'sharepoint'/'box'/'dropbox': the OAuth app's client ID. Shared across these 4 branches (each is a different vendor's app registration, but all 4 already name this field `client_id` in on… _(full docs in schema.json + component README)_ |
 | `client_secret` | `str` | — | Required alongside client_id for onedrive/sharepoint/box/dropbox -- the matching OAuth app client secret. |
+| `client_secret_env_var` | `str` | — | Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -102,7 +103,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -129,6 +130,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `box_subject_id` | `str` | — | Required for provider='box': Box enterprise ID (if subject_type=enterprise) or user ID (if subject_type=user). Mirrors box_ingestion's own field name. |
 | `folder_id` | `str` | — | provider='box' only: Box folder ID to list children of. Defaults to '0' (root) if unset. Root children only -- no recursion into subfolders. |
 | `refresh_token` | `str` | — | Required for provider='dropbox': OAuth2 refresh token obtained once via Dropbox's OAuth consent flow (token_access_type=offline) -- Dropbox deprecated long-lived static access tokens. Mirrors dropbox_ingestion's own field name. |
+| `refresh_token_env_var` | `str` | — | Env var holding the OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 | `folder_path` | `str` | — | provider='dropbox' only: Dropbox folder path to list, e.g. '/Reports'. Empty string (default) lists the root. |
 | `recursive` | `bool` | `true` | provider='dropbox' only: list all nested subfolders' contents too (Dropbox's own `recursive` list_folder parameter), not just the immediate folder. Unlike onedrive/sharepoint/box, Dropbox's list_folder API supports this natively. |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
@@ -147,6 +149,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)
 

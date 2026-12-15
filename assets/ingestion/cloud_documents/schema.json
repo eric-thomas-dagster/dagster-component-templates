@@ -735,6 +735,26 @@
       "label": "Write Disposition",
       "description": "dlt write disposition for the destination table. 'replace' (default): each run fully replaces the table. dlt's own default is 'append', which has no notion of a previous run's rows becoming stale -- every re-run keeps adding another full copy of every document on top of the last (a real, previously-shipped bug: row_count doubled on every rerun of the same source, with no way to tell the loads apart downstream). 'merge': upserts keyed on `doc_id` -- keeps documents from a prior run that this run didn't re-list, unlike 'replace' which drops them. 'append': the old behavior, kept as an explicit opt-in for anyone who deliberately wants a historical log of every run rather than current-state documents.",
       "required": false
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "refresh_token_env_var": {
+      "type": "string",
+      "label": "Refresh Token Env Var",
+      "description": "Env var holding the OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     }
   }
 }

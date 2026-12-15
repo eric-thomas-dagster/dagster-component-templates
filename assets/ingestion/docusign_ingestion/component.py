@@ -293,6 +293,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class DocuSignIngestionComponent(Component, Model, Resolvable):
     """Ingest DocuSign envelope and template data using dlt's generic REST API source.
 
@@ -317,6 +330,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
     user_id: str = Field(description='GUID of the DocuSign user being impersonated (must have granted one-time JWT consent).')
 
     private_key: Optional[str] = Field(default=None, description='RSA private key (PEM format) matching the public key registered on the Integration Key.')
+    private_key_env_var: Optional[str] = Field(default=None, description="Env var holding the RSA private key (PEM); read at run time. Alternative to private_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     account_id: Optional[str] = Field(default=None, description='Specific DocuSign account ID to use. If unset, the default account from the JWT userinfo response is used.')
 
@@ -590,6 +604,16 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -659,6 +683,8 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         _column_lineage_md = _column_lineage_metadata(self)
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
         component = self
         asset_name = self.asset_name
         description = self.description or "Ingest DocuSign envelope and template data using dlt's generic REST API source."
@@ -746,9 +772,9 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     "JWT-grant auth. Install them (see requirements.txt)."
                 ) from _e
 
-            if self.private_key is None:
+            if _resolve_secret(self.private_key, self.private_key_env_var, "private_key") is None:
                 raise ValueError(
-                    f"{asset_name}: private_key is not set. If it's templated from an environment "
+                    f"{asset_name}: private_key is not set (nor private_key_env_var). If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
@@ -765,7 +791,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     "exp": _now + 3600,
                     "scope": "signature",
                 },
-                self.private_key,
+                _resolve_secret(self.private_key, self.private_key_env_var, "private_key"),
                 algorithm="RS256",
             )
             _token_resp = _requests.post(
@@ -814,7 +840,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
             return [_map[r] for r in names if r in _map]
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -861,7 +887,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting DocuSign data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"DocuSign data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -910,6 +936,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -943,6 +970,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -998,7 +1026,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting DocuSign data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"DocuSign data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -1030,6 +1058,7 @@ class DocuSignIngestionComponent(Component, Model, Resolvable):
                     except Exception as e:
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
@@ -1100,3 +1129,31 @@ def _column_lineage_metadata(component):
         deps[str(out_col)] = refs
     return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
 # END column-lineage helper
+
+
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper

@@ -38,7 +38,13 @@ As a safety net independent of `write_disposition`, every table's returned rows 
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `api_token` | `str` | monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `api_token` | `str` | — | monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix). |
+| `api_token_env_var` | `str` | — | Env var holding the monday.com API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -81,7 +87,7 @@ As a safety net independent of `write_disposition`, every table's returned rows 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -114,6 +120,7 @@ As a safety net independent of `write_disposition`, every table's returned rows 
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)
 

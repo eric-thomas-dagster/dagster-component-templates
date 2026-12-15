@@ -521,7 +521,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -674,6 +674,25 @@
       "label": "Resource Key",
       "description": "Optional key of a registered MongoDBResourceComponent (resources/mongodb_resource). When set, connection credentials are read from that resource at run time instead of the inline connection_url field -- lets one credential serve this ingestion component and other components without configuring it twice. Leave unset to use connection_url (existing behavior, unchanged).",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

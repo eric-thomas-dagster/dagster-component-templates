@@ -321,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class OneDriveIngestionComponent(Component, Model, Resolvable):
     """Ingest OneDrive/SharePoint file listings via Microsoft Graph (app-only auth) using dlt's generic REST API source.
 
@@ -344,6 +359,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(description='Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented).')
 
     client_secret: Optional[str] = Field(default=None, description='Azure AD app registration client secret.')
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Azure AD app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     drive_id: str = Field(description="Target drive ID (a user's OneDrive or a SharePoint document library's drive ID).")
 
@@ -611,6 +627,8 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -765,7 +783,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
                 backoff=_backoff,
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -781,7 +799,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting OneDrive / SharePoint (Microsoft Graph) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-            if self.client_secret is None:
+            if _resolve_secret(self.client_secret, self.client_secret_env_var, 'client_secret') is None:
                 raise ValueError(
                     f"{self.asset_name}: client_secret is not set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -797,7 +815,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
                 data={
                     "grant_type": "client_credentials",
                     "client_id": self.client_id,
-                    "client_secret": self.client_secret,
+                    "client_secret": _resolve_secret(self.client_secret, self.client_secret_env_var, 'client_secret'),
                     "scope": "https://graph.microsoft.com/.default",
                 },
             )
@@ -842,7 +860,7 @@ class OneDriveIngestionComponent(Component, Model, Resolvable):
                 _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"OneDrive / SharePoint (Microsoft Graph) data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]

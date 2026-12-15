@@ -84,6 +84,8 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'docs,wiki,handbook'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
+| `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
+| `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
 
 ### Retry policy
 
@@ -91,7 +93,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -105,9 +107,11 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_id` | `str` | — | Notion database ID to query (POST /v1/databases/{id}/query) -- every page in the database becomes one output row. Set exactly one of database_id, root_page_ids or search_shared. |
-| `root_page_ids` | `str` | — | Comma-separated Notion page IDs to walk as page trees: each root page becomes a row, and any child_page block discovered while walking its content is recursively walked and emitted as its own row too. Required unless dat… _(full docs in schema.json + component README)_ |
-| `search_shared` | `bool` | `false` | Read every page shared with the integration (POST /v1/search filtered to pages), including pages in shared databases. Works with incremental_cache_url_env_var. Set exactly one of database_id, root_page_ids or search_shared. |
+| `root_page_ids` | `str` | — | Comma-separated Notion page IDs to walk as page trees: each root page becomes a row, and any child_page block discovered while walking its content is recursively walked and emitted as its own row too. Set exactly one of… _(full docs in schema.json + component README)_ |
+| `search_shared` | `bool` | `false` | Read every page shared with the integration (POST /v1/search filtered to pages), including pages in shared databases: share pages or databases with the integration in Notion and they are picked up on the next run, with n… _(full docs in schema.json + component README)_ |
 | `include_child_databases` | `bool` | `false` | Page-tree mode only. When a child_database block is discovered while walking a page's content, also query that database (same as database_id mode) and walk every one of its pages too, recursively. Default False: a safe d… _(full docs in schema.json + component README)_ |
+| `incremental_cache_url_env_var` | `str` | — | Turns on incremental mode (database_id mode only): name of an env var holding a SQLAlchemy URL (e.g. postgresql://..., sqlite:///notion.db) for a table of already-read pages. Each run then lists the database's pages (che… _(full docs in schema.json + component README)_ |
+| `incremental_cache_table` | `str` | — | Table for the incremental page cache, optionally schema-qualified (e.g. 'public.notion_page_cache'). Default: '<asset_name>_page_cache'. Created if missing. Drop it to force a full re-read. |
 | `rate_limit_delay` | `float` | `0.34` | Seconds to sleep after fully processing each top-level document (page or database row) -- same pattern as google_docs_extractor's rate_limit_delay. Default ~3 requests/second, a conservative value for Notion's per-integration rate limit. |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
@@ -125,6 +129,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'workspaces'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)
 

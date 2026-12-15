@@ -23,7 +23,14 @@
       "type": "string",
       "label": "Access Token",
       "description": "Navan OAuth2 access token (client-credentials grant). Use ${NAVAN_ACCESS_TOKEN} for env vars.",
-      "required": true
+      "required": false
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the Navan API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -669,6 +676,25 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is instead its own independently-materializable asset, keyed `{asset_name}_{resource}` -- select just the resource(s) you want; materializing several together still batches them through one shared dlt pipeline call (one Dagster step), not parallel per-resource execution. Opt into 'multi_asset' when you want to select/retry/schedule individual resources separately.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

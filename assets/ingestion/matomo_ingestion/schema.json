@@ -28,8 +28,15 @@
       "type": "string",
       "label": "Api Token",
       "description": "Matomo API token for authentication",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "Api Token Env Var",
+      "description": "Env var holding the Matomo token_auth API token; read at run time. Alternative to api_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "site_id": {
       "type": "string",
@@ -532,7 +539,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -672,6 +679,25 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every report in `reports` as a single unit -- rows from every report are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each report in `reports` is instead its own independently-materializable asset, keyed `{asset_name}_{report}` (report name lowercased) -- select just the report(s) you want; materializing several together still batches them through one shared dlt pipeline call (one Dagster step), not parallel per-report execution. Opt into 'multi_asset' when you want to select/retry/schedule individual reports separately.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

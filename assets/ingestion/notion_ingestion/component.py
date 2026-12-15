@@ -324,6 +324,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class NotionIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Notion database content using dlt.
 
@@ -349,6 +364,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     api_key: Optional[str] = Field(default=None, description="Notion Integration Token for API authentication. Required unless resource_key is set.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Notion integration token; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -700,6 +716,8 @@ class NotionIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
 
 
@@ -731,7 +749,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -828,6 +846,15 @@ class NotionIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if self.partition_static_dim and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            # partition_static_dim names the static axis of partition_type='multi' (the builder calls it 'static_dim').
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            if self.partition_static_dim == "date":
+                raise ValueError("partition_static_dim cannot be 'date': that is the name of the multi partitions date axis.")
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _dim.name == "static_dim" else _dim.name): _dim.partitions_def
+                for _dim in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -874,7 +901,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
         output_names = {db_id: f"{asset_name}_{_sanitize_db_id(db_id)}" for db_id in database_ids}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -885,7 +912,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def notion_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.api_key:
+                if not component.resource_key and not _resolve_secret(component.api_key, component.api_key_env_var, 'api_key'):
                     raise ValueError(
                         "NotionIngestionComponent: supply resource_key (a registered "
                         "NotionResourceComponent) OR api_key."
@@ -898,7 +925,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
                     _res = getattr(context.resources, component.resource_key)
                     api_key = _res.token
                 else:
-                    api_key = component.api_key
+                    api_key = _resolve_secret(component.api_key, component.api_key_env_var, 'api_key')
 
                 context.log.info(
                     f"Starting Notion ingestion: databases={database_ids}, "
@@ -926,7 +953,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Notion data loaded: {load_info}")
 
                 resource_keys = ["notion_databases"]
@@ -1013,7 +1040,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
             for db_id in database_ids
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1024,7 +1051,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def notion_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.api_key:
+            if not component.resource_key and not _resolve_secret(component.api_key, component.api_key_env_var, 'api_key'):
                 raise ValueError(
                     "NotionIngestionComponent: supply resource_key (a registered "
                     "NotionResourceComponent) OR api_key."
@@ -1044,7 +1071,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 api_key = _res.token
             else:
-                api_key = component.api_key
+                api_key = _resolve_secret(component.api_key, component.api_key_env_var, 'api_key')
 
             context.log.info(
                 f"Starting Notion ingestion for databases={selected_ids!r}, "
@@ -1080,7 +1107,7 @@ class NotionIngestionComponent(Component, Model, Resolvable):
             resolved_table_names = list(source.resources.keys())
             id_to_table_name = dict(zip(selected_ids, resolved_table_names))
 
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Notion data loaded: {load_info}")
 
             non_sql_destinations = {

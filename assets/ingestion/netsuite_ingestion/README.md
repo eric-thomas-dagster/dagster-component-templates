@@ -34,9 +34,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `account_id` | `str` | NetSuite account ID (used in the tenant-specific SuiteTalk hostname). |
 | `consumer_key` | `str` | OAuth1.0a consumer key from a NetSuite Integration record. |
-| `consumer_secret` | `str` | OAuth1.0a consumer secret. |
 | `token_id` | `str` | OAuth1.0a access token ID. |
-| `token_secret` | `str` | OAuth1.0a access token secret. |
 
 ### Catalog metadata
 
@@ -81,7 +79,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -89,11 +87,16 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|---|
 | `table_name_map` | `Dict[str, str]` | — | Override the destination table name for specific NetSuite resources, e.g. {'customer': 'raw_customers'}. dlt otherwise names each destination table after its NetSuite resource. Resources in `resources` that aren't listed… _(full docs in schema.json + component README)_ |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage (e.g. 's3://my-bucket/path', 'gs://my-bucket/path', 'az://my-container/path', or 'file:///local/path'). Required when destination='filesystem' (the final write target). Also… _(full docs in schema.json + component README)_ |
+| `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `consumer_secret` | `str` | — | OAuth1.0a consumer secret. |
+| `consumer_secret_env_var` | `str` | — | Env var holding the NetSuite integration consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
+| `token_secret` | `str` | — | OAuth1.0a access token secret. |
+| `token_secret_env_var` | `str` | — | Env var holding the NetSuite access token secret; read at run time. Alternative to token_secret, so the secret never appears in YAML. |
 | `resources` | `str` | `"customer,invoice"` | Comma-separated list of resources to extract: customer, salesorder, invoice, vendor |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
@@ -112,6 +115,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)
 

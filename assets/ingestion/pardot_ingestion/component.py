@@ -384,6 +384,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class PardotIngestionComponent(Component, Model, Resolvable):
     """Ingest Salesforce Account Engagement (Pardot) prospect, campaign, list, and visitor data using dlt's generic REST API source.
 
@@ -407,7 +422,9 @@ class PardotIngestionComponent(Component, Model, Resolvable):
     )
     client_id: str = Field(description="Salesforce Connected App Consumer Key, used for the OAuth2 refresh_token exchange.")
     client_secret: Optional[str] = Field(default=None, description="Salesforce Connected App Consumer Secret, used for the OAuth2 refresh_token exchange.")
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Salesforce connected-app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via the Connected App's OAuth consent flow.")
+    refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Salesforce OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     use_sandbox: bool = Field(
         default=False,
         description="If True, authenticate against test.salesforce.com and use the pi.demo.pardot.com API host instead of production.",
@@ -692,6 +709,8 @@ class PardotIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -851,7 +870,7 @@ class PardotIngestionComponent(Component, Model, Resolvable):
             )
 
         def _get_access_token():
-            _missing = [n for n, v in [("client_secret", component.client_secret), ("refresh_token", component.refresh_token)] if v is None]
+            _missing = [n for n, v in [("client_secret", _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')), ("refresh_token", _resolve_secret(component.refresh_token, component.refresh_token_env_var, 'refresh_token'))] if v is None]
             if _missing:
                 raise ValueError(
                     f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
@@ -866,9 +885,9 @@ class PardotIngestionComponent(Component, Model, Resolvable):
                 f"https://{_login_host}/services/oauth2/token",
                 data={
                     "grant_type": "refresh_token",
-                    "refresh_token": component.refresh_token,
+                    "refresh_token": _resolve_secret(component.refresh_token, component.refresh_token_env_var, 'refresh_token'),
                     "client_id": component.client_id,
-                    "client_secret": component.client_secret,
+                    "client_secret": _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret'),
                 },
                 headers={"Accept": "application/json"},
             )
@@ -876,7 +895,7 @@ class PardotIngestionComponent(Component, Model, Resolvable):
             return _token_resp.json()["access_token"]
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -928,7 +947,7 @@ class PardotIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Pardot data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Pardot data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -1010,7 +1029,7 @@ class PardotIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1072,7 +1091,7 @@ class PardotIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Pardot data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Pardot data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

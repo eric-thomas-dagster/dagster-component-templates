@@ -324,6 +324,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class PersonioIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Personio HR data using dlt.
 
@@ -353,6 +368,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
     client_id: Optional[str] = Field(default=None, description="Personio API client ID for authentication. Required unless resource_key is set.")
 
     client_secret: Optional[str] = Field(default=None, description="Personio API client secret for authentication. Required unless resource_key is set.")
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Personio API client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -706,6 +722,8 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
 
 
@@ -737,7 +755,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -839,6 +857,15 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if self.partition_static_dim and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            # partition_static_dim names the static axis of partition_type='multi' (the builder calls it 'static_dim').
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            if self.partition_static_dim == "date":
+                raise ValueError("partition_static_dim cannot be 'date': that is the name of the multi partitions date axis.")
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _dim.name == "static_dim" else _dim.name): _dim.partitions_def
+                for _dim in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -873,7 +900,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
         partition_static_column = self.partition_static_column
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -884,7 +911,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def personio_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.client_id and component.client_secret):
+                if not component.resource_key and not (component.client_id and _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')):
                     raise ValueError(
                         "PersonioIngestionComponent: supply resource_key (a registered "
                         "PersonioResourceComponent) OR all of client_id/client_secret."
@@ -899,7 +926,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
                     client_secret = os.environ.get(_res.client_secret_env_var)
                 else:
                     client_id = component.client_id
-                    client_secret = component.client_secret
+                    client_secret = _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')
 
                 context.log.info(
                     f"Starting Personio ingestion: resources={resources_list}, "
@@ -939,7 +966,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Personio data loaded: {load_info}")
 
                 base_metadata = {
@@ -1024,7 +1051,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1035,7 +1062,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def personio_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.client_id and component.client_secret):
+            if not component.resource_key and not (component.client_id and _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')):
                 raise ValueError(
                     "PersonioIngestionComponent: supply resource_key (a registered "
                     "PersonioResourceComponent) OR all of client_id/client_secret."
@@ -1057,7 +1084,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
                 client_secret = os.environ.get(_res.client_secret_env_var)
             else:
                 client_id = component.client_id
-                client_secret = component.client_secret
+                client_secret = _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')
 
             context.log.info(
                 f"Starting Personio ingestion for {selected_names!r}, "
@@ -1098,7 +1125,7 @@ class PersonioIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Personio data loaded: {load_info}")
 
             non_sql_destinations = {

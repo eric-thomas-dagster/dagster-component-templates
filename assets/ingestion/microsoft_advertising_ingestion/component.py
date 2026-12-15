@@ -47,6 +47,7 @@ Set `destination` to persist directly to any dlt-supported destination
 `assets/ingestion/DESTINATIONS.md` for the full configuration reference.
 """
 
+import os
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
@@ -221,6 +222,48 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
             "'block_all': reject both. A rejected change fails the run with a clear error."
         ),
     )
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given resource's rows is "
+            "skipped, not an error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to drop from every row before it reaches the destination. "
+            "Applied before hash_columns (so a column in both ends up excluded, not "
+            "hashed-then-excluded). A column missing from a given resource's rows is "
+            "skipped, not an error, matching hash_columns."
+        ),
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description=(
+            "Caps how many rows each resource loads. Unset (default): no cap. This still "
+            "loads real rows into the real destination -- it is not a dry run or a preview "
+            "-- meant for a first run to check a connection and the shape of the data "
+            "cheaply, not for routine use. Never applied unless you set it."
+        ),
+    )
 
     # --- Destination fields (see ../DESTINATIONS.md) --------------------------
 
@@ -267,6 +310,31 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
     partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
     dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (when partition_type='dynamic').")
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(
+        default=None,
+        description=(
+            "Backfill strategy for a partitioned asset. 'single_run' materializes a whole backfill range in one run "
+            "(rows are filtered to the whole range); 'multi_run' launches one run per partition, optionally capped by "
+            "backfill_policy_max_partitions_per_run. Unset keeps Dagster's default. Needs a partition-range-aware IO "
+            "manager for single_run."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",
+    )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
@@ -278,6 +346,8 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -421,6 +491,14 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
         dataset_name = self.dataset_name or asset_name
         persist_only = self.persist_only
         on_schema_change = self.on_schema_change
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
+        _column_lineage_md = _column_lineage_metadata(self)
         resources_list = [r.strip() for r in self.resources.split(",") if r.strip()]
         output_names = {r: f"{asset_name}_{r}" for r in resources_list}
 
@@ -453,6 +531,15 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
             cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
             end_offset=self.partition_end_offset, timezone=self.partition_timezone,
         )
+        _backfill_policy_obj = None
+        if partitions_def is not None and self.backfill_policy == "single_run":
+            from dagster import BackfillPolicy as _BackfillPolicy
+
+            _backfill_policy_obj = _BackfillPolicy.single_run()
+        elif partitions_def is not None and self.backfill_policy == "multi_run":
+            from dagster import BackfillPolicy as _BackfillPolicy
+
+            _backfill_policy_obj = _BackfillPolicy.multi_run(max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1)
 
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -487,18 +574,27 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
                 dataset_name=dataset_name,
             )
             context.log.info(f"microsoft_advertising_ingestion: extracting {selected_resources!r} for account {component.account_id}")
-            load_info = pipeline.run(rest_api_source(config))
+            source = rest_api_source(config)
+            if exclude_columns:
+                _apply_exclude_columns(source.resources.values(), exclude_columns)
+            if hash_columns:
+                _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
+            if max_rows_per_resource:
+                _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"microsoft_advertising_ingestion: load complete: {load_info}")
             return pipeline
 
         if self.asset_shape == "single":
-            @asset(
+            @asset(pool=self.pool, backfill_policy=_backfill_policy_obj,
                 retry_policy=_retry_policy, partitions_def=partitions_def,
                 key=AssetKey.from_user_string(asset_name), description=description,
                 owners=owners, tags=_all_tags, freshness_policy=_freshness_policy,
                 group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             )
             def microsoft_advertising_ingestion_asset(context: AssetExecutionContext):
+                if _column_lineage_md:
+                    context.add_output_metadata(_column_lineage_md)
                 pipeline = _run_pipeline(context, resources_list)
 
                 base_metadata = {
@@ -534,6 +630,7 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -563,7 +660,7 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool, backfill_policy=_backfill_policy_obj,
             outs=outs, name=asset_name, can_subset=True, partitions_def=partitions_def,
             retry_policy=_retry_policy, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
@@ -606,6 +703,7 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
 
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                         "dataset_name": MetadataValue.text(dataset_name),
@@ -619,6 +717,8 @@ class MicrosoftAdvertisingIngestionComponent(Component, Model, Resolvable):
                             metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
                         except Exception as _e:
                             context.log.warning(f"preview emission failed: {_e}")
+                    if _column_lineage_md:
+                        metadata.update(_column_lineage_md)
                     yield Output(value=df, output_name=output_names[r], metadata=metadata)
 
         return Definitions(assets=[microsoft_advertising_ingestion_assets])
@@ -722,7 +822,7 @@ def _build_partitions_def(
 # END partitions helper
 
 
-# BEGIN dlt-schema-contract helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
 _SCHEMA_CONTRACT_MAP = {
     "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
     "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
@@ -733,9 +833,158 @@ _SCHEMA_CONTRACT_MAP = {
 def _resolve_schema_contract(on_schema_change):
     contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
     if contract is None:
-        raise ValueError(f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}.")
+        raise ValueError(
+            f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
+        )
     return dict(contract)
-# END dlt-schema-contract helper
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
+
+
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+
+
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

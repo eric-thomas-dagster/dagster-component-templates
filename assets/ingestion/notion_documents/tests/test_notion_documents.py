@@ -813,3 +813,41 @@ def test_search_shared_reads_every_shared_page_across_search_pages(mod, monkeypa
     assert [r["title"] for r in rows] == ["Handbook", "SLA"]
     assert "SLA body" in rows[1]["content"]
     assert len(bodies) == 2
+
+
+# --- pool / partition row filter ------------------------------------------------------
+
+def test_pool_reaches_the_asset_definition(mod):
+    assert _build_component(mod, pool="notion-pool").build_defs(context=None).assets[0].op.pool == "notion-pool"
+    assert _build_component(mod).build_defs(context=None).assets[0].op.pool is None
+
+
+def test_partition_date_column_keeps_only_the_partitions_pages(mod, monkeypatch):
+    import pandas as pd
+
+    pages = [notion_page_obj("page-1", last_edited_time="2024-01-02T10:00:00.000Z"),
+             notion_page_obj("page-2", last_edited_time="2024-01-03T10:00:00.000Z")]
+    _route_requests(monkeypatch, mod, db_pages={"db-1": pages}, blocks_children={"page-1": [], "page-2": []})
+    back = pd.DataFrame({"doc_id": ["page-1", "page-2"], "updated_at": ["2024-01-02T10:00:00Z", "2024-01-03T10:00:00Z"]})
+    install_fake_dlt(monkeypatch, mod, table_rows={"pages": back})
+    component = _build_component(mod, rate_limit_delay=0, partition_type="daily", partition_start="2024-01-01",
+                                 partition_date_column="updated_at")
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], partition_key="2024-01-03", resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    assert result.output_for_node("test_asset")["doc_id"].tolist() == ["page-2"]
+
+
+def test_partition_static_column_keeps_only_the_partitions_pages(mod, monkeypatch):
+    import pandas as pd
+
+    pages = [notion_page_obj("page-1"), notion_page_obj("page-2")]
+    _route_requests(monkeypatch, mod, db_pages={"db-1": pages}, blocks_children={"page-1": [], "page-2": []})
+    back = pd.DataFrame({"doc_id": ["page-1", "page-2"], "space": ["eng", "ops"], "updated_at": ["2024-01-01", "2024-01-01"]})
+    install_fake_dlt(monkeypatch, mod, table_rows={"pages": back})
+    component = _build_component(mod, rate_limit_delay=0, partition_type="static", partition_values="eng,ops",
+                                 partition_static_column="space")
+    asset_def = component.build_defs(context=None).assets[0]
+    result = dg.materialize([asset_def], partition_key="ops", resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    assert result.output_for_node("test_asset")["doc_id"].tolist() == ["page-2"]

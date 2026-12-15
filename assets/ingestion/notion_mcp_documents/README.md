@@ -182,6 +182,7 @@ Three fixes from a real ~800-page workspace crawl:
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. Auto-inferred if unset. |
 | `deps` | `List[str]` | — | Upstream Dagster asset keys for lineage. |
 | `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. |
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'chunk_text': ['content']}. The upstream asset is `upstream_asset_key`, or the only… _(full docs in schema.json + component README)_ |
 
 ### Freshness
 
@@ -202,6 +203,8 @@ Three fixes from a real ~800-page workspace crawl:
 | `partition_start` | `str` | — | Partition start date in ISO format. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec. Overrides flat fields when set. |
+| `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
+| `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
 
 ### Retry policy
 
@@ -209,7 +212,7 @@ Three fixes from a real ~800-page workspace crawl:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure (distinct from max_retries, which retries individual MCP tool calls). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between asset-level retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -231,11 +234,19 @@ Three fixes from a real ~800-page workspace crawl:
 | `redact_secrets_extra_patterns` | `List[str]` | — | Additional regex patterns (strings) to redact alongside the built-in ones. Only used when redact_secrets is True. |
 | `state_path` | `str` | — | Local JSON file tracking {doc_id: {content_hash, updated_at}} across runs, so an unchanged page keeps its prior updated_at instead of bumping it every run. Also used to report how many previously-seen pages fell out of s… _(full docs in schema.json + component README)_ |
 | `allow_empty_crawl` | `bool` | `false` | By default, a crawl that extracts 0 pages FAILS the run instead of succeeding with an empty frame -- a silent 0-page 'success' (e.g. from an expired login or a deleted root page) would otherwise look like real data downs… _(full docs in schema.json + component README)_ |
+| `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema (new columns, or a column's data type changing). 'allow_all' (default, today's behavior): accept any change. 'allow_new_column… _(full docs in schema.json + component README)_ |
+| `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
+| `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
+| `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |
+| `exclude_columns` | `List[str]` | — | Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given row is skipped, not an er… _(full docs in schema.json + component README)_ |
+| `max_rows_per_resource` | `int` | — | Caps how many page-body rows load into the destination. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and… _(full docs in schema.json + component README)_ |
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'filesystem', 'duckdb'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip the DataFrame return. |
 | `destination_credentials_url` | `str` | — | Inline destination connection string. If unset, dlt resolves credentials from env vars. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: env var holding the connection string. |
+| `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 | `include_preview_metadata` | `bool` | `true` | Include a sample data preview in metadata. Every cell is truncated to 200 chars (see _safe_preview_markdown) so a large page's full content can't blow past a materialization event's size limit. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (partition_type='dynamic'). |

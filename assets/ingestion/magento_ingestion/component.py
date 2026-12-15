@@ -321,6 +321,29 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
+def _require_secret(value, env_var, field):
+    """_resolve_secret, failing clearly when neither the literal nor the env var is set."""
+    resolved = _resolve_secret(value, env_var, field)
+    if not resolved:
+        raise ValueError(f"{field} is not set: set {field} or {field}_env_var before this asset runs.")
+    return resolved
+
+
 class MagentoIngestionComponent(Component, Model, Resolvable):
     """Ingest Magento/Adobe Commerce product, order, and customer data using dlt's generic REST API source.
 
@@ -339,7 +362,8 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
 
     instance_url: str = Field(description='Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain).')
 
-    admin_token: str = Field(description='Pre-generated Magento admin/integration access token (Admin > System > Integrations, or POST /V1/integration/admin/token).')
+    admin_token: Optional[str] = Field(default=None, description='Required unless admin_token_env_var is set. Pre-generated Magento admin/integration access token (Admin > System > Integrations, or POST /V1/integration/admin/token).')
+    admin_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Magento admin integration access token; read at run time. Alternative to admin_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="products,orders",
@@ -620,6 +644,8 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -784,7 +810,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
         }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -804,7 +830,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": self.instance_url.rstrip("/") + "/rest/V1",
-                        "auth": {"type": "bearer", "token": self.admin_token},
+                        "auth": {"type": "bearer", "token": _require_secret(self.admin_token, self.admin_token_env_var, 'admin_token')},
                     },
                     "resources": [],
                 }
@@ -837,7 +863,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Magento / Adobe Commerce data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -919,7 +945,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
             for r in _resources_list_outer
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -948,7 +974,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": self.instance_url.rstrip("/") + "/rest/V1",
-                    "auth": {"type": "bearer", "token": self.admin_token},
+                    "auth": {"type": "bearer", "token": _require_secret(self.admin_token, self.admin_token_env_var, 'admin_token')},
                 },
                 "resources": [],
             }
@@ -979,7 +1005,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Magento / Adobe Commerce data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Magento / Adobe Commerce data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

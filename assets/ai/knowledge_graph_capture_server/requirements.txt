@@ -8,6 +8,9 @@ networkx
 # resource + inspection asset do not need it
 mcp>=1.30,<3
 
+# only for provider='postgres'
+# psycopg[binary]>=3.1
+
 # only for provider='neo4j' / provider='falkordb'
 # neo4j
 # falkordb

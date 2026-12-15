@@ -14,7 +14,9 @@ mcp_servers-aware component can reference this server via `server_resource_key`.
 
 Backends: `provider='networkx'` loads the graph file ONCE at server start and serves every
 tool call from that in-memory graph (restart the server to pick up a rebuilt graph -- there is
-no live-reload). `provider='neo4j'` / `'falkordb'` issue a live, read-only query per tool call
+no live-reload). `provider='postgres'` reads the builder's two Postgres tables into the same
+in-memory graph and re-reads them once it is older than `postgres_refresh_seconds` (default 60),
+so every networkx tool behaves identically on it. `provider='neo4j'` / `'falkordb'` issue a live, read-only query per tool call
 instead (neo4j: `session(default_access_mode=READ)`; falkordb has no separate read-only session
 mode in its Python client, so this is enforced only by never issuing a write clause in the
 Cypher below) -- not exercised against a live server in this repo's own test suite (no
@@ -145,6 +147,129 @@ def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List
         return [dict(zip(params.keys(), row)) for row in result.result_set]
     raise ValueError(f"unsupported provider {provider!r}")
 # END knowledge-graph-store core
+
+
+# BEGIN postgres graph store helper (inlined per component; keep copies identical, see tests/test_postgres_graph_store_drift.py)
+# provider='postgres': the knowledge graph lives in two plain Postgres tables, so it can sit in the
+# same database as a pgvector knowledge base (or any managed Postgres -- Neon, Supabase, RDS, Cloud
+# SQL) with no graph extension to install:
+#   <table_prefix>_nodes (graph, name, type, attrs JSONB, position)  PRIMARY KEY (graph, name)
+#   <table_prefix>_edges (id, graph, source, target, relation, attrs JSONB)
+# `attrs` holds every other node/edge property exactly as the networkx store keeps it (aliases,
+# mention_count, fields; confidence, chunk_ids, source_ids, content_hashes, evidences, timestamps,
+# conflict_*), so the two stores are lossless copies of each other. `graph` is the graph_name, so
+# several graphs can share one pair of tables. The graph is read into a networkx MultiDiGraph
+# and every write is read-modify-write in ONE transaction under a transaction-scoped advisory lock
+# keyed on the tables and graph name: concurrent writers (partitioned runs, a live capture server)
+# wait for each other instead of losing each other's updates. Connection: `url_env_var` names the
+# env var holding the Postgres URL (default DATABASE_URL), never the URL itself.
+
+def _pg_graph_tables(table_prefix):
+    import re
+    prefix = table_prefix or "knowledge_graph"
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", prefix):
+        raise ValueError(
+            f"provider='postgres': table_prefix={prefix!r} must be a plain identifier or schema.identifier "
+            "(letters, digits, underscore; not starting with a digit)."
+        )
+    parts = prefix.split(".")
+    return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
+
+
+def _pg_graph_url(cfg):
+    import os
+    var = cfg.get("url_env_var") or "DATABASE_URL"
+    url = os.environ.get(var)
+    if not url:
+        raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
+    return url
+
+
+def _pg_graph_ensure_tables(conn, nodes_t, edges_t):
+    from psycopg import sql
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (graph text NOT NULL, name text NOT NULL, type text, "
+        "attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, position integer, PRIMARY KEY (graph, name))"
+    ).format(sql.Identifier(*nodes_t)))
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (id bigserial PRIMARY KEY, graph text NOT NULL, source text NOT NULL, "
+        "target text NOT NULL, relation text, attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb)"
+    ).format(sql.Identifier(*edges_t)))
+    for col in ("source", "target"):
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (graph, {})").format(
+            sql.Identifier(f"{edges_t[-1]}_{col}_idx"), sql.Identifier(*edges_t), sql.Identifier(col)))
+
+
+def _pg_graph_read(conn, nodes_t, edges_t, graph_name):
+    import networkx as nx
+    from psycopg import sql
+    g = nx.MultiDiGraph()
+    for name, type_, attrs in conn.execute(
+            sql.SQL("SELECT name, type, attrs FROM {} WHERE graph = %s ORDER BY position, name").format(sql.Identifier(*nodes_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["type"] = type_
+        g.add_node(name, **data)
+    for source, target, relation, attrs in conn.execute(
+            sql.SQL("SELECT source, target, relation, attrs FROM {} WHERE graph = %s ORDER BY id").format(sql.Identifier(*edges_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["relation"] = relation
+        g.add_edge(source, target, **data)
+    return g
+
+
+def _pg_graph_write(conn, nodes_t, edges_t, graph_name, g):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*edges_t)), (graph_name,))
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*nodes_t)), (graph_name,))
+    with conn.cursor() as cur:
+        # position keeps networkx's node order, so ties in degree/mention rankings come back the same.
+        node_rows = [(graph_name, name, data.get("type"), Jsonb({k: v for k, v in data.items() if k != "type"}), i)
+                     for i, (name, data) in enumerate(g.nodes(data=True))]
+        if node_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, name, type, attrs, position) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*nodes_t)), node_rows)
+        edge_rows = [(graph_name, u, v, data.get("relation"), Jsonb({k: val for k, val in data.items() if k != "relation"}))
+                     for u, v, data in g.edges(data=True)]
+        if edge_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, source, target, relation, attrs) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*edges_t)), edge_rows)
+
+
+def _pg_graph_load(cfg, graph_name):
+    """Read-only: the stored graph as a networkx MultiDiGraph (empty when the tables don't exist yet)."""
+    import networkx as nx
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        exists = conn.execute("SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL",
+                              (".".join(nodes_t), ".".join(edges_t))).fetchone()[0]
+        if not exists:
+            return nx.MultiDiGraph()
+        return _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+
+
+import contextlib as _pg_contextlib  # noqa: E402
+
+
+@_pg_contextlib.contextmanager
+def _pg_graph_session(cfg, graph_name):
+    """Read-modify-write: yields the stored graph (networkx MultiDiGraph); when the block exits
+    cleanly the stored graph is replaced with it, in the same transaction that read it. An error
+    inside the block rolls everything back and leaves the stored graph untouched."""
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                         (f"knowledge_graph:{'.'.join(nodes_t)}:{graph_name}",))
+            _pg_graph_ensure_tables(conn, nodes_t, edges_t)
+            g = _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+            yield g
+            _pg_graph_write(conn, nodes_t, edges_t, graph_name, g)
+# END postgres graph store helper
 
 
 # BEGIN sql_tables read path -- recursive-CTE graph traversal over knowledge_graph_builder's
@@ -382,7 +507,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     mutable state as a declared field without it becoming part of the schema, so the cache lives
     in a module-level dict keyed by id(self) instead)."""
 
-    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
+    provider: Literal["networkx", "postgres", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
@@ -392,6 +517,9 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
     max_results: int = Field(default=50, description="Cap on rows returned by search_entities/get_neighbors/top_entities.")
+    url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
+    postgres_refresh_seconds: int = Field(default=60, description="postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call.")
     sql_dialect: Optional[str] = Field(default=None, description="sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'.")
     output_table: Optional[str] = Field(default=None, description="sql_tables only: the base table name knowledge_graph_builder's write_graph step wrote under (reads <output_table>_nodes/<output_table>_edges).")
     snowflake_account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake account identifier.", json_schema_extra={"ui:widget": "env_var"})
@@ -449,6 +577,13 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     def _graph(self):
         cache = _NETWORKX_GRAPH_CACHE
         key = id(self)
+        if self.provider == "postgres":
+            import time
+            loaded = _POSTGRES_GRAPH_LOADED_AT.get(key)
+            if key not in cache or loaded is None or time.monotonic() - loaded >= self.postgres_refresh_seconds:
+                cache[key] = _pg_graph_load({"url_env_var": self.url_env_var, "table_prefix": self.table_prefix}, self.graph_name)
+                _POSTGRES_GRAPH_LOADED_AT[key] = time.monotonic()
+            return cache[key]
         if key not in cache:
             path = self.path or f"./{self.graph_name}.json"
             cache[key] = _build_networkx_graph(path)
@@ -477,7 +612,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             if allowed_types is not None:
                 entities = [e for e in entities if e["type"] in allowed_types]
             return {"entities": entities}
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             g = self._graph()
             hits = []
             for name, data in g.nodes(data=True):
@@ -519,7 +654,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 + [{"direction": "in", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"], "conflict_status": r.get("conflict_status"), "competing_objects": _maybe_json_list(r.get("competing_objects"))} for r in in_rows]
             )
             return {"name": name, "type": node_rows[0]["type"], "aliases": None, "fields": _maybe_json_dict(node_rows[0].get("fields")), "mention_count": node_rows[0]["mentions"], "relations": relations}
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             g = self._graph()
             if not g.has_node(name):
                 return {"error": f"entity {name!r} not found"}
@@ -569,7 +704,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
                 types = {r["id"]: r["type"] for r in _run_sql_tables_query(self._sql_cfg(), f"SELECT id, type FROM {nodes_tbl} WHERE id IN ({names_sql})")}
             results = [{"name": r["name"], "type": types.get(r["name"]), "distance": int(r["depth"])} for r in rows]
             return {"neighbors": results[: self.max_results]}
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             g = self._graph()
             if not g.has_node(name):
                 return {"error": f"entity {name!r} not found"}
@@ -614,7 +749,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             path = _maybe_json_list(rows[0]["path"])
             rels = _maybe_json_list(rows[0]["rels"])
             return {"path": path, "relations": rels}
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             import networkx as nx
             g = self._graph()
             if not g.has_node(source) or not g.has_node(target):
@@ -653,7 +788,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             if allowed_types is not None:
                 entities = [e for e in entities if e["type"] in allowed_types]
             return {"entities": entities}
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             g = self._graph()
             rows = [
                 {"name": n, "type": data.get("type"), "mention_count": data.get("mention_count", 0)}
@@ -674,6 +809,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
 
 
 _NETWORKX_GRAPH_CACHE: Dict[int, Any] = {}
+_POSTGRES_GRAPH_LOADED_AT: Dict[int, float] = {}
 
 
 class _McpServerShapeResource(dg.ConfigurableResource):
@@ -729,7 +865,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             "env vars). Any mcp_servers-aware component can then reference it via server_resource_key."
         ),
     )
-    provider: Literal["networkx", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
+    provider: Literal["networkx", "postgres", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
@@ -739,6 +875,9 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
     max_results: int = Field(default=50, description="Cap on rows returned by search_entities/get_neighbors/top_entities.")
+    url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
+    postgres_refresh_seconds: int = Field(default=60, description="postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call.")
     sql_dialect: Optional[str] = Field(default=None, description="sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'.")
     output_table: Optional[str] = Field(default=None, description="sql_tables only: the base table name knowledge_graph_builder's write_graph step wrote under (reads <output_table>_nodes/<output_table>_edges).")
     snowflake_account_env_var: str = Field(default="SNOWFLAKE_ACCOUNT", description="sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake account identifier.", json_schema_extra={"ui:widget": "env_var"})
@@ -784,6 +923,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             provider=self.provider, path=self.path, uri=self.uri, username_env_var=self.username_env_var,
             password_env_var=self.password_env_var, database=self.database, host=self.host, port=self.port,
             graph_name=self.graph_name, max_results=self.max_results,
+            url_env_var=self.url_env_var, table_prefix=self.table_prefix, postgres_refresh_seconds=self.postgres_refresh_seconds,
             sql_dialect=self.sql_dialect, output_table=self.output_table,
             snowflake_account_env_var=self.snowflake_account_env_var, snowflake_user_env_var=self.snowflake_user_env_var,
             snowflake_password_env_var=self.snowflake_password_env_var, snowflake_database=self.snowflake_database,
@@ -805,6 +945,12 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             }
             if self.path:
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_PATH"] = self.path
+            if self.provider == "postgres":
+                if self.url_env_var:
+                    mcp_env["KNOWLEDGE_GRAPH_SEARCH_URL_ENV_VAR"] = self.url_env_var
+                if self.table_prefix:
+                    mcp_env["KNOWLEDGE_GRAPH_SEARCH_TABLE_PREFIX"] = self.table_prefix
+                mcp_env["KNOWLEDGE_GRAPH_SEARCH_POSTGRES_REFRESH_SECONDS"] = str(self.postgres_refresh_seconds)
             if self.uri:
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_URI"] = self.uri
             if self.username_env_var:
@@ -974,7 +1120,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     """Env: KNOWLEDGE_GRAPH_SEARCH_PROVIDER (default networkx), KNOWLEDGE_GRAPH_SEARCH_PATH
     (networkx), KNOWLEDGE_GRAPH_SEARCH_URI/_USERNAME_ENV_VAR/_PASSWORD_ENV_VAR/_DATABASE (neo4j),
     KNOWLEDGE_GRAPH_SEARCH_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_SEARCH_GRAPH_NAME,
-    KNOWLEDGE_GRAPH_SEARCH_MAX_RESULTS (default 50). provider='sql_tables':
+    KNOWLEDGE_GRAPH_SEARCH_MAX_RESULTS (default 50). provider='postgres':
+    KNOWLEDGE_GRAPH_SEARCH_URL_ENV_VAR, _TABLE_PREFIX, _POSTGRES_REFRESH_SECONDS. provider='sql_tables':
     KNOWLEDGE_GRAPH_SEARCH_SQL_DIALECT, _OUTPUT_TABLE, _SNOWFLAKE_ACCOUNT_ENV_VAR/_USER_ENV_VAR/
     _PASSWORD_ENV_VAR/_DATABASE/_SCHEMA/_WAREHOUSE, _DATABRICKS_HOST_ENV_VAR/_TOKEN_ENV_VAR/
     _HTTP_PATH, _BIGQUERY_PROJECT_ID. KNOWLEDGE_GRAPH_SEARCH_LENSES (JSON-encoded)."""
@@ -991,6 +1138,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         port=int(os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PORT", "6379")),
         graph_name=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_GRAPH_NAME", "knowledge_graph"),
         max_results=int(os.environ.get("KNOWLEDGE_GRAPH_SEARCH_MAX_RESULTS", "50")),
+        url_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_URL_ENV_VAR"),
+        table_prefix=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_TABLE_PREFIX"),
+        postgres_refresh_seconds=int(os.environ.get("KNOWLEDGE_GRAPH_SEARCH_POSTGRES_REFRESH_SECONDS", "60")),
         sql_dialect=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_SQL_DIALECT"),
         output_table=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_OUTPUT_TABLE"),
         snowflake_account_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_SNOWFLAKE_ACCOUNT_ENV_VAR", "SNOWFLAKE_ACCOUNT"),

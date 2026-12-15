@@ -1109,6 +1109,129 @@ def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List
 # END knowledge-graph-store core
 
 
+# BEGIN postgres graph store helper (inlined per component; keep copies identical, see tests/test_postgres_graph_store_drift.py)
+# provider='postgres': the knowledge graph lives in two plain Postgres tables, so it can sit in the
+# same database as a pgvector knowledge base (or any managed Postgres -- Neon, Supabase, RDS, Cloud
+# SQL) with no graph extension to install:
+#   <table_prefix>_nodes (graph, name, type, attrs JSONB, position)  PRIMARY KEY (graph, name)
+#   <table_prefix>_edges (id, graph, source, target, relation, attrs JSONB)
+# `attrs` holds every other node/edge property exactly as the networkx store keeps it (aliases,
+# mention_count, fields; confidence, chunk_ids, source_ids, content_hashes, evidences, timestamps,
+# conflict_*), so the two stores are lossless copies of each other. `graph` is the graph_name, so
+# several graphs can share one pair of tables. The graph is read into a networkx MultiDiGraph
+# and every write is read-modify-write in ONE transaction under a transaction-scoped advisory lock
+# keyed on the tables and graph name: concurrent writers (partitioned runs, a live capture server)
+# wait for each other instead of losing each other's updates. Connection: `url_env_var` names the
+# env var holding the Postgres URL (default DATABASE_URL), never the URL itself.
+
+def _pg_graph_tables(table_prefix):
+    import re
+    prefix = table_prefix or "knowledge_graph"
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", prefix):
+        raise ValueError(
+            f"provider='postgres': table_prefix={prefix!r} must be a plain identifier or schema.identifier "
+            "(letters, digits, underscore; not starting with a digit)."
+        )
+    parts = prefix.split(".")
+    return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
+
+
+def _pg_graph_url(cfg):
+    import os
+    var = cfg.get("url_env_var") or "DATABASE_URL"
+    url = os.environ.get(var)
+    if not url:
+        raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
+    return url
+
+
+def _pg_graph_ensure_tables(conn, nodes_t, edges_t):
+    from psycopg import sql
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (graph text NOT NULL, name text NOT NULL, type text, "
+        "attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, position integer, PRIMARY KEY (graph, name))"
+    ).format(sql.Identifier(*nodes_t)))
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (id bigserial PRIMARY KEY, graph text NOT NULL, source text NOT NULL, "
+        "target text NOT NULL, relation text, attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb)"
+    ).format(sql.Identifier(*edges_t)))
+    for col in ("source", "target"):
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (graph, {})").format(
+            sql.Identifier(f"{edges_t[-1]}_{col}_idx"), sql.Identifier(*edges_t), sql.Identifier(col)))
+
+
+def _pg_graph_read(conn, nodes_t, edges_t, graph_name):
+    import networkx as nx
+    from psycopg import sql
+    g = nx.MultiDiGraph()
+    for name, type_, attrs in conn.execute(
+            sql.SQL("SELECT name, type, attrs FROM {} WHERE graph = %s ORDER BY position, name").format(sql.Identifier(*nodes_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["type"] = type_
+        g.add_node(name, **data)
+    for source, target, relation, attrs in conn.execute(
+            sql.SQL("SELECT source, target, relation, attrs FROM {} WHERE graph = %s ORDER BY id").format(sql.Identifier(*edges_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["relation"] = relation
+        g.add_edge(source, target, **data)
+    return g
+
+
+def _pg_graph_write(conn, nodes_t, edges_t, graph_name, g):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*edges_t)), (graph_name,))
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*nodes_t)), (graph_name,))
+    with conn.cursor() as cur:
+        # position keeps networkx's node order, so ties in degree/mention rankings come back the same.
+        node_rows = [(graph_name, name, data.get("type"), Jsonb({k: v for k, v in data.items() if k != "type"}), i)
+                     for i, (name, data) in enumerate(g.nodes(data=True))]
+        if node_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, name, type, attrs, position) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*nodes_t)), node_rows)
+        edge_rows = [(graph_name, u, v, data.get("relation"), Jsonb({k: val for k, val in data.items() if k != "relation"}))
+                     for u, v, data in g.edges(data=True)]
+        if edge_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, source, target, relation, attrs) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*edges_t)), edge_rows)
+
+
+def _pg_graph_load(cfg, graph_name):
+    """Read-only: the stored graph as a networkx MultiDiGraph (empty when the tables don't exist yet)."""
+    import networkx as nx
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        exists = conn.execute("SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL",
+                              (".".join(nodes_t), ".".join(edges_t))).fetchone()[0]
+        if not exists:
+            return nx.MultiDiGraph()
+        return _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+
+
+import contextlib as _pg_contextlib  # noqa: E402
+
+
+@_pg_contextlib.contextmanager
+def _pg_graph_session(cfg, graph_name):
+    """Read-modify-write: yields the stored graph (networkx MultiDiGraph); when the block exits
+    cleanly the stored graph is replaced with it, in the same transaction that read it. An error
+    inside the block rolls everything back and leaves the stored graph untouched."""
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                         (f"knowledge_graph:{'.'.join(nodes_t)}:{graph_name}",))
+            _pg_graph_ensure_tables(conn, nodes_t, edges_t)
+            g = _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+            yield g
+            _pg_graph_write(conn, nodes_t, edges_t, graph_name, g)
+# END postgres graph store helper
+
+
 # BEGIN sql_tables read path -- duplicated from knowledge_graph_search_server's own copy (this
 # repo's standalone-component convention). Same 3 dialects as knowledge_graph_builder's
 # execution_mode='sql'. get_chunks_for_entity/get_graph_context are hybrid-specific additions:
@@ -1293,6 +1416,7 @@ def _build_sql_graph_context_query(dialect: str, edges_tbl: str, chunk_id: str) 
 
 
 _NETWORKX_GRAPH_CACHE: Dict[int, Any] = {}
+_POSTGRES_GRAPH_LOADED_AT: Dict[int, float] = {}
 
 
 def _drop_none(d: Dict[str, Any]) -> Dict[str, Any]:
@@ -1318,9 +1442,12 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
     ))
     graph: Dict[str, Any] = Field(default_factory=dict, description=(
         "Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource: "
-        "provider (networkx|neo4j|falkordb, default networkx), path, uri, "
-        "username_env_var, password_env_var, database, host, port, "
-        "graph_name (default knowledge_graph)."
+        "provider (networkx|postgres|neo4j|falkordb|memgraph|arcadedb|sql_tables, default networkx), "
+        "path, uri, username_env_var, password_env_var, database, host, port, "
+        "graph_name (default knowledge_graph); postgres: url_env_var (env var holding the Postgres "
+        "URL, default DATABASE_URL), table_prefix (the builder's write_graph table_prefix, default "
+        "knowledge_graph), postgres_refresh_seconds (default 60: re-read the graph once the "
+        "in-memory copy is older than this)."
     ))
     knowledge_base: Optional[str] = Field(default=None, description="Optional UI-linking label.")
     max_results: int = Field(default=50, description="Cap on rows returned by any list-returning method.")
@@ -1433,6 +1560,9 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "host": self.graph.get("host", "localhost"),
             "port": self.graph.get("port", 6379),
             "graph_name": self.graph.get("graph_name", "knowledge_graph"),
+            "url_env_var": self.graph.get("url_env_var"),
+            "table_prefix": self.graph.get("table_prefix"),
+            "postgres_refresh_seconds": int(self.graph.get("postgres_refresh_seconds", 60)),
             "sql_dialect": self.graph.get("sql_dialect"),
             "output_table": self.graph.get("output_table"),
             "snowflake_account_env_var": self.graph.get("snowflake_account_env_var", "SNOWFLAKE_ACCOUNT"),
@@ -1457,6 +1587,13 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
     def _nx_graph(self):
         cfg = self._graph_cfg()
         key = id(self)
+        if cfg["provider"] == "postgres":
+            import time
+            loaded = _POSTGRES_GRAPH_LOADED_AT.get(key)
+            if key not in _NETWORKX_GRAPH_CACHE or loaded is None or time.monotonic() - loaded >= cfg["postgres_refresh_seconds"]:
+                _NETWORKX_GRAPH_CACHE[key] = _pg_graph_load(cfg, cfg["graph_name"])
+                _POSTGRES_GRAPH_LOADED_AT[key] = time.monotonic()
+            return _NETWORKX_GRAPH_CACHE[key]
         if key not in _NETWORKX_GRAPH_CACHE:
             path = cfg["path"] or f"./{cfg['graph_name']}.json"
             _NETWORKX_GRAPH_CACHE[key] = _build_networkx_graph(path)
@@ -1580,7 +1717,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             nodes_tbl, _ = self._sql_tables(gcfg)
             rows = _run_sql_tables_query(gcfg, _build_sql_search_entities_query(nodes_tbl, query, type, self.max_results))
             return {"entities": [{"name": r["name"], "type": r["type"], "mention_count": r["mentions"], "aliases": None} for r in rows]}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             g = self._nx_graph()
             hits = []
             for name, data in g.nodes(data=True):
@@ -1618,7 +1755,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 + [{"direction": "in", "relation": r["relation"], "other": r["other"], "confidence": r["confidence"], "mention_count": r["mention_count"], "evidence": r["evidence"]} for r in in_rows]
             )
             return {"name": name, "type": node_rows[0]["type"], "aliases": None, "mention_count": node_rows[0]["mentions"], "relations": relations}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             g = self._nx_graph()
             if not g.has_node(name):
                 return {"error": f"entity {name!r} not found"}
@@ -1666,7 +1803,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 types = {r["id"]: r["type"] for r in _run_sql_tables_query(gcfg, f"SELECT id, type FROM {nodes_tbl} WHERE id IN ({names_sql})")}
             results = [{"name": r["name"], "type": types.get(r["name"]), "distance": int(r["depth"])} for r in rows]
             return {"neighbors": results[: self.max_results]}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             g = self._nx_graph()
             if not g.has_node(name):
                 return {"error": f"entity {name!r} not found"}
@@ -1705,7 +1842,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             if not rows:
                 return {"path": None}
             return {"path": _maybe_json_list(rows[0]["path"]), "relations": _maybe_json_list(rows[0]["rels"])}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             import networkx as nx
             g = self._nx_graph()
             if not g.has_node(source) or not g.has_node(target):
@@ -1744,7 +1881,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             for r in rows:
                 chunk_ids.update(_maybe_json_list(r["chunk_ids"]))
             return {"entity": name, "chunk_ids": sorted(chunk_ids)[: self.max_results]}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             g = self._nx_graph()
             if not g.has_node(name):
                 return {"error": f"entity {name!r} not found"}
@@ -1769,7 +1906,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             rows = _run_sql_tables_query(gcfg, _build_sql_graph_context_query(gcfg["sql_dialect"], edges_tbl, chunk_id))
             entities = sorted({r["subject"] for r in rows} | {r["object"] for r in rows})
             return {"chunk_id": chunk_id, "entities": entities, "triples": rows}
-        if gcfg["provider"] == "networkx":
+        if gcfg["provider"] in ("networkx", "postgres"):
             g = self._nx_graph()
             triples = []
             for u, v, data in g.edges(data=True):
@@ -1921,13 +2058,13 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         side; networkx or sql_tables for the graph side); otherwise returns overlap_fraction:
         None with a note explaining why."""
         vcfg, gcfg = self._vector_cfg(), self._graph_cfg()
-        if vcfg["provider"] != "chromadb" or gcfg["provider"] not in ("networkx", "sql_tables"):
+        if vcfg["provider"] != "chromadb" or gcfg["provider"] not in ("networkx", "postgres", "sql_tables"):
             return {
                 "overlap_fraction": None, "vector_chunk_count": None, "graph_chunk_count": None,
                 "overlap_note": (
                     f"overlap check needs a cheap full-id listing on both sides; "
                     f"vector_store.provider={vcfg['provider']!r} + graph.provider={gcfg['provider']!r} "
-                    "is not a supported combination (chromadb + networkx|sql_tables)."
+                    "is not a supported combination (chromadb + networkx|postgres|sql_tables)."
                 ),
             }
         try:
@@ -2005,6 +2142,8 @@ _GRAPH_ENV_KEYS = {
     "username_env_var": "HYBRID_KG_SEARCH_GRAPH_USERNAME_ENV_VAR", "password_env_var": "HYBRID_KG_SEARCH_GRAPH_PASSWORD_ENV_VAR",
     "database": "HYBRID_KG_SEARCH_GRAPH_DATABASE", "host": "HYBRID_KG_SEARCH_GRAPH_HOST", "port": "HYBRID_KG_SEARCH_GRAPH_PORT",
     "graph_name": "HYBRID_KG_SEARCH_GRAPH_NAME",
+    "url_env_var": "HYBRID_KG_SEARCH_GRAPH_URL_ENV_VAR", "table_prefix": "HYBRID_KG_SEARCH_GRAPH_TABLE_PREFIX",
+    "postgres_refresh_seconds": "HYBRID_KG_SEARCH_GRAPH_POSTGRES_REFRESH_SECONDS",
     "sql_dialect": "HYBRID_KG_SEARCH_GRAPH_SQL_DIALECT", "output_table": "HYBRID_KG_SEARCH_GRAPH_OUTPUT_TABLE",
     "snowflake_account_env_var": "HYBRID_KG_SEARCH_GRAPH_SNOWFLAKE_ACCOUNT_ENV_VAR",
     "snowflake_user_env_var": "HYBRID_KG_SEARCH_GRAPH_SNOWFLAKE_USER_ENV_VAR",
@@ -2028,7 +2167,7 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
     resource_key: str = Field(default="hybrid_knowledge_search", description="Dagster resource key the in-process HybridKnowledgeSearchResource is registered under.")
     mcp_server_resource_key: Optional[str] = Field(default=None, description="If set, ALSO registers a stdio MCP-server-shaped resource under this key.")
     vector_store: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadata_key, vector_bucket_name, aws_region, demo_mode, lancedb_storage_options).")
-    graph: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider, path, uri, username_env_var, password_env_var, database, host, port, graph_name).")
+    graph: Dict[str, Any] = Field(default_factory=dict, description="Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx|postgres|neo4j|falkordb|memgraph|arcadedb|sql_tables], path, uri, username_env_var, password_env_var, database, host, port, graph_name; postgres: url_env_var, table_prefix, postgres_refresh_seconds).")
     knowledge_base: Optional[str] = Field(default=None, description="Optional UI-linking label.")
     max_results: int = Field(default=50, description="Cap on rows returned by any list-returning method.")
     receipts_db_path: Optional[str] = Field(
@@ -2356,7 +2495,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     _TEXT_METADATA_KEY (default chunk_text), _VECTOR_BUCKET_NAME, _AWS_REGION, _DEMO_MODE.
     Env (graph.*): HYBRID_KG_SEARCH_GRAPH_PROVIDER (default networkx), _GRAPH_PATH, _GRAPH_URI,
     _GRAPH_USERNAME_ENV_VAR, _GRAPH_PASSWORD_ENV_VAR, _GRAPH_DATABASE, _GRAPH_HOST, _GRAPH_PORT,
-    _GRAPH_NAME. provider='sql_tables': _GRAPH_SQL_DIALECT, _GRAPH_OUTPUT_TABLE,
+    _GRAPH_NAME. provider='postgres': _GRAPH_URL_ENV_VAR, _GRAPH_TABLE_PREFIX,
+    _GRAPH_POSTGRES_REFRESH_SECONDS. provider='sql_tables': _GRAPH_SQL_DIALECT, _GRAPH_OUTPUT_TABLE,
     _GRAPH_SNOWFLAKE_ACCOUNT_ENV_VAR/_USER_ENV_VAR/_PASSWORD_ENV_VAR/_DATABASE/_SCHEMA/_WAREHOUSE,
     _GRAPH_DATABRICKS_HOST_ENV_VAR/_TOKEN_ENV_VAR/_HTTP_PATH, _GRAPH_BIGQUERY_PROJECT_ID.
     HYBRID_KG_SEARCH_MAX_RESULTS (default 50).
@@ -2402,6 +2542,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         "host": os.environ.get("HYBRID_KG_SEARCH_GRAPH_HOST", "localhost"),
         "port": int(os.environ.get("HYBRID_KG_SEARCH_GRAPH_PORT", "6379")),
         "graph_name": os.environ.get("HYBRID_KG_SEARCH_GRAPH_NAME", "knowledge_graph"),
+        "url_env_var": os.environ.get("HYBRID_KG_SEARCH_GRAPH_URL_ENV_VAR"),
+        "table_prefix": os.environ.get("HYBRID_KG_SEARCH_GRAPH_TABLE_PREFIX"),
+        "postgres_refresh_seconds": int(os.environ.get("HYBRID_KG_SEARCH_GRAPH_POSTGRES_REFRESH_SECONDS", "60")),
         "sql_dialect": os.environ.get("HYBRID_KG_SEARCH_GRAPH_SQL_DIALECT"),
         "output_table": os.environ.get("HYBRID_KG_SEARCH_GRAPH_OUTPUT_TABLE"),
         "snowflake_account_env_var": os.environ.get("HYBRID_KG_SEARCH_GRAPH_SNOWFLAKE_ACCOUNT_ENV_VAR", "SNOWFLAKE_ACCOUNT"),

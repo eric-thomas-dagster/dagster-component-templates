@@ -107,8 +107,18 @@ Op coverage:
                 so the graph store can live on S3/GCS/etc on Dagster+ Hybrid,
                 not only local disk. GraphML is not supported: its
                 string-only attributes can't round-trip the list-valued
-                provenance fields below without lossy flattening), 'neo4j',
-                or 'falkordb'. `sync_mode`: 'upsert'
+                provenance fields below without lossy flattening),
+                'postgres' (two plain tables, <table_prefix>_nodes and
+                <table_prefix>_edges, in any Postgres -- e.g. the same
+                database as a pgvector knowledge base; no graph extension
+                needed. `url_env_var` names the env var holding the Postgres
+                URL (default DATABASE_URL), `table_prefix` defaults to
+                'knowledge_graph' and may be schema-qualified; tables are
+                created on first write. Same merge rules and sync modes as
+                networkx -- it is a lossless copy of that store), 'neo4j',
+                'falkordb', 'memgraph' or 'arcadedb' (memgraph/arcadedb use
+                the neo4j driver, see _run_graph_query), or 'rdflib' (below).
+                `sync_mode`: 'upsert'
                 (default, add/update only), 'replace_sources' (also remove
                 triples whose source rows are in this run but that this run
                 no longer produces -- a shrunk document stops leaving stale
@@ -2341,7 +2351,145 @@ def _do_detect_conflicts(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     return work
 
 
-# ─── graph store I/O (networkx / neo4j / falkordb) ────────────────────────────────────────
+# BEGIN postgres graph store helper (inlined per component; keep copies identical, see tests/test_postgres_graph_store_drift.py)
+# provider='postgres': the knowledge graph lives in two plain Postgres tables, so it can sit in the
+# same database as a pgvector knowledge base (or any managed Postgres -- Neon, Supabase, RDS, Cloud
+# SQL) with no graph extension to install:
+#   <table_prefix>_nodes (graph, name, type, attrs JSONB, position)  PRIMARY KEY (graph, name)
+#   <table_prefix>_edges (id, graph, source, target, relation, attrs JSONB)
+# `attrs` holds every other node/edge property exactly as the networkx store keeps it (aliases,
+# mention_count, fields; confidence, chunk_ids, source_ids, content_hashes, evidences, timestamps,
+# conflict_*), so the two stores are lossless copies of each other. `graph` is the graph_name, so
+# several graphs can share one pair of tables. The graph is read into a networkx MultiDiGraph
+# and every write is read-modify-write in ONE transaction under a transaction-scoped advisory lock
+# keyed on the tables and graph name: concurrent writers (partitioned runs, a live capture server)
+# wait for each other instead of losing each other's updates. Connection: `url_env_var` names the
+# env var holding the Postgres URL (default DATABASE_URL), never the URL itself.
+
+def _pg_graph_tables(table_prefix):
+    import re
+    prefix = table_prefix or "knowledge_graph"
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", prefix):
+        raise ValueError(
+            f"provider='postgres': table_prefix={prefix!r} must be a plain identifier or schema.identifier "
+            "(letters, digits, underscore; not starting with a digit)."
+        )
+    parts = prefix.split(".")
+    return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
+
+
+def _pg_graph_url(cfg):
+    import os
+    var = cfg.get("url_env_var") or "DATABASE_URL"
+    url = os.environ.get(var)
+    if not url:
+        raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
+    return url
+
+
+def _pg_graph_ensure_tables(conn, nodes_t, edges_t):
+    from psycopg import sql
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (graph text NOT NULL, name text NOT NULL, type text, "
+        "attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, position integer, PRIMARY KEY (graph, name))"
+    ).format(sql.Identifier(*nodes_t)))
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (id bigserial PRIMARY KEY, graph text NOT NULL, source text NOT NULL, "
+        "target text NOT NULL, relation text, attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb)"
+    ).format(sql.Identifier(*edges_t)))
+    for col in ("source", "target"):
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (graph, {})").format(
+            sql.Identifier(f"{edges_t[-1]}_{col}_idx"), sql.Identifier(*edges_t), sql.Identifier(col)))
+
+
+def _pg_graph_read(conn, nodes_t, edges_t, graph_name):
+    import networkx as nx
+    from psycopg import sql
+    g = nx.MultiDiGraph()
+    for name, type_, attrs in conn.execute(
+            sql.SQL("SELECT name, type, attrs FROM {} WHERE graph = %s ORDER BY position, name").format(sql.Identifier(*nodes_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["type"] = type_
+        g.add_node(name, **data)
+    for source, target, relation, attrs in conn.execute(
+            sql.SQL("SELECT source, target, relation, attrs FROM {} WHERE graph = %s ORDER BY id").format(sql.Identifier(*edges_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["relation"] = relation
+        g.add_edge(source, target, **data)
+    return g
+
+
+def _pg_graph_write(conn, nodes_t, edges_t, graph_name, g):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*edges_t)), (graph_name,))
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*nodes_t)), (graph_name,))
+    with conn.cursor() as cur:
+        # position keeps networkx's node order, so ties in degree/mention rankings come back the same.
+        node_rows = [(graph_name, name, data.get("type"), Jsonb({k: v for k, v in data.items() if k != "type"}), i)
+                     for i, (name, data) in enumerate(g.nodes(data=True))]
+        if node_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, name, type, attrs, position) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*nodes_t)), node_rows)
+        edge_rows = [(graph_name, u, v, data.get("relation"), Jsonb({k: val for k, val in data.items() if k != "relation"}))
+                     for u, v, data in g.edges(data=True)]
+        if edge_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, source, target, relation, attrs) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*edges_t)), edge_rows)
+
+
+def _pg_graph_load(cfg, graph_name):
+    """Read-only: the stored graph as a networkx MultiDiGraph (empty when the tables don't exist yet)."""
+    import networkx as nx
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        exists = conn.execute("SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL",
+                              (".".join(nodes_t), ".".join(edges_t))).fetchone()[0]
+        if not exists:
+            return nx.MultiDiGraph()
+        return _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+
+
+import contextlib as _pg_contextlib  # noqa: E402
+
+
+@_pg_contextlib.contextmanager
+def _pg_graph_session(cfg, graph_name):
+    """Read-modify-write: yields the stored graph (networkx MultiDiGraph); when the block exits
+    cleanly the stored graph is replaced with it, in the same transaction that read it. An error
+    inside the block rolls everything back and leaves the stored graph untouched."""
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                         (f"knowledge_graph:{'.'.join(nodes_t)}:{graph_name}",))
+            _pg_graph_ensure_tables(conn, nodes_t, edges_t)
+            g = _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+            yield g
+            _pg_graph_write(conn, nodes_t, edges_t, graph_name, g)
+# END postgres graph store helper
+
+
+# ─── graph store I/O (networkx / postgres / neo4j / falkordb / memgraph / arcadedb / rdflib) ──
+
+@contextlib.contextmanager
+def _networkx_store_session(provider: str, cfg: dict, graph_name: str):
+    """networkx and postgres share one in-memory merge path: yields a networkx MultiDiGraph and
+    persists it on clean exit (the JSON file at `path`, or the two Postgres tables)."""
+    if provider == "postgres":
+        with _pg_graph_session(cfg, graph_name) as g:
+            yield g
+        return
+    path = cfg.get("path") or f"./{graph_name}.json"
+    g = _build_networkx_graph(path)
+    yield g
+    _save_networkx_graph(g, path)
+
+
 
 def _edge_key(subject: str, relation: str, obj: str) -> str:
     return f"{subject}\x1f{relation}\x1f{obj}"
@@ -2531,9 +2679,11 @@ def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict
     chunk_ids = set(chunk_hashes)
     if not chunk_ids:
         return []
-    if provider == "networkx":
-        path = cfg.get("path") or f"./{cfg.get('graph_name', 'knowledge_graph')}.json"
-        g = _build_networkx_graph(path)
+    if provider in ("networkx", "postgres"):
+        if provider == "postgres":
+            g = _pg_graph_load(cfg, cfg.get("graph_name", "knowledge_graph"))
+        else:
+            g = _build_networkx_graph(cfg.get("path") or f"./{cfg.get('graph_name', 'knowledge_graph')}.json")
         rows = []
         for u, v, data in g.edges(data=True):
             for i, cid in enumerate(data.get("chunk_ids") or []):
@@ -2565,7 +2715,7 @@ def _graph_store_triples_for_chunks(provider: str, cfg: dict, chunk_hashes: Dict
             for r in records if r.get("content_hash") == chunk_hashes.get(r.get("chunk_id"))
         ]
     raise ValueError(
-        f"extract op reuse_from: provider {provider!r} is not supported here. Valid: networkx, neo4j, falkordb, memgraph, arcadedb -- "
+        f"extract op reuse_from: provider {provider!r} is not supported here. Valid: networkx, postgres, neo4j, falkordb, memgraph, arcadedb -- "
         "'rdflib' is a valid write_graph provider but reuse_from's incremental-extraction lookup isn't implemented "
         "for it (quick/write-only addition, see write_graph's own module docstring)."
     )
@@ -2639,7 +2789,7 @@ def _compute_graph_preview(provider: str, step: dict, graph_name: str, max_nodes
     metadata-size limits for any real-sized graph. `truncated` is true whenever the graph has
     more nodes than fit in the preview."""
     max_nodes = max(0, int(max_nodes))
-    if provider == "networkx":
+    if provider in ("networkx", "postgres"):
         degrees = dict(g.degree())
         top = sorted(degrees.items(), key=lambda kv: -kv[1])[:max_nodes]
         top_names = {name for name, _ in top}
@@ -2702,7 +2852,7 @@ def _compute_graph_preview(provider: str, step: dict, graph_name: str, max_nodes
 
 
 def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, partitioned: bool) -> pd.DataFrame:
-    """Knobs: provider (networkx|neo4j|falkordb), sync_mode (upsert default | replace_sources |
+    """Knobs: provider (networkx|postgres|neo4j|falkordb|memgraph|arcadedb|rdflib), sync_mode (upsert default | replace_sources |
     replace_all -- refused when partitioned), prune_missing_sources, graph_name, plus provider
     connection fields (see the module docstring). Merges this run's triples into node/edge
     provenance: mention_count, aliases (nodes); chunk_ids/source_ids/content_hashes/evidences
@@ -2820,54 +2970,54 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
                     if fv is not None and fk not in n["fields"]:
                         n["fields"][fk] = fv
 
-    if provider == "networkx":
+    if provider in ("networkx", "postgres"):
         path = step.get("path") or f"./{graph_name}.json"
-        g = _build_networkx_graph(path)
-        if sync_mode == "replace_all":
-            g.clear()
-        elif sync_mode == "replace_sources" and source_ids_this_run:
-            for u, v, k, data in list(g.edges(keys=True, data=True)):
-                sids = set(data.get("source_ids") or [])
-                if sids and sids <= source_ids_this_run and (u, data.get("relation"), v) not in edges:
-                    g.remove_edge(u, v, key=k)
-            for n in [n for n in g.nodes if g.degree(n) == 0]:
-                g.remove_node(n)
-        for name, n in nodes.items():
-            if g.has_node(name):
-                existing = g.nodes[name]
-                existing["type"] = n["type"] or existing.get("type")
-                existing["aliases"] = sorted(set(existing.get("aliases") or []) | n["aliases"])
-                existing["mention_count"] = n["mention_count"]
-                # Never clobber an already-persisted field with a missing/None one from a run
-                # that didn't supply it -- this run's fields only ADD keys the graph doesn't
-                # already have, same first-non-null-wins spirit as resolve's own field merge.
-                existing_fields = dict(existing.get("fields") or {})
-                for fk, fv in n["fields"].items():
-                    if fk not in existing_fields and fv is not None:
-                        existing_fields[fk] = fv
-                existing["fields"] = existing_fields
-            else:
-                g.add_node(name, type=n["type"], aliases=sorted(n["aliases"]), mention_count=n["mention_count"], fields=dict(n["fields"]))
-        for (s, r, o), e in edges.items():
-            removed = [k for u, v, k, d in g.edges(keys=True, data=True) if u == s and v == o and d.get("relation") == r]
-            for k in removed:
-                g.remove_edge(s, o, key=k)
-            g.add_edge(s, o, relation=r, confidence=e["confidence"], mention_count=e["mention_count"],
-                       chunk_ids=e["chunk_ids"], source_ids=e["source_ids"], content_hashes=e["content_hashes"],
-                       evidences=e["evidences"], timestamps=e["timestamps"], conflict_group_id=e["conflict_group_id"],
-                       conflict_status=e["conflict_status"], competing_objects=e["competing_objects"])
-        if prune_missing_sources and source_ids_this_run:
-            for u, v, k, data in list(g.edges(keys=True, data=True)):
-                sids = set(data.get("source_ids") or [])
-                if sids and sids.isdisjoint(source_ids_this_run):
-                    g.remove_edge(u, v, key=k)
-            for n in [n for n in g.nodes if g.degree(n) == 0]:
-                g.remove_node(n)
-        _save_networkx_graph(g, path)
+        with _networkx_store_session(provider, step, graph_name) as g:
+            if sync_mode == "replace_all":
+                g.clear()
+            elif sync_mode == "replace_sources" and source_ids_this_run:
+                for u, v, k, data in list(g.edges(keys=True, data=True)):
+                    sids = set(data.get("source_ids") or [])
+                    if sids and sids <= source_ids_this_run and (u, data.get("relation"), v) not in edges:
+                        g.remove_edge(u, v, key=k)
+                for n in [n for n in g.nodes if g.degree(n) == 0]:
+                    g.remove_node(n)
+            for name, n in nodes.items():
+                if g.has_node(name):
+                    existing = g.nodes[name]
+                    existing["type"] = n["type"] or existing.get("type")
+                    existing["aliases"] = sorted(set(existing.get("aliases") or []) | n["aliases"])
+                    existing["mention_count"] = n["mention_count"]
+                    # Never clobber an already-persisted field with a missing/None one from a run
+                    # that didn't supply it -- this run's fields only ADD keys the graph doesn't
+                    # already have, same first-non-null-wins spirit as resolve's own field merge.
+                    existing_fields = dict(existing.get("fields") or {})
+                    for fk, fv in n["fields"].items():
+                        if fk not in existing_fields and fv is not None:
+                            existing_fields[fk] = fv
+                    existing["fields"] = existing_fields
+                else:
+                    g.add_node(name, type=n["type"], aliases=sorted(n["aliases"]), mention_count=n["mention_count"], fields=dict(n["fields"]))
+            for (s, r, o), e in edges.items():
+                removed = [k for u, v, k, d in g.edges(keys=True, data=True) if u == s and v == o and d.get("relation") == r]
+                for k in removed:
+                    g.remove_edge(s, o, key=k)
+                g.add_edge(s, o, relation=r, confidence=e["confidence"], mention_count=e["mention_count"],
+                           chunk_ids=e["chunk_ids"], source_ids=e["source_ids"], content_hashes=e["content_hashes"],
+                           evidences=e["evidences"], timestamps=e["timestamps"], conflict_group_id=e["conflict_group_id"],
+                           conflict_status=e["conflict_status"], competing_objects=e["competing_objects"])
+            if prune_missing_sources and source_ids_this_run:
+                for u, v, k, data in list(g.edges(keys=True, data=True)):
+                    sids = set(data.get("source_ids") or [])
+                    if sids and sids.isdisjoint(source_ids_this_run):
+                        g.remove_edge(u, v, key=k)
+                for n in [n for n in g.nodes if g.degree(n) == 0]:
+                    g.remove_node(n)
         node_count, edge_count = g.number_of_nodes(), g.number_of_edges()
         degrees = dict(g.degree())
         top_entities = sorted(degrees.items(), key=lambda kv: -kv[1])[:20]
-        store_location = path
+        store_location = (f"postgres:{'.'.join(_pg_graph_tables(step.get('table_prefix'))[0])[:-len('_nodes')]}:{graph_name}"
+                          if provider == "postgres" else path)
         preview_g = g
 
     elif provider == "rdflib":
@@ -2969,7 +3119,7 @@ def _do_write_graph(df: pd.DataFrame, step: dict, id_column: str, context, parti
         store_location = f"{provider}:{graph_name}"
         preview_g = None
     else:
-        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, neo4j, falkordb, memgraph, arcadedb, rdflib.")
+        raise ValueError(f"write_graph op: unsupported provider {provider!r}. Valid: networkx, postgres, neo4j, falkordb, memgraph, arcadedb, rdflib.")
 
     preview_max_nodes = int(step.get("preview_max_nodes", 60))
     graph_preview = _compute_graph_preview(provider, step, graph_name, preview_max_nodes, node_count, g=preview_g)
@@ -3189,11 +3339,17 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "and the rest 'minority'; min_support: int, default 1, mentions a competing object needs to count; "
             "on_conflict: 'annotate' (default, keeps every row, adds conflict_group_id/conflict_status/"
             "competing_objects columns) or 'drop_minority' (keeps only the winning row per group)), "
-            "'write_graph' (provider: networkx|neo4j|falkordb|rdflib, sync_mode: upsert|replace_sources|replace_all "
+            "'write_graph' (provider: networkx|postgres|neo4j|falkordb|memgraph|arcadedb|rdflib, "
+            "sync_mode: upsert|replace_sources|replace_all "
             "('rdflib' only supports upsert/replace_all), "
             "prune_missing_sources: bool -- unlike replace_sources, also deletes edges whose sources "
             "have vanished from this run entirely; refused when partitioned; provider='networkx's `path` "
-            "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path; provider='rdflib' "
+            "is any fsspec URL, e.g. 's3://bucket/key.json', not only a local path; provider='postgres' "
+            "stores the graph in two plain tables, <table_prefix>_nodes/_edges (`table_prefix` default "
+            "'knowledge_graph', may be schema-qualified; created on first write), in any Postgres -- e.g. "
+            "the same database as a pgvector knowledge base, no graph extension needed; `url_env_var` "
+            "names the env var holding the Postgres URL (default DATABASE_URL); same merge rules and "
+            "sync modes as networkx; memgraph/arcadedb use the neo4j driver and connection fields; provider='rdflib' "
             "writes real RDF/Turtle instead of a property graph, write-only, no read/query support -- "
             "see the module docstring's Op coverage section; `rdf_namespace`: str, base URI namespace "
             "entities/relations are minted under; `timestamp_column`: Optional[str], same column a "
@@ -3210,7 +3366,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         default="python",
         description=(
             "'python' (default): extract/resolve run in-process (litellm or spaCy), write_graph stores "
-            "into networkx/neo4j/falkordb. 'sql': extract runs as a warehouse-native LLM completion "
+            "into networkx/postgres/neo4j/falkordb/memgraph/arcadedb/rdflib. 'sql': extract runs as a warehouse-native LLM completion "
             "(SNOWFLAKE.CORTEX.COMPLETE / ai_query / ML.GENERATE_TEXT) over a `source:` SQL query that "
             "must already be chunk-shaped (id_column, chunk_id, content_hash, text_column -- e.g. "
             "context_engineering_pipeline's own per_step_ops chunk table); write_graph's only supported "

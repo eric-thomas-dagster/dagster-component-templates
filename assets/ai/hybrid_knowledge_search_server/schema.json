@@ -36,7 +36,7 @@
     "graph": {
       "type": "object",
       "label": "Graph",
-      "description": "Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider, path, uri, username_env_var, password_env_var, database, host, port, graph_name).",
+      "description": "Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx|postgres|neo4j|falkordb|memgraph|arcadedb|sql_tables], path, uri, username_env_var, password_env_var, database, host, port, graph_name; postgres: url_env_var, table_prefix, postgres_refresh_seconds).",
       "required": false,
       "ui:widget": "key-value"
     },

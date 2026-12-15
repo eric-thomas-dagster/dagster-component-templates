@@ -550,7 +550,14 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Optional S3 path where Athena writes query results. Only used when destination='athena'.",
     )
-    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every load this component runs. Unset (default): 'append' (each arrived file adds its rows). 'replace' keeps only the latest file's rows; 'merge' needs a primary key on the table.")
+    persist_only: bool = Field(
+        default=True,
+        description="Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every file's rows are added to table_name). 'replace': each arrived file replaces the table's contents (the CSV chunks of one file are appended after its first chunk). 'merge' needs a primary key on the resource.",
+    )
     table_name: str = Field(description="Destination table name.")
 
     # --- Correctness / hardening ----------------------------------------------
@@ -1137,6 +1144,7 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         content = file_client.download_file().readall()
                         buf = BytesIO(content)
                         _file_rows = 0
+                        _disposition = _run_kwargs["write_disposition"]
                         for chunk in pd.read_csv(buf, **csv_kwargs):
                             _check_not_all_null(chunk, file_path)
                             chunk = _stamp(chunk)
@@ -1146,7 +1154,9 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                                 if _cap <= 0:
                                     break
                                 chunk = chunk.head(_cap)
-                            pipeline.run(_load_item(chunk, _cap), **_run_kwargs)
+                            pipeline.run(_load_item(chunk, _cap), **{**_run_kwargs, "write_disposition": _disposition})
+                            if _disposition == "replace":
+                                _disposition = "append"  # later chunks of the same file add to it
                             _file_rows += len(chunk)
                             total_rows += len(chunk)
                             total_cols = len([c for c in chunk.columns if c not in (exclude_columns or [])])
@@ -1205,6 +1215,20 @@ class ADLSIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         metadata["preview"] = MetadataValue.md(pd.DataFrame(_rows).to_markdown(index=False))
                     except Exception as _e:  # noqa: BLE001
                         context.log.warning(f"preview emission failed: {_e}")
+                if not _self.persist_only and not is_non_sql:
+                    returned_df = None
+                    if files_loaded:
+                        try:
+                            _placeholders = ", ".join(["%s"] * len(files_loaded))
+                            with pipeline.sql_client() as _sql:
+                                with _sql.execute_query(
+                                    f"SELECT * FROM {dataset_name}.{_self.table_name} WHERE _source_file IN ({_placeholders})",
+                                    *files_loaded,
+                                ) as cur:
+                                    returned_df = cur.df()
+                        except Exception as e:
+                            context.log.warning(f"Could not read this run's rows back from {dataset_name}.{_self.table_name}: {e}")
+                    return dg.Output(value=returned_df if returned_df is not None else pd.DataFrame(), metadata=metadata)
                 return dg.MaterializeResult(metadata=metadata)
 
             except _ENVIRONMENT_EXCEPTION_TYPES:

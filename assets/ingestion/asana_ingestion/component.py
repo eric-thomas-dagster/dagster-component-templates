@@ -164,6 +164,22 @@ def _filter_df_to_partition(df: pd.DataFrame, context, partition_date_column, pa
     return df
 
 
+def _filter_df_to_static_dim(df: pd.DataFrame, context, partition_static_dim, partition_static_column) -> pd.DataFrame:
+    """Multi-partitioned runs: keep the rows whose `partition_static_column` equals the run's key on the
+    `partition_static_dim` axis (e.g. 'customer' of a date x customer MultiPartitionsDefinition; the built-in
+    partition_type='multi' names its static axis 'static_dim'). A no-op unless both are set and the run is
+    partitioned."""
+    if not (partition_static_dim and partition_static_column) or df is None or partition_static_column not in df.columns:
+        return df
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    keys = {
+        str(getattr(k, "keys_by_dimension", {}).get(partition_static_dim, k))
+        for k in context.partition_keys
+    }
+    return df[df[partition_static_column].astype(str).isin(keys)]
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -325,6 +341,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class AsanaIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Asana project management data using dlt.
 
@@ -352,6 +381,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     access_token: Optional[str] = Field(default=None, description="Asana Personal Access Token for API authentication. Required unless resource_key is set.")
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Asana Personal Access Token for API authentication; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -462,6 +492,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             "destinations — non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     destination_credentials_url: Optional[str] = Field(
         default=None,
@@ -704,6 +735,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
 
 
@@ -735,7 +767,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Multi-partitioned assets: the dimension (axis) name whose key partition_static_column is matched against, e.g. 'customer' (partition_type='multi' names its static axis 'static_dim'). Unset: partition_static_column is matched against the whole partition key.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -881,9 +913,10 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
 
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
+        partition_static_dim = self.partition_static_dim
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -894,10 +927,11 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
           )
           def asana_ingestion_asset(context: AssetExecutionContext):
-            if not component.resource_key and not component.access_token:
+            _access_token = None if component.resource_key else _resolve_secret(component.access_token, component.access_token_env_var, "access_token_env_var")
+            if not component.resource_key and not _access_token:
                 raise ValueError(
                     "AsanaIngestionComponent: supply resource_key (a registered "
-                    "AsanaResourceComponent) OR access_token."
+                    "AsanaResourceComponent) OR access_token (or access_token_env_var)."
                 )
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
@@ -907,7 +941,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 access_token = os.environ.get(_res.access_token_env_var)
             else:
-                access_token = component.access_token
+                access_token = _access_token
 
             context.log.info(
                 f"Starting Asana ingestion: resources={resources_list}, "
@@ -942,7 +976,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             _apply_hash_columns(selected_resources, hash_columns, hash_salt, hash_salt_env_var)
             _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Asana data loaded: {load_info}")
 
             base_metadata = {
@@ -988,8 +1022,9 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
 
             combined_df = pd.concat(all_data, ignore_index=True)
             combined_df = _filter_df_to_partition(
-                combined_df, context, partition_date_column, partition_static_column
+                combined_df, context, partition_date_column, None if partition_static_dim else partition_static_column
             )
+            combined_df = _filter_df_to_static_dim(combined_df, context, partition_static_dim, partition_static_column)
             context.log.info(
                 f"Ingestion complete: {len(combined_df)} total rows from {len(all_data)} resources"
             )
@@ -1028,6 +1063,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1038,10 +1074,11 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def asana_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.access_token:
+            _access_token = None if component.resource_key else _resolve_secret(component.access_token, component.access_token_env_var, "access_token_env_var")
+            if not component.resource_key and not _access_token:
                 raise ValueError(
                     "AsanaIngestionComponent: supply resource_key (a registered "
-                    "AsanaResourceComponent) OR access_token."
+                    "AsanaResourceComponent) OR access_token (or access_token_env_var)."
                 )
             from dlt.sources.asana import asana_source
 
@@ -1058,7 +1095,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 access_token = os.environ.get(_res.access_token_env_var)
             else:
-                access_token = component.access_token
+                access_token = _access_token
 
             context.log.info(
                 f"Starting Asana ingestion for {selected_names!r}, "
@@ -1097,7 +1134,7 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
             _apply_hash_columns(selected_resources, hash_columns, hash_salt, hash_salt_env_var)
             _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Asana data loaded: {load_info}")
 
             non_sql_destinations = {
@@ -1136,7 +1173,8 @@ class AsanaIngestionComponent(Component, Model, Resolvable):
                     context.log.warning(f"Could not extract {r}: {e}")
                     df = pd.DataFrame()
 
-                df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
+                df = _filter_df_to_partition(df, context, partition_date_column, None if partition_static_dim else partition_static_column)
+                df = _filter_df_to_static_dim(df, context, partition_static_dim, partition_static_column)
 
                 metadata = {
                     "destination": MetadataValue.text(destination or "duckdb (in-memory)"),

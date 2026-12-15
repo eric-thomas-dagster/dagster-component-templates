@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class AmplitudeIngestionComponent(Component, Model, Resolvable):
     """Ingest Amplitude event definitions and cohort metadata using dlt's generic REST API source.
 
@@ -338,8 +351,10 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='Amplitude project API key, used as the HTTP Basic auth username. Required unless resource_key is set.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Amplitude project API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     secret_key: Optional[str] = Field(default=None, description='Amplitude project secret key, used as the HTTP Basic auth password. Always required inline -- NOT sourced from resource_key, because AmplitudeResourceComponent only stores an API-key env var (for the HTTP V2 event-track API) and has no secret-key field.')
+    secret_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Amplitude project secret key; read at run time. Alternative to secret_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -453,6 +468,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -633,6 +649,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -788,7 +805,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -799,14 +816,16 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
           )
           def amplitude_ingestion_asset(context: AssetExecutionContext):
-            if not component.resource_key and not (component.api_key and component.secret_key):
+            _api_key = None if component.resource_key else _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+            _secret_key = _resolve_secret(component.secret_key, component.secret_key_env_var, "secret_key_env_var")
+            if not component.resource_key and not (_api_key and _secret_key):
                 raise ValueError(
                     "AmplitudeIngestionComponent: supply resource_key (a registered "
-                    "AmplitudeResourceComponent) OR both of api_key/secret_key."
+                    "AmplitudeResourceComponent) OR both of api_key/secret_key (or their *_env_var siblings)."
                 )
-            if not component.secret_key:
+            if not _secret_key:
                 raise ValueError(
-                    "AmplitudeIngestionComponent: secret_key must always be supplied inline -- "
+                    "AmplitudeIngestionComponent: secret_key must always be supplied inline (or via secret_key_env_var) -- "
                     "it is not available from AmplitudeResourceComponent (which only stores an "
                     "API-key env var, not a secret key)."
                 )
@@ -818,8 +837,8 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 api_key = os.environ.get(_res.api_key_env_var)
             else:
-                api_key = component.api_key
-            secret_key = component.secret_key
+                api_key = _api_key
+            secret_key = _secret_key
 
             context.log.info(f"Starting Amplitude ingestion, destination={destination or 'duckdb (in-memory)'}")
 
@@ -863,7 +882,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Amplitude data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Amplitude data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -946,6 +965,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -956,14 +976,16 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def amplitude_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.api_key and component.secret_key):
+            _api_key = None if component.resource_key else _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+            _secret_key = _resolve_secret(component.secret_key, component.secret_key_env_var, "secret_key_env_var")
+            if not component.resource_key and not (_api_key and _secret_key):
                 raise ValueError(
                     "AmplitudeIngestionComponent: supply resource_key (a registered "
-                    "AmplitudeResourceComponent) OR both of api_key/secret_key."
+                    "AmplitudeResourceComponent) OR both of api_key/secret_key (or their *_env_var siblings)."
                 )
-            if not component.secret_key:
+            if not _secret_key:
                 raise ValueError(
-                    "AmplitudeIngestionComponent: secret_key must always be supplied inline -- "
+                    "AmplitudeIngestionComponent: secret_key must always be supplied inline (or via secret_key_env_var) -- "
                     "it is not available from AmplitudeResourceComponent (which only stores an "
                     "API-key env var, not a secret key)."
                 )
@@ -982,8 +1004,8 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 api_key = os.environ.get(_res.api_key_env_var)
             else:
-                api_key = component.api_key
-            secret_key = component.secret_key
+                api_key = _api_key
+            secret_key = _secret_key
 
             context.log.info(
                 f"Starting Amplitude ingestion for {selected_names!r}, "
@@ -1029,7 +1051,7 @@ class AmplitudeIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Amplitude data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Amplitude data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

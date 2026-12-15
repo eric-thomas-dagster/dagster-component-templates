@@ -402,6 +402,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class ApolloIngestionComponent(Component, Model, Resolvable):
     """Ingest Apollo.io people, organization, and contact search/prospecting data using dlt's generic REST API source.
 
@@ -418,6 +431,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description="Apollo.io API key, sent as the 'x-api-key' header (created under Settings -> Integrations -> API Keys in the Apollo UI).")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Apollo.io API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="people,organizations,contacts",
@@ -525,6 +539,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -705,6 +720,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -861,7 +877,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -878,16 +894,17 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Apollo.io ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             config_resources = _build_resources_config(resources, page_size)
-            if component.api_key is None:
+            _api_key = _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+            if _api_key is None:
                 raise ValueError(
-                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    f"{asset_name}: neither api_key nor api_key_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.apollo.io/api/v1",
-                    "auth": {"type": "api_key", "api_key": component.api_key, "name": "x-api-key", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": _api_key, "name": "x-api-key", "location": "header"},
                 },
                 "resources": config_resources,
             }
@@ -915,7 +932,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Apollo.io data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Apollo.io data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -998,6 +1015,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1024,16 +1042,17 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
             )
 
             config_resources = _build_resources_config(",".join(selected_names), page_size)
-            if component.api_key is None:
+            _api_key = _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+            if _api_key is None:
                 raise ValueError(
-                    f"{asset_name}: api_key is not set. If it's templated from an environment "
+                    f"{asset_name}: neither api_key nor api_key_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.apollo.io/api/v1",
-                    "auth": {"type": "api_key", "api_key": component.api_key, "name": "x-api-key", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": _api_key, "name": "x-api-key", "location": "header"},
                 },
                 "resources": config_resources,
             }
@@ -1061,7 +1080,7 @@ class ApolloIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Apollo.io data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Apollo.io data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

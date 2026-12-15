@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class BasecampIngestionComponent(Component, Model, Resolvable):
     """Ingest Basecamp projects/todos data using dlt's generic REST API source.
 
@@ -339,10 +352,11 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
     account_id: str = Field(description='Basecamp account ID (from your Basecamp URL).')
 
     access_token: Optional[str] = Field(default=None, description='Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars.')
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Basecamp OAuth2 access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="projects",
-        description="Comma-separated list of resources to extract: projects, todos (todos requires project_id + todolist_id)"
+        description="Comma-separated list of resources to extract. Only projects is implemented today; any other name (e.g. todos, which needs project and todolist IDs this component has no fields for) is skipped with a warning"
     )
 
     hash_columns: Optional[List[str]] = Field(
@@ -424,6 +438,7 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -604,6 +619,7 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -756,7 +772,7 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -773,21 +789,25 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Starting Basecamp ingestion, destination={destination or 'duckdb (in-memory)'}")
 
             resources_list = [r.strip() for r in resources.split(",")]
-            if self.access_token is None:
+            _access_token = _resolve_secret(self.access_token, self.access_token_env_var, "access_token_env_var")
+            if _access_token is None:
                 raise ValueError(
-                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    f"{asset_name}: neither access_token nor access_token_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": f"https://3.basecampapi.com/{self.account_id}",
-                    "auth": {"type": "bearer", "token": self.access_token},
+                    "auth": {"type": "bearer", "token": _access_token},
                 },
                 "resources": [],
             }
             if "projects" in resources_list:
                 config["resources"].append({"name": "projects", "endpoint": {"path": "projects.json"}})
+            _skipped = [r for r in resources_list if r and r != "projects"]
+            if _skipped:
+                context.log.warning(f"basecamp_ingestion: resources {_skipped!r} are not implemented (only 'projects' is); skipping them.")
 
 
             pipeline = dlt.pipeline(
@@ -813,7 +833,7 @@ class BasecampIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Basecamp data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Basecamp data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]

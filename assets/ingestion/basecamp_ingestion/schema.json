@@ -29,12 +29,19 @@
       "type": "string",
       "label": "Access Token",
       "description": "Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars.",
-      "required": true
+      "required": false
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the Basecamp OAuth2 access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
       "label": "Resources",
-      "description": "Comma-separated list of resources to extract: projects, todos (todos requires project_id + todolist_id)",
+      "description": "Comma-separated list of resources to extract. Only projects is implemented today; any other name (e.g. todos, which needs project and todolist IDs this component has no fields for) is skipped with a warning",
       "required": false,
       "default": "projects"
     },
@@ -76,6 +83,19 @@
       "required": false,
       "default": false,
       "ui:widget": "checkbox"
+    },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     },
     "destination_credentials_url": {
       "type": "string",
@@ -580,6 +600,13 @@
         "linear"
       ],
       "ui:widget": "select"
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     },
     "column_lineage": {
       "type": "object",

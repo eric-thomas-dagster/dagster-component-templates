@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
     """Ingest Auth0 org data (users, roles, organizations) via the Management API using dlt's generic REST API source. Distinct from auth0_logs_ingestion, which covers audit/log-stream data only.
 
@@ -342,6 +355,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(description='Auth0 Machine-to-Machine application client ID (authorized for the Management API).')
 
     client_secret: Optional[str] = Field(default=None, description='Auth0 M2M application client secret.')
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the Auth0 M2M application client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="users,roles",
@@ -442,6 +456,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -622,6 +637,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -777,7 +793,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -793,9 +809,10 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Auth0 (Management API) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-            if self.client_secret is None:
+            _client_secret = _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret_env_var")
+            if _client_secret is None:
                 raise ValueError(
-                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    f"{asset_name}: neither client_secret nor client_secret_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
@@ -806,7 +823,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 f"https://{self.tenant_domain}/oauth/token",
                 json={
                     "client_id": self.client_id,
-                    "client_secret": self.client_secret,
+                    "client_secret": _client_secret,
                     "audience": f"https://{self.tenant_domain}/api/v2/",
                     "grant_type": "client_credentials",
                 },
@@ -854,7 +871,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Auth0 (Management API) data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Auth0 (Management API) data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -937,6 +954,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -962,9 +980,10 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if self.client_secret is None:
+            _client_secret = _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret_env_var")
+            if _client_secret is None:
                 raise ValueError(
-                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    f"{asset_name}: neither client_secret nor client_secret_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
@@ -975,7 +994,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 f"https://{self.tenant_domain}/oauth/token",
                 json={
                     "client_id": self.client_id,
-                    "client_secret": self.client_secret,
+                    "client_secret": _client_secret,
                     "audience": f"https://{self.tenant_domain}/api/v2/",
                     "grant_type": "client_credentials",
                 },
@@ -1022,7 +1041,7 @@ class Auth0ManagementIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Auth0 (Management API) data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Auth0 (Management API) data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

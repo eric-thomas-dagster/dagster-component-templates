@@ -16,7 +16,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `asset_name` | required | Name of the asset that will hold the data |
 | `workspace` | required | Bitbucket workspace slug. |
 | `email` | required | Atlassian account email for HTTP Basic auth. |
-| `api_token` | required | Atlassian API token (scoped), used as the Basic auth password. |
+| `api_token` | required (or `api_token_env_var`) | Atlassian API token (scoped), used as the Basic auth password. |
 | `repo_slug` | optional | Repository slug. Required for pullrequests/commits/issues resources; not needed for repositories. |
 | `resources` | optional | Comma-separated list of resources to extract: repositories (workspace-level); pullrequests, commits, issues (require repo_slug). Default: `repositories` |
 
@@ -32,6 +32,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `workspace` | `str` | Bitbucket workspace slug. |
 | `email` | `str` | Atlassian account email for HTTP Basic auth. |
 | `api_token` | `str` | Atlassian API token (scoped), used as the Basic auth password. |
+| `api_token_env_var` | `str` | Env var holding the Atlassian API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -77,6 +78,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 
@@ -99,6 +101,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations -- non-SQL destinations always emit MaterializeResult). |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time. |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |

@@ -169,6 +169,76 @@
       },
       "description": "The expected row count band on the charts, and the flag on counts outside it. null: no band."
     },
+    "freshness": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "tolerance": {
+          "type": "number",
+          "default": 1.5,
+          "description": "An asset is late, and a gap is a breach, once the time since its last sync passes its cadence times this (1 to 10). A freshness policy's window is used as is."
+        },
+        "min_history": {
+          "type": "integer",
+          "default": 3,
+          "description": "Gaps between syncs needed before the observed median gap is used as the cadence (no policy, no running schedule)."
+        },
+        "events": {
+          "type": "integer",
+          "default": 200,
+          "description": "Materializations read per asset for the breach history (10 to 1000)."
+        }
+      },
+      "description": "The Freshness tab: per asset the expected cadence (freshness policy, else running schedule, else its own history), last success, late or not, breaches over the lookback window and the share of syncs on time. null: off.",
+      "default": {
+        "tolerance": 1.5,
+        "min_history": 3,
+        "events": 200
+      }
+    },
+    "incidents": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "gap_minutes": {
+          "type": "integer",
+          "default": 30,
+          "description": "Failures of different assets within this many minutes of each other join one incident (1 to 1440)."
+        }
+      },
+      "description": "The Incidents tab: failed runs grouped into incidents (consecutive failures of an asset until it next succeeds; failures close together join), with start, end, duration, what fixed it (retry, schedule, sensor, manual) and the runs. null: off.",
+      "default": {
+        "gap_minutes": 30
+      }
+    },
+    "volume": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "cost_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Materialization metadata labels read as the cost of a sync, first match wins. Default: cost, cost_usd, dagster/cost, estimated_cost, estimated_cost_usd, credits, credits_used."
+        },
+        "cost_label": {
+          "type": "string",
+          "default": "Cost",
+          "description": "What the cost is called on the page (e.g. Credits)."
+        }
+      },
+      "description": "Rows and cost per run, from materialization metadata (dagster/row_count or row_count; the cost keys). Cards are hidden when no asset reports them. null: off.",
+      "default": {
+        "cost_label": "Cost"
+      }
+    },
     "new_pipeline": {
       "type": "object",
       "properties": {

@@ -159,6 +159,52 @@
       },
       "description": "The expected band on each check's values across its past evaluations, and the flag on a value outside it. null: no band."
     },
+    "flaky": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "min_flips": {
+          "type": "integer",
+          "default": 2,
+          "description": "Pass/fail flips in the history before a check counts as flaky."
+        },
+        "warnings_pass": {
+          "type": "boolean",
+          "default": false,
+          "description": "Count a WARN outcome as a pass when counting flips (default: as a fail)."
+        }
+      },
+      "description": "The Flaky tab: checks ranked by how often they flip between pass and fail, with their outcomes. null: off.",
+      "default": {
+        "min_flips": 2,
+        "warnings_pass": false
+      }
+    },
+    "incidents": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "gap_minutes": {
+          "type": "integer",
+          "default": 30,
+          "description": "Failures of different checks within this many minutes of each other join one incident (1 to 1440)."
+        },
+        "include_warnings": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat WARN outcomes as failures too."
+        }
+      },
+      "description": "The Incidents tab: failed check evaluations grouped into incidents (consecutive failures of a check until it passes; failures close together join), with start, end, duration, what ran the passing evaluation and the runs. null: off.",
+      "default": {
+        "gap_minutes": 30,
+        "include_warnings": false
+      }
+    },
     "refresh_seconds": {
       "type": "integer",
       "label": "Refresh Seconds",

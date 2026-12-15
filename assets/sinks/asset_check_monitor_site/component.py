@@ -91,6 +91,19 @@ class ExpectedBand(dg.Model):
     min_points: int = Field(default=4, description="Values needed before a band is drawn.")
 
 
+class FlakyConfig(dg.Model):
+    """The Flaky tab: checks ranked by how often they flip between pass and fail over their history."""
+    min_flips: int = Field(default=2, description="Flips (pass to fail or back) a check needs to be listed.")
+    warnings_pass: bool = Field(default=False, description="Count a WARN outcome as a pass (default: as a fail).")
+
+
+class IncidentsConfig(dg.Model):
+    """The Incidents tab: failed evaluations grouped into incidents, with how long each lasted and what re-ran it."""
+    gap_minutes: int = Field(default=30, description="Failures of different checks within this many minutes of each other are "
+                             "one incident. Consecutive failures of one check are always one incident, until it passes.")
+    include_warnings: bool = Field(default=False, description="Treat WARN outcomes as failures too.")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL, e.g. the ingestion monitor site.")
@@ -121,6 +134,8 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     theme: Literal["auto", "light", "dark"] = Field(default="auto", description="Color theme (auto follows the system; the page has a toggle).")
     links: Optional[List[NavLink]] = Field(default=None, description="Extra header links, e.g. to the ingestion monitor site.")
     new_check: Optional[NewCheckConfig] = Field(default=None, description="Turn on the New check wizard (opens pull requests).")
+    flaky: Optional[FlakyConfig] = Field(default_factory=FlakyConfig, description="The Flaky tab. null: off.")
+    incidents: Optional[IncidentsConfig] = Field(default_factory=IncidentsConfig, description="The Incidents tab. null: off.")
     max_duration_seconds: int = Field(default=60, description="Vercel function time limit.")
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -136,6 +151,10 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(f"token_env_var must name an environment variable (letters, digits, _), not hold a secret: got {self.token_env_var[:4]}...")
         for p in self.selection.name_patterns or []:
             re.compile(p)
+        if self.flaky and not 1 <= self.flaky.min_flips <= 100:
+            raise ValueError("flaky.min_flips is 1 to 100")
+        if self.incidents and not 1 <= self.incidents.gap_minutes <= 1440:
+            raise ValueError("incidents.gap_minutes is 1 to 1440")
         nc = self.new_check
         if nc:
             if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo):
@@ -161,7 +180,9 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"graphql_url": self.graphql_url, "token_env_var": self.token_env_var, "ui_url": ui,
                 "selection": self.selection.model_dump(), "run_now": self.run_now, "history": self.history,
                 "lookback_days": self.lookback_days, "band": self.expected_band.model_dump() if self.expected_band else None,
-                "new_check": self.new_check.model_dump() if self.new_check else None}
+                "new_check": self.new_check.model_dump() if self.new_check else None,
+                "flaky": self.flaky.model_dump() if self.flaky else None,
+                "incidents": self.incidents.model_dump() if self.incidents else None}
 
     def page_config(self) -> Dict[str, Any]:
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
@@ -169,6 +190,8 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "links": [link.model_dump() for link in (self.links or [])],
                 "show_previews": self.show_preview_metadata,
                 "band": self.expected_band.model_dump() if self.expected_band else None,
+                "flaky": self.flaky.model_dump() if self.flaky else None,
+                "incidents": self.incidents.model_dump() if self.incidents else None,
                 "new_check": ({"repo": self.new_check.repo, "base_branch": self.new_check.base_branch, "defs_path": self.new_check.defs_path,
                                "database_resource_key": self.new_check.database_resource_key} if self.new_check else None)}
 
@@ -182,7 +205,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
             "api/_config.json": json.dumps(self.config(), indent=2) + "\n",
-            "api/_dagster.js": DAGSTER_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
+            "api/_dagster.js": DAGSTER_JS + FEATURES_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
             "api/state.js": STATE_JS,
             "api/check.js": CHECK_JS,
             "api/run.js": RUN_JS,
@@ -248,6 +271,88 @@ function expectedBand(vals, i, o) {
 }
 // "low" | "high" | "ok", or null when there's no band (too little history) or no value.
 function bandVerdict(v, b) { return !b || typeof v !== "number" ? null : v < b.lo ? "low" : v > b.hi ? "high" : "ok"; }
+"""
+
+FEATURES_JS = r"""
+// ---- incidents and flaky checks ---------------------------------------------------------------------------------------
+// Pure functions over check histories, so they can be tested without Dagster+.
+
+// Who or what started a run, from its tags: a retry, a schedule, a sensor, a backfill or a person (manual).
+function triggerOf(tags) {
+  const t = Object.fromEntries((tags || []).map((x) => [x.key, x.value]));
+  if (t["dagster/parent_run_id"] || t["dagster/is_resume_retry"] || t["dagster/retry_number"])
+    return { kind: "retry", label: t["dagster/retry_number"] ? `retry #${t["dagster/retry_number"]}` : "re-execution", by: t.user || null };
+  if (t["dagster/schedule_name"]) return { kind: "schedule", label: `schedule ${t["dagster/schedule_name"]}`, by: null };
+  if (t["dagster/sensor_name"]) return { kind: "sensor", label: `sensor ${t["dagster/sensor_name"]}`, by: null };
+  if (t["dagster/backfill"]) return { kind: "backfill", label: `backfill ${t["dagster/backfill"]}`, by: t.user || null };
+  if (t.user || t["dagster/from_ui"] || t["monitor/launched_by"])
+    return { kind: "manual", label: t["monitor/launched_by"] ? `Run now (${t["monitor/launched_by"]})` : "manual run", by: t.user || null };
+  return { kind: "other", label: "run", by: null };
+}
+
+// Failures grouped into incidents. events: [{target, t, ok, run_id, trigger}] (any order). A run of consecutive failures of
+// one target is a streak, closed by its next success. Streaks (of any targets) that overlap, or start within gapSeconds of
+// the previous one's last failure, are one incident. Returns newest first; an open incident has no end and no duration.
+function incidentsOf(events, gapSeconds, now) {
+  const by = {};
+  for (const e of events) if (e.t != null) (by[e.target] = by[e.target] || []).push(e);
+  const streaks = [];
+  for (const [target, evs] of Object.entries(by)) {
+    evs.sort((a, b) => a.t - b.t);
+    let cur = null;
+    for (const e of evs) {
+      if (!e.ok) {
+        if (!cur) cur = { targets: [target], start: e.t, last_failure: e.t, failures: [], end: null, resolved_by: null };
+        cur.last_failure = e.t;
+        cur.failures.push({ target, t: e.t, run_id: e.run_id, trigger: e.trigger || null });
+      } else if (cur) {
+        cur.end = e.t; cur.resolved_by = { target, run_id: e.run_id, t: e.t, trigger: e.trigger || null };
+        streaks.push(cur); cur = null;
+      }
+    }
+    if (cur) streaks.push(cur);
+  }
+  streaks.sort((a, b) => a.start - b.start);
+  const out = [];
+  for (const s of streaks) {
+    const p = out[out.length - 1];
+    if (p && (s.start <= p.last_failure + gapSeconds || (p.end && s.start <= p.end))) {
+      for (const t of s.targets) if (!p.targets.includes(t)) p.targets.push(t);
+      p.failures = p.failures.concat(s.failures);
+      p.last_failure = Math.max(p.last_failure, s.last_failure);
+      if (!s.end) { p.open = true; p.end = null; }
+      if (!p.open && s.end >= (p.end || 0)) { p.end = s.end; p.resolved_by = s.resolved_by; }
+      p.resolutions.push(s.resolved_by);
+    } else {
+      out.push(Object.assign({}, s, { open: !s.end, resolutions: [s.resolved_by] }));
+    }
+  }
+  return out.map((i) => {
+    i.failures.sort((a, b) => a.t - b.t);
+    const runs = [...new Set(i.failures.map((f) => f.run_id).filter(Boolean))];
+    const retries = i.failures.filter((f) => f.trigger && f.trigger.kind === "retry").length;
+    const resolutions = i.resolutions.filter(Boolean);
+    return { id: `${i.start}-${i.targets[0]}`, targets: i.targets, start: i.start, end: i.open ? null : i.end, open: !!i.open,
+             duration: i.open ? null : i.end - i.start, failures: i.failures.length, failed_runs: runs, retries,
+             resolved_by: i.open ? null : i.resolved_by, resolutions };
+  }).sort((a, b) => b.start - a.start);
+}
+
+// How often a check flips between pass and fail over its history (newest first, as read). Evaluations that errored count
+// as fails, warnings too unless warnings_pass; skipped or running ones are left out.
+function flakinessOf(history, warningsPass) {
+  const seq = (history || []).slice().reverse().filter((h) => ["passing", "failing", "warning", "errored"].includes(h.outcome))
+    .map((h) => (h.outcome === "passing" || (warningsPass && h.outcome === "warning") ? 1 : 0));
+  let flips = 0;
+  for (let i = 1; i < seq.length; i++) if (seq[i] !== seq[i - 1]) flips += 1;
+  const fails = seq.filter((x) => !x).length;
+  return { flips, flip_rate: seq.length > 1 ? flips / (seq.length - 1) : null, evaluated: seq.length, fails,
+           fail_share: seq.length ? fails / seq.length : null };
+}
+
+module.exports.triggerOf = triggerOf;
+module.exports.incidentsOf = incidentsOf;
+module.exports.flakinessOf = flakinessOf;
 """
 
 DAGSTER_JS = r"""// api/_dagster.js -- written by the asset_check_monitor_site component. Shared by api/state.js, api/check.js and api/run.js.
@@ -319,15 +424,18 @@ async function selectedChecks() {
   return out;
 }
 
-// History for many checks at once: one aliased assetCheckExecutions field per check, 25 checks per request.
+// History for many checks at once: one aliased assetCheckExecutions field per check, 10 checks per request (Dagster+
+// refuses a field that appears more than 10 times in one query), the requests in parallel.
+const PER_QUERY = 10;
 async function histories(items, limit) {
   const out = {};
-  for (let i = 0; i < items.length; i += 25) {
-    const chunk = items.slice(i, i + 25);
+  const chunks = [];
+  for (let i = 0; i < items.length; i += PER_QUERY) chunks.push(items.slice(i, i + PER_QUERY));
+  await Promise.all(chunks.map(async (chunk) => {
     const fields = chunk.map((it, j) => `c${j}: assetCheckExecutions(assetKey: { path: ${JSON.stringify(it.node.assetKey.path)} }, checkName: ${JSON.stringify(it.check.name)}, limit: ${limit}) { ${EXEC} }`);
     const data = await gql(`query CheckHistory { ${fields.join("\n")} }`);
     chunk.forEach((it, j) => { out[checkId(keyStr(it.node.assetKey.path), it.check.name)] = data[`c${j}`] || []; });
-  }
+  }));
   return out;
 }
 
@@ -419,6 +527,7 @@ function summarizeCheck(item, execs, now) {
     pass_rate: evald.length ? evald.filter((r) => r.outcome === "passing").length / evald.length : null,
     evaluations: rows.length, recent_evaluations: recent.length,
     history: rows.map((r) => ({ id: r.id, run_id: r.run_id, outcome: r.outcome, timestamp: r.timestamp, value: r.value })),
+    flaky: CFG.flaky ? flakinessOf(rows, CFG.flaky.warnings_pass) : null,
     can_run: CFG.run_now && (item.check.jobNames || []).length > 0,
     individually: item.check.canExecuteIndividually !== "REQUIRES_MATERIALIZATION",
   };
@@ -450,6 +559,28 @@ async function loadState(now) {
     }
   }
   recentFailures.sort((a, b) => b.timestamp - a.timestamp);
+  let incidents = null;
+  const notes = [];
+  if (CFG.incidents) {
+    const bad = (o) => o === "failing" || o === "errored" || (CFG.incidents.include_warnings && o === "warning");
+    const evs = [];
+    for (const c of checks) for (const h of c.history) {
+      if ((h.timestamp || 0) < since || !(bad(h.outcome) || h.outcome === "passing")) continue;
+      evs.push({ target: c.id, t: h.timestamp, ok: h.outcome === "passing", run_id: h.run_id });
+    }
+    // What started each run: read the tags of the failing runs and of the runs that passed right after a failure.
+    const ids = new Set(), last = {};
+    for (const e of evs.slice().sort((a, b) => a.t - b.t)) {
+      if (!e.ok || last[e.target] === false) if (e.run_id) ids.add(e.run_id);
+      last[e.target] = e.ok;
+    }
+    let trig = {};
+    if (ids.size) {
+      try { trig = await runTriggers([...ids].slice(0, 300)); } catch (e) { notes.push(`run tags: ${errMsg(e)}`); }
+    }
+    for (const e of evs) e.trigger = trig[e.run_id] || null;
+    incidents = incidentsOf(evs, (CFG.incidents.gap_minutes || 30) * 60, now);
+  }
   const types = {};
   for (const c of checks) {
     const t = (types[c.type] = types[c.type] || { type: c.type, checks: 0, passing: 0, failing: 0, warning: 0 });
@@ -468,8 +599,19 @@ async function loadState(now) {
       last_evaluation: checks.reduce((m, c) => Math.max(m, (c.last && c.last.timestamp) || 0), 0) || null,
     },
     per_day: Object.values(days), by_type: Object.values(types).sort((a, b) => b.checks - a.checks),
-    recent_failures: recentFailures.slice(0, 15), checks,
+    recent_failures: recentFailures.slice(0, 15), checks, incidents,
+    flaky_checks: CFG.flaky ? checks.filter((c) => c.flaky && c.flaky.flips >= CFG.flaky.min_flips).length : null,
+    notes: notes.length ? notes : undefined,
   };
+}
+
+// The trigger (schedule, sensor, retry, manual...) of each run, from its tags.
+async function runTriggers(ids) {
+  const data = await gql(`query CheckRunTags { runsOrError(filter: { runIds: ${JSON.stringify(ids)} }, limit: ${ids.length}) {
+    __typename ... on Runs { results { runId tags { key value } } } ... on PythonError { message } } }`);
+  const out = {};
+  for (const r of (data.runsOrError && data.runsOrError.results) || []) out[r.runId] = triggerOf(r.tags);
+  return out;
 }
 
 function readBody(req) {
@@ -493,7 +635,7 @@ function send(res, status, body) {
 const errMsg = (e) => String((e && e.message) || e).slice(0, 300);
 
 module.exports = { CFG, gql, keyStr, keyPath, checkId, META, NODES, EXEC, matchesAsset, matchesCheck, selectedChecks, histories,
-                   checkType, metaValue, metaMap, observed, thresholds, outcome, execRow, summarizeCheck, loadState,
+                   checkType, metaValue, metaMap, observed, thresholds, outcome, execRow, summarizeCheck, loadState, runTriggers,
                    readBody, sameOrigin, send, errMsg };
 """
 
@@ -1181,6 +1323,9 @@ svg text{fill:var(--muted);font-size:11px}
 .blk{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--text);color:var(--bg)}
 .hist i.passing{background:var(--ok);height:100%}.hist i.failing{background:var(--bad);height:100%}.hist i.warning{background:var(--warn);height:100%}.hist i.errored{background:var(--bad);height:55%}
 .errored{background:var(--badbg);color:var(--bad)}.skipped{background:var(--soft);color:var(--none)}
+.open{background:var(--badbg);color:var(--bad)}.resolved{background:var(--okbg);color:var(--ok)}
+.oc{display:inline-flex;gap:2px;vertical-align:middle}.oc i{display:block;width:8px;height:18px;border-radius:2px;background:var(--none)}.oc i.passing{background:var(--ok)}.oc i.failing,.oc i.errored{background:var(--bad)}.oc i.warning{background:var(--warn)}
+.flip{display:inline-block;height:8px;border-radius:4px;background:var(--warn);vertical-align:middle}
 .thr{display:flex;flex-wrap:wrap;gap:6px}.thr span{background:var(--soft);border-radius:6px;padding:2px 8px;font-size:12.5px}.thr b{font-weight:650}
 </style></head>
 <body>
@@ -1336,6 +1481,13 @@ svg text{fill:var(--muted);font-size:11px}
     return Number.isInteger(n) ? n.toLocaleString() : (Math.round(n * 1000) / 1000).toString();
   }
   function pct(x) { return x == null ? "—" : Math.round(x * 1000) / 10 + "%"; }
+  function dur(s) {
+    if (s == null) return "—";
+    s = Math.round(s); if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m " + (s % 60) + "s";
+    if (s < 86400) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+    return Math.floor(s / 86400) + "d " + Math.floor((s % 86400) / 3600) + "h";
+  }
   var LABEL = { passing: "Passing", failing: "Failing", warning: "Warning", errored: "Errored", running: "Running", skipped: "Skipped", never: "Never run" };
   function pill(status, label) { return '<span class="pill ' + esc(status) + '">' + esc(label || LABEL[status] || String(status).replace(/_/g, " ").toLowerCase()) + "</span>"; }
   function checkHref(c) { return "#/check/" + encodeURIComponent(c.asset) + "::" + encodeURIComponent(c.name); }
@@ -1453,13 +1605,14 @@ svg text{fill:var(--muted);font-size:11px}
   function route() {
     var h = location.hash.replace(/^#\/?/, "");
     if (h.indexOf("check/") === 0) { var p = h.slice(6).split("::"); return { view: "check", asset: decodeURIComponent(p[0] || ""), name: decodeURIComponent(p[1] || "") }; }
-    if (h === "checks") return { view: "checks" };
+    if (h === "checks" || h === "flaky" || h === "incidents") return { view: h };
     if (h === "new" || h.indexOf("new/") === 0) return { view: "new", asset: decodeURIComponent(h.slice(4)) };
     return { view: "overview" };
   }
   window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
   function nav(view) {
-    var tabs = [["overview", "#/", "Overview"], ["checks", "#/checks", "Checks"]].concat(CFG.new_check ? [["new", "#/new", "New check"]] : []);
+    var tabs = [["overview", "#/", "Overview"], ["checks", "#/checks", "Checks"]].concat(CFG.flaky ? [["flaky", "#/flaky", "Flaky"]] : [])
+      .concat(CFG.incidents ? [["incidents", "#/incidents", "Incidents"]] : []).concat(CFG.new_check ? [["new", "#/new", "New check"]] : []);
     $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "check" && t[0] === "checks") ? "on" : "") + '">' + t[2] + "</a>"; }).join("") +
       (CFG.links || []).map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " &#8599;</a>"; }).join("");
   }
@@ -1469,6 +1622,8 @@ svg text{fill:var(--muted);font-size:11px}
     if (!S.state) return;
     if (r.view === "new") return newCheck(r.asset || "");
     if (r.view === "checks") return checks();
+    if (r.view === "flaky") return flakyView();
+    if (r.view === "incidents") return incidentsView();
     if (r.view === "check") return check(r.asset, r.name);
     overview();
   }
@@ -1502,7 +1657,10 @@ svg text{fill:var(--muted);font-size:11px}
       kpi("Errored", s.errored, "the check itself crashed", s.errored ? "bad" : "") +
       kpi("Pass rate", pct(s.pass_rate), s.evaluations + " evaluations", s.pass_rate != null && s.pass_rate < 0.9 ? "bad" : "") +
       (BAND ? kpi("Unusual values", s.values_off || 0, "latest value outside its expected band", s.values_off ? "bad" : "") : "") +
-      kpi("Last evaluation", rel(s.last_evaluation), abs(s.last_evaluation) || (s.never + " never run")) + "</div>";
+      kpi("Last evaluation", rel(s.last_evaluation), abs(s.last_evaluation) || (s.never + " never run")) +
+      (st.flaky_checks != null ? kpi("Flaky", st.flaky_checks, "<a href='#/flaky'>flip between pass and fail</a>", st.flaky_checks ? "bad" : "") : "") +
+      (st.incidents ? kpi("Incidents", st.incidents.length, "<a href='#/incidents'>" + st.incidents.filter(function (i) { return i.open; }).length + " open</a>", st.incidents.some(function (i) { return i.open; }) ? "bad" : "") : "") + "</div>";
+    if (st.notes) h += '<div class="note small">Some views are partial: ' + esc(st.notes.join("; ")) + "</div>";
     h += '<div class="grid2"><div class="card"><h2>Evaluations per day</h2>' + bars(st.per_day) +
       '<div class="small muted"><span class="pill passing">passed</span> <span class="pill warning">warning</span> <span class="pill failing">failed</span></div></div>';
     h += '<div class="card"><h2>Needs attention</h2>' + (bad.length ? "<table>" + bad.slice(0, 10).map(function (c) {
@@ -1515,6 +1673,56 @@ svg text{fill:var(--muted);font-size:11px}
       var c = { asset: f.asset, name: f.name };
       return '<tr class="click"' + go(c) + "><td>" + pill(f.outcome) + "</td><td>" + esc(f.name) + '<div class="small muted">' + esc(f.asset) + (f.value != null ? " · value " + num(f.value) : "") + '</div></td><td class="nowrap">' + rel(f.timestamp) + "</td></tr>";
     }).join("") + "</table>" : '<div class="empty">None in the window.</div>') + "</div></div>";
+    $("main").innerHTML = h;
+  }
+
+  // ---- flaky checks ----------------------------------------------------------------------------------------------
+  function outcomes(h) {  // every evaluation read, oldest first, one cell each
+    var items = (h || []).slice().reverse();
+    if (!items.length) return '<span class="muted small">no evaluations</span>';
+    return '<span class="oc">' + items.map(function (r) { return '<i class="' + esc(r.outcome) + '" title="' + esc(r.outcome + " · " + abs(r.timestamp) + (r.value != null ? " · " + r.value : "")) + '"></i>'; }).join("") + "</span>";
+  }
+  function flakyView() {
+    var C = S.state.checks.filter(function (c) { return c.flaky && c.flaky.evaluated > 1; }), min = CFG.flaky.min_flips;
+    var flaky = C.filter(function (c) { return c.flaky.flips >= min; }).sort(function (a, b) { return b.flaky.flips - a.flaky.flips || b.flaky.flip_rate - a.flaky.flip_rate || a.id.localeCompare(b.id); });
+    var maxF = Math.max(1, Math.max.apply(null, flaky.map(function (c) { return c.flaky.flips; }).concat([1])));
+    var h = "<h1>Flaky checks</h1><p class='sub'>Checks that flip between pass and fail, ranked by flips over their last evaluations (up to " + esc(S.state.checks.reduce(function (m, c) { return Math.max(m, c.evaluations); }, 0)) + " each). " +
+      "A check that fails steadily isn't flaky: it's broken (see Needs attention). Listed from " + min + " flips." + (CFG.flaky.warnings_pass ? " Warnings count as passes." : " Warnings and errors count as fails.") + "</p>";
+    var steady = C.filter(function (c) { return c.flaky.flips === 0; }).length;
+    h += '<div class="kpis">' + kpi("Flaky", flaky.length, "of " + C.length + " checks with history", flaky.length ? "bad" : "ok") + kpi("Stable", steady, "never flipped") +
+      kpi("Most flips", flaky.length ? flaky[0].flaky.flips : 0, flaky.length ? esc(flaky[0].name) : "") + "</div>";
+    h += '<div class="card" style="padding:4px 6px;overflow:auto"><table><tr><th>#</th><th>Check</th><th>Outcomes (oldest first)</th><th>Flips</th><th>Flip rate</th><th>Failed</th><th>Now</th><th></th></tr>' + (flaky.length ? flaky.map(function (c, i) {
+      return '<tr class="click"' + go(c) + "><td class='muted'>" + (i + 1) + "</td><td><b>" + esc(c.name) + '</b><div class="small muted">' + esc(c.asset) + "</div></td><td>" + outcomes(c.history) +
+        "</td><td class='nowrap'><span class='flip' style='width:" + Math.round(60 * c.flaky.flips / maxF) + "px'></span> " + c.flaky.flips + "</td><td>" + pct(c.flaky.flip_rate) + "</td><td>" + c.flaky.fails + " of " + c.flaky.evaluated +
+        "</td><td>" + pill(c.status) + "</td><td>" + runBtn(c) + "</td></tr>";
+    }).join("") : '<tr><td colspan="8" class="empty">No check flipped ' + min + " or more times. Nice.</td></tr>") + "</table></div>";
+    $("main").innerHTML = h;
+  }
+
+  // ---- incidents -------------------------------------------------------------------------------------------------
+  function splitId(id) { var i = id.indexOf(":"); return { asset: id.slice(0, i), name: id.slice(i + 1) }; }
+  function trig(t) {
+    if (!t) return '<span class="muted">—</span>';
+    return '<span class="tag">' + esc(t.kind) + "</span>" + esc(t.label) + (t.by ? ' <span class="small muted">by ' + esc(t.by) + "</span>" : "");
+  }
+  function incDur(i) { return i.duration != null ? i.duration : S.state.generated_at - i.start; }
+  function incidentTable(list, compact) {
+    return "<table><tr><th>Status</th>" + (compact ? "" : "<th>Checks</th>") + "<th>Started</th><th>Ended</th><th>Duration</th><th>Failures</th><th>Resolved by</th><th>Runs</th></tr>" + list.map(function (i) {
+      var runs = i.failed_runs.slice(0, 6).map(function (id) { return "<a class='mono' target='_blank' href='" + esc(uiRun(id)) + "' title='run with a failed evaluation'>" + esc(id.slice(0, 8)) + "</a>"; });
+      if (i.resolved_by && i.resolved_by.run_id) runs.push("<a class='mono' style='color:var(--ok)' target='_blank' href='" + esc(uiRun(i.resolved_by.run_id)) + "' title='run where it passed again'>" + esc(i.resolved_by.run_id.slice(0, 8)) + " &#10003;</a>");
+      return "<tr><td>" + pill(i.open ? "open" : "resolved", i.open ? "Open" : "Resolved") + "</td>" + (compact ? "" : "<td>" + i.targets.map(function (t) { var c = splitId(t); return "<a href='" + esc(checkHref(c)) + "'>" + esc(c.name) + "</a> <span class='small muted'>" + esc(c.asset) + "</span>"; }).join("<br>") + "</td>") +
+        "<td class='nowrap'>" + esc(abs(i.start)) + "</td><td class='nowrap'>" + (i.end ? esc(abs(i.end)) : '<span class="muted">ongoing</span>') + "</td><td class='nowrap'>" + dur(incDur(i)) + (i.open ? " <span class='small muted'>so far</span>" : "") +
+        "</td><td>" + i.failures + (i.retries ? ' <span class="small muted">(' + i.retries + " retries)</span>" : "") + "</td><td>" + (i.open ? '<span class="muted">not yet</span>' : trig(i.resolved_by && i.resolved_by.trigger)) + "</td><td class='small'>" + runs.join(" ") + "</td></tr>";
+    }).join("") + "</table>";
+  }
+  function incidentsView() {
+    var st = S.state, I = st.incidents || [];
+    var h = "<h1>Incidents</h1><p class='sub'>Failed check evaluations over the last " + st.lookback_days + " days, grouped: consecutive failures of a check are one incident until it passes, and failures of different checks within " + CFG.incidents.gap_minutes + " minutes of each other join the same incident." + (CFG.incidents.include_warnings ? " Warnings count as failures." : "") + "</p>";
+    var closed = I.filter(function (i) { return !i.open; }), mttr = closed.length ? closed.reduce(function (s, i) { return s + incDur(i); }, 0) / closed.length : null;
+    var byKind = {}; closed.forEach(function (i) { var k = i.resolved_by && i.resolved_by.trigger ? i.resolved_by.trigger.kind : "other"; byKind[k] = (byKind[k] || 0) + 1; });
+    h += '<div class="kpis">' + kpi("Incidents", I.length, "in " + st.lookback_days + " days") + kpi("Open", I.length - closed.length, "still failing", I.length - closed.length ? "bad" : "ok") +
+      kpi("Mean time to recover", dur(mttr), closed.length + " resolved") + kpi("Fixed by", Object.keys(byKind).length ? Object.keys(byKind).map(function (k) { return byKind[k] + " " + k; }).join(" · ") : "—", "what ran the passing evaluation") + "</div>";
+    h += '<div class="card" style="overflow:auto">' + (I.length ? incidentTable(I, false) : '<div class="empty">No failed evaluations in the last ' + st.lookback_days + " days.</div>") + "</div>";
     $("main").innerHTML = h;
   }
 
@@ -1606,6 +1814,11 @@ svg text{fill:var(--muted);font-size:11px}
       kpi("Pass rate", pct(c.pass_rate), c.evaluations + " evaluations read") + kpi("Last evaluation", rel(last && last.timestamp), abs(last && last.timestamp)) +
       kpi("Severity", (last && last.severity) || "—", c.blocking ? "blocking" : "warning only") + (c.failed_groups != null ? kpi("Failed groups", c.failed_groups) : "") + "</div>";
     h += '<div class="card"><h2>Thresholds</h2>' + thr(c.thresholds) + (last && last.description ? '<div class="small muted" style="margin-top:8px">' + esc(last.description) + "</div>" : "") + "</div>";
+    if (c.flaky && c.flaky.evaluated > 1) h += '<div class="card"><h2>Stability</h2><div style="margin-bottom:8px">' + outcomes(c.history) + '</div><div class="small muted">' +
+      c.flaky.flips + " flips between pass and fail over its last " + c.flaky.evaluated + " evaluations (" + pct(c.flaky.flip_rate) + " of consecutive pairs) · failed " + c.flaky.fails + " times." +
+      (c.flaky.flips >= CFG.flaky.min_flips ? ' <b style="color:var(--warn)">Flaky.</b>' : "") + "</div></div>";
+    var myInc = (S.state.incidents || []).filter(function (i) { return i.targets.indexOf(id) >= 0; });
+    if (S.state.incidents) h += '<div class="card"><h2>Incidents <span class="small muted" style="font-weight:400">last ' + S.state.lookback_days + " days</span></h2>" + (myInc.length ? incidentTable(myInc, true) : '<div class="empty">No failures in the window.</div>') + "</div>";
     var t0 = (last && last.thresholds) || {};
     var tr = bandChart(E.slice().reverse().map(function (e) { return { t: e.timestamp, v: e.value, color: OUTCOME_COLOR[e.outcome], note: e.outcome }; }),
       { label: (last && last.value_key) || "value", lines: THRESH.filter(function (k) { return typeof t0[k] === "number"; }).map(function (k) { return [k, t0[k]]; }) });

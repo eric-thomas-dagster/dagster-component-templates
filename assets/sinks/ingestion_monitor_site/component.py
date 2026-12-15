@@ -420,17 +420,18 @@ const POLICIES = `query MonitorPolicies { assetNodes { assetKey { path }
   internalFreshnessPolicy { __typename ... on TimeWindowFreshnessPolicy { failWindowSeconds warnWindowSeconds } } } }`;
 const MAT_FIELDS = `runId timestamp metadataEntries { label __typename ... on IntMetadataEntry { intValue } ... on FloatMetadataEntry { floatValue } }`;
 
-// The materializations of every picked asset (up to CFG.freshness_events each), 25 assets per request: sync times for
-// the freshness view, rows and cost per run.
+// The materializations of every picked asset (up to CFG.freshness_events each), 10 assets per request (Dagster+ refuses
+// a field that appears more than 10 times in one query), in parallel: sync times for the freshness view, rows and cost per run.
 async function materializations(picked) {
   const out = {};
   const limit = Number(CFG.freshness_events) || 200;
-  for (let i = 0; i < picked.length; i += 25) {
-    const chunk = picked.slice(i, i + 25);
+  const chunks = [];
+  for (let i = 0; i < picked.length; i += 10) chunks.push(picked.slice(i, i + 10));
+  await Promise.all(chunks.map(async (chunk) => {
     const fields = chunk.map((n, j) => `a${j}: assetOrError(assetKey: { path: ${JSON.stringify(n.assetKey.path)} }) { __typename ... on Asset { assetMaterializations(limit: ${limit}) { ${MAT_FIELDS} } } }`);
     const data = await gql(`query MonitorMats { ${fields.join("\n")} }`);
     chunk.forEach((n, j) => { const a = data[`a${j}`]; out[keyStr(n.assetKey.path)] = (a && a.assetMaterializations) || []; });
-  }
+  }));
   return out;
 }
 
@@ -806,7 +807,7 @@ function triggerOf(tags) {
 
 // Failures grouped into incidents. events: [{target, t, ok, run_id, trigger}] (any order). A run of consecutive failures of
 // one target is a streak, closed by its next success. Streaks (of any targets) that overlap, or start within gapSeconds of
-// the previous one's last failure, are one incident. Returns newest first.
+// the previous one's last failure, are one incident. Returns newest first; an open incident has no end and no duration.
 function incidentsOf(events, gapSeconds, now) {
   const by = {};
   for (const e of events) if (e.t != null) (by[e.target] = by[e.target] || []).push(e);
@@ -847,7 +848,7 @@ function incidentsOf(events, gapSeconds, now) {
     const retries = i.failures.filter((f) => f.trigger && f.trigger.kind === "retry").length;
     const resolutions = i.resolutions.filter(Boolean);
     return { id: `${i.start}-${i.targets[0]}`, targets: i.targets, start: i.start, end: i.open ? null : i.end, open: !!i.open,
-             duration: (i.open ? now : i.end) - i.start, failures: i.failures.length, failed_runs: runs, retries,
+             duration: i.open ? null : i.end - i.start, failures: i.failures.length, failed_runs: runs, retries,
              resolved_by: i.open ? null : i.resolved_by, resolutions };
   }).sort((a, b) => b.start - a.start);
 }
@@ -1955,22 +1956,23 @@ svg text{fill:var(--muted);font-size:11px}
     if (!t) return '<span class="muted">—</span>';
     return '<span class="tag">' + esc(t.kind) + "</span>" + esc(t.label) + (t.by ? ' <span class="small muted">by ' + esc(t.by) + "</span>" : "");
   }
+  function incDur(i) { return i.duration != null ? i.duration : S.state.generated_at - i.start; }
   function incidentTable(list, compact) {
     return "<table><tr><th>Status</th>" + (compact ? "" : "<th>Assets</th>") + "<th>Started</th><th>Ended</th><th>Duration</th><th>Failures</th><th>Resolved by</th><th>Runs</th></tr>" + list.map(function (i) {
       var runs = i.failed_runs.slice(0, 6).map(function (id) { return "<a class='mono' target='_blank' href='" + esc(uiRun(id)) + "' title='failed run'>" + esc(id.slice(0, 8)) + "</a>"; });
       if (i.resolved_by && i.resolved_by.run_id) runs.push("<a class='mono' style='color:var(--ok)' target='_blank' href='" + esc(uiRun(i.resolved_by.run_id)) + "' title='run that fixed it'>" + esc(i.resolved_by.run_id.slice(0, 8)) + " &#10003;</a>");
       return "<tr><td>" + pill(i.open ? "open" : "resolved", i.open ? "Open" : "Resolved") + "</td>" + (compact ? "" : "<td>" + i.targets.map(function (k) { return "<a href='" + esc(assetHref(k)) + "'>" + esc(k) + "</a>"; }).join("<br>") + "</td>") +
-        "<td class='nowrap' title='" + esc(abs(i.start)) + "'>" + esc(abs(i.start)) + "</td><td class='nowrap'>" + (i.end ? esc(abs(i.end)) : '<span class="muted">ongoing</span>') + "</td><td class='nowrap'>" + dur(i.duration) +
+        "<td class='nowrap' title='" + esc(abs(i.start)) + "'>" + esc(abs(i.start)) + "</td><td class='nowrap'>" + (i.end ? esc(abs(i.end)) : '<span class="muted">ongoing</span>') + "</td><td class='nowrap'>" + dur(incDur(i)) + (i.open ? " <span class='small muted'>so far</span>" : "") +
         "</td><td>" + i.failures + (i.retries ? ' <span class="small muted">(' + i.retries + " retries)</span>" : "") + "</td><td>" + (i.open ? '<span class="muted">not yet</span>' : trig(i.resolved_by && i.resolved_by.trigger)) + "</td><td class='small'>" + runs.join(" ") + "</td></tr>";
     }).join("") + "</table>";
   }
   function incidentsView() {
     var st = S.state, I = st.incidents || [];
     var h = "<h1>Incidents</h1><p class='sub'>Failed runs of ingestion assets over the last " + st.lookback_days + " days, grouped: consecutive failures of an asset are one incident until it succeeds, and failures of different assets within " + (CFG.incidents ? CFG.incidents.gap_minutes : "") + " minutes of each other join the same incident.</p>";
-    var closed = I.filter(function (i) { return !i.open; }), mttr = closed.length ? closed.reduce(function (s, i) { return s + i.duration; }, 0) / closed.length : null;
+    var closed = I.filter(function (i) { return !i.open; }), mttr = closed.length ? closed.reduce(function (s, i) { return s + incDur(i); }, 0) / closed.length : null;
     var byKind = {}; closed.forEach(function (i) { var k = i.resolved_by && i.resolved_by.trigger ? i.resolved_by.trigger.kind : "other"; byKind[k] = (byKind[k] || 0) + 1; });
     h += '<div class="kpis">' + kpi("Incidents", I.length, "in " + st.lookback_days + " days") + kpi("Open", I.length - closed.length, "still failing", I.length - closed.length ? "bad" : "ok") +
-      kpi("Mean time to recover", dur(mttr), closed.length + " resolved") + kpi("Downtime", dur(I.reduce(function (s, i) { return s + i.duration; }, 0)), "summed over incidents") +
+      kpi("Mean time to recover", dur(mttr), closed.length + " resolved") + kpi("Downtime", dur(I.reduce(function (s, i) { return s + incDur(i); }, 0)), "summed over incidents") +
       kpi("Fixed by", Object.keys(byKind).length ? Object.keys(byKind).map(function (k) { return byKind[k] + " " + k; }).join(" · ") : "—", "what ran the passing run") + "</div>";
     h += '<div class="card" style="overflow:auto">' + (I.length ? incidentTable(I, false) : '<div class="empty">No failed runs in the last ' + st.lookback_days + " days.</div>") + "</div>";
     $("main").innerHTML = h;

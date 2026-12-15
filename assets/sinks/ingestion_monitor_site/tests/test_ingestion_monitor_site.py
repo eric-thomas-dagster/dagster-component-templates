@@ -671,3 +671,147 @@ def test_preview_renders_as_a_table_when_turned_on(mod, tmp_path):
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert "<th>a</th><th>b</th>" in out[0] and "2 rows" in out[0] and "rows</h2>" not in out[0]
     assert "<th>x</th><th>y</th>" in out[1] and "2 rows" in out[1]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Freshness & SLA, incidents, rows and cost per run
+# ---------------------------------------------------------------------------------------------------------------------
+
+EXTRA_GQL_JS = r"""
+const _base = global.fetch;
+global.fetch = async (url, opts) => {
+  const b = opts && opts.body ? JSON.parse(opts.body) : null;
+  const reply = (data) => ({ ok: true, status: 200, text: async () => JSON.stringify({ data }), json: async () => ({ data }) });
+  if (b && b.query.includes("MonitorMats")) {
+    CALLS.push({ url, method: "POST", headers: opts.headers, body: b });
+    const data = {};
+    (b.query.match(/a\d+: assetOrError\(assetKey: \{ path: (\[[^\]]*\]) \}/g) || []).forEach((m) => {
+      const alias = m.split(":")[0], path = JSON.parse(m.match(/path: (\[[^\]]*\])/)[1]).join("/");
+      data[alias] = { __typename: "Asset", assetMaterializations: (FX.allMats[path] || []) };
+    });
+    return reply(data);
+  }
+  if (b && b.query.includes("MonitorPolicies")) { CALLS.push({ url, method: "POST", headers: opts.headers, body: b }); return reply({ assetNodes: FX.policies }); }
+  return _base(url, opts);
+};
+"""
+
+
+def _mat(ts, rows=None, run="r", cost=None):
+    md = []
+    if rows is not None:
+        md.append({"label": "dagster/row_count", "__typename": "IntMetadataEntry", "intValue": rows})
+    if cost is not None:
+        md.append({"label": "cost_usd", "__typename": "FloatMetadataEntry", "floatValue": cost})
+    return {"runId": run, "timestamp": str(int(ts * 1000)), "metadataEntries": md}
+
+
+def _views_fixtures():
+    fx = _fixtures()
+    H = 3600
+    # stripe: synced hourly-ish by its daily schedule's two ticks a day apart -> a daily cadence; last sync 10 min ago.
+    fx["nodes"][0]["targetingInstigators"][0]["futureTicks"] = {"results": [{"timestamp": NOW + H}, {"timestamp": NOW + H + 86400}]}
+    fx["allMats"] = {
+        "raw/stripe": [_mat(NOW - 600, 250, "r-ok", 1.25), _mat(NOW - 86400 * 2, 240, "r-old2", 1.0), _mat(NOW - 86400 * 3, 230, "r-3", 0.75)],
+        # hubspot: no schedule running, a 1 h freshness policy, last synced 2 h ago -> late.
+        "raw/hubspot": [_mat(NOW - 2 * H, 42, "r-old"), _mat(NOW - 3 * H, 40, "r-h2"), _mat(NOW - 4 * H, 41, "r-h3")],
+        # zendesk: no policy or schedule; syncs every 6 h by history, the last one 1 h ago -> on time.
+        "raw/zendesk": [_mat(NOW - H - 6 * H * i) for i in range(5)],
+    }
+    fx["policies"] = [{"assetKey": {"path": ["raw", "hubspot"]}, "freshnessPolicy": None,
+                       "internalFreshnessPolicy": {"__typename": "TimeWindowFreshnessPolicy", "failWindowSeconds": H, "warnWindowSeconds": None}}]
+    return fx
+
+
+@needs_node
+def test_freshness_incidents_and_volume_from_live_shapes(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
+    fx = _views_fixtures()
+    # hubspot fails twice in a row (the second a retry), then a manual run fixes it; stripe fails 10 minutes after hubspot.
+    tag = lambda **kw: [{"key": k.replace("__", "/"), "value": v} for k, v in kw.items()]
+    def run(rid, status, start, sel, tags):
+        return {"runId": rid, "status": status, "startTime": start, "endTime": start + 60, "creationTime": start, "jobName": "__ASSET_JOB",
+                "tags": tags, "assetSelection": [{"path": k.split("/")} for k in sel]}
+    fx["runs"] = [
+        run("fix", "SUCCESS", NOW - 3000, ["raw/hubspot"], tag(user="ana@acme.com", dagster__from_ui="true")),
+        run("f2", "FAILURE", NOW - 5000, ["raw/hubspot"], tag(dagster__parent_run_id="f1", dagster__retry_number="1")),
+        run("s1", "FAILURE", NOW - 5400, ["raw/stripe"], tag(dagster__schedule_name="stripe_daily")),
+        run("f1", "FAILURE", NOW - 6000, ["raw/hubspot"], tag(dagster__sensor_name="hubspot_sensor")),
+        run("ok0", "SUCCESS", NOW - 9000, ["raw/hubspot"], tag(dagster__sensor_name="hubspot_sensor")),
+    ]
+    got = _node(tmp_path / "site", EXTRA_GQL_JS + f"""
+      require("./_dagster.js").loadState({NOW}).then((s) => out(s));""", fx)
+    by = {a["key"]: a for a in got["assets"]}
+    st, hub, zen = by["raw/stripe"]["freshness"], by["raw/hubspot"]["freshness"], by["raw/zendesk"]["freshness"]
+    assert st["cadence"]["source"] == "schedule" and st["cadence"]["expected"] == 86400 and st["status"] == "on_time"
+    assert hub["cadence"]["source"] == "freshness policy" and hub["status"] == "late" and abs(hub["late_by"] - 3600) < 1
+    assert hub["breaches"][0]["end"] is None  # still late
+    assert zen["cadence"]["source"] == "history" and zen["cadence"]["expected"] == 6 * 3600 and zen["status"] == "on_time"
+    assert zen["on_time_share"] == 1.0 and zen["syncs"] == 4
+    # stripe: gaps of 1 day (on time) and ~2 days (> 1.5 days: a breach)
+    assert st["syncs"] == 2 and st["on_time"] == 1 and len(st["breaches"]) == 1
+    assert got["freshness"]["late"] == 1 and got["freshness"]["on_time"] >= 2
+    # One incident: hubspot's two failures and stripe's failure 10 minutes later; hubspot fixed by a manual run.
+    inc = got["incidents"]
+    assert len(inc) == 1, inc
+    i = inc[0]
+    assert set(i["targets"]) == {"raw/hubspot", "raw/stripe"} and i["failures"] == 3 and i["retries"] == 1
+    assert i["open"] is True  # stripe never succeeded after its failure
+    hub_fix = [r for r in i["resolutions"] if r and r["target"] == "raw/hubspot"][0]
+    assert hub_fix["run_id"] == "fix" and hub_fix["trigger"] == {"kind": "manual", "label": "manual run", "by": "ana@acme.com"}
+    # Rows and cost per run; per day totals in the window.
+    vol = by["raw/stripe"]["volume"]
+    assert vol[0]["run_id"] == "r-ok" and vol[0]["rows"] == 250 and vol[0]["cost"] == 1.25
+    assert got["volume"]["rows"] == 250 + 240 + 230 + 42 + 40 + 41 and abs(got["volume"]["cost"] - 3.0) < 1e-9
+    assert "notes" not in got
+
+
+@needs_node
+def test_views_degrade_when_dagster_lacks_the_fields(mod, tmp_path):
+    # The base fixtures answer neither MonitorMats nor MonitorPolicies (HTTP 400): the page still loads, minus those views.
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
+    got = _node(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out(s));""", _fixtures())
+    assert got["summary"]["assets"] == 4 and got["volume"] is None and got["freshness"] is None
+    assert any("materialization history" in n for n in got["notes"]) and got["incidents"] is not None
+
+
+@needs_node
+def test_views_turn_off(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]}, freshness=None, incidents=None, volume=None).write()
+    got = _node(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out({{ s, q: CALLS.map((c) => c.body.query.slice(0, 20)) }}));""", _fixtures())
+    assert got["s"]["incidents"] is None and got["s"]["freshness"] is None and "notes" not in got["s"]
+    assert not any("MonitorMats" in q or "MonitorPolicies" in q for q in got["q"])
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert '"freshness": null' in page and '"incidents": null' in page
+
+
+@needs_node
+def test_incident_grouping_rules(mod, tmp_path):
+    _site(mod, tmp_path).write()
+    got = _node(tmp_path / "site", """
+      const D = require("./_dagster.js");
+      const e = (target, t, ok, run_id) => ({ target, t, ok, run_id });
+      out({
+        // a fails twice and recovers; b fails 2 h later: two incidents (gap 30 min)
+        two: D.incidentsOf([e("a", 0, false, "1"), e("a", 600, false, "2"), e("a", 1200, true, "3"), e("b", 8400, false, "4"), e("b", 9000, true, "5")], 1800, 10000),
+        // c fails inside a's span (overlap): one incident, closed when both recovered
+        overlap: D.incidentsOf([e("a", 0, false, "1"), e("c", 300, false, "2"), e("c", 500, true, "3"), e("a", 4000, true, "4")], 60, 10000),
+        trig: [D.triggerOf([{ key: "dagster/schedule_name", value: "nightly" }]), D.triggerOf([{ key: "dagster/backfill", value: "abc" }]), D.triggerOf([])],
+      });""", _fixtures())
+    assert [len(got["two"]), got["two"][1]["duration"], got["two"][1]["resolved_by"]["run_id"]] == [2, 1200, "3"]
+    o = got["overlap"]
+    assert len(o) == 1 and o[0]["end"] == 4000 and o[0]["resolved_by"]["run_id"] == "4" and set(o[0]["targets"]) == {"a", "c"}
+    assert [t["kind"] for t in got["trig"]] == ["schedule", "backfill", "other"]
+
+
+def test_new_tabs_and_options(mod, tmp_path):
+    site = _site(mod, tmp_path, freshness={"tolerance": 2}, incidents={"gap_minutes": 10}, volume={"cost_keys": ["credits"], "cost_label": "Credits"})
+    cfg, pc = site.config(), site.page_config()
+    assert cfg["freshness"]["tolerance"] == 2 and cfg["incidents"]["gap_minutes"] == 10 and cfg["volume"]["cost_keys"] == ["credits"]
+    assert pc["volume"] == {"cost_label": "Credits"} and "cost_keys" not in json.dumps(pc)
+    site.write()
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert '"#/freshness", "Freshness"' in page and '"#/incidents", "Incidents"' in page
+    for bad in (dict(freshness={"tolerance": 0.5}), dict(incidents={"gap_minutes": 0})):
+        with pytest.raises(Exception):
+            _site(mod, tmp_path, **bad)

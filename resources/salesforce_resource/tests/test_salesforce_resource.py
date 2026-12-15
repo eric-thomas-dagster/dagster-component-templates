@@ -140,3 +140,10 @@ def test_component_soap_mode_needs_no_consumer_key(mod, monkeypatch):
     with pytest.raises(ValueError, match="consumer_key_env_var"):
         mod.SalesforceResourceComponent(username="u", password_env_var="SF_PW",
                                         consumer_secret_env_var="X").build_defs(None)
+
+
+@pytest.mark.parametrize("raw, want", [("43.0", "43.0"), (43.0, "43.0"), (43, "43.0"), (58.5, "58.5"), ("v59.0", "59.0")])
+def test_api_version_accepts_the_number_dagster_yaml_rendering_produces(mod, raw, want):
+    comp = mod.SalesforceResourceComponent(username="u", api_version=raw)
+    assert comp.api_version == want
+

@@ -94,7 +94,7 @@
       "description": "'login' (production), 'test' (sandbox), or 'mycompany.my' (custom)."
     },
     "api_version": {
-      "description": "Salesforce REST API version. Bump when you rely on newer surface.",
+      "description": "Salesforce REST API version, e.g. '58.0'. A number is accepted too (Dagster's YAML rendering turns a quoted '43.0' into the float 43.0) and kept with one decimal: 43 / 43.0 -> '43.0'. A leading 'v' is dropped.",
       "type": "string",
       "label": "API Version",
       "required": false,

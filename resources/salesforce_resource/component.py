@@ -67,7 +67,31 @@ import time
 from typing import Any, Dict, Iterator, List, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
+
+
+# BEGIN Salesforce api_version normalization
+def _normalize_sf_api_version(value):
+    """Accept any Salesforce API version string ('43.0', '62.0', also 'v43.0'); a bare
+    number (43.0 / 43) passed from Python is turned into its 'NN.0' string form."""
+    import re as _re
+
+    if value is None:
+        return None
+    original = value
+    if isinstance(value, bool):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    if isinstance(value, int):
+        value = f"{value}.0"
+    elif isinstance(value, float):
+        value = repr(value)
+    value = str(value).strip()
+    if value[:1] in ("v", "V"):
+        value = value[1:]
+    if not _re.fullmatch(r"\d+\.\d+", value):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    return value
+# END Salesforce api_version normalization
 
 
 class SalesforceResource(dg.ConfigurableResource):
@@ -841,8 +865,17 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     api_version: str = Field(
         default="58.0",
-        description="Salesforce REST API version. Bump when you rely on newer surface.",
+        description=(
+            "Salesforce REST API version, e.g. '58.0'. Bump when you rely on newer surface. A number is "
+            "accepted too (Dagster's YAML rendering turns a quoted '43.0' into the float 43.0) and kept "
+            "with one decimal: 43 / 43.0 -> '43.0'. A leading 'v' is dropped."
+        ),
     )
+
+    @field_validator("api_version", mode="before")
+    @classmethod
+    def _api_version_as_text(cls, value):
+        return _normalize_sf_api_version(value)
     request_timeout_seconds: int = Field(
         default=60,
         description="Per-request timeout in seconds.",

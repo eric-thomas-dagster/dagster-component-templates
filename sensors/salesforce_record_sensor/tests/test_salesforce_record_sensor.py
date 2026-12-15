@@ -172,3 +172,13 @@ def test_standalone_oauth_path_queries_rest_api(monkeypatch):
     assert query_calls[0][2]["Authorization"] == "Bearer tok123"
     assert isinstance(result, dg.SensorResult)
     assert result.run_requests[0].run_key == "006CCC"
+
+
+@pytest.mark.parametrize("raw, want", [("43.0", "43.0"), (43.0, "43.0"), (43, "43.0"), ("v62.0", "62.0")])
+def test_api_version_accepts_the_number_dagster_yaml_rendering_produces(raw, want):
+    assert _build_component(resource_key="sf", api_version=raw).api_version == want
+
+
+def test_api_version_rejects_garbage():
+    with pytest.raises(Exception, match="api_version"):
+        _build_component(resource_key="sf", api_version="latest")

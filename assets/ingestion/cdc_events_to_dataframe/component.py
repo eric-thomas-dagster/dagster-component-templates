@@ -7,7 +7,7 @@ image (`after`, or `before` for a delete), then `_cdc_op`
 (insert / update / delete), then any metadata columns you ask for.
 """
 import fnmatch
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
 from pydantic import Field
@@ -248,6 +248,22 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
             "not carry becomes an all-null column. Default: none."
         ),
     )
+    metadata_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for the metadata column names (e.g. '_cdc_' gives `_cdc_table`, `_cdc_log_pos`), so they "
+            "cannot clash with the source table's own columns. Default '': the bare names, as before."
+        ),
+    )
+    on_metadata_collision: Literal["warn", "fail", "keep_source"] = Field(
+        default="warn",
+        description=(
+            "What to do when a metadata column's name (after metadata_prefix) is also a column of the "
+            "changed rows -- e.g. a source table with a `table` column. 'warn' (default, the old behaviour "
+            "plus a warning): the metadata value replaces the source column. 'fail': raise, naming the "
+            "columns. 'keep_source': keep the source column and leave that metadata column out."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group.")
     description: Optional[str] = Field(default=None, description="Asset description shown in the UI.")
     deps: Optional[List[str]] = Field(
@@ -313,19 +329,35 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
 
             image_cols = [c for c in df.columns if not c.startswith("__meta__") and c != _OP_COLUMN]
             out = df[image_cols + [_OP_COLUMN]].copy()
+            prefix = self.metadata_prefix or ""
+            clashes = [prefix + n for n in metadata_columns if prefix + n in image_cols]
+            if clashes:
+                msg = (
+                    f"metadata column(s) {clashes} have the same name as column(s) of the changed rows; "
+                    "set metadata_prefix (e.g. '_cdc_') to keep both."
+                )
+                if self.on_metadata_collision == "fail":
+                    raise ValueError(f"cdc_events_to_dataframe: {msg}")
+                if self.on_metadata_collision == "keep_source":
+                    context.log.warning(f"{msg} on_metadata_collision='keep_source': the source columns are kept and those metadata columns left out.")
+                else:
+                    context.log.warning(f"{msg} on_metadata_collision='warn': the metadata values replace the source columns.")
             for name in metadata_columns:
                 meta = f"__meta__{name}"
+                target = prefix + name
+                if target in clashes and self.on_metadata_collision == "keep_source":
+                    continue
                 if name == "database" and meta not in df.columns:
                     if config.get("database") is not None:
-                        out[name] = config.get("database")
+                        out[target] = config.get("database")
                     elif config.get("databases") and "__meta__schema" in df.columns:
-                        out[name] = df["__meta__schema"].values
+                        out[target] = df["__meta__schema"].values
                     else:
-                        out[name] = None
+                        out[target] = None
                 elif meta in df.columns:
-                    out[name] = df[meta].values
+                    out[target] = df[meta].values
                 else:
-                    out[name] = None
+                    out[target] = None
 
             out = _restore_int_dtypes(out)
             ops = out[_OP_COLUMN].value_counts().to_dict() if len(out) else {}

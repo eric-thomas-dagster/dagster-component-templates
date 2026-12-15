@@ -30,7 +30,7 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet, and any other fsspec URL such as webhdfs://namenode:9870/warehouse/orders/part.parquet (HDFS over WebHDFS) or abfs://... -- install the filesystem's package (s3fs, gcsfs, adlfs; webhdfs is built into fsspec). Per-row directories: `{row.<column>}` (e.g. webhdfs://nn:9870/warehouse/orders/dt={row.dt}/part.parquet) splits the rows by that column's value and writes one file per value, as dataframe_to_s3 does.",
+      "description": "Destination file path. Supports env var substitution e.g. ${OUTPUT_DIR}/results.parquet. Also supports s3://bucket/path.parquet and gs://bucket/path.parquet, and any other fsspec URL such as webhdfs://namenode:9870/warehouse/orders/part.parquet (HDFS over WebHDFS) or abfs://... -- install the filesystem's package (s3fs, gcsfs, adlfs; webhdfs is built into fsspec). Per-row directories: `{row.<column>}` (e.g. webhdfs://nn:9870/warehouse/orders/dt={row.dt}/part.parquet) splits the rows by that column's value and writes one file per value, as dataframe_to_s3 does. `{run_id}` is replaced by the Dagster run id on every run (e.g. out/sdc-{run_id}.parquet writes a new file per run instead of overwriting one).",
       "required": true,
       "ui:widget": "file"
     },

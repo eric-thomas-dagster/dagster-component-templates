@@ -26,7 +26,7 @@ Polls a Salesforce object (SOQL) for records created or updated since the cursor
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `api_version` | `str` | `"58.0"` | Salesforce REST API version. Ignored when resource_key is set. |
+| `api_version` | `str` | `"58.0"` | Salesforce REST API version, e.g. '58.0' (a number such as 43.0 -- what Dagster's YAML rendering makes of a quoted '43.0' -- is accepted and kept as '43.0'). Ignored when resource_key is set. |
 
 ### Sensor configuration
 

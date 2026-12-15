@@ -101,7 +101,7 @@ JWT Bearer mode additionally requires:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `api_version` | `str` | `"58.0"` | Salesforce REST API version. Bump when you rely on newer surface. |
+| `api_version` | `str` | `"58.0"` | Salesforce REST API version, e.g. '58.0'. Bump when you rely on newer surface. A number is accepted too (Dagster's YAML rendering turns a quoted '43.0' into the float 43.0) and kept with one decimal: 43 / 43.0 -> '43.0'… _(full docs in schema.json + component README)_ |
 | `max_retries` | `int` | `3` | Retry attempts on 429 / 5xx (exponential backoff, capped at 10s) + one on 401 (token refresh). |
 
 ### Other

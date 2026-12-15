@@ -116,7 +116,7 @@ attributes:
   drop_routing_columns: true                        # Hive reads dt from the directory name
 ```
 
-Each run overwrites the file of every partition value it has rows for (use `{partition_key}` in the file name to keep one file per Dagster partition). `drop_routing_columns` leaves the routing columns out of the files (default keeps them). `{row.<column>}` combines with `{partition_key}`; `partition_cols` is pyarrow's own Hive-style alternative (directory names `col=value`, whole dataset under one path).
+Each run overwrites the file of every partition value it has rows for (use `{partition_key}` in the file name to keep one file per Dagster partition, or `{run_id}` -- filled with the Dagster run id on every run, partitioned or not -- to keep one file per run, as the Hadoop FS destination adds a file per batch). `drop_routing_columns` leaves the routing columns out of the files (default keeps them). `{row.<column>}` combines with `{partition_key}`; `partition_cols` is pyarrow's own Hive-style alternative (directory names `col=value`, whole dataset under one path).
 
 ### Partitioned Output
 

@@ -314,7 +314,7 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
             "abfs://... -- install the filesystem's package (s3fs, gcsfs, adlfs; webhdfs is built into "
             "fsspec). Per-row directories: `{row.<column>}` (e.g. "
             "webhdfs://nn:9870/warehouse/orders/dt={row.dt}/part.parquet) splits the rows by that "
-            "column's value and writes one file per value, as dataframe_to_s3 does."
+            "column's value and writes one file per value, as dataframe_to_s3 does. `{run_id}` is replaced by the Dagster run id on every run (e.g. out/sdc-{run_id}.parquet writes a new file per run instead of overwriting one)."
         )
     )
     storage_options: Optional[Dict[str, Any]] = Field(
@@ -663,6 +663,10 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
             # in file_path; they're substituted at run-time when partitioned.
             import re as _re
             _path_to_resolve = file_path
+            # {run_id}: the Dagster run id, filled on every run (partitioned or not), so a path like
+            # `out/sdc-{run_id}.parquet` writes one file per run instead of the literal name.
+            if "{run_id}" in _path_to_resolve:
+                _path_to_resolve = _path_to_resolve.replace("{run_id}", str(context.run_id))
             # {row.<column>} placeholders are filled per row group below; park them so the
             # partition-key .format() can't trip over them.
             _row_cols = list(dict.fromkeys(_re.findall(r"\{row\.([^}]+)\}", _path_to_resolve)))

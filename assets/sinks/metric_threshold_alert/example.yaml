@@ -1,0 +1,23 @@
+type: dagster_community_components.MetricThresholdAlertComponent
+attributes:
+  check_name: data_platform_failure_rate_alert
+  asset_key: runs                                     # the rows the dashboard is built from
+  label: Failure rate (Data Platform)
+  sql: "SELECT avg(CASE WHEN status = 'FAILURE' THEN 1 ELSE 0 END) FROM rows"
+  filters: {team: Data Platform}
+  time_column: started_at
+  period: day
+  condition: above
+  threshold: 0.2
+  format: percent
+  severity: WARN
+  cooldown_minutes: 240
+  notify_on_recovery: true
+  dashboard_url: https://ops-site.example.com/dashboard/
+  slack:
+    webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL
+    mention: "<!here>"
+  teams:
+    webhook_url_env_var: TEAMS_WEBHOOK_URL
+  cron_schedule: "*/30 * * * *"
+  schedule_default_status: STOPPED

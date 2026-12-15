@@ -51133,6 +51133,84 @@
       ]
     },
     {
+      "id": "metric_threshold_alert",
+      "component_type": "dagster_community_components.MetricThresholdAlertComponent",
+      "name": "Metric Threshold Alert",
+      "category": "sink",
+      "description": "An asset check over the rows a dashboard is built from: computes one metric (an aggregate of a column with filters, or a DuckDB SQL expression), optionally over the last day / week / month against the period before, and notifies Slack, Microsoft Teams or email when it goes above or below a threshold, changes too much, or has no data. A cooldown stops repeats and an optional recovery notice is sent when it clears; state is read back from the check's own history. Runs with the asset's materializations and optionally on a cron. Secrets are env var names; dry_run writes payloads without sending.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/sinks/metric_threshold_alert",
+      "tags": [
+        "alert",
+        "threshold",
+        "asset-check",
+        "metric",
+        "slack",
+        "teams",
+        "email",
+        "dashboard",
+        "monitoring"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "duckdb",
+          "pandas"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/requirements.txt",
+      "icon": "BellRing",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-14",
+        "evidence": "https://github.com/eric-thomas-dagster/dagster-component-templates/blob/main/assets/sinks/metric_threshold_alert/README.md#validation",
+        "notes": "Evaluated through dg.materialize on an ephemeral instance (alert, cooldown suppression, recovery read back from the check's own history); Slack/Teams/email payloads in dry run. No message sent to a real service."
+      },
+      "consumes": [],
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "when_to_use": "Alert Slack, Teams or email when a metric over a dashboard's upstream rows crosses a threshold, changes too much vs the previous period, or has no data; an asset check with cooldown and recovery.",
+        "example_prompts": [
+          "Alert Slack when the failure rate for team Data Platform goes above 20% today",
+          "Tell Teams when weekly spend jumps more than 25% week over week",
+          "Email on-call when no rows arrived in the last day"
+        ],
+        "requires_pip": [
+          "dagster",
+          "requests",
+          "duckdb",
+          "pandas"
+        ],
+        "requires_env_vars": [
+          "SLACK_WEBHOOK_URL | SLACK_BOT_TOKEN",
+          "TEAMS_WEBHOOK_URL",
+          "SMTP_PASSWORD | RESEND_API_KEY | SENDGRID_API_KEY"
+        ]
+      },
+      "keywords": [
+        "threshold alert",
+        "metric alert",
+        "data alert",
+        "superset alerts",
+        "kpi alert",
+        "asset check",
+        "anomaly",
+        "no data",
+        "cooldown",
+        "slack",
+        "teams",
+        "email"
+      ]
+    },
+    {
       "id": "metronome_invoices_ingestion",
       "component_type": "dagster_community_components.MetronomeInvoicesIngestionComponent",
       "name": "Metronome Invoices Ingestion",
@@ -69677,6 +69755,86 @@
         "reshape"
       ],
       "icon": "Shuffle"
+    },
+    {
+      "id": "scheduled_report_delivery",
+      "component_type": "dagster_community_components.ScheduledReportDeliveryComponent",
+      "name": "Scheduled Report Delivery",
+      "category": "sink",
+      "description": "On a cron schedule, send a snapshot (PNG or PDF, rendered in headless Chromium) of a site page -- a static_site dashboard, workbook or summary, or any web page -- with its headline numbers inline and a link to the live page, by email (SMTP, Resend or SendGrid) and / or to Slack and Microsoft Teams. The page's filters (values, contains, ranges, dates, tab) are encoded in the rendered URL and the link and applied to the headline rows, so a delivery can be one dashboard filtered to one team. Secrets are env var names; dry_run builds every payload without sending.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/sinks/scheduled_report_delivery",
+      "tags": [
+        "report",
+        "delivery",
+        "schedule",
+        "email",
+        "slack",
+        "teams",
+        "snapshot",
+        "pdf",
+        "playwright",
+        "dashboard"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "playwright"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/requirements.txt",
+      "icon": "Mail",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-14",
+        "evidence": "https://github.com/eric-thomas-dagster/dagster-component-templates/blob/main/assets/sinks/scheduled_report_delivery/README.md#validation",
+        "notes": "Rendering and payloads verified locally end to end against a real static_site build (headless Chromium PNG and PDF of a filtered dashboard; .eml, Slack and Teams payloads in dry run). No message sent to a real Slack, Teams or mail server."
+      },
+      "consumes": [],
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "Send a static_site dashboard / workbook / summary (or any web page) on a schedule as a PNG or PDF snapshot with headline numbers and a filtered link, by email, Slack or Teams (Superset Alerts & Reports / Omni deliveries).",
+        "example_prompts": [
+          "Email the ops dashboard filtered to team Data Platform every Monday at 8am as a PNG",
+          "Post a PDF of the weekly summary page to a Slack channel",
+          "Send the dashboard's headline numbers to Teams every morning"
+        ],
+        "requires_pip": [
+          "dagster",
+          "requests",
+          "playwright"
+        ],
+        "requires_env_vars": [
+          "SMTP_PASSWORD | RESEND_API_KEY | SENDGRID_API_KEY",
+          "SLACK_BOT_TOKEN | SLACK_WEBHOOK_URL",
+          "TEAMS_WEBHOOK_URL"
+        ]
+      },
+      "keywords": [
+        "scheduled report",
+        "report delivery",
+        "email dashboard",
+        "dashboard snapshot",
+        "subscription",
+        "superset reports",
+        "omni delivery",
+        "pdf",
+        "screenshot",
+        "playwright",
+        "slack",
+        "teams",
+        "resend",
+        "sendgrid",
+        "smtp"
+      ]
     },
     {
       "id": "scheduled_slack_agent_sensor",
@@ -88919,5 +89077,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1618
+  "total": 1620
 }

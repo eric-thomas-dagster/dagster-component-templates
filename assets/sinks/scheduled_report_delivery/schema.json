@@ -1,0 +1,592 @@
+{
+  "component_type": "dagster_community_components.ScheduledReportDeliveryComponent",
+  "description": "On a cron schedule, send a snapshot (PNG or PDF, rendered in headless Chromium) of a site page -- a static_site dashboard, workbook or summary, or any web page -- with its headline numbers inline and a link to the live page, by email (SMTP, Resend or SendGrid) and / or to Slack and Microsoft Teams. The page's filters (values, contains, ranges, dates, tab) are encoded in the rendered URL and the link and applied to the headline rows, so a delivery can be one dashboard filtered to one team. Secrets are env var names; dry_run builds every payload without sending.",
+  "category": "sink",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": false
+    },
+    "outputs": {
+      "type": "MaterializeResult"
+    }
+  },
+  "icon": "Mail",
+  "tags": [
+    "report",
+    "delivery",
+    "schedule",
+    "email",
+    "slack",
+    "teams",
+    "snapshot",
+    "pdf",
+    "playwright",
+    "dashboard"
+  ],
+  "name": "Scheduled Report Delivery",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the delivery asset (one materialization per send).",
+      "required": true
+    },
+    "title": {
+      "type": "string",
+      "label": "Title",
+      "description": "Report title: the email subject's default and the message heading.",
+      "required": true
+    },
+    "page_url": {
+      "type": "string",
+      "label": "Page Url",
+      "description": "The live page, e.g. https://ops.example.com/dashboard/. The message links to it (with the filters), and it is what's rendered when no site folder is given.",
+      "required": false,
+      "default": null
+    },
+    "site_asset_key": {
+      "type": "string",
+      "label": "Site Asset Key",
+      "description": "A static_site asset whose output folder is rendered (served on 127.0.0.1 for the render). Falls back to page_url if the folder is gone.",
+      "required": false,
+      "default": null
+    },
+    "site_dir": {
+      "type": "string",
+      "label": "Site Dir",
+      "description": "Or: a site folder to render.",
+      "required": false,
+      "default": null
+    },
+    "page_path": {
+      "type": "string",
+      "label": "Page Path",
+      "description": "Page inside the site folder, e.g. 'dashboard' or 'workbook' (a pages site); '' = the home page.",
+      "required": false,
+      "default": ""
+    },
+    "page_type": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "dashboard",
+        "workbook",
+        "summary",
+        "page"
+      ],
+      "label": "Page Type",
+      "description": "How filters are put in the URL: dashboard (query string), workbook (#v=), summary / page (not encoded). auto: read from the page when a site folder is rendered, else dashboard.",
+      "required": false,
+      "default": "auto"
+    },
+    "filters": {
+      "type": "object",
+      "label": "Filters",
+      "description": "Value filters {column: value or [values]}, e.g. {team: Data Platform}. Applied to the render, the link and the headline rows.",
+      "required": false,
+      "default": null
+    },
+    "search": {
+      "type": "object",
+      "label": "Search",
+      "description": "Contains filters {column: text}.",
+      "required": false,
+      "default": null
+    },
+    "ranges": {
+      "type": "object",
+      "label": "Ranges",
+      "description": "Numeric range filters {column: [low, high]} (either may be null).",
+      "required": false,
+      "default": null
+    },
+    "date_from": {
+      "type": "string",
+      "label": "Date From",
+      "description": "Start date (YYYY-MM-DD) or a preset counted back from the send: 7d, 4w, 3m, 1y.",
+      "required": false,
+      "default": null
+    },
+    "date_to": {
+      "type": "string",
+      "label": "Date To",
+      "description": "End date (YYYY-MM-DD), inclusive.",
+      "required": false,
+      "default": null
+    },
+    "time_column": {
+      "type": "string",
+      "label": "Time Column",
+      "description": "Date column of the rows: what date_from / date_to and period apply to (and a workbook's date filter).",
+      "required": false,
+      "default": null
+    },
+    "tab": {
+      "type": "string",
+      "label": "Tab",
+      "description": "Dashboard tab to open.",
+      "required": false,
+      "default": null
+    },
+    "extra_query": {
+      "type": "string",
+      "label": "Extra Query",
+      "description": "More query-string parameters added as they are, e.g. 't0.kind=bar'.",
+      "required": false,
+      "default": null
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "The rows the page is built from (a DataFrame asset): the headline numbers are computed from them.",
+      "required": false,
+      "default": null
+    },
+    "headlines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "label": "Label",
+            "description": "Card title, e.g. 'Failed runs'.",
+            "required": true
+          },
+          "value": {
+            "type": "string",
+            "label": "Value",
+            "description": "Column to aggregate. Unset: count rows.",
+            "required": false,
+            "default": null
+          },
+          "agg": {
+            "type": "string",
+            "enum": [
+              "count",
+              "count_distinct",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ],
+            "label": "Agg",
+            "description": "Aggregate of value.",
+            "required": false,
+            "default": "count"
+          },
+          "where": {
+            "type": "object",
+            "label": "Where",
+            "description": "Only rows matching {column: value or [values]}.",
+            "required": false,
+            "default": null
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "number",
+              "compact",
+              "percent",
+              "currency",
+              "duration"
+            ],
+            "label": "Format",
+            "description": "percent: 0.12 shows as 12%; duration: seconds.",
+            "required": false,
+            "default": "number"
+          },
+          "good": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "none"
+            ],
+            "label": "Good",
+            "description": "Which direction of change is good (colors it).",
+            "required": false,
+            "default": "up"
+          }
+        }
+      },
+      "label": "Headlines",
+      "description": "Headline numbers shown inline (needs upstream_asset_key).",
+      "required": false,
+      "default": null
+    },
+    "period": {
+      "type": "string",
+      "enum": [
+        "day",
+        "week",
+        "month",
+        "quarter"
+      ],
+      "label": "Period",
+      "description": "With time_column: headline numbers cover the last day / 7 / 30 / 90 days, each with its change vs the period before.",
+      "required": false,
+      "default": null
+    },
+    "anchor": {
+      "type": "string",
+      "enum": [
+        "now",
+        "latest"
+      ],
+      "label": "Anchor",
+      "description": "Periods end at the send time, or at the newest row (data that lags).",
+      "required": false,
+      "default": "now"
+    },
+    "currency": {
+      "type": "string",
+      "label": "Currency",
+      "description": "Currency for format: currency.",
+      "required": false,
+      "default": "USD"
+    },
+    "intro": {
+      "type": "string",
+      "label": "Intro",
+      "description": "A line of text under the title (light markdown).",
+      "required": false,
+      "default": null
+    },
+    "subject": {
+      "type": "string",
+      "label": "Subject",
+      "description": "Email subject / message title template: {title}, {date}, {filters}. Default '{title} · {date}'.",
+      "required": false,
+      "default": null
+    },
+    "link_label": {
+      "type": "string",
+      "label": "Link Label",
+      "description": "Link button text.",
+      "required": false,
+      "default": "Open the live page"
+    },
+    "render": {
+      "type": "string",
+      "enum": [
+        "png",
+        "pdf",
+        "none"
+      ],
+      "label": "Render",
+      "description": "Snapshot format. none: no browser, headline numbers and the link only.",
+      "required": false,
+      "default": "png"
+    },
+    "viewport_width": {
+      "type": "integer",
+      "label": "Viewport Width",
+      "description": "Browser width in px.",
+      "required": false,
+      "default": 1280
+    },
+    "viewport_height": {
+      "type": "integer",
+      "label": "Viewport Height",
+      "description": "Browser height in px (the image is the whole page when full_page).",
+      "required": false,
+      "default": 900
+    },
+    "full_page": {
+      "type": "boolean",
+      "label": "Full Page",
+      "description": "Capture the whole scrolling page, not just the first screen.",
+      "required": false,
+      "default": true
+    },
+    "device_scale_factor": {
+      "type": "number",
+      "label": "Device Scale Factor",
+      "description": "2 = sharper (retina) images, 4x the bytes.",
+      "required": false,
+      "default": 1.0
+    },
+    "color_scheme": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark"
+      ],
+      "label": "Color Scheme",
+      "description": "prefers-color-scheme for the render.",
+      "required": false,
+      "default": "light"
+    },
+    "embed": {
+      "type": "boolean",
+      "label": "Embed",
+      "description": "Render with ?embed=1 (static_site pages hide their header nav and footer).",
+      "required": false,
+      "default": false
+    },
+    "wait_for_selector": {
+      "type": "string",
+      "label": "Wait For Selector",
+      "description": "CSS selector to wait for before the capture (default: the page's main container for static_site pages).",
+      "required": false,
+      "default": null
+    },
+    "wait_ms": {
+      "type": "integer",
+      "label": "Wait Ms",
+      "description": "Extra wait after load for charts to draw, in ms.",
+      "required": false,
+      "default": 1500
+    },
+    "render_timeout_ms": {
+      "type": "integer",
+      "label": "Render Timeout Ms",
+      "description": "Page load timeout, in ms.",
+      "required": false,
+      "default": 45000
+    },
+    "render_header_env_vars": {
+      "type": "object",
+      "label": "Render Header Env Vars",
+      "description": "Request headers for the render from env vars, {header: ENV_VAR}, e.g. {x-vercel-protection-bypass: VERCEL_BYPASS_TOKEN}.",
+      "required": false,
+      "default": null
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder for the snapshot (and dry-run payloads), one subfolder per send.",
+      "required": false,
+      "default": "out/report_delivery"
+    },
+    "snapshot_base_url": {
+      "type": "string",
+      "label": "Snapshot Base Url",
+      "description": "Public URL output_dir is served at (e.g. a bucket or the published site): Slack webhooks and Teams cards show the image from <snapshot_base_url>/<file>.",
+      "required": false,
+      "default": null
+    },
+    "email": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "array",
+          "label": "To",
+          "description": "Recipients.",
+          "required": true
+        },
+        "cc": {
+          "type": "array",
+          "label": "Cc",
+          "description": "Cc recipients.",
+          "required": false,
+          "default": null
+        },
+        "from_addr": {
+          "type": "string",
+          "label": "From Addr",
+          "description": "Sender address, e.g. 'Reports <reports@example.com>' (a verified sender for resend / sendgrid).",
+          "required": true
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "smtp",
+            "resend",
+            "sendgrid"
+          ],
+          "label": "Provider",
+          "description": "smtp, resend (api.resend.com) or sendgrid (v3 mail/send).",
+          "required": false,
+          "default": "smtp"
+        },
+        "smtp_host": {
+          "type": "string",
+          "label": "Smtp Host",
+          "description": "smtp: server host, e.g. smtp.office365.com.",
+          "required": false,
+          "default": null
+        },
+        "smtp_port": {
+          "type": "integer",
+          "label": "Smtp Port",
+          "description": "smtp: port (587 STARTTLS, 465 SSL, 25 plain).",
+          "required": false,
+          "default": 587
+        },
+        "smtp_security": {
+          "type": "string",
+          "enum": [
+            "starttls",
+            "ssl",
+            "none"
+          ],
+          "label": "Smtp Security",
+          "description": "smtp: connection security.",
+          "required": false,
+          "default": "starttls"
+        },
+        "smtp_username_env_var": {
+          "type": "string",
+          "label": "Smtp Username Env Var",
+          "description": "smtp: env var with the username (unset: no login).",
+          "required": false,
+          "default": null
+        },
+        "smtp_password_env_var": {
+          "type": "string",
+          "label": "Smtp Password Env Var",
+          "description": "smtp: env var with the password or app password.",
+          "required": false,
+          "default": null
+        },
+        "api_key_env_var": {
+          "type": "string",
+          "label": "Api Key Env Var",
+          "description": "resend / sendgrid: env var with the API key (default RESEND_API_KEY / SENDGRID_API_KEY).",
+          "required": false,
+          "default": null
+        },
+        "attach_snapshot": {
+          "type": "boolean",
+          "label": "Attach Snapshot",
+          "description": "Attach the snapshot as a file (a PDF always; a PNG when it isn't shown inline).",
+          "required": false,
+          "default": true
+        },
+        "inline_image": {
+          "type": "boolean",
+          "label": "Inline Image",
+          "description": "Show a PNG snapshot in the body (cid image).",
+          "required": false,
+          "default": true
+        }
+      },
+      "label": "Email",
+      "description": "Send by email.",
+      "required": false,
+      "default": null
+    },
+    "slack": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "label": "Webhook Url Env Var",
+          "description": "Env var with an incoming-webhook URL. The image shows only when snapshot_base_url makes it public.",
+          "required": false,
+          "default": null
+        },
+        "bot_token_env_var": {
+          "type": "string",
+          "label": "Bot Token Env Var",
+          "description": "Or: env var with a bot token (chat:write, files:write) to post to channel and upload the snapshot into the message's thread.",
+          "required": false,
+          "default": null
+        },
+        "channel": {
+          "type": "string",
+          "label": "Channel",
+          "description": "Bot token: channel ID, e.g. C0123456789.",
+          "required": false,
+          "default": null
+        },
+        "upload_snapshot": {
+          "type": "boolean",
+          "label": "Upload Snapshot",
+          "description": "Bot token: upload the PNG / PDF to the thread.",
+          "required": false,
+          "default": true
+        }
+      },
+      "label": "Slack",
+      "description": "Post to Slack.",
+      "required": false,
+      "default": null
+    },
+    "teams": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "label": "Webhook Url Env Var",
+          "description": "Env var with a Teams Workflows ('Post to a channel when a webhook request is received') or incoming-webhook URL. The image shows only when snapshot_base_url makes it public.",
+          "required": true
+        }
+      },
+      "label": "Teams",
+      "description": "Post to Microsoft Teams.",
+      "required": false,
+      "default": null
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Build the snapshot and every payload (email .eml, Slack / Teams JSON) into output_dir; send nothing.",
+      "required": false,
+      "default": false
+    },
+    "fail_on_send_error": {
+      "type": "boolean",
+      "label": "Fail On Send Error",
+      "description": "Fail the asset when a channel's send fails (otherwise record it and go on).",
+      "required": false,
+      "default": true
+    },
+    "cron_schedule": {
+      "type": "string",
+      "label": "Cron Schedule",
+      "description": "Cron for the delivery, e.g. '0 8 * * 1' (Mondays 08:00). Adds a job and a schedule.",
+      "required": false,
+      "default": null
+    },
+    "timezone": {
+      "type": "string",
+      "label": "Timezone",
+      "description": "Schedule timezone, e.g. America/New_York.",
+      "required": false,
+      "default": "UTC"
+    },
+    "schedule_default_status": {
+      "type": "string",
+      "enum": [
+        "RUNNING",
+        "STOPPED"
+      ],
+      "label": "Schedule Default Status",
+      "description": "Whether the schedule starts on (RUNNING) or waits to be turned on in the UI (STOPPED).",
+      "required": false,
+      "default": "STOPPED"
+    },
+    "job_selection": {
+      "type": "array",
+      "label": "Job Selection",
+      "description": "More asset keys the scheduled job materializes before the delivery, e.g. the rows and the site, so the render sees fresh data.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Other upstream asset keys this delivery runs after.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

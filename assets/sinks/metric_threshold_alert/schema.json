@@ -1,0 +1,410 @@
+{
+  "component_type": "dagster_community_components.MetricThresholdAlertComponent",
+  "description": "An asset check over the rows a dashboard is built from: computes one metric (an aggregate of a column with filters, or a DuckDB SQL expression), optionally over the last day / week / month against the period before, and notifies Slack, Microsoft Teams or email when it goes above or below a threshold, changes too much, or has no data. A cooldown stops repeats and an optional recovery notice is sent when it clears; state is read back from the check's own history. Runs with the asset's materializations and optionally on a cron. Secrets are env var names; dry_run writes payloads without sending.",
+  "category": "sink",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true
+    },
+    "outputs": {
+      "type": "AssetCheckResult"
+    }
+  },
+  "icon": "BellRing",
+  "tags": [
+    "alert",
+    "threshold",
+    "asset-check",
+    "metric",
+    "slack",
+    "teams",
+    "email",
+    "dashboard",
+    "monitoring"
+  ],
+  "name": "Metric Threshold Alert",
+  "attributes": {
+    "check_name": {
+      "type": "string",
+      "label": "Check Name",
+      "description": "Name of the asset check, e.g. failure_rate_alert.",
+      "required": true
+    },
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "The rows the metric is computed from (the dashboard's upstream asset), e.g. runs or ops/runs.",
+      "required": true
+    },
+    "label": {
+      "type": "string",
+      "label": "Label",
+      "description": "Metric name in messages, e.g. 'Failure rate' (default: check_name).",
+      "required": false,
+      "default": null
+    },
+    "value": {
+      "type": "string",
+      "label": "Value",
+      "description": "Column to aggregate. Unset: count rows.",
+      "required": false,
+      "default": null
+    },
+    "agg": {
+      "type": "string",
+      "enum": [
+        "count",
+        "count_distinct",
+        "sum",
+        "avg",
+        "min",
+        "max"
+      ],
+      "label": "Agg",
+      "description": "Aggregate of value.",
+      "required": false,
+      "default": "count"
+    },
+    "where": {
+      "type": "object",
+      "label": "Where",
+      "description": "Only rows matching {column: value or [values]}.",
+      "required": false,
+      "default": null
+    },
+    "sql": {
+      "type": "string",
+      "label": "Sql",
+      "description": "Instead of agg: one DuckDB SELECT over table `rows` returning one number (applied after filters and the period).",
+      "required": false,
+      "default": null
+    },
+    "filters": {
+      "type": "object",
+      "label": "Filters",
+      "description": "Dashboard value filters {column: value or [values]}; also put in the link.",
+      "required": false,
+      "default": null
+    },
+    "search": {
+      "type": "object",
+      "label": "Search",
+      "description": "Dashboard contains filters {column: text}; also put in the link.",
+      "required": false,
+      "default": null
+    },
+    "ranges": {
+      "type": "object",
+      "label": "Ranges",
+      "description": "Dashboard range filters {column: [low, high]}; also put in the link.",
+      "required": false,
+      "default": null
+    },
+    "time_column": {
+      "type": "string",
+      "label": "Time Column",
+      "description": "Date column for period.",
+      "required": false,
+      "default": null
+    },
+    "period": {
+      "type": "string",
+      "enum": [
+        "day",
+        "week",
+        "month",
+        "quarter"
+      ],
+      "label": "Period",
+      "description": "With time_column: the metric covers the last day / 7 / 30 / 90 days; change_* compare with the period before.",
+      "required": false,
+      "default": null
+    },
+    "anchor": {
+      "type": "string",
+      "enum": [
+        "now",
+        "latest"
+      ],
+      "label": "Anchor",
+      "description": "Periods end now, or at the newest row (data that lags).",
+      "required": false,
+      "default": "now"
+    },
+    "condition": {
+      "type": "string",
+      "enum": [
+        "above",
+        "below",
+        "change_above",
+        "change_below",
+        "pct_change_above",
+        "pct_change_below",
+        "no_data"
+      ],
+      "label": "Condition",
+      "description": "When to alert. change_*: absolute change; pct_change_*: percent change (pct_change_below -20 = a drop of more than 20%).",
+      "required": true
+    },
+    "threshold": {
+      "type": "number",
+      "label": "Threshold",
+      "description": "The value the condition compares with (not used by no_data).",
+      "required": false,
+      "default": null
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "number",
+        "compact",
+        "percent",
+        "currency",
+        "duration"
+      ],
+      "label": "Format",
+      "description": "How the value is shown.",
+      "required": false,
+      "default": "number"
+    },
+    "currency": {
+      "type": "string",
+      "label": "Currency",
+      "description": "Currency for format: currency.",
+      "required": false,
+      "default": "USD"
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "WARN",
+        "ERROR"
+      ],
+      "label": "Severity",
+      "description": "Check severity while the condition holds.",
+      "required": false,
+      "default": "WARN"
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "description": "A failing check blocks downstream assets in the same run.",
+      "required": false,
+      "default": false
+    },
+    "cooldown_minutes": {
+      "type": "number",
+      "label": "Cooldown Minutes",
+      "description": "While the condition keeps holding, notify again at most this often.",
+      "required": false,
+      "default": 360
+    },
+    "notify_on_recovery": {
+      "type": "boolean",
+      "label": "Notify On Recovery",
+      "description": "Also notify when the condition stops holding.",
+      "required": false,
+      "default": false
+    },
+    "dashboard_url": {
+      "type": "string",
+      "label": "Dashboard Url",
+      "description": "Dashboard to link to; the filters (and the period's start) are added to it.",
+      "required": false,
+      "default": null
+    },
+    "link_label": {
+      "type": "string",
+      "label": "Link Label",
+      "description": "Link button text.",
+      "required": false,
+      "default": "Open the dashboard"
+    },
+    "slack": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "label": "Webhook Url Env Var",
+          "description": "Env var with an incoming-webhook URL.",
+          "required": false,
+          "default": null
+        },
+        "bot_token_env_var": {
+          "type": "string",
+          "label": "Bot Token Env Var",
+          "description": "Or: env var with a bot token (chat:write) to post to channel.",
+          "required": false,
+          "default": null
+        },
+        "channel": {
+          "type": "string",
+          "label": "Channel",
+          "description": "Bot token: channel ID.",
+          "required": false,
+          "default": null
+        },
+        "mention": {
+          "type": "string",
+          "label": "Mention",
+          "description": "Prefix alerts with a mention, e.g. <!here> or <@U0123>.",
+          "required": false,
+          "default": null
+        }
+      },
+      "label": "Slack",
+      "description": "Notify Slack.",
+      "required": false,
+      "default": null
+    },
+    "teams": {
+      "type": "object",
+      "properties": {
+        "webhook_url_env_var": {
+          "type": "string",
+          "label": "Webhook Url Env Var",
+          "description": "Env var with a Teams Workflows / incoming-webhook URL.",
+          "required": true
+        }
+      },
+      "label": "Teams",
+      "description": "Notify Microsoft Teams.",
+      "required": false,
+      "default": null
+    },
+    "email": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "array",
+          "label": "To",
+          "description": "Recipients.",
+          "required": true
+        },
+        "from_addr": {
+          "type": "string",
+          "label": "From Addr",
+          "description": "Sender address (a verified sender for resend / sendgrid).",
+          "required": true
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "smtp",
+            "resend",
+            "sendgrid"
+          ],
+          "label": "Provider",
+          "description": "smtp, resend or sendgrid.",
+          "required": false,
+          "default": "smtp"
+        },
+        "smtp_host": {
+          "type": "string",
+          "label": "Smtp Host",
+          "description": "smtp: server host.",
+          "required": false,
+          "default": null
+        },
+        "smtp_port": {
+          "type": "integer",
+          "label": "Smtp Port",
+          "description": "smtp: port.",
+          "required": false,
+          "default": 587
+        },
+        "smtp_security": {
+          "type": "string",
+          "enum": [
+            "starttls",
+            "ssl",
+            "none"
+          ],
+          "label": "Smtp Security",
+          "description": "smtp: connection security.",
+          "required": false,
+          "default": "starttls"
+        },
+        "smtp_username_env_var": {
+          "type": "string",
+          "label": "Smtp Username Env Var",
+          "description": "smtp: env var with the username (unset: no login).",
+          "required": false,
+          "default": null
+        },
+        "smtp_password_env_var": {
+          "type": "string",
+          "label": "Smtp Password Env Var",
+          "description": "smtp: env var with the password.",
+          "required": false,
+          "default": null
+        },
+        "api_key_env_var": {
+          "type": "string",
+          "label": "Api Key Env Var",
+          "description": "resend / sendgrid: env var with the API key (default RESEND_API_KEY / SENDGRID_API_KEY).",
+          "required": false,
+          "default": null
+        }
+      },
+      "label": "Email",
+      "description": "Notify by email.",
+      "required": false,
+      "default": null
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Write the would-be notifications to output_dir instead of sending them.",
+      "required": false,
+      "default": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder for dry-run payloads.",
+      "required": false,
+      "default": "out/metric_alerts"
+    },
+    "cron_schedule": {
+      "type": "string",
+      "label": "Cron Schedule",
+      "description": "Also evaluate on this cron (a job running only the check), e.g. '*/30 * * * *'.",
+      "required": false,
+      "default": null
+    },
+    "timezone": {
+      "type": "string",
+      "label": "Timezone",
+      "description": "Schedule timezone.",
+      "required": false,
+      "default": "UTC"
+    },
+    "schedule_default_status": {
+      "type": "string",
+      "enum": [
+        "RUNNING",
+        "STOPPED"
+      ],
+      "label": "Schedule Default Status",
+      "description": "Whether the schedule starts on.",
+      "required": false,
+      "default": "STOPPED"
+    },
+    "evaluate_on_asset_update": {
+      "type": "boolean",
+      "label": "Evaluate On Asset Update",
+      "description": "Evaluate after any materialization of the asset made without its checks (an automation condition; needs the automation sensor on).",
+      "required": false,
+      "default": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Check description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

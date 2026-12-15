@@ -1,0 +1,5 @@
+dagster
+requests
+# sql metrics only:
+duckdb
+pandas

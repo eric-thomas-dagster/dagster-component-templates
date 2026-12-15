@@ -21,7 +21,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `api_token` | required | Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer. |
+| `api_token` | required (or `api_token_env_var`) | Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer. |
 | `resources` | optional | Comma-separated list of resources to extract: tasks, events, habits. Default: `tasks,events,habits` |
 | `event_start_date` | optional | Start date (ISO 'YYYY-MM-DD') for the `events` resource's required `start` param. Defaults to today (UTC). |
 | `event_end_date` | optional | End date (ISO 'YYYY-MM-DD') for the `events` resource's required `end` param. Defaults to 30 days from today (UTC). |
@@ -36,6 +36,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `api_token` | `str` | Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer. |
+| `api_token_env_var` | `str` | Env var holding the Reclaim.ai API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -111,6 +112,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)
 

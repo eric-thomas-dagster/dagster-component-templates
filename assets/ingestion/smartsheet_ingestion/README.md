@@ -16,7 +16,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `access_token` | required | Smartsheet API access token (personal or from an OAuth2 app). |
+| `access_token` | required (or `access_token_env_var`) | Smartsheet API access token (personal or from an OAuth2 app). |
 | `sheet_id` | optional | Specific sheet ID to pull row data from (enables the sheet_rows resource). Find it via the sheets resource or the sheet's own URL. |
 | `resources` | optional | Comma-separated list of resources to extract: sheets (metadata list), users, reports, sheet_rows (requires sheet_id). Default: `sheets,users` |
 
@@ -30,6 +30,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `access_token` | `str` | Smartsheet API access token (personal or from an OAuth2 app). |
+| `access_token_env_var` | `str` | Env var holding the Smartsheet access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -104,6 +105,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)
 

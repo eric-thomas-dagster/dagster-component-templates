@@ -30,7 +30,8 @@
     },
     "password": {
       "x-dagster-required-unless": [
-        "resource_key"
+        "resource_key",
+        "password_env_var"
       ],
       "type": "string",
       "label": "Password",
@@ -39,9 +40,18 @@
       "ui:widget": "password",
       "default": null
     },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var holding the Salesforce password; read at run time. Alternative to password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "security_token": {
       "x-dagster-required-unless": [
-        "resource_key"
+        "resource_key",
+        "security_token_env_var"
       ],
       "type": "string",
       "label": "Security Token",
@@ -49,6 +59,14 @@
       "required": false,
       "ui:widget": "password",
       "default": null
+    },
+    "security_token_env_var": {
+      "type": "string",
+      "label": "Security Token Env Var",
+      "description": "Env var holding the Salesforce security token; read at run time. Alternative to security_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "resource_key": {
       "x-dagster-required-unless": [
@@ -567,7 +585,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -744,6 +762,26 @@
       "label": "Initial Offset",
       "description": "With soql_query: the ${OFFSET} value substituted on the very first run, before any stored high-water mark exists (e.g. '0000-01-01T00:00:00.000Z' for a date/datetime cursor, or '' for an Id/string cursor matched with a '>' comparison). Unset: substitutes an empty string.",
       "required": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

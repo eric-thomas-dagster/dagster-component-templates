@@ -197,6 +197,34 @@ def _apply_max_rows_per_resource(resources, max_rows_per_resource):
 # END dlt-advanced-options helper
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -979,6 +1007,14 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
 
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
@@ -1000,6 +1036,10 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'chunk_text': ['content']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
     )
 
     @model_validator(mode="before")
@@ -1177,7 +1217,7 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                 backoff=_backoff,
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+        @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             key=AssetKey.from_user_string(asset_name),
             description=description,
@@ -1463,6 +1503,7 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
                     df = pd.DataFrame(rows)
 
             df, duplicate_rows_removed = _dedupe_by_doc_id(df)
+            df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
             if duplicate_rows_removed:
                 context.log.warning(
                     f"Dropped {duplicate_rows_removed} duplicate doc_id row(s) from the returned "

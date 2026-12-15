@@ -22,8 +22,16 @@
       "type": "string",
       "label": "Access Token",
       "description": "Pinterest OAuth 2.0 Access Token with ads:read scope. Use ${PINTEREST_ACCESS_TOKEN} for env vars.",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the Pinterest API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "ad_account_ids": {
       "type": "string",
@@ -34,17 +42,25 @@
     "app_id": {
       "type": "string",
       "label": "App Id",
-      "description": "Pinterest App ID (optional, for token refresh)",
+      "description": "Pinterest App ID. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take), so refresh the token outside this component. When set, the run logs a warning that it is ignored.",
       "required": false,
       "default": null
     },
     "app_secret": {
       "type": "string",
       "label": "App Secret",
-      "description": "Pinterest App Secret (optional, for token refresh). Use ${PINTEREST_APP_SECRET} for env vars.",
+      "description": "Pinterest App Secret. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take). When set, the run logs a warning that it is ignored.",
       "required": false,
       "default": null,
       "ui:widget": "password"
+    },
+    "app_secret_env_var": {
+      "type": "string",
+      "label": "App Secret Env Var",
+      "description": "Env var holding the Pinterest app secret. Alternative to app_secret, so the secret never appears in YAML. Like app_secret it is not used to authenticate; when set, the run logs a warning that it is ignored.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -607,7 +623,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -726,6 +742,43 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource (and every ad account) are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is instead its own independently-materializable asset, keyed `{asset_name}_{resource}` -- e.g. `resources: campaigns,analytics` with `asset_name: pinterest` produces `pinterest_campaigns` and `pinterest_analytics`, each unioning rows across every ad_account_id for that one resource type. Materializing one does not fetch or persist the other. Opt into 'multi_asset' when you want to select/retry/schedule individual resources separately.",
       "required": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_window_params": {
+      "type": "object",
+      "label": "Partition Window Params",
+      "description": "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of the full extract: {start_param: <request param for the window start>, end_param: <request param for the window end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type.",
+      "required": false,
+      "default": null
+    },
+    "partition_window_resources": {
+      "type": "array",
+      "label": "Partition Window Resources",
+      "description": "Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
     }
   },
   "tags": [

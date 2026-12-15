@@ -174,6 +174,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -281,7 +282,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -698,7 +699,7 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -727,6 +728,14 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
     backfill_policy_max_partitions_per_run: Optional[int] = Field(
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @classmethod
@@ -790,7 +799,7 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
             self.partition_dimensions,
         
     cron_schedule=self.partition_cron_schedule,
-    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
 )
 
 
@@ -831,7 +840,7 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
         exclude_columns = self.exclude_columns
         max_rows_per_resource = self.max_rows_per_resource
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -923,7 +932,7 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource([source.tickets], max_rows_per_resource)
 
-                load_info = pipeline.run([source.tickets])
+                load_info = pipeline.run([source.tickets], **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Zendesk data loaded: {load_info}")
 
                 if persist_only or is_non_sql:

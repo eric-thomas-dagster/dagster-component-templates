@@ -68,6 +68,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `username` | `str` | — | Salesforce username. Required unless resource_key is set. |
 | `password` | `str` | — | Salesforce password. Required unless resource_key is set. |
+| `password_env_var` | `str` | — | Env var holding the Salesforce password; read at run time. Alternative to password, so the secret never appears in YAML. |
 | `resource_key` | `str` | — | Optional resource key registered by a SalesforceResourceComponent. When set, credentials are read from that resource at run time instead of username/password/security_token above -- lets one Salesforce credential serve b… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
@@ -103,7 +104,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
-| `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
+| `partition_static_dim` | `str` | — | Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'. |
 | `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
 
 ### Retry policy
@@ -127,6 +128,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `security_token` | `str` | — | Salesforce security token (from Settings > Personal Setup > Reset My Security Token). Required unless resource_key is set. |
+| `security_token_env_var` | `str` | — | Env var holding the Salesforce security token; read at run time. Alternative to security_token, so the secret never appears in YAML. |
 | `api_version` | `str` | — | Salesforce API version to call, as a quoted string like '43.0' or '62.0' (a leading 'v' is accepted) -- set it when a migrated pipeline (e.g. a StreamSets Salesforce origin) pinned a specific version. Unset (default): simple_salesforce's own default version, as before. |
 | `sf_objects` | `List[str]` | `['Account', 'Opportunity', 'Contact', 'Lead']` | Salesforce objects to extract -- any standard object (Account, Opportunity, Contact, Lead, Campaign, Task, Event, etc.) or custom object (append __c, e.g. MyObject__c). Fields are discovered per-object via Salesforce's d… _(full docs in schema.json + component README)_ |
 | `incremental_field` | `str` | — | Salesforce field name to load incrementally on (e.g. 'SystemModstamp', 'LastModifiedDate', or 'Id') -- the direct equivalent of a StreamSets Salesforce origin's stored-offset SOQL (`WHERE Id > '${OFFSET}' ORDER BY Id`)… _(full docs in schema.json + component README)_ |
@@ -150,6 +152,8 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)
 

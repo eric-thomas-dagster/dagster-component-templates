@@ -201,6 +201,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -307,7 +308,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -646,13 +647,27 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
+
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+    )
     partition_values: Optional[Union[str, List[str]]] = Field(
         default=None,
         description="Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b,customer_c'.",
     )
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
     partition_static_column: Optional[Union[str, int]] = Field(
         default=None,
@@ -731,6 +746,18 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Asset description shown in the Dagster catalog.",
     )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -790,6 +817,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Service Now Ingestion', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _column_lineage_md = _column_lineage_metadata(self)
         component = self
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
@@ -824,7 +852,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
             self.dynamic_partition_name,
             self.partition_dimensions,
             cron_schedule=self.partition_cron_schedule,
-            cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
         )
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -887,7 +915,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=self.description or f"ServiceNow pipeline: {', '.join(tables_list)}",
                 owners=owners,
@@ -898,6 +926,8 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def servicenow_pipeline_asset(context: AssetExecutionContext):
+                if _column_lineage_md:
+                    context.add_output_metadata(_column_lineage_md)
                 if context.has_partition_key:
                     context.log.info(f"Running for partition: {context.partition_key}")
                 if not component.resource_key and not (
@@ -983,6 +1013,10 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Creating ServiceNow REST API source for tables {tables_list!r}...")
                 if on_schema_change != "allow_all":
                     config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+                if component.partition_window_params:
+                    _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+                elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                    context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
                 source = rest_api_source(config)
                 if exclude_columns:
                     _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -992,7 +1026,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting ServiceNow data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"ServiceNow data loaded: {load_info}")
 
                 base_metadata = {
@@ -1078,6 +1112,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1187,6 +1222,10 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Creating ServiceNow REST API source for tables {selected_tables!r}...")
             if on_schema_change != "allow_all":
                 config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+            if component.partition_window_params:
+                _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+            elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
             source = rest_api_source(config)
             if exclude_columns:
                 _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -1196,7 +1235,7 @@ class ServiceNowIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting ServiceNow data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"ServiceNow data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -1274,3 +1313,91 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

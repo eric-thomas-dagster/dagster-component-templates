@@ -130,6 +130,34 @@ def _apply_max_rows_per_resource(resources, max_rows_per_resource):
 # END dlt-advanced-options helper
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -140,6 +168,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -247,7 +276,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -291,6 +320,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class ShopifyIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Shopify e-commerce data using dlt.
 
@@ -329,6 +375,11 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
     shop_url: Optional[str] = Field(default=None, description="Shopify store URL (e.g., https://my-shop.myshopify.com). Required unless resource_key is set.")
 
     private_app_password: Optional[str] = Field(default=None, description="Shopify Admin API access token. Required unless resource_key is set.")
+    private_app_password_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Shopify private-app password (Admin API access token); read at run time. Alternative to private_app_password, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -746,12 +797,20 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
         default=None,
         description="Column used to filter the upstream DataFrame to the current static partition value.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @classmethod
@@ -833,7 +892,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
             self.partition_dimensions,
         
     cron_schedule=self.partition_cron_schedule,
-    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
 )
 
         backfill_policy = None
@@ -874,7 +933,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                 # to look up.
                 _res = getattr(context.resources, component.resource_key)
                 return _res.shop_url, _res.access_token
-            return component.shop_url, component.private_app_password
+            return component.shop_url, _resolve_secret(component.private_app_password, component.private_app_password_env_var, "private_app_password")
 
         def _resolve_start_date(context):
             # A time-based partition means this run should start from that partition's
@@ -896,7 +955,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                     getattr(source, r).apply_hints(table_name=dest_table_names[r])
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -908,7 +967,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def shopify_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.shop_url and component.private_app_password):
+                if not component.resource_key and not (component.shop_url and _resolve_secret(component.private_app_password, component.private_app_password_env_var, "private_app_password")):
                     raise ValueError(
                         "ShopifyIngestionComponent: supply resource_key (a registered "
                         "ShopifyResourceComponent) OR all of shop_url/private_app_password."
@@ -962,7 +1021,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Shopify data loaded: {load_info}")
 
                 base_metadata = {
@@ -1008,6 +1067,8 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
                 context.log.info(
                     f"Ingestion complete: {len(combined_df)} total rows from {len(all_data)} resources"
                 )
@@ -1046,6 +1107,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1056,7 +1118,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def shopify_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.shop_url and component.private_app_password):
+            if not component.resource_key and not (component.shop_url and _resolve_secret(component.private_app_password, component.private_app_password_env_var, "private_app_password")):
                 raise ValueError(
                     "ShopifyIngestionComponent: supply resource_key (a registered "
                     "ShopifyResourceComponent) OR all of shop_url/private_app_password."
@@ -1106,7 +1168,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(subset_source.resources.values(), max_rows_per_resource)
 
-            load_info = pipeline.run(subset_source)
+            load_info = pipeline.run(subset_source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Shopify data loaded: {load_info}")
 
             non_sql_destinations = {
@@ -1145,6 +1207,8 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                     except Exception as e:
                         context.log.warning(f"Could not extract {r} (destination table {dest_table_names[r]!r}): {e}")
                         df = pd.DataFrame()
+
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),

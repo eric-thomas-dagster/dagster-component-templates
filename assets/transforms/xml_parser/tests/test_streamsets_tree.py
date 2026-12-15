@@ -47,7 +47,7 @@ def test_attributes_text_and_repeated_children(mod):
     def src() -> pd.DataFrame:
         return df
 
-    parsed = _build_asset(mod, streamsets_tree_column="tree")
+    parsed = _build_asset(mod, tree_column="tree")
     result = dg.materialize([src, parsed], resources={"io_manager": dg.InMemoryIOManager()})
     out = result.output_for_node("parsed")
     tree = out.loc[0, "tree"]
@@ -68,7 +68,7 @@ def test_single_child_is_still_a_one_item_list(mod):
     def src() -> pd.DataFrame:
         return df
 
-    parsed = _build_asset(mod, streamsets_tree_column="tree")
+    parsed = _build_asset(mod, tree_column="tree")
     result = dg.materialize([src, parsed], resources={"io_manager": dg.InMemoryIOManager()})
     out = result.output_for_node("parsed")
     tree = out.loc[0, "tree"]
@@ -86,7 +86,7 @@ def test_tree_and_xpath_expressions_can_combine(mod):
     parsed = _build_asset(
         mod,
         xpath_expressions={"customer_name": "./customer"},
-        streamsets_tree_column="tree",
+        tree_column="tree",
     )
     result = dg.materialize([src, parsed], resources={"io_manager": dg.InMemoryIOManager()})
     out = result.output_for_node("parsed")
@@ -96,9 +96,36 @@ def test_tree_and_xpath_expressions_can_combine(mod):
 
 
 def test_requires_xpath_expressions_or_tree_column(mod):
-    with pytest.raises(ValueError, match="xpath_expressions.*streamsets_tree_column"):
+    with pytest.raises(ValueError, match="xpath_expressions.*tree_column"):
         mod.XmlParser(
             asset_name="parsed",
             xml_column="xml_data",
             upstream_asset_key="src",
         ).build_defs(load_context=None)
+
+
+def test_deprecated_option_names_still_work(mod):
+    """`streamsets_tree_column` / `streamsets_flatten` (released before the rename) map to `tree_column` / `flatten_leaves`."""
+    comp = mod.XmlParser(asset_name="parsed", xml_column="xml_data", upstream_asset_key="src",
+                         streamsets_tree_column="tree", streamsets_flatten=True)
+    assert comp.tree_column == "tree" and comp.flatten_leaves is True
+    df = pd.DataFrame({"xml_data": [XML_WITH_SINGLE_CHILD]})
+
+    @dg.asset(name="src")
+    def src() -> pd.DataFrame:
+        return df
+
+    defs = comp.build_defs(load_context=None)
+    out = dg.materialize([src, next(iter(defs.assets))], resources={"io_manager": dg.InMemoryIOManager()}).output_for_node("parsed")
+    assert out.loc[0, "tree"] == {"only": [{"value": "solo"}]}
+    assert out.loc[0, "only(0)"] == "solo"
+
+
+
+def test_deprecated_names_load_through_component_load(mod):
+    """The old names also load through the YAML path (dg's resolver), not only as Python kwargs."""
+    comp = mod.XmlParser.resolve_from_yaml(
+        "asset_name: parsed\nxml_column: xml_data\nupstream_asset_key: src\nstreamsets_tree_column: tree\nstreamsets_flatten: true\n"
+    )
+    assert comp.flatten_leaves is True
+    assert comp.tree_column == "tree"

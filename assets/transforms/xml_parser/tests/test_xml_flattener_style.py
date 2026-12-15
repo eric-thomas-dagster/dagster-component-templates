@@ -22,7 +22,7 @@ def _run(mod, xmls, **kw):
         return pd.DataFrame({"xml_data": xmls, "id": list(range(len(xmls)))})
 
     comp = mod.XmlParser(asset_name="parsed", xml_column="xml_data", upstream_asset_key="src",
-                         streamsets_flatten=True, **kw)
+                         flatten_leaves=True, **kw)
     res = dg.materialize([src, *comp.build_defs(load_context=None).assets], resources={"io_manager": dg.InMemoryIOManager()})
     return res.output_for_node("parsed")
 
@@ -77,5 +77,5 @@ def test_default_style_unchanged(mod):
 def test_delimiter_needs_flatten(mod):
     comp = mod.XmlParser(asset_name="p", xml_column="x", upstream_asset_key="src", xpath_expressions={"a": "a"},
                          flatten_record_delimiter="contact")
-    with pytest.raises(ValueError, match="streamsets_flatten"):
+    with pytest.raises(ValueError, match="flatten_leaves"):
         comp.build_defs(load_context=None)

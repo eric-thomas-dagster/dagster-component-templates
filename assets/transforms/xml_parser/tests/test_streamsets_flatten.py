@@ -25,7 +25,7 @@ def _run(mod, xmls, **kw):
 
 
 def test_flatten_names(mod):
-    out = _run(mod, [XML], streamsets_flatten=True)
+    out = _run(mod, [XML], flatten_leaves=True)
     row = out.iloc[0].to_dict()
     assert row["#id"] == "7" and row["#status"] == "paid"
     assert row["customer(0)"] == "Jane"
@@ -35,7 +35,7 @@ def test_flatten_names(mod):
 
 
 def test_flatten_custom_delimiters_prefix_and_ragged_rows(mod):
-    out = _run(mod, [XML, "<order><customer>Bo</customer></order>", "not xml"], streamsets_flatten=True,
+    out = _run(mod, [XML, "<order><customer>Bo</customer></order>", "not xml"], flatten_leaves=True,
                flatten_field_delimiter="/", flatten_attribute_delimiter="@", flatten_prefix="x_")
     assert out.loc[0, "x_items(0)/item(1)"] == "Gadget"
     assert out.loc[0, "x_items(0)/item(0)@sku"] == "A1"

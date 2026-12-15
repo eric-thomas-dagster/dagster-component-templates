@@ -10,4 +10,7 @@ attributes:
   output_shape: long
   method: pearson
   min_periods: 30
+  # Alteryx Pearson Correlation parity (optional):
+  # null_handling: zero        # a Null counts as 0
+  # output_shape: matrix_with_field_column  # FieldName column plus one column per field
   group_name: feature_engineering

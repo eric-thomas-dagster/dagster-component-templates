@@ -101,6 +101,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `percentiles` | `List[float]` | — | Percentiles to compute (default [.25, .5, .75]). Values between 0 and 1. |
 | `include_dtypes_column` | `bool` | `true` | Add a 'dtype' column showing each source column's dtype. |
 | `include_null_pct` | `bool` | `true` | Add a 'null_pct' column showing % nulls per source column. |
+| `output_format` | `str` | `"wide"` | wide (default): one row per source column, one column per statistic (pandas describe() transposed). long: one row per (column, statistic) with columns FieldName / Name / Value (Value as text; statistics that do not apply to a column are left out), like Alteryx's Basic Data Profile. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |

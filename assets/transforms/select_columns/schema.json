@@ -41,7 +41,7 @@
         "type": "string"
       },
       "label": "Columns",
-      "description": "Columns to keep, in this order. None = keep all.",
+      "description": "Columns to keep, in this order. None = keep all. A '*Unknown' entry stands for every column not listed (in input order) at that position, as Alteryx Select's *Unknown row does in a reordered grid; without it, unlisted columns are dropped.",
       "required": false,
       "default": null,
       "ui:widget": "list",

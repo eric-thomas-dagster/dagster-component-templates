@@ -15,3 +15,6 @@ attributes:
   # Alteryx Summarize parity (optional):
   # dropna_groups: false      # null group_by values form their own group
   # concat_separator: ","     # separator for concat / concat_unique
+  # sum_all_null: "null"      # a sum over only Nulls gives Null, not 0
+  # spatial aggregations over a WKT / GeoJSON text column (needs shapely):
+  #   hull: {col: geom, agg: convex_hull}   # also spatial_combine, bounding_rectangle

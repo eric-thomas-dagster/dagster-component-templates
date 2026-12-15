@@ -340,6 +340,15 @@ class DataframeDescribeComponent(Component, Model, Resolvable):
         default=True,
         description="Add a 'null_pct' column showing % nulls per source column.",
     )
+    output_format: Literal["wide", "long"] = Field(
+        default="wide",
+        description=(
+            "wide (default): one row per source column, one column per statistic (pandas "
+            "describe() transposed). long: one row per (column, statistic) with columns "
+            "FieldName / Name / Value (Value as text; statistics that do not apply to a column "
+            "are left out), like Alteryx's Basic Data Profile."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -547,6 +556,7 @@ class DataframeDescribeComponent(Component, Model, Resolvable):
         describe_percentiles = self.percentiles
         include_dtypes_column = self.include_dtypes_column
         include_null_pct = self.include_null_pct
+        output_format = self.output_format
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -693,6 +703,18 @@ group_name=group_name,
                 if enrich_rows:
                     enrich_df = pd.DataFrame(enrich_rows)
                     result = result.merge(enrich_df, on="column", how="left")
+
+            if output_format == "long":
+                _long = []
+                for _, _r in result.iterrows():
+                    for _stat in result.columns:
+                        if _stat == "column":
+                            continue
+                        _v = _r[_stat]
+                        if _v is None or (not isinstance(_v, (list, dict)) and pd.isna(_v)):
+                            continue
+                        _long.append({"FieldName": str(_r["column"]), "Name": str(_stat), "Value": str(_v)})
+                result = pd.DataFrame(_long, columns=["FieldName", "Name", "Value"])
 
             # Build column schema metadata
             from dagster import TableSchema, TableColumn, TableColumnLineage, TableColumnDep

@@ -1,0 +1,9 @@
+type: dagster_community_components.FieldInfoComponent
+attributes:
+  asset_name: orders_field_info
+  upstream_asset_key: raw_orders
+  source: "File: orders.csv"          # optional, fills the Source column
+  descriptions:                        # optional, fills the Description column
+    order_id: Order number
+  include_pandas_dtype: false
+  group_name: transforms

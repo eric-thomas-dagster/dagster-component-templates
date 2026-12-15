@@ -1,0 +1,101 @@
+{
+  "component_type": "dagster_community_components.FieldInfoComponent",
+  "name": "Field Info",
+  "description": "One row per input column with Name, Type (Alteryx type name), Size, Scale, Source and Description (Alteryx Field Info).",
+  "category": "transformation",
+  "icon": "TableProperties",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "DataFrame to describe"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per input column"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream DataFrame asset to describe.",
+      "required": true
+    },
+    "source": {
+      "type": "string",
+      "label": "Source",
+      "description": "Text for the Source column on every row (Alteryx shows e.g. 'File: orders.csv'). Default null.",
+      "required": false,
+      "default": null
+    },
+    "descriptions": {
+      "type": "object",
+      "label": "Descriptions",
+      "description": "Optional {column: description} for the Description column. Default null.",
+      "required": false,
+      "default": null
+    },
+    "include_pandas_dtype": {
+      "type": "boolean",
+      "label": "Include Pandas Dtype",
+      "description": "true: add a PandasType column with each column's pandas dtype.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds. Defaults to ['pandas'].",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "transformation",
+    "dataframe",
+    "schema",
+    "metadata"
+  ]
+}

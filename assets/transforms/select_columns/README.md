@@ -87,7 +87,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
-| `columns` | `List[str]` | — | Columns to keep, in this order. None = keep all. |
+| `columns` | `List[str]` | — | Columns to keep, in this order. None = keep all. A '*Unknown' entry stands for every column not listed (in input order) at that position, as Alteryx Select's *Unknown row does in a reordered grid; without it, unlisted columns are dropped. |
 | `drop_columns` | `List[str]` | — | Columns to remove from the DataFrame |
 | `rename` | `Dict[str, Union[str, int]]` | — | Mapping of {old_name: new_name} to rename columns |
 | `reorder` | `bool` | `true` | If columns is set, reorder to match that order |

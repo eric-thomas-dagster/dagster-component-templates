@@ -87,6 +87,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `group_by_rename` | `Dict[str, str]` | — | Post-aggregation rename map applied to group_by columns. Useful when the source column name should be presented under a different label in the output (e.g. group_by=['Value'], group_by_rename={'Value': 'Team'}). Missing keys ignored. |
 | `dropna_groups` | `bool` | `true` | true (default): rows whose group_by value is null are dropped, as pandas does. false: null group keys form their own group (Alteryx Summarize keeps a Null group). |
 | `concat_separator` | `str` | `", "` | Separator for the concat / concat_unique aggregations (default ', '). Alteryx Concatenate's default is ','. |
+| `sum_all_null` | `str` | `"zero"` | Result of a sum over a group whose values are all Null. zero (default): 0, as pandas gives. null: Null. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
@@ -97,6 +98,8 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 ## Aggregation Functions
 
 Supported values: `sum`, `mean`, `count`, `min`, `max`, `std`, `first`, `last`, `nunique`.
+
+Spatial (Alteryx Summarize's spatial actions; needs `shapely`): `spatial_combine` (`SpatialObjCombine`), `convex_hull` (`SpatialObjConvexHull`), `bounding_rectangle` (`SpatialObjBoundingRect`), plus `SpatialObjCentroid`, `SpatialObjEnvelope`, `SpatialObjIntersect`. The geometry column may hold WKT or GeoJSON text (or shapely objects); the result comes back in the same form.
 
 The `aggregations` dict maps output column names to function names:
 

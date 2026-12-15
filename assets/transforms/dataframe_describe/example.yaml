@@ -17,4 +17,6 @@ attributes:
   include_dtypes_column: true
   include_null_pct: true
 
+  # output_format: long   # FieldName / Name / Value rows, like Alteryx Basic Data Profile
+
   group_name: profiling

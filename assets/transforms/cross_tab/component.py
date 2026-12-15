@@ -145,6 +145,15 @@ def _build_partitions_def(
 
 
 
+def _dictionary_order_key(v):
+    """Alteryx dictionary order for one value: case-blind, and runs of digits compare as
+    numbers ("item2" < "Item10"). Copied from the sort component (components are
+    self-contained)."""
+    import re as _re
+    parts = _re.split(r"(\d+)", str(v).casefold())
+    return tuple(int(p) if i % 2 else p for i, p in enumerate(parts))
+
+
 def _as_list(value) -> list:
     """Normalize a scalar-or-list field value into a plain list for membership checks."""
     if isinstance(value, (list, tuple)):
@@ -378,6 +387,23 @@ class CrossTabComponent(Component, Model, Resolvable):
             "false (default): names are the pivot values as-is."
         ),
     )
+    dropna_groups: bool = Field(
+        default=True,
+        description=(
+            "true (default): rows whose index_column value is Null are dropped (pandas "
+            "pivot_table). false: a Null group key is kept as its own output row, as Alteryx "
+            "Cross Tab does; Null group rows sort first."
+        ),
+    )
+    column_order: Literal["code_point", "input", "dictionary"] = Field(
+        default="code_point",
+        description=(
+            "Order of the new pivot columns. code_point (default): sorted by value as pandas does "
+            "('B' before 'a', 'a10' before 'a9'), or pivot_values' order when that is set. input: "
+            "order of first appearance in the data. dictionary: Alteryx's order, case-blind with "
+            "digit runs compared as numbers ('a' before 'B', 'a9' before 'a10')."
+        ),
+    )
     pivot_values: Optional[List[Any]] = Field(
         default=None,
         description=(
@@ -604,6 +630,8 @@ class CrossTabComponent(Component, Model, Resolvable):
         concat_separator = self.concat_separator
         merge_case_insensitive_headers = self.merge_case_insensitive_headers
         sanitize_headers = self.sanitize_headers
+        dropna_groups = self.dropna_groups
+        column_order = self.column_order
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -778,7 +806,66 @@ group_name=group_name,
             else:
                 _pivot_input = upstream
 
-            result = pd.pivot_table(_pivot_input, **_pivot_kwargs).reset_index()
+            _index_cols = _as_list(index_column)
+            _null_key = "\x00__cross_tab_null_group__"
+            _orig_dtypes = {}
+            if not dropna_groups:
+                # Null group keys become a sentinel so pivot_table keeps them; sort=False avoids
+                # comparing the sentinel with numbers, and the rows are sorted after restoring.
+                if _pivot_input is upstream:
+                    _pivot_input = upstream.copy()
+                for _c in _index_cols:
+                    if _pivot_input[_c].isna().any():
+                        _orig_dtypes[_c] = _pivot_input[_c].dtype
+                        _pivot_input[_c] = _pivot_input[_c].astype(object).where(
+                            _pivot_input[_c].notna(), _null_key
+                        )
+                _pivot_kwargs["sort"] = False
+
+            result = pd.pivot_table(_pivot_input, **_pivot_kwargs)
+
+            if column_order != "code_point" or not dropna_groups:
+                # (sort=False above also leaves the columns in input order, so code_point
+                # re-sorts them here.)
+                _seen = list(pd.unique(_pivot_input[pivot_column].dropna()))
+                if column_order == "code_point":
+                    if pivot_values:
+                        _seen = list(pivot_values)
+                    else:
+                        try:
+                            _seen = sorted(_seen)
+                        except TypeError:
+                            _seen = sorted(_seen, key=str)
+                elif column_order == "dictionary":
+                    _seen = sorted(_seen, key=lambda v: (_dictionary_order_key(v), str(v)))
+                elif pivot_values:
+                    _seen = [v for v in _seen if v in set(pivot_values)] + [
+                        v for v in pivot_values if v not in set(_seen)
+                    ]
+                if isinstance(result.columns, pd.MultiIndex):
+                    _tops = list(dict.fromkeys(c[0] for c in result.columns))
+                    _have = set(result.columns)
+                    _new = [(t, v) for t in _tops for v in _seen if (t, v) in _have]
+                    _new += [c for c in result.columns if c not in set(_new)]
+                else:
+                    _have = list(result.columns)
+                    _new = [v for v in _seen if v in _have] + [c for c in _have if c not in set(_seen)]
+                result = result[_new]
+
+            result = result.reset_index()
+
+            if not dropna_groups:
+                for _c in _index_cols:
+                    _restored = result[_c].map(lambda v: None if v == _null_key else v)
+                    if _c in _orig_dtypes:
+                        try:
+                            _restored = _restored.astype(_orig_dtypes[_c])
+                        except (TypeError, ValueError):
+                            pass
+                    result[_c] = _restored
+                result = result.sort_values(
+                    by=_index_cols, na_position="first", kind="mergesort"
+                ).reset_index(drop=True)
 
             # Flatten column MultiIndex if present. A single value_column
             # produces flat (non-tuple) columns, same as before this change

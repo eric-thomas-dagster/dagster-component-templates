@@ -12,9 +12,11 @@ dlt handles authentication, pagination, rate limiting, and incremental loading. 
 |---|---|---|---|
 | `asset_name` | `str` | yes | Name of the output asset |
 | `access_token` | `str` | yes | TikTok Marketing API Access Token (use env var: `"${TIKTOK_ACCESS_TOKEN}"`) |
+| `access_token_env_var` | `str` | — | Env var holding the TikTok Marketing API access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `advertiser_ids` | `str` | yes | Comma-separated TikTok Advertiser IDs |
 | `app_id` | `str` | no | TikTok App ID |
 | `secret` | `str` | no | TikTok App Secret |
+| `secret_env_var` | `str` | — | Env var holding the TikTok app secret; read at run time. Alternative to secret, so the secret never appears in YAML. |
 | `resources` | `str` | no | Comma-separated resource list. Default `"campaigns,reports"`. Available: `advertisers`, `campaigns`, `ad_groups`, `ads`, `videos`, `images`, `reports` |
 | `start_date` | `str` | no | Report start date (YYYY-MM-DD). Defaults to 30 days ago |
 | `end_date` | `str` | no | Report end date (YYYY-MM-DD). Defaults to today |
@@ -61,7 +63,7 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `secret` | `str` | — | TikTok App Secret (optional, for token refresh). Use ${TIKTOK_SECRET} for env vars. |
+| `secret` | `str` | — | TikTok App Secret. Not used: no token refresh is performed (TikTok Marketing API access tokens are long-lived, and a refresh would also need a refresh token, which this component does not take). Accepted so existing configs keep loading; a run logs a note when it is set. |
 
 ### Catalog metadata
 
@@ -93,11 +95,11 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
 | `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required when partition_type is set. |
-| `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
+| `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
-| `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
-| `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
+| `partition_static_dim` | `str` | — | Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'. |
+| `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
 
 ### Retry policy
 
@@ -106,6 +108,8 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 
@@ -117,7 +121,7 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `app_id` | `str` | — | TikTok App ID (optional, for API versioning) |
+| `app_id` | `str` | — | TikTok App ID. Not used by the extract: Marketing API calls authenticate with access_token alone. Accepted so existing configs keep loading; a run logs a note when it is set. |
 | `resources` | `str` | `"campaigns,reports"` | Comma-separated list of resources to extract: advertisers, campaigns, ad_groups, ads, videos, images, reports |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

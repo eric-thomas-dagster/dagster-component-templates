@@ -170,9 +170,9 @@
     "snowflake_schema": {
       "type": "string",
       "label": "Snowflake Schema",
-      "description": "Snowflake schema name",
+      "description": "Snowflake schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.",
       "required": false,
-      "default": "public"
+      "default": null
     },
     "snowflake_warehouse": {
       "type": "string",
@@ -195,6 +195,14 @@
       "required": false,
       "default": null,
       "ui:widget": "password"
+    },
+    "snowflake_password_env_var": {
+      "type": "string",
+      "label": "Snowflake Password Env Var",
+      "description": "Env var holding the Snowflake password; read at run time. Alternative to snowflake_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "snowflake_role": {
       "type": "string",
@@ -271,12 +279,20 @@
       "default": null,
       "ui:widget": "password"
     },
+    "postgres_password_env_var": {
+      "type": "string",
+      "label": "Postgres Password Env Var",
+      "description": "Env var holding the PostgreSQL password; read at run time. Alternative to postgres_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "postgres_schema": {
       "type": "string",
       "label": "Postgres Schema",
-      "description": "PostgreSQL schema",
+      "description": "PostgreSQL schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.",
       "required": false,
-      "default": "public"
+      "default": null
     },
     "redshift_host": {
       "type": "string",
@@ -314,12 +330,20 @@
       "default": null,
       "ui:widget": "password"
     },
+    "redshift_password_env_var": {
+      "type": "string",
+      "label": "Redshift Password Env Var",
+      "description": "Env var holding the Redshift password; read at run time. Alternative to redshift_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "redshift_schema": {
       "type": "string",
       "label": "Redshift Schema",
-      "description": "Redshift schema",
+      "description": "Redshift schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.",
       "required": false,
-      "default": "public"
+      "default": null
     },
     "duckdb_database_path": {
       "type": "string",
@@ -343,6 +367,14 @@
       "default": null,
       "ui:widget": "password"
     },
+    "motherduck_token_env_var": {
+      "type": "string",
+      "label": "Motherduck Token Env Var",
+      "description": "Env var holding the MotherDuck token; read at run time. Alternative to motherduck_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "databricks_server_hostname": {
       "type": "string",
       "label": "Databricks Server Hostname",
@@ -364,6 +396,14 @@
       "required": false,
       "default": null,
       "ui:widget": "password"
+    },
+    "databricks_access_token_env_var": {
+      "type": "string",
+      "label": "Databricks Access Token Env Var",
+      "description": "Env var holding the Databricks access token; read at run time. Alternative to databricks_access_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "databricks_catalog": {
       "type": "string",
@@ -415,6 +455,14 @@
       "default": null,
       "ui:widget": "password"
     },
+    "clickhouse_password_env_var": {
+      "type": "string",
+      "label": "Clickhouse Password Env Var",
+      "description": "Env var holding the ClickHouse password; read at run time. Alternative to clickhouse_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "mssql_host": {
       "type": "string",
       "label": "Mssql Host",
@@ -453,6 +501,14 @@
       "required": false,
       "default": null,
       "ui:widget": "code"
+    },
+    "mssql_password_env_var": {
+      "type": "string",
+      "label": "Mssql Password Env Var",
+      "description": "Env var holding the SQL Server password; read at run time. Alternative to mssql_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "athena_query_result_bucket": {
       "type": "string",
@@ -530,6 +586,14 @@
       "default": null,
       "ui:widget": "code"
     },
+    "mysql_password_env_var": {
+      "type": "string",
+      "label": "Mysql Password Env Var",
+      "description": "Env var holding the MySQL password; read at run time. Alternative to mysql_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "filesystem_bucket_path": {
       "type": "string",
       "label": "Filesystem Bucket Path",
@@ -572,6 +636,14 @@
       "required": false,
       "default": null,
       "ui:widget": "password"
+    },
+    "synapse_password_env_var": {
+      "type": "string",
+      "label": "Synapse Password Env Var",
+      "description": "Env var holding the Synapse password; read at run time. Alternative to synapse_password, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "use_environment_routing": {
       "type": "boolean",

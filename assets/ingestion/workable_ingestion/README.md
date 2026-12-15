@@ -15,6 +15,7 @@ dlt handles API authentication, pagination, rate limiting, and incremental loadi
 |---|---|---|---|
 | `asset_name` | `str` | yes | Name of the output asset |
 | `api_token` | `str` | yes | Workable API token |
+| `api_token_env_var` | `str` | — | Env var holding the Workable API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 | `subdomain` | `str` | yes | Workable subdomain (e.g. `your-company` from `your-company.workable.com`) |
 | `resources` | `List[str]` | no | Defaults to `["jobs", "candidates"]`. Available: `jobs`, `candidates`, `stages`, `members` |
 
@@ -89,7 +90,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
-| `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
+| `partition_static_dim` | `str` | — | Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'. |
 | `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
 
 ### Retry policy
@@ -99,6 +100,8 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

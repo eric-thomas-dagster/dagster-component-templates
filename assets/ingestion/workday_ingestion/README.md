@@ -20,7 +20,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `token_url` | one of base_url/token_url/client_id/client_secret/refresh_token OR resource_key | Full OAuth2 token endpoint URL for your tenant. |
 | `client_id` | one of base_url/token_url/client_id/client_secret/refresh_token OR resource_key | Workday Integration System User (ISU) OAuth2 client ID. |
 | `client_secret` | one of base_url/token_url/client_id/client_secret/refresh_token OR resource_key | Workday OAuth2 client secret. |
+| `client_secret_env_var` | `str` | — | Env var holding the Workday OAuth2 client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `refresh_token` | one of base_url/token_url/client_id/client_secret/refresh_token OR resource_key | Workday OAuth2 refresh token. |
+| `refresh_token_env_var` | `str` | — | Env var holding the Workday OAuth2 refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 | `resource_key` | optional | Resource key registered by a WorkdayResourceComponent. When set, credentials (tenant_url/client_id/client_secret/refresh_token/token_url) are read from that resource at run time instead of base_url/token_url/client_id/client_secret/refresh_token |
 | `resources` | optional | Comma-separated list of resources to extract: workers (only resource currently wired up -- see confidence note). Default: `workers` |
 
@@ -87,6 +89,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

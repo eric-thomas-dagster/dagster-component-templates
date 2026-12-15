@@ -76,10 +76,11 @@ This component takes a DataFrame from an upstream asset and writes it to any dlt
 | `destination` | `str` | — | Database destination for persisting data (leave empty for in-memory DuckDB) |
 | `snowflake_account` | `str` | — | Snowflake account identifier |
 | `snowflake_database` | `str` | — | Snowflake database name |
-| `snowflake_schema` | `str` | `"public"` | Snowflake schema name |
+| `snowflake_schema` | `str` | — | Snowflake schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name. |
 | `snowflake_warehouse` | `str` | — | Snowflake warehouse name |
 | `snowflake_username` | `str` | — | Snowflake username |
 | `snowflake_password` | `str` | — | Snowflake password |
+| `snowflake_password_env_var` | `str` | — | Env var holding the Snowflake password; read at run time. Alternative to snowflake_password, so the secret never appears in YAML. |
 | `snowflake_role` | `str` | — | Snowflake role (optional) |
 | `bigquery_project_id` | `str` | — | Google Cloud project ID |
 | `bigquery_dataset` | `str` | — | BigQuery dataset name |
@@ -90,19 +91,23 @@ This component takes a DataFrame from an upstream asset and writes it to any dlt
 | `postgres_database` | `str` | — | PostgreSQL database name |
 | `postgres_username` | `str` | — | PostgreSQL username |
 | `postgres_password` | `str` | — | PostgreSQL password |
-| `postgres_schema` | `str` | `"public"` | PostgreSQL schema |
+| `postgres_password_env_var` | `str` | — | Env var holding the PostgreSQL password; read at run time. Alternative to postgres_password, so the secret never appears in YAML. |
+| `postgres_schema` | `str` | — | PostgreSQL schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name. |
 | `redshift_host` | `str` | — | Redshift cluster endpoint |
 | `redshift_port` | `int` | `5439` | Redshift port |
 | `redshift_database` | `str` | — | Redshift database name |
 | `redshift_username` | `str` | — | Redshift username |
 | `redshift_password` | `str` | — | Redshift password |
-| `redshift_schema` | `str` | `"public"` | Redshift schema |
+| `redshift_password_env_var` | `str` | — | Env var holding the Redshift password; read at run time. Alternative to redshift_password, so the secret never appears in YAML. |
+| `redshift_schema` | `str` | — | Redshift schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name. |
 | `duckdb_database_path` | `str` | — | Path to DuckDB file |
 | `motherduck_database` | `str` | — | MotherDuck database name |
 | `motherduck_token` | `str` | — | MotherDuck authentication token |
+| `motherduck_token_env_var` | `str` | — | Env var holding the MotherDuck token; read at run time. Alternative to motherduck_token, so the secret never appears in YAML. |
 | `databricks_server_hostname` | `str` | — | Databricks workspace hostname |
 | `databricks_http_path` | `str` | — | SQL warehouse HTTP path |
 | `databricks_access_token` | `str` | — | Databricks personal access token |
+| `databricks_access_token_env_var` | `str` | — | Env var holding the Databricks access token; read at run time. Alternative to databricks_access_token, so the secret never appears in YAML. |
 | `databricks_catalog` | `str` | — | Unity Catalog name |
 | `databricks_schema` | `str` | `"default"` | Databricks schema name |
 | `clickhouse_host` | `str` | `"localhost"` | ClickHouse server host |
@@ -110,11 +115,13 @@ This component takes a DataFrame from an upstream asset and writes it to any dlt
 | `clickhouse_database` | `str` | `"default"` | ClickHouse database name |
 | `clickhouse_username` | `str` | — | ClickHouse username |
 | `clickhouse_password` | `str` | — | ClickHouse password |
+| `clickhouse_password_env_var` | `str` | — | Env var holding the ClickHouse password; read at run time. Alternative to clickhouse_password, so the secret never appears in YAML. |
 | `mssql_host` | `str` | `"localhost"` | SQL Server host |
 | `mssql_port` | `int` | `1433` | SQL Server port |
 | `mssql_database` | `str` | — | SQL Server database name |
 | `mssql_username` | `str` | — | SQL Server username |
 | `mssql_password` | `str` | — | SQL Server password |
+| `mssql_password_env_var` | `str` | — | Env var holding the SQL Server password; read at run time. Alternative to mssql_password, so the secret never appears in YAML. |
 | `athena_query_result_bucket` | `str` | — | S3 bucket for query results |
 | `athena_database` | `str` | `"default"` | Athena database name |
 | `athena_aws_access_key_id` | `str` | — | AWS access key ID |
@@ -125,12 +132,14 @@ This component takes a DataFrame from an upstream asset and writes it to any dlt
 | `mysql_database` | `str` | — | MySQL database name |
 | `mysql_username` | `str` | — | MySQL username |
 | `mysql_password` | `str` | — | MySQL password |
+| `mysql_password_env_var` | `str` | — | Env var holding the MySQL password; read at run time. Alternative to mysql_password, so the secret never appears in YAML. |
 | `filesystem_bucket_path` | `str` | — | Local or S3 path |
 | `filesystem_format` | `str` | `"parquet"` | Output file format |
 | `synapse_host` | `str` | — | Azure Synapse workspace hostname |
 | `synapse_database` | `str` | — | Synapse database name |
 | `synapse_username` | `str` | — | Synapse username |
 | `synapse_password` | `str` | — | Synapse password |
+| `synapse_password_env_var` | `str` | — | Env var holding the Synapse password; read at run time. Alternative to synapse_password, so the secret never appears in YAML. |
 | `use_environment_routing` | `bool` | `false` | Automatically select destination based on Dagster deployment environment |
 | `destination_local` | `str` | — | Destination for local development |
 | `destination_branch` | `str` | — | Destination for branch deployments |

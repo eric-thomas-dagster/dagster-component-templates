@@ -25,6 +25,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `asset_name` | required | Name of the asset that will hold the data |
 | `client_id` | required | ZoomInfo OAuth2 Client Credentials client ID (requires an existing paid contract). |
 | `client_secret` | required | ZoomInfo OAuth2 Client Credentials client secret. |
+| `client_secret_env_var` | `str` | — | Env var holding the ZoomInfo OAuth2 client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `resources` | optional | Comma-separated list of resources to extract: contacts_search, companies_search. Default: `contacts_search,companies_search` |
 | `page_size` | optional | Value sent as `per_page` in each search request body. Default: `25` |
 
@@ -90,6 +91,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

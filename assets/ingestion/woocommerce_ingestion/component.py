@@ -35,6 +35,34 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -317,6 +345,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
     consumer_key: str = Field(description='WooCommerce REST API consumer key, used as the HTTP Basic auth username.')
 
     consumer_secret: Optional[str] = Field(default=None, description='WooCommerce REST API consumer secret, used as the HTTP Basic auth password.')
+    consumer_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the WooCommerce REST API consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="products,orders",
@@ -529,6 +558,27 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+    )
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(
         default=None,
         description=(
@@ -566,6 +616,8 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
         description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
@@ -592,6 +644,24 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+
+    def _write_disposition_kwargs(self) -> dict:
+        """`write_disposition=` for every pipeline run, only when the override is set; otherwise nothing."""
+        return {"write_disposition": self.write_disposition} if self.write_disposition else {}
+
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
 
     def _resolve_destination(self):
         """Build the dlt `destination` argument."""
@@ -719,6 +789,11 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             )
 
 
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
+        partition_window_params = self.partition_window_params
+        partition_window_resources = self.partition_window_resources
+
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
@@ -750,7 +825,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -768,16 +843,16 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting WooCommerce ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
-                if self.consumer_secret is None:
+                if self._resolve_secret("consumer_secret", self.consumer_secret, self.consumer_secret_env_var) is None:
                     raise ValueError(
-                        f"{self.asset_name}: consumer_secret is not set. If it's templated from an environment "
+                        f"{self.asset_name}: consumer_secret is not set (set consumer_secret or consumer_secret_env_var). If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                         "before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": self.store_url.rstrip("/") + "/wp-json/wc/v3",
-                        "auth": {"type": "http_basic", "username": self.consumer_key, "password": self.consumer_secret},
+                        "auth": {"type": "http_basic", "username": self.consumer_key, "password": self._resolve_secret("consumer_secret", self.consumer_secret, self.consumer_secret_env_var)},
                     },
                     "resources": [],
                 }
@@ -795,6 +870,10 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                 )
 
                 context.log.info("Creating WooCommerce REST API source...")
+                if partition_window_params:
+                    _apply_partition_window(config, context, partition_window_params, partition_window_resources)
+                elif partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                    context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
                 if on_schema_change != "allow_all":
                     config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
                 source = rest_api_source(config)
@@ -806,7 +885,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting WooCommerce data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **self._write_disposition_kwargs())
                 context.log.info(f"WooCommerce data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -855,6 +934,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -887,7 +967,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -914,16 +994,16 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             )
 
             _map = _build_resource_map(context)
-            if self.consumer_secret is None:
+            if self._resolve_secret("consumer_secret", self.consumer_secret, self.consumer_secret_env_var) is None:
                 raise ValueError(
-                    f"{self.asset_name}: consumer_secret is not set. If it's templated from an environment "
+                    f"{self.asset_name}: consumer_secret is not set (set consumer_secret or consumer_secret_env_var). If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": self.store_url.rstrip("/") + "/wp-json/wc/v3",
-                    "auth": {"type": "http_basic", "username": self.consumer_key, "password": self.consumer_secret},
+                    "auth": {"type": "http_basic", "username": self.consumer_key, "password": self._resolve_secret("consumer_secret", self.consumer_secret, self.consumer_secret_env_var)},
                 },
                 "resources": [_map[r] for r in selected_names if r in _map],
             }
@@ -936,6 +1016,10 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
             )
 
             context.log.info("Creating WooCommerce REST API source...")
+            if partition_window_params:
+                _apply_partition_window(config, context, partition_window_params, partition_window_resources)
+            elif partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
             if on_schema_change != "allow_all":
                 config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
             source = rest_api_source(config)
@@ -947,7 +1031,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting WooCommerce data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **self._write_disposition_kwargs())
             context.log.info(f"WooCommerce data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -979,6 +1063,8 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                     except Exception as e:
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
+
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
@@ -1049,3 +1135,54 @@ def _column_lineage_metadata(component):
         deps[str(out_col)] = refs
     return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
 # END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

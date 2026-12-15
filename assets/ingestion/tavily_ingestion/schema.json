@@ -677,6 +677,20 @@
       "required": false,
       "default": null
     },
+    "partition_date_column": {
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
     "retry_policy_max_retries": {
       "x-dagster-group": "advanced",
       "type": "integer",
@@ -705,6 +719,14 @@
         "linear"
       ],
       "ui:widget": "select"
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
     },
     "column_lineage": {
       "type": "object",

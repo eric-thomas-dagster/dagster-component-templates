@@ -335,8 +335,10 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='Trello API key. Use ${TRELLO_API_KEY} for env vars.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Trello API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     api_token: Optional[str] = Field(default=None, description='Trello API token. Use ${TRELLO_API_TOKEN} for env vars.')
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Trello API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="boards,cards,lists",
@@ -602,6 +604,8 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
         description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
@@ -628,6 +632,24 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+
+    def _write_disposition_kwargs(self) -> dict:
+        """`write_disposition=` for every pipeline run, only when the override is set; otherwise nothing."""
+        return {"write_disposition": self.write_disposition} if self.write_disposition else {}
+
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
 
     def _resolve_destination(self):
         """Build the dlt `destination` argument."""
@@ -781,7 +803,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
         }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -798,7 +820,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Trello ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 resources_list = [r.strip() for r in resources.split(",")]
-                _missing = [n for n, v in [("api_key", self.api_key), ("api_token", self.api_token)] if v is None]
+                _missing = [n for n, v in [("api_key", self._resolve_secret("api_key", self.api_key, self.api_key_env_var)), ("api_token", self._resolve_secret("api_token", self.api_token, self.api_token_env_var))] if v is None]
                 if _missing:
                     raise ValueError(
                         f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
@@ -808,8 +830,8 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.trello.com/1",
-                        "auth": {"type": "api_key", "api_key": self.api_token, "name": "token", "location": "query"},
-                        "params": {"key": self.api_key},
+                        "auth": {"type": "api_key", "api_key": self._resolve_secret("api_token", self.api_token, self.api_token_env_var), "name": "token", "location": "query"},
+                        "params": {"key": self._resolve_secret("api_key", self.api_key, self.api_key_env_var)},
                     },
                     "resources": [],
                 }
@@ -846,7 +868,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Trello data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **self._write_disposition_kwargs())
                 context.log.info(f"Trello data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -928,7 +950,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -954,7 +976,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            _missing = [n for n, v in [("api_key", self.api_key), ("api_token", self.api_token)] if v is None]
+            _missing = [n for n, v in [("api_key", self._resolve_secret("api_key", self.api_key, self.api_key_env_var)), ("api_token", self._resolve_secret("api_token", self.api_token, self.api_token_env_var))] if v is None]
             if _missing:
                 raise ValueError(
                     f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
@@ -964,8 +986,8 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.trello.com/1",
-                    "auth": {"type": "api_key", "api_key": self.api_token, "name": "token", "location": "query"},
-                    "params": {"key": self.api_key},
+                    "auth": {"type": "api_key", "api_key": self._resolve_secret("api_token", self.api_token, self.api_token_env_var), "name": "token", "location": "query"},
+                    "params": {"key": self._resolve_secret("api_key", self.api_key, self.api_key_env_var)},
                 },
                 "resources": [_trello_resource_map[r] for r in selected_names if r in _trello_resource_map],
             }
@@ -993,7 +1015,7 @@ class TrelloIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Trello data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **self._write_disposition_kwargs())
             context.log.info(f"Trello data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

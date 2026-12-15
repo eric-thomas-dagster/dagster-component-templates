@@ -29,6 +29,10 @@ Mirrors ADF Mapping Data Flow's pivot transformation beyond the single-column ca
   instead of auto-discovering whatever happens to be present. Rows with other values are
   dropped, and a declared value with zero matching rows this run still gets an output
   column (filled with `fill_value`) -- the output's column set stays stable across runs.
+- `on_unlisted: fail` (with `pivot_values`) fails the run on a pivot key value that is not
+  listed, instead of dropping the row -- SSIS Pivot with `PassThroughUnmatchedPivotKeys` false.
+- `on_duplicate: fail` fails the run when two rows share the same index columns + pivot key,
+  instead of aggregating them with `agg_func` -- SSIS Pivot's duplicate set key + pivot key error.
 - `column_naming_pattern` builds each pivoted column name from `$V` (the value column's name
   or `alias`) and `$N` (the pivot key value), e.g. `"$V_$N"` → `Speed_a`, `Speed_b`. Takes
   precedence over `column_prefix`.
@@ -102,6 +106,8 @@ column_naming_pattern: "$V_$N"
 | `column_prefix` | `Union[str, int]` | — | Optional prefix prepended to each pivoted column name. Useful when the pivot's aggregation context should be visible in the column (e.g. prefix='Avg_' → pivoted 'Speed'/'Acceleration' become 'Avg_Speed'/'Avg_Acceleration… _(full docs in schema.json + component README)_ |
 | `value_columns` | `List[Dict[str, Any]]` | — | Pivot several value columns at once (ADF Mapping Data Flow's multi-column pivot): [{column: <col>, agg_func: <sum\|mean\|...>, alias: <name used for $V>}, ...]. Overrides `value_column`/`agg_func` when set. |
 | `pivot_values` | `List[str]` | — | Explicit list of pivot_column values to pivot on (ADF's 'listed values'), instead of auto-discovering every distinct value present. Rows with other values are dropped; a declared value with no matching rows this run stil… _(full docs in schema.json + component README)_ |
+| `on_unlisted` | `str` | `"drop"` | `drop` \| `fail`: a row whose pivot key is not in `pivot_values` is dropped, or fails the run (SSIS Pivot, PassThroughUnmatchedPivotKeys false). |
+| `on_duplicate` | `str` | `"aggregate"` | `aggregate` \| `fail`: rows sharing index columns + pivot key are aggregated with `agg_func`, or fail the run (SSIS Pivot). |
 | `column_naming_pattern` | `str` | — | ADF-style column naming pattern using $V (value column name/alias) and $N (pivot key value), e.g. '$V$N' or '$N_$V'. Takes precedence over `column_prefix`. |
 | `include_preview_metadata` | `bool` | `true` | — |
 | `preview_rows` | `int` | `20` | — |

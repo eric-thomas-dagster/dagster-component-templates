@@ -99,3 +99,60 @@ def test_pivot_values_adds_stable_missing_column(mod):
     )
     assert sorted(out.columns) == ["a", "b", "c", "id"]
     assert (out["c"] == 0).all()
+
+
+# --- SSIS Pivot rules: on_unlisted / on_duplicate -------------------------------------------
+
+
+def _materialize_result(mod, df, **kwargs):
+    kwargs.setdefault("asset_name", "out_asset")
+    kwargs["upstream_asset_key"] = "upstream"
+    comp = mod.PivotComponent(**kwargs)
+    defs = comp.build_defs(context=None)
+    return dg.materialize([_upstream(df), *defs.assets], raise_on_error=False)
+
+
+def test_on_unlisted_defaults_to_drop(mod):
+    out = _materialize(
+        mod, _base_df(), index_columns=["id"], pivot_column="sensor", value_column="speed", pivot_values=["a"]
+    )
+    assert sorted(out.columns) == ["a", "id"]
+
+
+def test_on_unlisted_fail_rejects_an_unlisted_pivot_key(mod):
+    result = _materialize_result(
+        mod, _base_df(), index_columns=["id"], pivot_column="sensor", value_column="speed",
+        pivot_values=["a"], on_unlisted="fail",
+    )
+    assert not result.success
+    assert "['b']" in str(result.all_events)
+
+
+def test_on_unlisted_fail_passes_when_every_value_is_listed(mod):
+    out = _materialize(
+        mod, _base_df(), index_columns=["id"], pivot_column="sensor", value_column="speed",
+        pivot_values=["a", "b", "c"], on_unlisted="fail",
+    )
+    assert sorted(out.columns) == ["a", "b", "c", "id"]
+
+
+def test_on_duplicate_defaults_to_aggregate(mod):
+    df = pd.concat([_base_df(), _base_df().head(1)])
+    out = _materialize(mod, df, index_columns=["id"], pivot_column="sensor", value_column="speed")
+    assert out[out["id"] == 1].iloc[0]["a"] == 20
+
+
+def test_on_duplicate_fail_rejects_a_repeated_key(mod):
+    df = pd.concat([_base_df(), _base_df().head(1)])
+    result = _materialize_result(
+        mod, df, index_columns=["id"], pivot_column="sensor", value_column="speed", on_duplicate="fail",
+    )
+    assert not result.success
+    assert "on_duplicate: fail" in str(result.all_events)
+
+
+def test_on_duplicate_fail_passes_unique_keys(mod):
+    out = _materialize(
+        mod, _base_df(), index_columns=["id"], pivot_column="sensor", value_column="speed", on_duplicate="fail",
+    )
+    assert out[out["id"] == 2].iloc[0]["b"] == 40

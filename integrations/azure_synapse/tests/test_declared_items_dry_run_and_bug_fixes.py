@@ -95,13 +95,15 @@ def test_declared_notebook_parameters_are_threaded_through_to_the_asset(monkeypa
     assert result.success
 
 
-def test_synapse_spark_job_declaration_has_no_override_fields():
-    """Confirmed (not guessed) real-API limitation: begin_execute_spark_job_definition takes only the
-    job definition's name. Fields that would silently do nothing are not offered at all."""
+def test_synapse_spark_job_declaration_override_fields():
+    """begin_execute_spark_job_definition takes only the name; the override fields are applied by a
+    debug submission instead (see test_spark_job_overrides.py)."""
     import dataclasses
     field_names = {f.name for f in dataclasses.fields(SynapseSparkJobDeclaration)}
-    # asset_key names the Dagster asset; it is not a run override.
-    assert field_names == {"name", "asset_key"}
+    assert field_names == {
+        "name", "asset_key", "args", "target_big_data_pool", "executor_size", "driver_size",
+        "num_executors", "conf", "file", "class_name",
+    }
 
 
 # ── dry_run ──────────────────────────────────────────────────────────────────────────────────────────

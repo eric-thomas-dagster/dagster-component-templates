@@ -137,6 +137,68 @@
       "label": "Default Spark Pool Name",
       "description": "Fallback Spark pool name used to poll a submitted Spark batch's terminal state, only if begin_execute_spark_job_definition's own response doesn't carry spark_pool_name (it normally does). Required if that fallback is ever actually needed and import_spark_jobs is true.",
       "required": false
+    },
+    "spark_jobs": {
+      "type": "array",
+      "label": "Spark Jobs",
+      "required": false,
+      "default": null,
+      "description": "Explicit list of Spark job definitions, in place of discovering them from the live workspace (ignored unless import_spark_jobs is true). Each entry: {name, asset_key?, args?, target_big_data_pool?, executor_size?, driver_size?, num_executors?, conf?, file?, class_name?}. With no override the definition runs as saved; with any override set, the saved definition is read, changed in memory and submitted as a debug run (as a pipeline SparkJob activity does) -- the saved definition is not changed. Sizes: Small, Medium, Large, XLarge, XXLarge.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "asset_key": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "target_big_data_pool": {
+            "type": "string"
+          },
+          "executor_size": {
+            "type": "string",
+            "enum": [
+              "Small",
+              "Medium",
+              "Large",
+              "XLarge",
+              "XXLarge"
+            ]
+          },
+          "driver_size": {
+            "type": "string",
+            "enum": [
+              "Small",
+              "Medium",
+              "Large",
+              "XLarge",
+              "XXLarge"
+            ]
+          },
+          "num_executors": {
+            "type": "integer"
+          },
+          "conf": {
+            "type": "object"
+          },
+          "file": {
+            "type": "string"
+          },
+          "class_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
     }
   },
   "tags": [

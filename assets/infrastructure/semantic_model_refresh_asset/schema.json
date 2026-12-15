@@ -13,14 +13,32 @@
     "workspace_id": {
       "type": "string",
       "label": "Workspace Id",
-      "description": "Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment.",
-      "required": true
+      "description": "Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. Set this or `workspace_id_env_var`; a literal value wins when both are set.",
+      "required": false,
+      "default": null
     },
     "dataset_id": {
       "type": "string",
       "label": "Dataset Id",
-      "description": "Power BI / Fabric semantic model (dataset) ID (GUID).",
-      "required": true
+      "description": "Power BI / Fabric semantic model (dataset) ID (GUID). Set this or `dataset_id_env_var`; a literal value wins when both are set.",
+      "required": false,
+      "default": null
+    },
+    "workspace_id_env_var": {
+      "type": "string",
+      "label": "Workspace Id Env Var",
+      "description": "Env var holding the workspace ID, read at RUN time (not when definitions load), so an unset variable fails only the run that needs it instead of `dg check defs`.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "dataset_id_env_var": {
+      "type": "string",
+      "label": "Dataset Id Env Var",
+      "description": "Env var holding the semantic model (dataset) ID, read at run time (see workspace_id_env_var).",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "tenant_id_env_var": {
       "type": "string",

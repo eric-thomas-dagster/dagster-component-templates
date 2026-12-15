@@ -61,16 +61,72 @@ class SynapseSparkJobDeclaration(Resolvable):
     """One explicitly declared Synapse Spark job definition -- set `spark_jobs:` on the component to use
     this list instead of discovering jobs from the live workspace.
 
-    No args/conf/driver-or-executor-sizing override fields: confirmed (against the real
-    azure-synapse-artifacts SDK/REST surface, not guessed) that
-    `begin_execute_spark_job_definition` takes ONLY the job definition's name -- there is no
-    per-execution parameter override at all. A Spark job definition's args/conf/sizing are fixed
-    when the job definition itself is authored in Synapse Studio; Dagster can trigger it or not,
-    nothing in between. Building fields here that silently did nothing would be worse than not
-    having them."""
+    With no override field set, the job definition runs AS SAVED via
+    `begin_execute_spark_job_definition(name)` -- that API takes only the name, so it cannot carry
+    overrides. With any override set (an ADF / Synapse pipeline SparkJob activity's `args`,
+    `targetBigDataPool`, `executorSize` / `driverSize`, `numExecutors`, `conf`, `file`,
+    `className`), the saved definition is read with `get_spark_job_definition`, changed IN MEMORY
+    and submitted with `begin_debug_spark_job_definition(resource)` -- the same thing Synapse does
+    for a pipeline's SparkJob activity: the saved definition is never modified."""
 
     name: str
     asset_key: Optional[str] = None
+    args: Optional[List[str]] = None
+    target_big_data_pool: Optional[str] = None
+    executor_size: Optional[str] = None
+    driver_size: Optional[str] = None
+    num_executors: Optional[int] = None
+    conf: Optional[Dict[str, Any]] = None
+    file: Optional[str] = None
+    class_name: Optional[str] = None
+
+
+# Synapse node sizes -> (cores, memory) a Spark job asks for per executor / driver
+# (https://learn.microsoft.com/azure/synapse-analytics/spark/apache-spark-pool-configurations).
+SYNAPSE_NODE_SIZES = {
+    "Small": (4, "28g"),
+    "Medium": (8, "56g"),
+    "Large": (16, "112g"),
+    "XLarge": (32, "224g"),
+    "XXLarge": (64, "400g"),
+}
+_SPARK_OVERRIDE_FIELDS = (
+    "args", "target_big_data_pool", "executor_size", "driver_size", "num_executors", "conf", "file", "class_name",
+)
+
+
+def _node_size(size: str) -> tuple:
+    for known, value in SYNAPSE_NODE_SIZES.items():
+        if known.lower() == str(size).strip().lower():
+            return value
+    raise ValueError(f"unknown Synapse node size {size!r}; expected one of {sorted(SYNAPSE_NODE_SIZES)}")
+
+
+def _apply_spark_job_overrides(resource, overrides: Dict[str, Any]):
+    """Change a SparkJobDefinitionResource in memory with a pipeline SparkJob activity's overrides."""
+    props = resource.properties
+    jp = props.job_properties
+    if overrides.get("args") is not None:
+        jp.args = [str(a) for a in overrides["args"]]
+    if overrides.get("target_big_data_pool"):
+        from azure.synapse.artifacts.models import BigDataPoolReference
+
+        props.target_big_data_pool = BigDataPoolReference(
+            type="BigDataPoolReference", reference_name=overrides["target_big_data_pool"]
+        )
+    if overrides.get("executor_size"):
+        jp.executor_cores, jp.executor_memory = _node_size(overrides["executor_size"])
+    if overrides.get("driver_size"):
+        jp.driver_cores, jp.driver_memory = _node_size(overrides["driver_size"])
+    if overrides.get("num_executors") is not None:
+        jp.num_executors = int(overrides["num_executors"])
+    if overrides.get("conf"):
+        jp.conf = {**(getattr(jp, "conf", None) or {}), **{k: str(v) for k, v in overrides["conf"].items()}}
+    if overrides.get("file"):
+        jp.file = overrides["file"]
+    if overrides.get("class_name"):
+        jp.class_name = overrides["class_name"]
+    return resource
 
 
 _INVALID_ASSET_KEY_CHARS = re.compile(r"[^A-Za-z0-9_.\-/]")
@@ -224,9 +280,12 @@ class AzureSynapseComponent(Component, Model, Resolvable):
     spark_jobs: Optional[List[SynapseSparkJobDeclaration]] = Field(
         default=None,
         description=(
-            "Explicit list of Spark job definitions ({name, args?, conf?, driver/executor sizing?}), in "
-            "place of discovering them from the live Synapse workspace (ignored unless import_spark_jobs "
-            "is also true)."
+            "Explicit list of Spark job definitions ({name, asset_key?, args?, target_big_data_pool?, "
+            "executor_size?, driver_size?, num_executors?, conf?, file?, class_name?}), in place of "
+            "discovering them from the live Synapse workspace (ignored unless import_spark_jobs is also "
+            "true). With any override set, the saved definition is read, changed in memory and "
+            "submitted as a debug run (as a pipeline SparkJob activity does); sizes are Small, Medium, "
+            "Large, XLarge or XXLarge."
         ),
     )
     dry_run: bool = Field(
@@ -394,7 +453,14 @@ class AzureSynapseComponent(Component, Model, Resolvable):
         """{name} per job -- from self.spark_jobs if declared (no Azure client constructed), else
         discovered live via client_factory() (built/cached lazily, only once actually needed)."""
         if self.spark_jobs is not None:
-            return [{"name": j.name, "asset_key": j.asset_key} for j in self.spark_jobs]
+            return [
+                {
+                    "name": j.name,
+                    "asset_key": j.asset_key,
+                    "overrides": {f: getattr(j, f) for f in _SPARK_OVERRIDE_FIELDS if getattr(j, f) is not None},
+                }
+                for j in self.spark_jobs
+            ]
         names = self._list_spark_jobs(client_factory())
         return [{"name": n} for n in names]
 
@@ -427,13 +493,28 @@ class AzureSynapseComponent(Component, Model, Resolvable):
                     (confirmed against the real SDK/REST surface) -- so the real completion state has to
                     come from a SEPARATE poll via azure-synapse-spark's SparkClient.spark_batch.get_spark_batch_job.
                     Any real submission/poll failure PROPAGATES (no broad except-and-report-fake-success)."""
+                    _overrides = _item.get("overrides") or {}
+                    for _size_field in ("executor_size", "driver_size"):
+                        if _overrides.get(_size_field):
+                            _node_size(_overrides[_size_field])  # unknown size fails before anything is sent
                     if component_self.dry_run:
-                        context.log.info(f"[DRY RUN] would submit Spark job {_job_name!r}")
-                        return {"job_name": _job_name, "status": "dry_run — not submitted"}
+                        context.log.info(
+                            f"[DRY RUN] would submit Spark job {_job_name!r}"
+                            + (f" with overrides {_overrides}" if _overrides else "")
+                        )
+                        return {"job_name": _job_name, "status": "dry_run — not submitted", "overrides": _overrides}
                     artifacts_client = component_self._get_artifacts_client()
-                    context.log.info(f"Submitting Spark job: {_job_name}")
-
-                    run = artifacts_client.spark_job_definition.begin_execute_spark_job_definition(_job_name).result()
+                    sjd_ops = artifacts_client.spark_job_definition
+                    if _overrides:
+                        context.log.info(
+                            f"Submitting Spark job {_job_name!r} with overrides {_overrides} "
+                            "(debug submission; the saved definition is not changed)"
+                        )
+                        resource = _apply_spark_job_overrides(sjd_ops.get_spark_job_definition(_job_name), _overrides)
+                        run = sjd_ops.begin_debug_spark_job_definition(resource).result()
+                    else:
+                        context.log.info(f"Submitting Spark job: {_job_name}")
+                        run = sjd_ops.begin_execute_spark_job_definition(_job_name).result()
                     batch_id = getattr(run, "id", None)
                     initial_state = getattr(run, "state", None)
                     if batch_id is None:
@@ -452,7 +533,11 @@ class AzureSynapseComponent(Component, Model, Resolvable):
                             "to check a submitted batch's terminal state."
                         ) from e
                     endpoint = f"https://{component_self.workspace_name}.dev.azuresynapse.net"
-                    spark_pool_name = getattr(run, "spark_pool_name", None) or component_self.default_spark_pool_name
+                    spark_pool_name = (
+                        getattr(run, "spark_pool_name", None)
+                        or _overrides.get("target_big_data_pool")
+                        or component_self.default_spark_pool_name
+                    )
                     if not spark_pool_name:
                         raise RuntimeError(
                             f"Spark job {_job_name!r}: could not determine the Spark pool name needed to poll "

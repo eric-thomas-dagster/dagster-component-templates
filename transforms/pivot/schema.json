@@ -238,6 +238,28 @@
       "description": "Explicit list of pivot_column values to pivot on (ADF's 'listed values'), instead of auto-discovering every distinct value present. Rows with other values are dropped; a declared value with no matching rows this run still gets an output column (filled with fill_value), making the output's column set stable across runs.",
       "required": false
     },
+    "on_unlisted": {
+      "type": "string",
+      "label": "On Unlisted Pivot Value",
+      "enum": [
+        "drop",
+        "fail"
+      ],
+      "default": "drop",
+      "required": false,
+      "description": "What to do with a row whose pivot_column value is not in `pivot_values` (only used when pivot_values is set). 'drop' (default) drops it; 'fail' fails the run, naming the unlisted values -- SSIS Pivot with PassThroughUnmatchedPivotKeys = false."
+    },
+    "on_duplicate": {
+      "type": "string",
+      "label": "On Duplicate Keys",
+      "enum": [
+        "aggregate",
+        "fail"
+      ],
+      "default": "aggregate",
+      "required": false,
+      "description": "What to do when two rows share the same index_columns + pivot_column value. 'aggregate' (default) combines them with agg_func; 'fail' fails the run, naming the first duplicate keys -- SSIS Pivot, which rejects a duplicate set key + pivot key."
+    },
     "column_naming_pattern": {
       "type": "string",
       "label": "Column Naming Pattern",

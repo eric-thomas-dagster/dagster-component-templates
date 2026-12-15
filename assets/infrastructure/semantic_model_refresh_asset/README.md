@@ -53,7 +53,20 @@ attributes:
 
 `workspace_id` and `dataset_id` are plain strings: write the GUIDs themselves (Fabric's
 `PBISemanticModelRefresh` `groupId` / `datasetId`), or template them from the environment with
-`"{{ env.FABRIC_WORKSPACE_ID }}"`. Neither is a secret, so no `*_env_var` field is needed.
+`"{{ env.FABRIC_WORKSPACE_ID }}"`. Neither is a secret.
+
+A `{{ env.X }}` template is rendered when the definitions load, so an unset variable makes the
+whole project fail `dg check defs`. To read the ids at **run time** instead, name the variables
+with `workspace_id_env_var` / `dataset_id_env_var`: the definitions load with them unset, and only
+a run that needs them fails, naming the missing variable (a dry run needs neither). A literal
+`workspace_id` / `dataset_id` wins when both are set.
+
+```yaml
+attributes:
+  asset_key: fabric/sales_semantic_model
+  workspace_id_env_var: FABRIC_WORKSPACE_ID
+  dataset_id_env_var: SALES_DATASET_ID
+```
 
 ```yaml
 attributes:
@@ -98,8 +111,15 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Dagster asset key (e.g. 'fabric/sales_semantic_model'). |
-| `workspace_id` | `str` | Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. |
-| `dataset_id` | `str` | Power BI / Fabric semantic model (dataset) ID (GUID). |
+
+### Model ids (set each as a literal or as an env var name)
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `workspace_id` | `str` | — | Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. |
+| `dataset_id` | `str` | — | Power BI / Fabric semantic model (dataset) ID (GUID). |
+| `workspace_id_env_var` | `str` | — | Env var holding the workspace ID, read at run time. |
+| `dataset_id_env_var` | `str` | — | Env var holding the dataset ID, read at run time. |
 
 ### Connection
 

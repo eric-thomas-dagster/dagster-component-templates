@@ -409,8 +409,33 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_key: str = Field(description="Dagster asset key (e.g. 'fabric/sales_semantic_model').")
-    workspace_id: str = Field(description="Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment.")
-    dataset_id: str = Field(description="Power BI / Fabric semantic model (dataset) ID (GUID).")
+    workspace_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. Set this or "
+            "`workspace_id_env_var`; a literal value wins when both are set."
+        ),
+    )
+    dataset_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Power BI / Fabric semantic model (dataset) ID (GUID). Set this or `dataset_id_env_var`; "
+            "a literal value wins when both are set."
+        ),
+    )
+    workspace_id_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding the workspace ID, read at RUN time (not when definitions load), so an "
+            "unset variable fails only the run that needs it instead of `dg check defs`."
+        ),
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    dataset_id_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the semantic model (dataset) ID, read at run time (see workspace_id_env_var).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     tenant_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD tenant ID (service principal auth). Falls back to DefaultAzureCredential when unset.", json_schema_extra={"ui:widget": "env_var"})
     client_id_env_var: Optional[str] = Field(default=None, description="Env var with the Azure AD app (client) ID.", json_schema_extra={"ui:widget": "env_var"})
@@ -568,6 +593,20 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
         )
 
+    def _resolve_ids(self, *, required: bool = True):
+        """(workspace_id, dataset_id): the literal value when set, else the named env var read now.
+        With required=True a missing id raises dg.Failure naming the field / variable to set."""
+        resolved = []
+        for field_name in ("workspace_id", "dataset_id"):
+            literal = getattr(self, field_name)
+            env_name = getattr(self, f"{field_name}_env_var")
+            value = literal or (os.environ.get(env_name) if env_name else None) or None
+            if value is None and required:
+                where = f"env var {env_name!r} is not set" if env_name else f"set `{field_name}` or `{field_name}_env_var`"
+                raise dg.Failure(description=f"semantic_model_refresh_asset: no {field_name} ({where}).")
+            resolved.append(value)
+        return resolved[0], resolved[1]
+
     def _refresh_body(self) -> Optional[Dict[str, Any]]:
         if self._is_enhanced_refresh():
             body: Dict[str, Any] = {}
@@ -631,7 +670,7 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.asset(
             key=dg.AssetKey.from_user_string(component.asset_key),
-            description=component.description or f"Refresh Power BI / Fabric semantic model {component.dataset_id}",
+            description=component.description or f"Refresh Power BI / Fabric semantic model {component.dataset_id or component.dataset_id_env_var}",
             group_name=component.group_name,
             kinds=kinds,
             deps=deps_keys,
@@ -653,13 +692,14 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return None
 
             body = component._refresh_body()
+            workspace_id, dataset_id = component._resolve_ids(required=not component.dry_run)
             if component.dry_run:
                 context.log.info(
-                    f"[DRY RUN] would refresh dataset_id={component.dataset_id!r} in workspace "
-                    f"{component.workspace_id!r} with body={body}"
+                    f"[DRY RUN] would refresh dataset_id={dataset_id!r} in workspace "
+                    f"{workspace_id!r} with body={body}"
                 )
                 return dg.MaterializeResult(metadata={
-                    "powerbi/dataset_id": component.dataset_id,
+                    "powerbi/dataset_id": dataset_id,
                     "powerbi/enhanced_refresh": component._is_enhanced_refresh(),
                     "status": "dry_run — not executed",
                 })
@@ -672,7 +712,7 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise dg.Failure(description=f"Power BI authentication failed: {e}") from e
 
             headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-            refresh_url = f"{_POWERBI_API_BASE}/groups/{component.workspace_id}/datasets/{component.dataset_id}/refreshes"
+            refresh_url = f"{_POWERBI_API_BASE}/groups/{workspace_id}/datasets/{dataset_id}/refreshes"
             resp = requests.post(refresh_url, json=body, headers=headers, timeout=60)
             if resp.status_code >= 300:
                 try:
@@ -692,7 +732,7 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if not component.wait_for_completion or not status_url:
                 return dg.MaterializeResult(metadata={
-                    "powerbi/dataset_id": component.dataset_id,
+                    "powerbi/dataset_id": dataset_id,
                     "powerbi/request_id": request_id or "",
                     "powerbi/status": "not polled" if status_url else "no status URL available",
                 })
@@ -711,14 +751,14 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         messages = last_detail.get("messages") or []
                         message_text = "; ".join(str(m.get("message", m)) for m in messages) or last_detail.get("serviceExceptionJson") or status
                         raise dg.Failure(
-                            description=f"Power BI refresh of dataset {component.dataset_id} ended with status={status!r}: {message_text}",
+                            description=f"Power BI refresh of dataset {dataset_id} ended with status={status!r}: {message_text}",
                             metadata={
                                 "powerbi/status": status,
                                 "powerbi/request_id": request_id or "",
                             },
                         )
                     return dg.MaterializeResult(metadata={
-                        "powerbi/dataset_id": component.dataset_id,
+                        "powerbi/dataset_id": dataset_id,
                         "powerbi/request_id": request_id or "",
                         "powerbi/status": status,
                         "powerbi/start_time": last_detail.get("startTime", ""),
@@ -730,7 +770,7 @@ class SemanticModelRefreshAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 elapsed += component.poll_interval_seconds
 
             raise dg.Failure(
-                description=f"Power BI refresh of dataset {component.dataset_id} timed out after {component.max_wait_seconds}s (last status={last_detail.get('status', 'Unknown')!r}).",
+                description=f"Power BI refresh of dataset {dataset_id} timed out after {component.max_wait_seconds}s (last status={last_detail.get('status', 'Unknown')!r}).",
                 metadata={"powerbi/request_id": request_id or ""},
             )
 

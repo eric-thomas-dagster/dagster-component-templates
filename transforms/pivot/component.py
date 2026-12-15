@@ -4,7 +4,7 @@ Pivot a DataFrame from long to wide — rotate row values into column headers wi
 """
 
 import os
-from typing import Any, Optional, Union, Dict
+from typing import Any, Dict, Literal, Optional, Union
 
 import dagster as dg
 import pandas as pd
@@ -204,6 +204,22 @@ class PivotComponent(dg.Component, dg.Model, dg.Resolvable):
             "of auto-discovering every distinct value present. Rows with other values are "
             "dropped; a declared value with no matching rows this run still gets an output "
             "column (filled with fill_value), making the output's column set stable across runs."
+        ),
+    )
+    on_unlisted: Literal["drop", "fail"] = Field(
+        default="drop",
+        description=(
+            "What to do with a row whose pivot_column value is not in `pivot_values` (only used "
+            "when pivot_values is set). 'drop' (default) drops it; 'fail' fails the run, naming "
+            "the unlisted values -- SSIS Pivot with PassThroughUnmatchedPivotKeys = false."
+        ),
+    )
+    on_duplicate: Literal["aggregate", "fail"] = Field(
+        default="aggregate",
+        description=(
+            "What to do when two rows share the same index_columns + pivot_column value. "
+            "'aggregate' (default) combines them with agg_func; 'fail' fails the run, naming the "
+            "first duplicate keys -- SSIS Pivot, which rejects a duplicate set key + pivot key."
         ),
     )
     column_naming_pattern: Optional[str] = Field(
@@ -425,11 +441,32 @@ class PivotComponent(dg.Component, dg.Model, dg.Resolvable):
             _declared_values = [str(v) for v in self.pivot_values] if self.pivot_values else None
             if _declared_values:
                 _before = len(df)
+                if self.on_unlisted == "fail":
+                    _unlisted = sorted(
+                        {str(v) for v in df[self.pivot_column].dropna()} - set(_declared_values)
+                    )
+                    if _unlisted:
+                        raise ValueError(
+                            f"pivot: `{self.pivot_column}` has value(s) not in pivot_values "
+                            f"(on_unlisted: fail): {_unlisted[:20]}"
+                        )
                 df = df[df[self.pivot_column].astype(str).isin(_declared_values)]
                 if len(df) < _before:
                     context.log.info(
                         f"pivot: dropped {_before - len(df)} row(s) whose `{self.pivot_column}` "
                         f"value wasn't in the declared pivot_values list."
+                    )
+
+            if self.on_duplicate == "fail" and len(df):
+                _key_cols = list(self.index_columns) + [self.pivot_column]
+                _dup_mask = df.duplicated(subset=_key_cols, keep=False)
+                if _dup_mask.any():
+                    _examples = (
+                        df.loc[_dup_mask, _key_cols].drop_duplicates().head(5).to_dict("records")
+                    )
+                    raise ValueError(
+                        f"pivot: {int(_dup_mask.sum())} row(s) share the same "
+                        f"{_key_cols} (on_duplicate: fail); first keys: {_examples}"
                     )
 
             _fill = self.fill_value if self.fill_value is not None else float("nan")

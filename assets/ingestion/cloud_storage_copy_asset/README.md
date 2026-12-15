@@ -108,6 +108,34 @@ component turns those back into the path text before using them.
 `copy_mode: binary` with `delete_source_after_copy: true` (SSIS MoveFile; with `wildcard`,
 every matched file is moved once all of them were copied).
 
+### When the destination already exists
+
+`if_exists` (SSIS File System Task `OverwriteDestination`) decides what a file copy or move does
+when a destination file is already there:
+
+- `overwrite` (default, unchanged behaviour): replace it.
+- `fail`: raise a `FileExistsError` naming the existing destination(s) before writing anything.
+  With `wildcard`, every destination is checked first, so one clash means nothing is copied, and
+  a move deletes no source file. (`OverwriteDestination: false`.)
+- `skip`: leave an existing destination alone (and, for a move, keep its source file), copy the
+  rest, and list the skipped destinations in the `skipped_existing` metadata.
+
+`dry_run` with `fail` / `skip` checks the destinations (read-only) and reports them in
+`would_fail_existing` / `would_skip_existing` (plus `would_fail`) instead of failing. Applies to
+binary copies and moves (single file or wildcard, any `copy_behavior`) and to a single-file
+`copy_mode: dataframe` copy to `sink_path`.
+
+```yaml
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: files/move_inbound
+  source_path: C:\data\inbound
+  wildcard: "*.csv"
+  sink_path: C:\data\processed
+  copy_mode: move
+  if_exists: fail
+```
+
 `file_operation` acts on the directory `source_path` alone (no sink, no wildcard), as the SSIS
 File System Task's directory operations do:
 
@@ -235,6 +263,7 @@ Exactly one of `sink_path` / `sink_table` must be set.
 | `merge_skip_header_rows` | `bool` | `false` | copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first file's header row, drop the first line of every later file, and insert a newline between files when a file doesn't end with o… _(full docs in schema.json + component README)_ |
 | `modified_after` | `str` | — | wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC), ADF's modifiedDatetimeStart. |
 | `modified_before` | `str` | — | wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd. |
+| `if_exists` | `Literal['overwrite', 'fail', 'skip']` | `"overwrite"` | What a file copy / move does when a destination file already exists (SSIS File System Task OverwriteDestination). 'overwrite' (default, as before): replace it. 'fail': raise an error naming the existi… _(full docs in schema.json + component README)_ |
 | `delete_source_after_copy` | `bool` | `false` | Delete the source file(s) once the copy succeeded (ADF's deleteFilesAfterCompletion). In wildcard mode every copied file is deleted after ALL of them were copied; files filtered out are kept. |
 | `file_operation` | `Literal['copy', 'create_directory', 'delete_directory', 'de…` | `"copy"` | 'copy' (default): copy (or move) source_path to the sink, as before. The other operations act on the directory source_path alone and need no sink (SSIS File System Task): 'create_directory' creates it with its parents (a… _(full docs in schema.json + component README)_ |
 | `fail_if_directory_exists` | `bool` | `false` | file_operation='create_directory' only: fail when the directory already exists (SSIS UseDirectoryIfExists=false). |

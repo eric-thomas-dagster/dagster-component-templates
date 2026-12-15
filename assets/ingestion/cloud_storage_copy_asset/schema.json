@@ -394,6 +394,18 @@
       "description": "wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd.",
       "required": false
     },
+    "if_exists": {
+      "type": "string",
+      "enum": [
+        "overwrite",
+        "fail",
+        "skip"
+      ],
+      "default": "overwrite",
+      "label": "If Exists",
+      "description": "What a file copy / move does when a destination file already exists (SSIS File System Task OverwriteDestination). 'overwrite' (default, as before): replace it. 'fail': raise an error naming the existing destination(s) before writing anything -- in wildcard mode every destination is checked first, so nothing is copied, and a move deletes no source. 'skip': leave an existing destination (and, for a move, its source) alone, copy the rest, and list the skipped destinations in metadata. dry_run reports what would fail / be skipped without failing. Binary copies and moves (single file or wildcard) and single-file copy_mode='dataframe' to sink_path.",
+      "required": false
+    },
     "delete_source_after_copy": {
       "type": "boolean",
       "label": "Delete Source After Copy",

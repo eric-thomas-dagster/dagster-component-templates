@@ -8232,6 +8232,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbchip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;cursor:pointer}",
     ".wbchip b{font-weight:600}.wbchip i{font-style:normal;opacity:.6;padding:0 4px;border-radius:50%}.wbchip i:hover{opacity:1;background:var(--border)}",
     ".wbmeta{margin-left:auto;color:var(--muted);font-size:12.5px;white-space:nowrap}",
+    ".wbsql[hidden],.wbpiv[hidden],.wberr[hidden],.wbchart[hidden]{display:none}",
     ".wberr{background:#fde8e8;color:#9b1c1c;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px}",
     ".wbgrid{position:relative;overflow:auto;height:min(68vh,720px);border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg))}",
     ".wbgrid table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;min-width:100%}",

@@ -903,6 +903,18 @@ class WorkbookPivot(dg.Model):
     max_columns: int = Field(default=50, description="Most pivot columns (column values) shown.")
 
 
+class WorkbookFormatRule(dg.Model):
+    op: Optional[Literal[">", ">=", "<", "<=", "=", "!=", "between", "contains", "empty", "not_empty"]] = Field(
+        default=None, description="A rule: color the cell when its value compares with value like this (between: value <= x <= value2).")
+    value: Optional[Union[float, str]] = Field(default=None, description="Threshold (a number, or text for =, != and contains).")
+    value2: Optional[float] = Field(default=None, description="between: the upper bound.")
+    color: Optional[str] = Field(default=None, description="Rule: text color, good, bad, warn, muted or a hex like #b42318.")
+    background: Optional[str] = Field(default=None, description="Rule: cell background, good, bad, warn, muted or a hex.")
+    scale: Optional[List[str]] = Field(default=None, description="A color scale over the column's numbers, low to high: 2 or 3 colors "
+                                                                "(hex, or white, good, bad, warn), e.g. [white, good].")
+    bar: Optional[str] = Field(default=None, description="A data bar in each cell, sized by the value: accent, good, bad, warn or a hex.")
+
+
 class WorkbookConfig(dg.Model):
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
@@ -926,6 +938,9 @@ class WorkbookConfig(dg.Model):
     pivot: Optional[WorkbookPivot] = Field(default=None, description="Turn on Pivot mode (rows x columns x values, totals, expand/collapse), "
                                                                      "starting from this layout; pivot: {} starts empty.")
     mode: Literal["grid", "pivot"] = Field(default="grid", description="What the page opens in: grid, or pivot (needs pivot).")
+    formatting: Optional[Dict[str, List[WorkbookFormatRule]]] = Field(
+        default=None, description="Conditional formatting, {column: [rules]}: a rule (op, value, color/background), a color scale or a data "
+                                  "bar. Turns on Conditional formatting… in each column's menu; formatting: {} starts with none.")
     max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
 
 
@@ -1177,6 +1192,22 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"workbook.links.{lc} must be an http(s) URL template, or {{column}} for a column of URLs")
             if wb.mode == "pivot" and wb.pivot is None:
                 raise ValueError("workbook.mode pivot needs a workbook.pivot block (pivot: {} starts empty)")
+            for fc, rules in (wb.formatting or {}).items():
+                for r in rules:
+                    kinds = [k for k in ("op", "scale", "bar") if getattr(r, k) is not None]
+                    if len(kinds) != 1:
+                        raise ValueError(f"workbook.formatting.{fc}: each rule is one of op (with color or background), scale or bar")
+                    if r.op and not (r.color or r.background):
+                        raise ValueError(f"workbook.formatting.{fc}: rule {r.op} needs a color or background")
+                    if r.op and r.op not in ("empty", "not_empty") and r.value is None:
+                        raise ValueError(f"workbook.formatting.{fc}: rule {r.op} needs a value")
+                    if r.op == "between" and r.value2 is None:
+                        raise ValueError(f"workbook.formatting.{fc}: between needs value2")
+                    if r.scale is not None and len(r.scale) not in (2, 3):
+                        raise ValueError(f"workbook.formatting.{fc}: scale is 2 or 3 colors")
+                    for c in [r.color, r.background, r.bar] + list(r.scale or []):
+                        if c and not re.fullmatch(r"good|bad|warn|muted|white|accent|#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}", c):
+                            raise ValueError(f"workbook.formatting.{fc}: color {c!r} is good, bad, warn, muted, white, accent or a hex like #b42318")
             if wb.pivot and not 1 <= wb.pivot.max_columns <= 500:
                 raise ValueError("workbook.pivot.max_columns must be 1-500")
             for v in (wb.pivot.values or []) if wb.pivot else []:
@@ -1994,6 +2025,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             refs += [c for c in (wb.chart.x, wb.chart.value, wb.chart.group) if c]
         if wb.pivot:
             refs += [g.split(":")[0] for g in (wb.pivot.rows or []) + (wb.pivot.columns or [])] + [v.column for v in wb.pivot.values or [] if v.column]
+        refs += list(wb.formatting or {})
         missing = sorted(set(refs) - known)
         if missing:
             raise ValueError(f"workbook: {missing} aren't columns or formulas; columns are {sorted(df.columns)}")
@@ -7153,7 +7185,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var CHARTJS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
   var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
   var UNITS = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
-  var conn = null, BASE = [], TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null;
+  var conn = null, BASE = [], TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
 
   // ------------------------------------------------------------------ state (all of it in the URL)
   function initial() {
@@ -7165,7 +7197,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       c: CFG.chart ? {k: CFG.chart.kind || "bar", x: CFG.chart.x, b: CFG.chart.bucket || "day", y: CFG.chart.value || "", a: CFG.chart.agg || "count", g: CFG.chart.group || ""} : null,
       x: {prof: CFG.profile !== false}
     };
-    if (CFG.pivot) { st.m = CFG.mode || "grid"; st.p = pivotInit(); }  // only with the option: older views and links stay as they were
+    if (CFG.pivot) { st.m = CFG.mode || "grid"; st.p = pivotInit(); }
+    if (CFG.formatting) st.cf = JSON.parse(JSON.stringify(CFG.formatting));  // only with the option: older views and links stay as they were
     return st;
   }
   function pivotInit() {
@@ -7228,6 +7261,51 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     return o.src + ", __p AS (SELECT " + sel.join(", ") + " FROM d" + o.where + ") SELECT " + out.join(", ") + " FROM __p" +
       (rs.length ? " GROUP BY ROLLUP(" + rs.join(", ") + ") ORDER BY " + rs.map(function (r, i) { return "__g" + i + " DESC"; }).concat(rs.map(function (r) { return r + " NULLS LAST"; })).join(", ") +
         " LIMIT " + ((o.maxRows | 0) + 1) : "");
+  }
+  // Conditional formatting: a cell's style from its column's rules (first matching op rule; a scale or bar over rng {lo, hi}).
+  var TONE = {good: "#17803d", bad: "#b42318", warn: "#b45309", muted: "#6b7280", white: "#ffffff"};
+  var TONEBG = {good: "#dcf5e3", bad: "#fde2e1", warn: "#fef3c7", muted: "rgba(127,127,127,.15)", white: "#ffffff"};
+  var STOPS = {white: "#ffffff", good: "#57bb8a", bad: "#e67c73", warn: "#f6c26b", muted: "#c3c7ce", accent: "#4f46e5"};
+  function cfColor(c, bg) {
+    if (!c) return null;
+    if (c === "accent") return bg ? "color-mix(in srgb,var(--accent) 22%,transparent)" : "var(--accent)";
+    return (bg ? TONEBG : TONE)[c] || (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? c : null);
+  }
+  function cfHit(r, v) {
+    var none = v === null || v === undefined || v === "";
+    if (r.op === "empty") return none;
+    if (r.op === "not_empty") return !none;
+    if (none || !r.op) return false;
+    if (r.op === "contains") return String(v).toLowerCase().indexOf(String(r.value).toLowerCase()) >= 0;
+    var x = Number(r.value);
+    if (typeof v !== "number" || r.value === "" || r.value === null || isNaN(x)) {
+      return r.op === "=" ? String(v) === String(r.value) : r.op === "!=" ? String(v) !== String(r.value) : false;
+    }
+    return r.op === ">" ? v > x : r.op === ">=" ? v >= x : r.op === "<" ? v < x : r.op === "<=" ? v <= x : r.op === "=" ? v === x : r.op === "!=" ? v !== x
+      : r.op === "between" ? v >= x && v <= Number(r.value2) : false;
+  }
+  function rgbOf(c) {
+    var h = (STOPS[c] || c || "").replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    return /^[0-9a-f]{6}$/i.test(h) ? [0, 2, 4].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }) : null;
+  }
+  function scaleColor(stops, t) {
+    var cs = stops.map(rgbOf).filter(Boolean); if (cs.length < 2) return null;
+    t = Math.max(0, Math.min(1, t)); var seg = t * (cs.length - 1), i = Math.min(cs.length - 2, Math.floor(seg)), f = seg - i;
+    return "rgb(" + [0, 1, 2].map(function (k) { return Math.round(cs[i][k] + (cs[i + 1][k] - cs[i][k]) * f); }).join(",") + ")";
+  }
+  function cfStyle(rules, v, rng) {
+    var bg = null, fg = null, img = null, hit = null;
+    (rules || []).forEach(function (r) {
+      if (r.scale && typeof v === "number" && rng && rng.hi != null) bg = rng.hi > rng.lo ? scaleColor(r.scale, (v - rng.lo) / (rng.hi - rng.lo)) : scaleColor(r.scale, 1);
+      else if (r.bar && typeof v === "number" && rng && rng.hi != null) {
+        var lo = Math.min(0, rng.lo), hi = Math.max(0, rng.hi), a = hi > lo ? (Math.min(v, 0) - lo) / (hi - lo) * 100 : 0, b = hi > lo ? (Math.max(v, 0) - lo) / (hi - lo) * 100 : 0;
+        var col = r.bar === "accent" || !r.bar ? "color-mix(in srgb,var(--accent) 30%,transparent)" : (cfColor(r.bar, true) || r.bar);
+        img = "linear-gradient(90deg,transparent " + a.toFixed(1) + "%," + col + " " + a.toFixed(1) + "%," + col + " " + b.toFixed(1) + "%,transparent " + b.toFixed(1) + "%)";
+      } else if (r.op && !hit && cfHit(r, v)) hit = r;
+    });
+    if (hit) { bg = cfColor(hit.background, true) || bg; fg = cfColor(hit.color, false); }
+    return (bg ? "background-color:" + bg + ";" : "") + (img ? "background-image:" + img + ";" : "") + (fg ? "color:" + fg + ";font-weight:600;" : "");
   }
   // ---- sqlgen:end
   function kindOf(t) {
@@ -7579,6 +7657,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       p.appendChild(el("div", "sub", "New column from this"));
       columnIdeas(c).forEach(function (x) { item(p, x[0] + "…", function () { formulaPop(th, "", [x[1], x[2]]); }); });
       p.appendChild(el("hr"));
+      if (CFG.formatting) item(p, "Conditional formatting…" + (S.cf && S.cf[c] && S.cf[c].length ? " (" + S.cf[c].length + ")" : ""), function () { formatPop(th, c); });
       item(p, "Rename…", function () { var v = window.prompt("Column label", label(c)); if (v != null) { if (v.trim() && v !== c) S.r[c] = v.trim(); else delete S.r[c]; changed(); } });
       item(p, "Hide", function () { S.h.push(c); changed(); });
       if (isF) {
@@ -7892,6 +7971,83 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   }
   function fmtPlain(v) { v = num(v); return v == null ? "–" : Number(v).toLocaleString(undefined, {maximumFractionDigits: 2}); }
 
+  // ------------------------------------------------------------------ conditional formatting editor (a column's menu)
+  var OPS_NUM = [[">", ">"], [">=", "≥"], ["<", "<"], ["<=", "≤"], ["=", "="], ["!=", "≠"], ["between", "between"], ["empty", "is empty"], ["not_empty", "is not empty"]];
+  var OPS_TXT = [["=", "is"], ["!=", "is not"], ["contains", "contains"], ["empty", "is empty"], ["not_empty", "is not empty"]];
+  var SCALES = [["white,good", "White → green"], ["good,white", "Green → white"], ["bad,white,good", "Red → white → green"], ["good,white,bad", "Green → white → red"], ["white,bad", "White → red"], ["white,accent", "White → accent"]];
+  function ruleText(r, k) {
+    if (r.scale) return "Color scale: " + ((SCALES.filter(function (x) { return x[0] === r.scale.join(","); })[0] || [0, r.scale.join(" → ")])[1]);
+    if (r.bar) return "Data bar (" + r.bar + ")";
+    var op = ((k === "num" ? OPS_NUM : OPS_TXT).filter(function (x) { return x[0] === r.op; })[0] || [0, r.op])[1];
+    return "When " + op + (r.op === "empty" || r.op === "not_empty" ? "" : " " + r.value + (r.op === "between" ? " and " + r.value2 : "")) +
+      (r.background ? " · fill " + r.background : "") + (r.color ? " · text " + r.color : "");
+  }
+  function colorPick(title, def) {  // a named tone or any color
+    var w = el("span"), s = el("select"), c = el("input"); c.type = "color"; c.value = "#4f46e5"; c.style.cssText = "width:34px;height:28px;padding:0;border:0;vertical-align:middle";
+    s.style.width = "auto"; s.innerHTML = '<option value="">' + title + ": none</option>" + ["good", "bad", "warn", "muted"].map(function (x) { return '<option value="' + x + '">' + title + ": " + x + "</option>"; }).join("") + '<option value="custom">' + title + ": pick…</option>";
+    s.value = def || ""; c.hidden = s.value !== "custom"; s.onchange = function () { c.hidden = s.value !== "custom"; };
+    w.appendChild(s); w.appendChild(c);
+    w.val = function () { return s.value === "custom" ? c.value : s.value || null; };
+    return w;
+  }
+  function formatPop(anchor, c) {
+    var k = K(c), rules = JSON.parse(JSON.stringify((S.cf && S.cf[c]) || []));
+    openPop(anchor, function (p) {
+      p.style.width = "360px";
+      p.appendChild(el("div", "sub", "Conditional formatting · " + esc(label(c))));
+      var list = el("div", "vals"); p.appendChild(list);
+      function drawList() {
+        list.innerHTML = rules.length ? "" : '<div class="msg">No rules yet: add one below. The first rule that matches colors the cell.</div>';
+        rules.forEach(function (r, i) {
+          var row = el("label"), sw = el("span", null, "Aa"), x = el("em", null, "×");
+          sw.style.cssText = "flex:0 0 auto;padding:1px 6px;border-radius:4px;border:1px solid var(--border);" + cfStyle([r], r.scale || r.bar ? 0.7 : (r.op === "empty" ? null : r.op === "between" ? Number(r.value) : k === "num" ? Number(r.value) + (r.op === ">" ? 1 : r.op === "<" ? -1 : 0) : r.op === "!=" ? "\u0000" : r.value), {lo: 0, hi: 1});
+          row.appendChild(sw); row.appendChild(el("span", null, esc(ruleText(r, k)))); row.appendChild(x);
+          x.style.cursor = "pointer"; x.title = "Remove"; x.onclick = function (e) { e.preventDefault(); rules.splice(i, 1); drawList(); };
+          list.appendChild(row);
+        });
+      }
+      drawList();
+      p.appendChild(el("div", "sub", "Add"));
+      var kind = el("select"); kind.innerHTML = '<option value="op">A rule: when the value…</option>' + (k === "num" ? '<option value="scale">A color scale (low to high)</option><option value="bar">Data bars</option>' : "");
+      var form = el("div"), add = el("button", "wbbtn", "Add"); p.appendChild(kind); p.appendChild(form);
+      var fx = {};
+      function drawForm() {
+        form.innerHTML = ""; fx = {};
+        if (kind.value === "op") {
+          fx.op = el("select"); fx.op.innerHTML = (k === "num" ? OPS_NUM : OPS_TXT).map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + "</option>"; }).join("");
+          fx.v = el("input"); fx.v.type = k === "num" ? "number" : "text"; fx.v.placeholder = "value";
+          fx.v2 = el("input"); fx.v2.type = "number"; fx.v2.placeholder = "and"; fx.v2.hidden = true;
+          fx.op.onchange = function () { fx.v.hidden = /empty/.test(fx.op.value); fx.v2.hidden = fx.op.value !== "between"; };
+          fx.bg = colorPick("Fill", "bad"); fx.fg = colorPick("Text", "");
+          [fx.op, fx.v, fx.v2, fx.bg, fx.fg].forEach(function (x) { form.appendChild(x); });
+        } else if (kind.value === "scale") {
+          fx.sc = el("select"); fx.sc.innerHTML = SCALES.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + "</option>"; }).join(""); form.appendChild(fx.sc);
+        } else {
+          fx.bar = el("select"); fx.bar.innerHTML = ["accent", "good", "bad", "warn"].map(function (x) { return '<option value="' + x + '">Bar color: ' + x + "</option>"; }).join(""); form.appendChild(fx.bar);
+        }
+        var r = el("div", "row"); r.appendChild(add); form.appendChild(r);
+      }
+      kind.onchange = drawForm; drawForm();
+      var msg = el("div", "msg"); p.appendChild(msg);
+      add.onclick = function () {
+        var r;
+        if (kind.value === "op") {
+          r = {op: fx.op.value}; var bg = fx.bg.val(), fg = fx.fg.val();
+          if (!/empty/.test(r.op)) { if (fx.v.value === "") { msg.className = "msg bad"; msg.textContent = "Give it a value."; return; } r.value = k === "num" ? Number(fx.v.value) : fx.v.value; }
+          if (r.op === "between") { if (fx.v2.value === "") { msg.className = "msg bad"; msg.textContent = "Give the upper bound."; return; } r.value2 = Number(fx.v2.value); }
+          if (!bg && !fg) { msg.className = "msg bad"; msg.textContent = "Pick a fill or a text color."; return; }
+          if (bg) r.background = bg; if (fg) r.color = fg;
+        } else if (kind.value === "scale") r = {scale: fx.sc.value.split(",")};
+        else r = {bar: fx.bar.value};
+        msg.textContent = ""; rules.push(r); drawList();
+      };
+      var row = el("div", "row"), clear = el("button", "wbbtn", "Clear all"), apply = el("button", "wbbtn", "Apply");
+      row.appendChild(clear); row.appendChild(apply); p.appendChild(row);
+      clear.onclick = function () { rules = []; drawList(); };
+      apply.onclick = function () { S.cf = S.cf || {}; if (rules.length) S.cf[c] = rules; else delete S.cf[c]; closePop(); changedSoft(); };
+    });
+  }
+
   function columnsPop(anchor) {
     openPop(anchor, function (p) {
       p.appendChild(el("div", "sub", "Columns"));
@@ -8048,8 +8204,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     return ok && /^https?:\/\//i.test(u) ? u : null;
   }
   function cellHtml(c, v, row) {
-    var k = K(c), h = fmt(v, k), href = row && v != null ? linkFor(c, row) : null;
-    return '<td class="' + (k === "num" ? "n" : "") + '" title="' + esc(plain(v, k)) + '">' + (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + h + "</a>" : h) + "</td>";
+    var k = K(c), h = fmt(v, k), href = row && v != null ? linkFor(c, row) : null, st = S.cf && S.cf[c] ? cfStyle(S.cf[c], k === "num" ? num(v) : v == null ? v : plain(v, k), RNG[c]) : "";
+    return '<td class="' + (k === "num" ? "n" : "") + '"' + (st ? ' style="' + st + '"' : "") + ' title="' + esc(plain(v, k)) + '">' + (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + h + "</a>" : h) + "</td>";
   }
 
   function drawDetail(total) {
@@ -8119,7 +8275,9 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     function aggSel() { return ["COUNT(*) AS __n"].concat(aggCols.map(function (c) { return aggOut(c, S.a[c]) + " AS " + qi(c); })).join(", "); }
     function aggCells(r) {
       return '<td class="n">' + Number(num(r.__n)).toLocaleString() + "</td>" + aggCols.map(function (c) {
-        var a = S.a[c], k = (a === "min" || a === "max") ? K(c) : "num"; return '<td class="' + (k === "num" ? "n" : "") + '">' + fmt(r[c], k) + "</td>";
+        var a = S.a[c], k = (a === "min" || a === "max") ? K(c) : "num", rules = S.cf && S.cf[c] ? S.cf[c].filter(function (x) { return x.op; }) : null;
+        var st = rules && rules.length ? cfStyle(rules, k === "num" ? num(r[c]) : r[c], null) : "";
+        return '<td class="' + (k === "num" ? "n" : "") + '"' + (st ? ' style="' + st + '"' : "") + '>' + fmt(r[c], k) + "</td>";
       }).join("");
     }
     function order(level) {
@@ -8260,14 +8418,24 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
         return '<th class="srt' + (c.t && o.cols.length ? " t" : "") + '" data-s="' + esc(c.id) + '"><div class="wbh"><span>' + esc(valLabel(c.v)) + "</span><em>" + sortMark(c.id) + "</em></div></th>";
       }).join("") + "</tr>";
     }
-    var body = "", cl = P.cl || [];
-    function cells(r) {
-      return colIds.map(function (c) { var k = c.v.kind; return '<td class="' + (k === "num" ? "n" : "") + (c.t && o.cols.length ? " t" : "") + '">' + fmt(r[c.f], k) + "</td>"; }).join("");
+    var body = "", cl = P.cl || [], prng = {}, leaves = Object.keys(tree.nodes).map(function (id) { return tree.nodes[id]; }).filter(function (n) { return n.lv === o.rows.length; });
+    o.vals.forEach(function (v, vi) {  // a value's cells (not totals) share one range, so a scale reads across the whole pivot
+      if (!(S.cf && S.cf[v.c]) || v.kind !== "num") return;
+      var xs = []; leaves.forEach(function (n) { colIds.forEach(function (c) { if (!c.t && c.v === v) { var x = num(n.r[c.f]); if (x != null) xs.push(x); } }); });
+      if (!o.cols.length) leaves.forEach(function (n) { var x = num(n.r["__t" + vi]); if (x != null) xs.push(x); });
+      if (xs.length) prng[vi] = {lo: Math.min.apply(null, xs), hi: Math.max.apply(null, xs)};
+    });
+    function cells(r, leaf) {
+      return colIds.map(function (c) {
+        var k = c.v.kind, vi = o.vals.indexOf(c.v), rules = S.cf && c.v.c && S.cf[c.v.c], x = num(r[c.f]);
+        var st = rules && k === "num" ? cfStyle(leaf && (!c.t || !o.cols.length) ? rules : rules.filter(function (q) { return q.op; }), x, prng[vi]) : "";
+        return '<td class="' + (k === "num" ? "n" : "") + (c.t && o.cols.length ? " t" : "") + '"' + (st ? ' style="' + st + '"' : "") + ">" + fmt(r[c.f], k) + "</td>";
+      }).join("");
     }
     function emit(n) {
       var leaf = n.lv >= o.rows.length, closed = cl.indexOf(n.id) >= 0, dm = o.rows[n.lv - 1];
       body += '<tr class="' + (leaf ? "" : "sub l" + (n.lv - 1)) + '" data-id="' + esc(n.id) + '"><td class="lab" style="padding-left:' + (8 + (n.lv - 1) * 18) + 'px">' +
-        (leaf ? (o.rows.length > 1 ? '<span class="tw"></span>' : "") : '<span class="tw">' + (closed ? "▸" : "▾") + "</span>") + keyLabel(dm, n.path[n.path.length - 1]) + "</td>" + cells(n.r) + "</tr>";
+        (leaf ? (o.rows.length > 1 ? '<span class="tw"></span>' : "") : '<span class="tw">' + (closed ? "▸" : "▾") + "</span>") + keyLabel(dm, n.path[n.path.length - 1]) + "</td>" + cells(n.r, leaf) + "</tr>";
       if (!leaf && !closed) n.kids.slice().sort(cmp).forEach(emit);
     }
     if (tree.root && o.rows.length) tree.root.kids.slice().sort(cmp).forEach(emit);
@@ -8488,9 +8656,12 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       if (my !== epoch) return;
       var bad = S.f.filter(function (f) { return ERR[f.n]; }).map(function (f) { return "[" + f.n + "]: " + ERR[f.n]; });
       if (bad.length) showErr("Formula error — " + bad.join("; "));
-      return query(src() + "SELECT COUNT(*) AS n FROM d" + where()).then(function (r) {
+      var rc = Object.keys(S.cf || {}).filter(function (c) { return allCols().indexOf(c) >= 0 && K(c) === "num" && (S.cf[c] || []).some(function (x) { return x.scale || x.bar; }); });
+      var ranges = rc.length ? query(src() + "SELECT " + rc.map(function (c, i) { return "CAST(MIN(" + qi(c) + ") AS DOUBLE) AS lo" + i + ", CAST(MAX(" + qi(c) + ") AS DOUBLE) AS hi" + i; }).join(", ") + " FROM d" + where()) : Promise.resolve(null);
+      return Promise.all([query(src() + "SELECT COUNT(*) AS n FROM d" + where()), ranges]).then(function (res) {
         if (my !== epoch) return;
-        var total = Number(num(r[0].n));
+        var r = res[0], total = Number(num(r[0].n));
+        RNG = {}; rc.forEach(function (c, i) { RNG[c] = {lo: num(res[1][0]["lo" + i]), hi: num(res[1][0]["hi" + i])}; });
         drawBar(total, Math.round(performance.now() - t0));
         pivBox.hidden = !isPivot();
         if (isPivot()) drawPivot(); else if (groups().length) drawGroups(); else drawDetail(total);

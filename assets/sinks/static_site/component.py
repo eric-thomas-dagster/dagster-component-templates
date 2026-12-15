@@ -885,6 +885,22 @@ class WorkbookChart(dg.Model):
     group: Optional[str] = Field(default=None, description="Split into one series per value of this column (top 10).")
 
 
+class WorkbookPivotValue(dg.Model):
+    column: Optional[str] = Field(default=None, description="Column to aggregate (unset with agg count: count rows).")
+    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate.")
+
+
+class WorkbookPivot(dg.Model):
+    rows: Optional[List[str]] = Field(default=None, description="Row levels (expand/collapse, with subtotals). A time column takes a "
+                                                                "period: 'started_at:month' (default day).")
+    columns: Optional[List[str]] = Field(default=None, description="Column levels: one column per value (or combination), "
+                                                                   "the most frequent max_columns of them.")
+    values: Optional[List[WorkbookPivotValue]] = Field(default=None, description="Values in each cell. Unset: count rows.")
+    row_totals: bool = Field(default=True, description="A Total column on the right.")
+    column_totals: bool = Field(default=True, description="A Total row at the bottom.")
+    max_columns: int = Field(default=50, description="Most pivot columns (column values) shown.")
+
+
 class WorkbookConfig(dg.Model):
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
@@ -905,6 +921,9 @@ class WorkbookConfig(dg.Model):
                                                                     "{url} links to a column of full URLs as they are. http(s) only.")
     profile: bool = Field(default=True, description="Show a profile strip under the headers (histogram or top values, empty share); "
                                                     "viewers can toggle it.")
+    pivot: Optional[WorkbookPivot] = Field(default=None, description="Turn on Pivot mode (rows x columns x values, totals, expand/collapse), "
+                                                                     "starting from this layout; pivot: {} starts empty.")
+    mode: Literal["grid", "pivot"] = Field(default="grid", description="What the page opens in: grid, or pivot (needs pivot).")
     max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
 
 
@@ -1151,6 +1170,13 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             for lc, tpl in (wb.links or {}).items():
                 if not (re.match(r"^https?://", str(tpl)) or re.fullmatch(r"\{[^{}]+\}", str(tpl))):
                     raise ValueError(f"workbook.links.{lc} must be an http(s) URL template, or {{column}} for a column of URLs")
+            if wb.mode == "pivot" and wb.pivot is None:
+                raise ValueError("workbook.mode pivot needs a workbook.pivot block (pivot: {} starts empty)")
+            if wb.pivot and not 1 <= wb.pivot.max_columns <= 500:
+                raise ValueError("workbook.pivot.max_columns must be 1-500")
+            for v in (wb.pivot.values or []) if wb.pivot else []:
+                if v.agg != "count" and not v.column:
+                    raise ValueError(f"workbook.pivot.values: agg {v.agg} needs a column")
         elif self.site_type == "dashboard":
             db = self.dashboard
             if not db or not db.tiles:
@@ -1956,11 +1982,15 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             [r for t in (wb.links or {}).values() for r in re.findall(r"\{([^{}]+)\}", t)]
         if wb.chart:
             refs += [c for c in (wb.chart.x, wb.chart.value, wb.chart.group) if c]
+        if wb.pivot:
+            refs += [g.split(":")[0] for g in (wb.pivot.rows or []) + (wb.pivot.columns or [])] + [v.column for v in wb.pivot.values or [] if v.column]
         missing = sorted(set(refs) - known)
         if missing:
             raise ValueError(f"workbook: {missing} aren't columns or formulas; columns are {sorted(df.columns)}")
         cfg = wb.model_dump(exclude_none=True)
         cfg.pop("exclude", None); cfg.pop("max_rows", None)
+        if cfg.get("mode") == "grid":  # the default: keep the page config of a workbook without the newer options as it was
+            cfg.pop("mode")
         cfg["rows"] = len(df)
         return cfg, df
 
@@ -6984,7 +7014,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
 
   // ------------------------------------------------------------------ state (all of it in the URL)
   function initial() {
-    return {
+    var st = {
       f: (CFG.formulas || []).map(function (x) { return {n: x.name, x: x.formula}; }),
       o: (CFG.columns || []).slice(), h: (CFG.hidden || []).slice(), r: Object.assign({}, CFG.labels || {}),
       q: {}, g: (CFG.group_by || []).slice(), a: Object.assign({}, CFG.summarize || {}),
@@ -6992,6 +7022,13 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       c: CFG.chart ? {k: CFG.chart.kind || "bar", x: CFG.chart.x, b: CFG.chart.bucket || "day", y: CFG.chart.value || "", a: CFG.chart.agg || "count", g: CFG.chart.group || ""} : null,
       x: {prof: CFG.profile !== false}
     };
+    if (CFG.pivot) { st.m = CFG.mode || "grid"; st.p = pivotInit(); }  // only with the option: older views and links stay as they were
+    return st;
+  }
+  function pivotInit() {
+    var P = CFG.pivot || {};
+    return {r: (P.rows || []).slice(), c: (P.columns || []).slice(), v: (P.values || [{agg: "count"}]).map(function (v) { return {c: v.column || "", a: v.agg || "count"}; }),
+            rt: P.row_totals !== false, ct: P.column_totals !== false, cl: [], s: null};
   }
   function fromHash() {
     var m = /[#&]v=([^&]+)/.exec(location.hash);
@@ -7007,8 +7044,49 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   // ------------------------------------------------------------------ helpers
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(v) { return String(v).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+  // ---- sqlgen:begin -- pure SQL builders (no DOM, no state): the tests run this block under node and the SQL in DuckDB
   function qi(n) { return '"' + String(n).replace(/"/g, '""') + '"'; }
   function ql(v) { return "'" + String(v).replace(/'/g, "''") + "'"; }
+  // A pivot level as SQL: {expr, time}; its key comes out as epoch ms (time) or text, so it travels to JS and back as a literal.
+  function keyOut(dm) { return dm.time ? "epoch_ms(" + dm.expr + ")" : "CAST(" + dm.expr + " AS VARCHAR)"; }
+  function keyEq(col, dm, v) { return v === null || v === undefined ? col + " IS NULL" : dm.time ? col + " = " + Number(v) : col + " = " + ql(v); }
+  // Pivot step 1: the column keys, the most frequent maxCols combinations of the column levels, in key order, with the total count.
+  // o: {src: "WITH d AS (...) ", where: " WHERE ..." or "", cols: [{expr, time}], maxCols}
+  function pivotKeysSql(o) {
+    var ks = o.cols.map(function (dm, j) { return keyOut(dm) + " AS __k" + j; });
+    return o.src + ", __keys AS (SELECT " + ks.join(", ") + ", COUNT(*) AS __n FROM d" + o.where + " GROUP BY ALL) " +
+      "SELECT *, (SELECT COUNT(*) FROM __keys) AS __total FROM (SELECT * FROM __keys ORDER BY __n DESC" +
+      o.cols.map(function (_, j) { return ", __k" + j + " NULLS LAST"; }).join("") + " LIMIT " + Math.max(1, o.maxCols | 0) + ") ORDER BY " +
+      o.cols.map(function (_, j) { return "__k" + j + " NULLS LAST"; }).join(", ");
+  }
+  // Pivot step 2: one row per row-level combination plus ROLLUP subtotals and the grand total (__g<i> = 1 where level i is rolled
+  // up), one cell per (column key, value) by conditional aggregation (__x<key>_<value>) and a row total per value (__t<value>).
+  // o adds {rows: [{expr, time}], vals: [{c, a, kind}], maxRows}; keys: [[value per column level], ...] from step 1.
+  function pivotSql(o, keys) {
+    var sel = [];
+    o.rows.forEach(function (dm, i) { sel.push(keyOut(dm) + " AS __r" + i); });
+    o.cols.forEach(function (dm, j) { sel.push(keyOut(dm) + " AS __c" + j); });
+    o.vals.forEach(function (v, i) {
+      var c = qi(v.c);
+      sel.push((v.a === "count" ? "1" : (v.a === "min" || v.a === "max") && v.kind === "time" ? "epoch_ms(CAST(" + c + " AS TIMESTAMP))" : c) + " AS __v" + i);
+    });
+    function agg(v, i, cond) {
+      var x = cond ? "CASE WHEN " + cond + " THEN __v" + i + " END" : "__v" + i;
+      var e = v.a === "count" ? "COUNT(" + x + ")" : v.a === "count_distinct" ? "COUNT(DISTINCT " + x + ")" : v.a.toUpperCase() + "(" + x + ")";
+      return (v.a === "min" || v.a === "max") && v.kind === "text" ? "CAST(" + e + " AS VARCHAR)" : "CAST(" + e + " AS DOUBLE)";
+    }
+    var out = o.rows.map(function (_, i) { return "__r" + i; }).concat(o.rows.map(function (_, i) { return "GROUPING(__r" + i + ") AS __g" + i; }));
+    (o.cols.length ? keys : []).forEach(function (k, ki) {
+      var cond = o.cols.map(function (dm, j) { return keyEq("__c" + j, dm, k[j]); }).join(" AND ");
+      o.vals.forEach(function (v, vi) { out.push(agg(v, vi, cond) + " AS __x" + ki + "_" + vi); });
+    });
+    o.vals.forEach(function (v, vi) { out.push(agg(v, vi, null) + " AS __t" + vi); });
+    var rs = o.rows.map(function (_, i) { return "__r" + i; });
+    return o.src + ", __p AS (SELECT " + sel.join(", ") + " FROM d" + o.where + ") SELECT " + out.join(", ") + " FROM __p" +
+      (rs.length ? " GROUP BY ROLLUP(" + rs.join(", ") + ") ORDER BY " + rs.map(function (r, i) { return "__g" + i + " DESC"; }).concat(rs.map(function (r) { return r + " NULLS LAST"; })).join(", ") +
+        " LIMIT " + ((o.maxRows | 0) + 1) : "");
+  }
+  // ---- sqlgen:end
   function kindOf(t) {
     t = String(t || "").toUpperCase();
     if (/^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|REAL|DECIMAL)/.test(t)) return "num";
@@ -7224,15 +7302,14 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     if (!S.s || allCols().indexOf(S.s.c) < 0) return "";
     return " ORDER BY " + qi(S.s.c) + (S.s.d ? " DESC" : " ASC") + " NULLS LAST";
   }
-  function groups() {  // [{c, b, expr}] from S.g ("col" or "col:month")
-    var all = allCols();
-    return S.g.map(function (g) {
-      var parts = String(g).split(":"), c = parts[0], b = parts[1] || "day";
-      if (all.indexOf(c) < 0) return null;
-      var time = K(c) === "time";
-      return {c: c, b: time ? b : null, key: g, expr: time ? "DATE_TRUNC(" + ql(b) + ", CAST(" + qi(c) + " AS TIMESTAMP))" : qi(c)};
-    }).filter(Boolean);
+  function groups() { return isPivot() ? [] : S.g.map(dimOf).filter(Boolean); }  // [{c, b, expr, time}] from S.g ("col" or "col:month")
+  function dimOf(g) {
+    var parts = String(g).split(":"), c = parts[0], b = parts[1] || "day";
+    if (allCols().indexOf(c) < 0) return null;
+    var time = K(c) === "time";
+    return {c: c, b: time ? b : null, key: g, time: time, expr: time ? "DATE_TRUNC(" + ql(b) + ", CAST(" + qi(c) + " AS TIMESTAMP))" : qi(c)};
   }
+  function isPivot() { return !!(CFG.pivot && S.p && S.m === "pivot"); }
   function aggSql(c, a) {
     var col = qi(c);
     return {count_distinct: "COUNT(DISTINCT " + col + ")", sum: "SUM(" + col + ")", avg: "AVG(" + col + ")", min: "MIN(" + col + ")", max: "MAX(" + col + ")"}[a];
@@ -7301,12 +7378,22 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbfx .fxtabs{display:flex;gap:4px;margin-bottom:4px}.wbfx .fxtabs button{flex:1;border:1px solid var(--border);background:none;color:var(--muted);border-radius:6px;padding:4px;font:inherit;font-size:12.5px;cursor:pointer}.wbfx .fxtabs button.on{color:var(--accent);border-color:var(--accent)}",
     ".wbfx .fxlist{overflow:auto;flex:1;margin-top:4px}.wbfx .fxcat{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 2px 3px}",
     ".wbfx .fxit{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--text);border-radius:6px;padding:5px 6px;cursor:pointer;font:inherit;font-size:12.5px}",
-    ".wbfx .fxit b{font:600 12px ui-monospace,Menlo,Consolas,monospace;display:block}.wbfx .fxit span{display:block;color:var(--muted);font-size:11.5px;line-height:1.35}.wbfx .fxops{font-size:11.5px;color:var(--muted);line-height:1.6;padding:0 4px}"
+    ".wbfx .fxit b{font:600 12px ui-monospace,Menlo,Consolas,monospace;display:block}.wbfx .fxit span{display:block;color:var(--muted);font-size:11.5px;line-height:1.35}.wbfx .fxops{font-size:11.5px;color:var(--muted);line-height:1.6;padding:0 4px}",
+    ".wbseg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.wbseg button{border:0;border-right:1px solid var(--border);background:var(--card,var(--bg));color:var(--muted);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}",
+    ".wbseg button:last-child{border-right:0}.wbseg button.on{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:600}",
+    ".wbpiv{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:8px 10px;margin:0 0 10px;font-size:13px}",
+    ".wbpiv .zone{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}.wbpiv .zl{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;margin-right:2px}",
+    ".wbpiv .add{border:1px dashed var(--border);background:none;color:var(--muted);border-radius:999px;padding:3px 9px;font:inherit;font-size:12.5px;cursor:pointer}.wbpiv .add:hover{border-color:var(--accent);color:var(--accent)}",
+    ".wbpiv label{display:inline-flex;gap:5px;align-items:center;color:var(--muted);font-size:12.5px;cursor:pointer}.wbpiv .note{color:var(--muted);font-size:12px;margin-left:auto}",
+    ".wbgrid table.pv th{text-align:center}.wbgrid table.pv th.rl{text-align:left}.wbgrid table.pv th .wbh{justify-content:center}.wbgrid table.pv th.rl .wbh{justify-content:flex-start}",
+    ".wbgrid table.pv th.srt{cursor:pointer}.wbgrid table.pv th.srt:hover{color:var(--accent)}.wbgrid table.pv td.t,.wbgrid table.pv th.t{background:color-mix(in srgb,var(--accent) 5%,transparent)}",
+    ".wbgrid table.pv tr.sub td{font-weight:600}.wbgrid table.pv tr.sub td.lab{cursor:pointer}.wbgrid table.pv tr.l0 td{background:color-mix(in srgb,var(--accent) 4%,transparent)}",
+    ".wbgrid table.pv thead tr+tr th{top:34px}.wbgrid table.pv thead tr+tr+tr th{top:68px}.wbgrid table.pv thead tr+tr+tr+tr th{top:102px}"
   ].join("\n"));
   document.head.appendChild(css);
-  var bar = el("div", "wbbar"), errBox = el("div", "wberr"), chartBox = el("div", "wbchart"), grid = el("div", "wbgrid");
-  errBox.hidden = true; chartBox.hidden = true;
-  root.appendChild(bar); root.appendChild(errBox); root.appendChild(chartBox); root.appendChild(grid);
+  var bar = el("div", "wbbar"), errBox = el("div", "wberr"), chartBox = el("div", "wbchart"), pivBox = el("div", "wbpiv"), grid = el("div", "wbgrid");
+  errBox.hidden = true; chartBox.hidden = true; pivBox.hidden = true;
+  root.appendChild(bar); root.appendChild(errBox); root.appendChild(chartBox); root.appendChild(pivBox); root.appendChild(grid);
   grid.innerHTML = '<div class="wbload">Loading the data…</div>';
   function showErr(msg) { errBox.hidden = !msg; errBox.textContent = msg || ""; }
 
@@ -7341,6 +7428,10 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
         p.appendChild(el("div", "sub", "Summarize in groups"));
         var opts = k === "num" ? ["sum", "avg", "min", "max", "count_distinct"] : ["count_distinct", "min", "max"];
         opts.forEach(function (a) { item(p, (S.a[c] === a ? "✓ " : "") + {sum: "Sum", avg: "Average", min: "Min", max: "Max", count_distinct: "Count distinct"}[a], function () { if (S.a[c] === a) delete S.a[c]; else S.a[c] = a; changed(); }); });
+      }
+      if (CFG.pivot && S.p) {
+        item(p, isPivot() ? "Add to pivot rows" : "Pivot by this column", function () { if (S.p.r.indexOf(c) < 0) S.p.r.push(k === "time" ? c + ":month" : c); S.m = "pivot"; changed(); });
+        if (isPivot()) item(p, "Add to pivot columns", function () { S.p.c.push(k === "time" ? c + ":month" : c); changed(); });
       }
       p.appendChild(el("div", "sub", "New column from this"));
       columnIdeas(c).forEach(function (x) { item(p, x[0] + "…", function () { formulaPop(th, "", [x[1], x[2]]); }); });
@@ -7748,10 +7839,18 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   function drawBar(total, ms) {
     bar.innerHTML = "";
     function btn(text, fn, on) { var b = el("button", "wbbtn" + (on ? " on" : ""), text); b.type = "button"; b.onclick = function () { fn(b); }; bar.appendChild(b); return b; }
+    var modes = [["grid", "Grid"]].concat(CFG.pivot && S.p ? [["pivot", "Pivot"]] : []);
+    if (modes.length > 1) {
+      var seg = el("span", "wbseg"); bar.appendChild(seg);
+      modes.forEach(function (m) {
+        var b = el("button", (S.m || "grid") === m[0] ? "on" : "", m[1]); b.type = "button"; seg.appendChild(b);
+        b.onclick = function () { if ((S.m || "grid") === m[0]) return; S.m = m[0]; if (m[0] === "pivot") pivotSeed(); changed(); };
+      });
+    }
     btn("+ Column", function (b) { formulaPop(b, ""); });
     btn("Columns", function (b) { columnsPop(b); });
     btn("Chart", function () { if (S.c) { S.x.chartOff = !S.x.chartOff; } else { var v = visible(); var x = v.filter(function (c) { return K(c) === "time"; })[0] || v.filter(function (c) { return K(c) === "text"; })[0] || v[0]; S.c = {k: "bar", x: x, b: "day", y: "", a: "count", g: ""}; S.x.chartOff = false; } changed(); }, S.c && !S.x.chartOff);
-    btn("Profile", function () { S.x.prof = !S.x.prof; changedSoft(); }, S.x.prof && !groups().length);
+    if (!isPivot()) btn("Profile", function () { S.x.prof = !S.x.prof; changedSoft(); }, S.x.prof && !groups().length);
     btn("Download CSV", function () { downloadCsv(); });
     btn("Copy link to this view", function (b) { save(); (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { b.textContent = "Link copied: it opens this exact view"; setTimeout(function () { b.textContent = "Copy link to this view"; }, 2000); }, function () { window.prompt("Copy this link", location.href); }); });
     btn("Reset", function () { S = initial(); changed(); });
@@ -7927,6 +8026,216 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     }
   }
 
+  // ------------------------------------------------------------------ pivot: rows x columns x values, as DuckDB SQL (ROLLUP + conditional aggregation)
+  var AGG_NAME = {count: "Count", count_distinct: "Distinct", sum: "Sum", avg: "Average", min: "Min", max: "Max"};
+  var lastPiv = null;
+  function valLabel(v) { return v.a === "count" ? "Rows" : AGG_NAME[v.a] + " of " + label(v.c); }
+  function dimLabel(dm) { return label(dm.c) + (dm.b ? " (" + dm.b + ")" : ""); }
+  function keyLabel(dm, v) { return v === null || v === undefined ? '<span class="wbnull">(empty)</span>' : esc(keyPlain(dm, v)); }
+  function keyPlain(dm, v) {
+    if (v === null || v === undefined) return "(empty)";
+    if (dm.time && dm.b === "quarter") { var d = new Date(v); return isNaN(d) ? "" : d.getUTCFullYear() + " Q" + (Math.floor(d.getUTCMonth() / 3) + 1); }
+    return dm.time ? fmtTime(v, dm.b) : String(v);
+  }
+  function pivotSeed() {  // switching to an empty pivot: start from the first short text column, counting rows
+    var P = S.p; if (P.r.length || P.c.length) return;
+    var vis = visible(), c = vis.filter(function (x) { return K(x) === "text" && !/id$/i.test(x); })[0] || vis.filter(function (x) { return K(x) === "time"; })[0];
+    if (c) P.r.push(K(c) === "time" ? c + ":month" : c);
+  }
+  function pivotSpec() {
+    var P = S.p, all = allCols();
+    var vals = P.v.filter(function (v) { return v.a === "count" || all.indexOf(v.c) >= 0; }).map(function (v) {
+      return {c: v.c, a: v.a, kind: v.a === "min" || v.a === "max" ? (K(v.c) === "bool" ? "num" : K(v.c)) : "num"};
+    });
+    return {src: src(), where: where(), rows: P.r.map(dimOf).filter(Boolean), cols: P.c.map(dimOf).filter(Boolean),
+            vals: vals.length ? vals : [{c: "", a: "count", kind: "num"}], maxCols: (CFG.pivot && CFG.pivot.max_columns) || 50, maxRows: 5000};
+  }
+  function drawPivot() {
+    detail = null; grid.onscroll = null;
+    var o = pivotSpec(), my = epoch;
+    drawPivotBar(o, null);
+    grid.innerHTML = '<div class="wbload">Pivoting…</div>';
+    (o.cols.length ? query(pivotKeysSql(o)) : Promise.resolve([])).then(function (krows) {
+      var keys = krows.map(function (r) { return o.cols.map(function (_, j) { var v = r["__k" + j]; return v === null || v === undefined ? null : num(v); }); });
+      var total = krows.length ? Number(num(krows[0].__total)) : 0;
+      return query(pivotSql(o, keys)).then(function (res) {
+        if (my !== epoch) return;
+        lastPiv = {o: o, keys: keys, total: total, res: res};
+        renderPivot();
+      });
+    }).catch(function (e) { if (my === epoch) { grid.innerHTML = ""; showErr(cleanErr(e)); } });
+  }
+  // The ROLLUP rows as a tree: level = how many row levels a row has (0 = the grand total).
+  function pivotTree(o, res) {
+    var nodes = {}, root = null, rows = res.slice(0, o.rows.length ? o.maxRows : 1);
+    rows.forEach(function (r) {
+      var lv = 0; while (lv < o.rows.length && Number(num(r["__g" + lv])) === 0) lv++;
+      var path = []; for (var i = 0; i < lv; i++) { var v = r["__r" + i]; path.push(v === null || v === undefined ? null : num(v)); }
+      var n = {lv: lv, path: path, id: JSON.stringify(path), r: r, kids: []};
+      nodes[n.id] = n;
+      if (lv === 0) root = n; else { var par = nodes[JSON.stringify(path.slice(0, -1))]; if (par) par.kids.push(n); }
+    });
+    return {root: root, nodes: nodes, cut: o.rows.length && res.length > o.maxRows};
+  }
+  function renderPivot() {
+    var L = lastPiv; if (!L) return;
+    var o = L.o, keys = L.keys, P = S.p, nv = o.vals.length, nk = o.cols.length ? keys.length : 0;
+    var showT = !o.cols.length || P.rt !== false, tree = pivotTree(o, L.res);
+    drawPivotBar(o, L);
+    var colIds = [];  // [{id, field, v}] in column order
+    for (var ki = 0; ki < nk; ki++) for (var vi = 0; vi < nv; vi++) colIds.push({id: "x" + JSON.stringify(keys[ki]) + "|" + vi, f: "__x" + ki + "_" + vi, v: o.vals[vi], t: false});
+    if (showT) o.vals.forEach(function (v, vi) { colIds.push({id: "t|" + vi, f: "__t" + vi, v: v, t: true}); });
+    // sorting siblings: by a column's value, or by the row label (default, ascending)
+    var srt = P.s, sf = null;
+    if (srt && srt.k !== "__label") { var hit = colIds.filter(function (c) { return c.id === srt.k; })[0]; sf = hit ? hit.f : null; }
+    function cmp(a, b) {
+      var x, y;
+      if (sf) { x = num(a.r[sf]); y = num(b.r[sf]); } else { x = a.path[a.path.length - 1]; y = b.path[b.path.length - 1]; }
+      if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1;
+      var d = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, {numeric: true});
+      return (sf ? srt.d !== false : srt && srt.d) ? -d : d;
+    }
+    var w = 260 + colIds.length * 120, head = "", hrows = o.cols.length + (nv > 1 || !o.cols.length ? 1 : 0);
+    var sortMark = function (id) { return srt && srt.k === id ? (srt.d !== false ? " ↓" : " ↑") : ""; };
+    var rowHead = '<th class="rl srt" data-s="__label" rowspan="' + Math.max(1, hrows) + '" style="width:260px"><div class="wbh"><span>' +
+      (o.rows.length ? o.rows.map(function (dm) { return esc(dimLabel(dm)); }).join(" › ") : "&nbsp;") + "</span><em>" + (srt && srt.k === "__label" ? (srt.d ? "↓" : "↑") : "") + "</em></div></th>";
+    o.cols.forEach(function (dm, j) {
+      head += "<tr>" + (j === 0 ? rowHead : "");
+      var leaf = j === o.cols.length - 1 && nv === 1;
+      for (var a = 0; a < nk;) {
+        var b = a + 1, pre = JSON.stringify(keys[a].slice(0, j + 1));
+        while (b < nk && JSON.stringify(keys[b].slice(0, j + 1)) === pre) b++;
+        var id = leaf ? "x" + JSON.stringify(keys[a]) + "|0" : null;
+        head += '<th colspan="' + (b - a) * nv + '"' + (leaf ? ' class="srt" data-s="' + esc(id) + '"' : "") + ' title="' + esc(dimLabel(dm) + ": " + keyPlain(dm, keys[a][j])) + '"><div class="wbh"><span>' + keyLabel(dm, keys[a][j]) + "</span><em>" + (leaf ? sortMark(id) : "") + "</em></div></th>";
+        a = b;
+      }
+      if (j === 0 && showT) head += '<th class="t' + (nv === 1 ? ' srt" data-s="t|0' : "") + '" colspan="' + nv + '" rowspan="' + o.cols.length + '"><div class="wbh"><span>Total</span><em>' + (nv === 1 ? sortMark("t|0") : "") + "</em></div></th>";
+      head += "</tr>";
+    });
+    if (nv > 1 || !o.cols.length) {
+      head += "<tr>" + (o.cols.length ? "" : rowHead) + colIds.map(function (c) {
+        return '<th class="srt' + (c.t && o.cols.length ? " t" : "") + '" data-s="' + esc(c.id) + '"><div class="wbh"><span>' + esc(valLabel(c.v)) + "</span><em>" + sortMark(c.id) + "</em></div></th>";
+      }).join("") + "</tr>";
+    }
+    var body = "", cl = P.cl || [];
+    function cells(r) {
+      return colIds.map(function (c) { var k = c.v.kind; return '<td class="' + (k === "num" ? "n" : "") + (c.t && o.cols.length ? " t" : "") + '">' + fmt(r[c.f], k) + "</td>"; }).join("");
+    }
+    function emit(n) {
+      var leaf = n.lv >= o.rows.length, closed = cl.indexOf(n.id) >= 0, dm = o.rows[n.lv - 1];
+      body += '<tr class="' + (leaf ? "" : "sub l" + (n.lv - 1)) + '" data-id="' + esc(n.id) + '"><td class="lab" style="padding-left:' + (8 + (n.lv - 1) * 18) + 'px">' +
+        (leaf ? (o.rows.length > 1 ? '<span class="tw"></span>' : "") : '<span class="tw">' + (closed ? "▸" : "▾") + "</span>") + keyLabel(dm, n.path[n.path.length - 1]) + "</td>" + cells(n.r) + "</tr>";
+      if (!leaf && !closed) n.kids.slice().sort(cmp).forEach(emit);
+    }
+    if (tree.root && o.rows.length) tree.root.kids.slice().sort(cmp).forEach(emit);
+    if (tree.root && (P.ct !== false || !o.rows.length)) body += '<tr class="tot"><td>' + (o.rows.length ? "Total" : "All rows") + "</td>" + cells(tree.root.r) + "</tr>";
+    if (!tree.root) body = '<tr><td colspan="' + (1 + colIds.length) + '" style="padding:30px;text-align:center;color:var(--muted)">No rows match the filters.</td></tr>';
+    grid.innerHTML = '<table class="pv" style="width:' + w + 'px"><thead>' + head + "</thead><tbody>" + body + "</tbody></table>";
+    grid.querySelectorAll("th[data-s]").forEach(function (th) {
+      th.onclick = function () {
+        var k = th.getAttribute("data-s"), cur = S.p.s;
+        // a value column sorts high to low, then low to high, then back to labels; the label column flips
+        if (k === "__label") S.p.s = {k: k, d: !(cur && cur.k === k && cur.d)};
+        else S.p.s = !cur || cur.k !== k ? {k: k, d: true} : cur.d ? {k: k, d: false} : null;
+        save(); renderPivot();
+      };
+    });
+    grid.querySelectorAll("tr.sub td.lab").forEach(function (td) {
+      td.onclick = function () {
+        var id = td.parentNode.getAttribute("data-id"), list = S.p.cl || (S.p.cl = []), i = list.indexOf(id);
+        if (i >= 0) list.splice(i, 1); else list.push(id);
+        save(); renderPivot();
+      };
+    });
+  }
+  function drawPivotBar(o, L) {
+    var P = S.p;
+    pivBox.innerHTML = "";
+    function zone(title, list, kind) {
+      var z = el("span", "zone"); z.appendChild(el("span", "zl", title)); pivBox.appendChild(z);
+      list.forEach(function (x, i) {
+        var txt = kind === "v" ? valLabel(x) : (function () { var dm = dimOf(x); return dm ? dimLabel(dm) : x; })();
+        var ch = el("span", "wbchip", "<b>" + esc(txt) + '</b><i title="Remove">×</i>');
+        ch.onclick = function () { pivotChipPop(ch, kind, i); };
+        ch.querySelector("i").onclick = function (e) { e.stopPropagation(); list.splice(i, 1); changed(); };
+        z.appendChild(ch);
+      });
+      var add = el("button", "add", "+ " + (kind === "v" ? "Value" : kind === "r" ? "Row" : "Column")); add.type = "button";
+      add.onclick = function () { pivotAddPop(add, kind); };
+      z.appendChild(add);
+    }
+    zone("Rows", P.r, "r"); zone("Columns", P.c, "c"); zone("Values", P.v, "v");
+    [["rt", "Row totals"], ["ct", "Column totals"]].forEach(function (t) {
+      var lab = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = P[t[0]] !== false;
+      cb.onchange = function () { P[t[0]] = cb.checked; save(); renderPivot(); };
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(t[1])); pivBox.appendChild(lab);
+    });
+    if (P.r.length > 1) {
+      var ex = el("button", "add", "Expand all"), co = el("button", "add", "Collapse all"); ex.type = co.type = "button";
+      ex.onclick = function () { P.cl = []; save(); renderPivot(); };
+      co.onclick = function () { if (!lastPiv) return; var t = pivotTree(lastPiv.o, lastPiv.res); P.cl = Object.keys(t.nodes).filter(function (id) { return t.nodes[id].lv === 1; }); save(); renderPivot(); };
+      pivBox.appendChild(ex); pivBox.appendChild(co);
+    }
+    var notes = [];
+    if (L && L.o.cols.length && L.total > L.keys.length) notes.push("the " + L.keys.length + " most common of " + L.total.toLocaleString() + " column values");
+    if (L && pivotTree(L.o, L.res).cut) notes.push("the first " + L.o.maxRows.toLocaleString() + " rows; filter to narrow down");
+    if (notes.length) pivBox.appendChild(el("span", "note", "Showing " + esc(notes.join(" and "))));
+  }
+  function pivotAddPop(anchor, kind) {
+    var P = S.p;
+    openPop(anchor, function (p) {
+      p.appendChild(el("div", "sub", kind === "v" ? "Add a value" : "Add a " + (kind === "r" ? "row" : "column") + " level"));
+      if (kind === "v") item(p, "Count rows", function () { P.v.push({c: "", a: "count"}); changed(); });
+      var box = el("div", "vals"); p.appendChild(box);
+      allCols().forEach(function (c) {
+        var k = K(c), b = el("button", "it", esc(label(c)) + ' <em style="font-style:normal;color:var(--muted);font-size:11.5px">' + kindLabel(k) + "</em>"); b.type = "button";
+        b.onclick = function () {
+          closePop();
+          if (kind === "v") P.v.push({c: c, a: k === "num" ? "sum" : "count_distinct"});
+          else (kind === "r" ? P.r : P.c).push(k === "time" ? c + ":month" : c);
+          changed();
+        };
+        box.appendChild(b);
+      });
+    });
+  }
+  function pivotChipPop(anchor, kind, i) {
+    var P = S.p, list = kind === "v" ? P.v : kind === "r" ? P.r : P.c;
+    openPop(anchor, function (p) {
+      if (kind === "v") {
+        var v = list[i], k = v.c ? K(v.c) : null;
+        p.appendChild(el("div", "sub", v.c ? esc(label(v.c)) : "Rows"));
+        (v.c ? (k === "num" ? ["sum", "avg", "min", "max", "count_distinct", "count"] : ["count_distinct", "min", "max", "count"]) : ["count"]).forEach(function (a) {
+          item(p, (v.a === a ? "✓ " : "") + (a === "count" ? "Count rows" : AGG_NAME[a] === "Distinct" ? "Count distinct" : AGG_NAME[a]), function () { v.a = a; changed(); });
+        });
+      } else {
+        var parts = String(list[i]).split(":"), c = parts[0];
+        p.appendChild(el("div", "sub", esc(label(c))));
+        if (K(c) === "time") ["day", "week", "month", "quarter", "year"].forEach(function (b) { item(p, ((parts[1] || "day") === b ? "✓ " : "") + "By " + b, function () { list[i] = c + ":" + b; changed(); }); });
+        item(p, "Move to " + (kind === "r" ? "columns" : "rows"), function () { var x = list.splice(i, 1)[0]; (kind === "r" ? P.c : P.r).push(x); changed(); });
+        if (i > 0) item(p, "Move up a level", function () { var x = list.splice(i, 1)[0]; list.splice(i - 1, 0, x); changed(); });
+      }
+      p.appendChild(el("hr"));
+      item(p, "Remove", function () { list.splice(i, 1); changed(); });
+    });
+  }
+  function pivotCsv() {
+    var o = lastPiv.o, keys = lastPiv.keys, tree = pivotTree(o, lastPiv.res), nv = o.vals.length, head = o.rows.map(dimLabel), fields = [];
+    (o.cols.length ? keys : []).forEach(function (k, ki) {
+      o.vals.forEach(function (v, vi) { head.push(o.cols.map(function (dm, j) { return keyPlain(dm, k[j]); }).join(" / ") + (nv > 1 ? " · " + valLabel(v) : "")); fields.push(["__x" + ki + "_" + vi, v]); });
+    });
+    if (!o.cols.length || S.p.rt !== false) o.vals.forEach(function (v, vi) { head.push(o.cols.length ? "Total" + (nv > 1 ? " · " + valLabel(v) : "") : valLabel(v)); fields.push(["__t" + vi, v]); });
+    if (!head.length) head.push("");
+    var rows = [];
+    function walk(n) {
+      var lab = o.rows.map(function (dm, i) { return i < n.lv ? keyPlain(dm, n.path[i]) : i === n.lv ? "Total" : ""; });
+      rows.push(lab.concat(fields.map(function (f) { var x = num(n.r[f[0]]); return f[1].kind === "time" && x != null ? fmtTime(x) : x; })));
+      n.kids.forEach(walk);
+    }
+    if (tree.root) { tree.root.kids.forEach(walk); var t = tree.root; rows.push((o.rows.length ? ["Total"].concat(o.rows.slice(1).map(function () { return ""; })) : []).concat(fields.map(function (f) { return num(t.r[f[0]]); }))); }
+    saveCsv(head, rows);
+  }
+
   // ------------------------------------------------------------------ chart
   function chartLib() {
     if (window.Chart) return Promise.resolve(window.Chart);
@@ -8003,7 +8312,14 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   }
 
   // ------------------------------------------------------------------ CSV
+  function saveCsv(head, rows) {
+    var q = function (v) { v = num(v); v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var text = [head.map(q).join(",")].concat(rows.map(function (r) { return r.map(q).join(","); })).join("\n") + "\n";
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.download = (document.title || "workbook").replace(/[^\w-]+/g, "_") + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   function downloadCsv() {
+    if (isPivot()) { if (lastPiv) pivotCsv(); return; }
     var gs = groups(), sql, cols;
     if (gs.length) {
       var aggCols = Object.keys(S.a).filter(function (c) { return allCols().indexOf(c) >= 0; });
@@ -8015,10 +8331,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     }
     query(sql).then(function (rows) {
       if (!rows.length) return;
-      var head = Object.keys(rows[0]), q = function (v) { v = num(v); v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-      var text = [head.map(q).join(",")].concat(rows.map(function (r) { return head.map(function (h) { return q(r[h]); }).join(","); })).join("\n") + "\n";
-      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.download = (document.title || "workbook").replace(/[^\w-]+/g, "_") + ".csv";
-      document.body.appendChild(a); a.click(); a.remove();
+      var head = Object.keys(rows[0]);
+      saveCsv(head, rows.map(function (r) { return head.map(function (h) { return r[h]; }); }));
     }).catch(function (e) { showErr(cleanErr(e)); });
   }
 
@@ -8035,7 +8349,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
         if (my !== epoch) return;
         var total = Number(num(r[0].n));
         drawBar(total, Math.round(performance.now() - t0));
-        if (groups().length) drawGroups(); else drawDetail(total);
+        pivBox.hidden = !isPivot();
+        if (isPivot()) drawPivot(); else if (groups().length) drawGroups(); else drawDetail(total);
         drawChart();
       });
     }).catch(function (e) { showErr(cleanErr(e)); });

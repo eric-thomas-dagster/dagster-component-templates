@@ -88,3 +88,94 @@ def test_page_script_parses(mod, tmp_path):
     js.write_text(mod.WORKBOOK_JS, encoding="utf-8")
     r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_new_options_leave_the_page_config_as_it_was(mod, tmp_path):
+    """A workbook without the newer options gets the same page config as before (no mode, pivot, ... keys)."""
+    _wb(mod, tmp_path, group_by=["jobName"]).write(_runs())
+    _, cfg = _cfg(tmp_path)
+    assert set(cfg) == {"group_by", "sort", "profile", "rows"}
+
+
+# ---------------------------------------------------------------- the page's pure SQL builders, run under node, the SQL in DuckDB
+
+def _sqlgen(mod, tmp_path, expr):
+    """Evaluate a JS expression with the page script's sqlgen block in scope; returns its JSON value."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    block = re.search(r"// ---- sqlgen:begin.*?// ---- sqlgen:end", mod.WORKBOOK_JS, re.S).group(0)
+    js = tmp_path / "sqlgen.js"
+    js.write_text(block + "\nprocess.stdout.write(JSON.stringify(" + expr + "));\n", encoding="utf-8")
+    r = subprocess.run([node, str(js)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _duck(df, sql):
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.register("base", df)
+    return con.execute(sql).fetchdf()
+
+
+_SRC = 'WITH d AS (SELECT * FROM base) '
+
+
+def _pivot_frame():
+    return pd.DataFrame({"job": ["a", "a", "b", "b", "b", None], "status": ["ok", "bad", "ok", "ok", "bad", "ok"],
+                         "cost": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "user": ["u1", "u2", "u1", "u1", "u3", "u1"]})
+
+
+def test_pivot_config(mod, tmp_path):
+    _wb(mod, tmp_path, pivot={"rows": ["jobName"], "columns": ["started_at:month"], "values": [{"column": "duration_seconds", "agg": "sum"}]},
+        mode="pivot").write(_runs())
+    _, cfg = _cfg(tmp_path)
+    assert cfg["mode"] == "pivot" and cfg["pivot"]["rows"] == ["jobName"] and cfg["pivot"]["max_columns"] == 50
+    assert cfg["pivot"]["values"] == [{"column": "duration_seconds", "agg": "sum"}]
+
+
+@pytest.mark.parametrize("workbook, msg", [
+    ({"mode": "pivot"}, "pivot block"),
+    ({"pivot": {"rows": ["team"]}}, "team"),
+    ({"pivot": {"values": [{"column": "nope", "agg": "sum"}]}}, "nope"),
+    ({"pivot": {"values": [{"agg": "sum"}]}}, "needs a column"),
+    ({"pivot": {"max_columns": 0}}, "1-500"),
+])
+def test_pivot_rejects_bad_config(mod, tmp_path, workbook, msg):
+    with pytest.raises(ValueError, match=msg):
+        _wb(mod, tmp_path, **workbook).write(_runs())
+
+
+def test_pivot_sql_matches_pandas(mod, tmp_path):
+    """Rows x columns x values with ROLLUP subtotals, row totals per value and the grand total, against pandas."""
+    df = _pivot_frame()
+    o = {"src": _SRC, "where": "", "rows": [{"expr": '"job"'}], "cols": [{"expr": '"status"'}], "maxCols": 50, "maxRows": 5000,
+         "vals": [{"c": "cost", "a": "sum", "kind": "num"}, {"c": "user", "a": "count_distinct", "kind": "num"}, {"c": "", "a": "count", "kind": "num"}]}
+    keys_sql = _sqlgen(mod, tmp_path, "pivotKeysSql(%s)" % json.dumps(o))
+    keys = _duck(df, keys_sql)
+    assert list(keys["__k0"]) == ["bad", "ok"] and int(keys["__total"].iloc[0]) == 2
+    sql = _sqlgen(mod, tmp_path, "pivotSql(%s, %s)" % (json.dumps(o), json.dumps([["bad"], ["ok"]])))
+    assert "ROLLUP" in sql and "LIMIT 5001" in sql
+    out = _duck(df, sql)
+    grand = out[out["__g0"] == 1].iloc[0]
+    assert grand["__x1_0"] == 14.0 and grand["__x0_0"] == 7.0 and grand["__t0"] == 21.0 and grand["__t1"] == 3 and grand["__t2"] == 6
+    b = out[(out["__g0"] == 0) & (out["__r0"] == "b")].iloc[0]
+    want = df[df.job == "b"].pivot_table(index="job", columns="status", values="cost", aggfunc="sum")
+    assert b["__x0_0"] == want.loc["b", "bad"] and b["__x1_0"] == want.loc["b", "ok"] and b["__x1_1"] == 1 and b["__x0_2"] == 1
+    empty = out[(out["__g0"] == 0) & out["__r0"].isna()].iloc[0]  # missing row keys are a row of their own, not dropped
+    assert empty["__t0"] == 6.0
+    assert list(out["__g0"])[0] == 1  # the grand total first, so a row cap drops leaves before totals
+
+
+def test_pivot_sql_caps_columns_and_handles_time_keys(mod, tmp_path):
+    df = pd.DataFrame({"t": pd.to_datetime(["2026-01-05", "2026-01-20", "2026-02-03", "2026-03-09", "2026-03-10", "2026-03-11"]),
+                       "v": [1, 2, 3, 4, 5, 6]})
+    dm = {"expr": "DATE_TRUNC('month', CAST(\"t\" AS TIMESTAMP))", "time": True}
+    o = {"src": _SRC, "where": "", "rows": [], "cols": [dm], "maxCols": 2, "maxRows": 10, "vals": [{"c": "v", "a": "max", "kind": "num"}]}
+    keys = _duck(df, _sqlgen(mod, tmp_path, "pivotKeysSql(%s)" % json.dumps(o)))
+    assert len(keys) == 2 and int(keys["__total"].iloc[0]) == 3  # the 2 most common months (Mar, Jan) of 3, in time order
+    ms = [int(k) for k in keys["__k0"]]
+    assert ms == sorted(ms) and pd.to_datetime(ms[1], unit="ms") == pd.Timestamp("2026-03-01")
+    out = _duck(df, _sqlgen(mod, tmp_path, "pivotSql(%s, %s)" % (json.dumps(o), json.dumps([[m] for m in ms]))))
+    assert len(out) == 1 and out["__x0_0"].iloc[0] == 2 and out["__x1_0"].iloc[0] == 6 and out["__t0"].iloc[0] == 6  # no row levels: one row

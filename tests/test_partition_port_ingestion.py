@@ -65,13 +65,17 @@ FRAME = pd.DataFrame({
 
 
 class _Cursor:
-    description = [(c,) for c in FRAME.columns]
+    """Answers every query with FRAME, except a table listing (information_schema), which names one table."""
+
+    def __init__(self, sql=""):
+        self._frame = pd.DataFrame({"table_name": ["resource"]}) if "information_schema" in sql else FRAME
+        self.description = [(c,) for c in self._frame.columns]
 
     def fetchall(self):
-        return list(FRAME.itertuples(index=False, name=None))
+        return list(self._frame.itertuples(index=False, name=None))
 
     def df(self, *a, **k):
-        return FRAME.copy()
+        return self._frame.copy()
 
 
 class _Sql:
@@ -83,7 +87,7 @@ class _Sql:
 
         @contextmanager
         def cm():
-            yield _Cursor()
+            yield _Cursor(sql)
         return cm()
 
 
@@ -115,7 +119,9 @@ class _Response:
     content = b"{}"
 
     def json(self, *a, **k):
-        return _AnyJson(access_token="t", token="t", entries=[], data=[], items=[], results=[])
+        # `accounts`: OAuth userinfo responses (DocuSign's JWT grant picks its account and base_uri from it).
+        return _AnyJson(access_token="t", token="t", entries=[], data=[], items=[], results=[],
+                        accounts=[{"account_id": "acct1", "base_uri": "https://demo.example", "is_default": True}])
 
     def raise_for_status(self):
         pass
@@ -127,15 +133,30 @@ def _block_network(monkeypatch):
     import socket
 
     monkeypatch.setattr(requests.sessions.Session, "request", lambda self, *a, **k: _Response())
+    try:  # JWT-grant connectors sign an assertion with example.yaml's placeholder key before the (faked) token call
+        import jwt
 
-    def _no_socket(*a, **k):
+        monkeypatch.setattr(jwt, "encode", lambda *a, **k: "header.payload.signature")
+    except ImportError:
+        pass
+    real_connect = socket.socket.connect
+
+    def _no_socket(self, address, *a, **k):
+        # Loopback stays allowed: asyncio's self-pipe on Windows is a connected 127.0.0.1 socket pair.
+        if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+            return real_connect(self, address, *a, **k)
         raise AssertionError("test attempted a real network connection")
 
     monkeypatch.setattr(socket.socket, "connect", _no_socket)
 
 
 CAPTURED = []  # the config each connector hands to dlt's rest_api_source
-REQUIRED = {"mailchimp_ingestion": {"api_key": "abc123-us19"}, "webflow_ingestion": {"site_id": "site1"}}
+REQUIRED = {
+    "mailchimp_ingestion": {"api_key": "abc123-us19"},
+    "webflow_ingestion": {"site_id": "site1"},
+    # Without explicit scope it discovers ad accounts from /me/organizations, which the faked network answers empty.
+    "snapchat_ads_ingestion": {"organization_id": "org1", "ad_account_ids": "acct1"},
+}
 
 
 def _build(folder, monkeypatch, extra):
@@ -196,10 +217,10 @@ def test_helper_copies_identical_and_everything_is_wired():
     # analogous "N parallel sources selected by a partition dimension" concept). Backward
     # compatible (default None -> identical behavior) and every OTHER copy must still be
     # byte-identical to each other.
-    assert len(_ported()) == 122
+    assert len(_ported()) == 156
     assert len(blocks) == 2
     sizes = sorted(len(v) for v in blocks.values())
-    assert sizes == [1, 121], blocks
+    assert sizes == [1, 155], blocks
     exception_block_files = next(v for v in blocks.values() if len(v) == 1)
     assert exception_block_files == ["dlt_load_collection"]
 
@@ -260,7 +281,7 @@ def test_window_is_only_applied_to_a_partitioned_time_run_and_in_the_chosen_form
 def test_resources_can_be_limited_and_the_helper_is_identical_everywhere():
     blocks = {re.search(r"# BEGIN partition window helper.*?# END partition window helper", (p / "component.py").read_text(), re.S).group(0)
               for p in _window_ported()}
-    assert len(blocks) == 1 and len(_window_ported()) == 117
+    assert len(blocks) == 1 and len(_window_ported()) == 132
     ns = {}
     exec(next(iter(blocks)), ns)
 

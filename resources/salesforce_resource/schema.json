@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SalesforceResourceComponent",
-  "description": "Self-contained Salesforce REST API workhorse. Two auth modes: OAuth 2.0 password grant or OAuth 2.0 JWT Bearer (SF-recommended for new orgs). Retry on 401 (token refresh) / 429 / 5xx. Convenience methods for read (soql cursor, describe_sobject, get_record, find_record) + write (create_record, update_record, upsert_record via native External-ID, composite_upsert, bulk_upsert via Bulk 2.0 async API, delete_record).",
+  "description": "Self-contained Salesforce REST API workhorse. Auth modes: OAuth 2.0 password grant, OAuth 2.0 JWT Bearer (SF-recommended for new orgs), SOAP login, or OAuth 2.0 client credentials. Retry on 401 (token refresh) / 429 / 5xx. Convenience methods for read (soql cursor, describe_sobject, get_record, find_record) + write (create_record, update_record, upsert_record via native External-ID, composite_upsert, bulk_upsert via Bulk 2.0 async API, delete_record).",
   "category": "resource",
   "icon": "si:salesforce",
   "x-dagster-io": {},
@@ -18,19 +18,20 @@
     "username": {
       "type": "string",
       "label": "Username",
-      "required": true,
-      "description": "Salesforce username (usually an email)."
+      "required": false,
+      "description": "Salesforce username (usually an email). Required for auth_mode 'password', 'jwt_bearer' and 'soap'; not used by 'client_credentials'."
     },
     "auth_mode": {
       "type": "string",
       "label": "Auth Mode",
       "required": false,
       "default": "password",
-      "description": "'password' (legacy but universal), 'jwt_bearer' (modern headless; SF-recommended for new orgs) or 'soap' (SOAP API login with username + password + security token; no Connected App). Field requirements differ per mode.",
+      "description": "'password' (legacy but universal), 'jwt_bearer' (modern headless; SF-recommended for new orgs) or 'soap' (SOAP API login with username + password + security token; no Connected App) or 'client_credentials' (OAuth 2.0 client-credentials flow: consumer key + secret only, runs as the Connected App's Run As user; set domain to the My Domain, e.g. 'mycompany.my'). Field requirements differ per mode.",
       "enum": [
         "password",
         "jwt_bearer",
-        "soap"
+        "soap",
+        "client_credentials"
       ]
     },
     "consumer_key_env_var": {
@@ -38,7 +39,7 @@
       "label": "Consumer Key Env Var",
       "required": false,
       "ui:widget": "env_var",
-      "description": "From Setup -> App Manager -> Connected App. Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'."
+      "description": "From Setup -> App Manager -> Connected App. Required for auth_mode 'password', 'jwt_bearer' and 'client_credentials'; not used by 'soap'."
     },
     "password_env_var": {
       "type": "string",
@@ -54,7 +55,7 @@
       "required": false,
       "default": null,
       "ui:widget": "env_var",
-      "description": "Required when auth_mode='password'. Not used for JWT Bearer."
+      "description": "Required when auth_mode is 'password' or 'client_credentials'. Not used for JWT Bearer."
     },
     "security_token_env_var": {
       "type": "string",
@@ -91,7 +92,7 @@
       "label": "Domain",
       "required": false,
       "default": "login",
-      "description": "'login' (production), 'test' (sandbox), or 'mycompany.my' (custom)."
+      "description": "'login' (production), 'test' (sandbox), or 'mycompany.my' (custom). auth_mode='client_credentials' needs the My Domain form ('mycompany.my' or 'mycompany--sbx.sandbox.my')."
     },
     "api_version": {
       "description": "Salesforce REST API version, e.g. '58.0'. A number is accepted too (Dagster's YAML rendering turns a quoted '43.0' into the float 43.0) and kept with one decimal: 43 / 43.0 -> '43.0'. A leading 'v' is dropped.",

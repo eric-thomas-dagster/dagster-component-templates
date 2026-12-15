@@ -57,6 +57,18 @@ Convenience methods:
   `auth_mode: soap` -- SOAP API login() with username + password + security token
   (no Connected App needed); the returned sessionId is used as the Bearer token.
 
+  `auth_mode: client_credentials` -- OAuth 2.0 client-credentials flow (no user
+  password; the Connected App's configured "Run As" user is used):
+
+      POST https://{domain}.salesforce.com/services/oauth2/token
+          grant_type=client_credentials
+          client_id=<consumer_key>
+          client_secret=<consumer_secret>
+
+  Salesforce only serves this grant on the org's My Domain host, so set
+  `domain: mycompany.my` (not `login` / `test`). Matches ADF's SalesforceV2
+  linked service with `authenticationType: OAuth2ClientCredential`.
+
 Note: Salesforce's native upsert is one of the cleanest write APIs of any SaaS —
 `PATCH /services/data/vXX.0/sobjects/{Object}/{ExtIdField}/{ExtIdValue}` atomically
 creates or updates in a single call, using any custom field marked `External ID` as
@@ -98,7 +110,7 @@ class SalesforceResource(dg.ConfigurableResource):
     """Salesforce REST API workhorse: password OR JWT Bearer auth + read/write methods."""
 
     # Common
-    username: str
+    username: str = ""                   # not used by auth_mode='client_credentials'
     consumer_key: str = ""
     domain: str = "login"                # 'login' (prod), 'test' (sandbox), or custom
     api_version: str = "58.0"            # bump when you rely on newer surface
@@ -106,7 +118,7 @@ class SalesforceResource(dg.ConfigurableResource):
     max_retries: int = 3
 
     # Auth mode selector
-    auth_mode: str = "password"          # 'password' | 'jwt_bearer' | 'soap'
+    auth_mode: str = "password"          # 'password' | 'jwt_bearer' | 'soap' | 'client_credentials'
 
     # Password-grant fields (auth_mode='password')
     password: str = ""
@@ -155,10 +167,21 @@ class SalesforceResource(dg.ConfigurableResource):
                 "username": self.username,
                 "password": self.password + (self.security_token or ""),
             }
+        elif mode == "client_credentials":
+            if not self.consumer_key or not self.consumer_secret:
+                raise RuntimeError(
+                    "Salesforce auth_mode='client_credentials' requires consumer_key "
+                    "and consumer_secret."
+                )
+            payload = {
+                "grant_type": "client_credentials",
+                "client_id": self.consumer_key,
+                "client_secret": self.consumer_secret,
+            }
         else:
             raise RuntimeError(
                 f"Salesforce auth_mode={self.auth_mode!r} not supported "
-                f"(use 'password', 'jwt_bearer' or 'soap')."
+                f"(use 'password', 'jwt_bearer', 'soap' or 'client_credentials')."
             )
         r = requests.post(
             url, data=payload, timeout=self.request_timeout_seconds
@@ -741,6 +764,15 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
       `private_key_pem_env_var`, `consumer_key_env_var`. Optional:
       `jwt_subject` (defaults to `username`).
 
+    - `auth_mode: soap` — SOAP API login() with username + password (+ security
+      token). No Connected App. Requires: `password_env_var`.
+
+    - `auth_mode: client_credentials` — OAuth 2.0 client-credentials flow (the
+      Connected App's "Run As" user; no username or password). Requires:
+      `consumer_key_env_var`, `consumer_secret_env_var`, and `domain` set to the
+      org's My Domain (e.g. `mycompany.my`). ADF SalesforceV2
+      `authenticationType: OAuth2ClientCredential`.
+
     Pairs with:
       - `salesforce_ingestion` — bulk pull from Salesforce (dlt-backed).
       - `salesforce_record_upsert` — reverse-ETL sink (native External-ID
@@ -781,7 +813,11 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Resource key. Other components reference it via this name.",
     )
     username: str = Field(
-        description="Salesforce username (usually an email)."
+        default="",
+        description=(
+            "Salesforce username (usually an email). Required for auth_mode 'password', "
+            "'jwt_bearer' and 'soap'; not used by 'client_credentials'."
+        ),
     )
 
     auth_mode: str = Field(
@@ -790,7 +826,10 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "OAuth flow: 'password' (default; legacy but universal), "
             "'jwt_bearer' (modern headless; SF-recommended for new orgs), or "
             "'soap' (SOAP API login with username + password + security token; "
-            "no Connected App, so consumer_key_env_var is not needed). "
+            "no Connected App, so consumer_key_env_var is not needed), or "
+            "'client_credentials' (OAuth 2.0 client-credentials flow: consumer key + "
+            "secret only, runs as the Connected App's Run As user; needs the My Domain "
+            "host in `domain`, e.g. 'mycompany.my'). "
             "Field requirements differ per mode — see class docstring."
         ),
     )
@@ -814,7 +853,7 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Env var holding the Connected App Consumer Secret. Required when "
-            "auth_mode='password'. Not used for JWT Bearer."
+            "auth_mode is 'password' or 'client_credentials'. Not used for JWT Bearer."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -824,7 +863,8 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Env var holding the Connected App Consumer Key (from Setup → App Manager). "
-            "Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'."
+            "Required for auth_mode 'password', 'jwt_bearer' and 'client_credentials'; "
+            "not used by 'soap'."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -893,7 +933,11 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         import os
         mode = (self.auth_mode or "password").lower()
-        if mode in ("password", "jwt_bearer") and not self.consumer_key_env_var:
+        if mode in ("password", "jwt_bearer", "soap") and not self.username:
+            raise ValueError(
+                f"SalesforceResourceComponent: auth_mode={mode!r} requires username."
+            )
+        if mode in ("password", "jwt_bearer", "client_credentials") and not self.consumer_key_env_var:
             raise ValueError(
                 f"SalesforceResourceComponent: auth_mode={mode!r} requires consumer_key_env_var."
             )
@@ -965,9 +1009,25 @@ class SalesforceResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 request_timeout_seconds=self.request_timeout_seconds,
                 max_retries=self.max_retries,
             )
+        elif mode == "client_credentials":
+            if not self.consumer_secret_env_var:
+                raise ValueError(
+                    "SalesforceResourceComponent: auth_mode='client_credentials' "
+                    "requires consumer_secret_env_var."
+                )
+            resource = SalesforceResource(
+                username=self.username or "",
+                consumer_key=consumer_key,
+                auth_mode="client_credentials",
+                consumer_secret=os.environ.get(self.consumer_secret_env_var, ""),
+                domain=self.domain,
+                api_version=self.api_version,
+                request_timeout_seconds=self.request_timeout_seconds,
+                max_retries=self.max_retries,
+            )
         else:
             raise ValueError(
                 f"SalesforceResourceComponent: auth_mode={self.auth_mode!r} not "
-                f"supported (use 'password', 'jwt_bearer' or 'soap')."
+                f"supported (use 'password', 'jwt_bearer', 'soap' or 'client_credentials')."
             )
         return dg.Definitions(resources={self.resource_key: resource})

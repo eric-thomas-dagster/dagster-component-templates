@@ -22,10 +22,56 @@ Run one command as an **Azure Batch task** on an existing pool and wait for it: 
 | `resourceLinkedService` + `folderPath` | `resource_files: [{storage_container_url_env_var: <SAS container URL var>, blob_prefix: <folder>/}]` |
 | `extendedProperties` | `extended_properties`, passed as JSON in the task env var `ACTIVITY_EXTENDED_PROPERTIES` |
 | `retentionTimeInDays` | `retention_days` |
+| `referenceObjects` + the `activity.json` / `linkedServices.json` / `datasets.json` ADF writes | `reference_files` (opt-in, below) |
 
-ADF also writes `activity.json` / `linkedServices.json` / `datasets.json` into the task's working
-directory; this component does not. A program that reads `activity.json` needs a small wrapper that
-writes `$ACTIVITY_EXTENDED_PROPERTIES` there first.
+## ADF reference files (`reference_files`, opt-in)
+
+ADF's Custom activity writes `activity.json`, `linkedServices.json` and `datasets.json` into the
+task's working directory, and many custom programs read them. With `reference_files` set this
+component does the same; unset, nothing changes (`extended_properties` still arrives as
+`ACTIVITY_EXTENDED_PROPERTIES` either way).
+
+```yaml
+  reference_files:
+    activity: true                    # activity.json (default true)
+    activity_name: ScoreFiles         # its "name" (default: asset_name)
+    linked_services:                  # linkedServices.json, written as declared
+      - name: BlobStore
+        properties:
+          type: AzureBlobStorage
+          typeProperties: {serviceEndpoint: "https://st.blob.core.windows.net"}
+    datasets:                         # datasets.json, written as declared
+      - name: InputFiles
+        properties: {type: Binary, linkedServiceName: {referenceName: BlobStore, type: LinkedServiceReference}}
+    upload_container_url_env_var: REFERENCE_FILES_SAS_URL   # optional, see delivery
+    os: linux                         # command-line delivery only: linux | windows
+```
+
+`activity.json` is ADF's shape, built from this component's fields:
+`{"name", "type": "Custom", "typeProperties": {"command", "extendedProperties", "referenceObjects":
+{"linkedServices": [...], "datasets": [...]}, "retentionTimeInDays"}}` (`referenceObjects` lists the
+`name`s of the declared linked services / datasets; keys with nothing to say are left out).
+
+**No secrets.** `linkedServices.json` / `datasets.json` hold only what you declare. A literal string
+under a credential-looking property (`password`, `connectionString`, `accountKey`, `sasToken`,
+`sasUri`, `servicePrincipalKey`, `secret`, `token`, ...) fails at load; a Key Vault reference object
+is allowed. Real secret values reach the task through `environment_env_vars` (read from this
+process's env vars at run time), and the program reads them from its environment.
+
+Delivery:
+
+- `upload_container_url_env_var` set: the env var holds a blob **container** URL with a SAS token
+  allowing write + read. Each file is uploaded (Blob REST Put Blob, stdlib only) to
+  `dagster-reference-files/<job id>/<task id>/<file>` and attached as a Batch `ResourceFile`
+  (`http_url` = the blob URL with that SAS, `file_path` = the file name), so Batch downloads it into
+  the working directory before the command starts. The blobs are left in place (a few KB per run;
+  use a lifecycle rule to expire them).
+- unset (default): no storage needed. The command line is wrapped so that it writes the files,
+  base64-encoded inline, into the working directory and then runs `command_line`, exiting with its
+  exit code. `os: linux` gives `/bin/sh -c '...printf %s <b64> | base64 -d > activity.json && <command>'`;
+  `os: windows` gives `powershell.exe -EncodedCommand <...>` that writes the files and runs
+  `cmd.exe /c <command>`. Keep the declared objects small (the command line is limited to a few
+  tens of KB, less on Windows); use the upload delivery for large ones.
 
 Resource file entries are Batch `ResourceFile` fields: one of `http_url`, `storage_container_url`,
 `storage_container_url_env_var` (a URL carrying a SAS token, read at run time) or
@@ -79,6 +125,7 @@ Resource file entries are Batch `ResourceFile` fields: one of `http_url`, `stora
 | `environment` | `Dict[str, str]` | — | Literal environment variables for the task. |
 | `environment_env_vars` | `Dict[str, str]` | — | Task environment variables taken from this process's env vars: {task variable: env var}. |
 | `extended_properties` | `Dict[str, Any]` | — | ADF extendedProperties, passed as JSON in the task env var ACTIVITY_EXTENDED_PROPERTIES. |
+| `reference_files` | `Dict[str, Any]` | — | Opt-in: write ADF's activity.json / linkedServices.json / datasets.json into the task working directory (uploaded as resource files, or written by a wrapped command line). No literal secrets. |
 | `run_elevated` | `bool` | `false` | Run as an admin auto-user (pool scope); default: a non-admin auto-user. |
 | `max_wall_clock_seconds` | `int` | — | Task constraint: maximum run time. |
 | `max_task_retry_count` | `int` | — | Task constraint: retries Batch makes on a non-zero exit. |
@@ -110,3 +157,8 @@ attributes:
 its boundary. The task parameter it builds was also validated against azure-batch 14.2's real
 models (`TaskAddParameter.validate()`), and every client operation it calls exists there. Not run
 against a live Batch account. Requires `azure-batch>=14,<15` (15.x is a different API).
+
+`reference_files`: the upload delivery is tested with Put Blob faked (blob URLs, SAS kept, resource
+files attached); the command-line delivery's wrapper is executed for real by the tests, with `sh`
+(Linux form) and, on Windows, with `powershell.exe` (Windows form): files written byte-for-byte,
+quoting kept, the command's exit code returned. Neither was run on a Batch node.

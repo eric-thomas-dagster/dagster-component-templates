@@ -12,8 +12,15 @@ not be downloaded). The task's stdout / stderr tails are written to the run log.
   URL carrying a SAS token), or `auto_storage_container_name`, with `blob_prefix`, `file_path`,
   `file_mode`.
 - ADF extendedProperties: `extended_properties` is passed to the task as JSON in the env var
-  `ACTIVITY_EXTENDED_PROPERTIES` (ADF writes it to activity.json; a program that reads that file
-  needs a one-line wrapper).
+  `ACTIVITY_EXTENDED_PROPERTIES`.
+- ADF reference files (opt-in `reference_files`): `activity.json` (ADF's shape, built from
+  command_line / extended_properties / retention_days), `linkedServices.json` and `datasets.json`
+  (the declared lists, as written; credential-looking literal values are refused) are put in the
+  task's working directory, as ADF's Custom activity does. Delivered either as Batch ResourceFiles
+  (`upload_container_url_env_var`: a container SAS URL with write + read; each file is uploaded
+  with Put Blob and referenced by its http_url) or, by default, by wrapping the command line so it
+  writes the files (base64 inline) before running the command (`os`: linux -> /bin/sh, windows ->
+  PowerShell -EncodedCommand).
 - Auth: the Batch account's shared key from env vars.
 
 Uses azure-batch 14.x (`BatchServiceClient`), imported only when the asset runs.
@@ -49,6 +56,82 @@ def batch_id(*parts: str) -> str:
 def _tail(data: bytes, limit: int = 4000) -> str:
     text = data.decode("utf-8", errors="replace")
     return text[-limit:]
+
+
+# ── ADF reference files (activity.json / linkedServices.json / datasets.json) ──────────────────
+_REFERENCE_FILE_KEYS = {"activity", "activity_name", "linked_services", "datasets", "upload_container_url_env_var", "os"}
+# Property names whose literal string value would be a credential. A dict value (e.g. an ADF
+# AzureKeyVaultSecret reference) is allowed; secrets reach the task through environment_env_vars.
+_SECRET_KEYS = {
+    "password", "secret", "clientsecret", "accountkey", "connectionstring", "sastoken", "sasuri",
+    "serviceprincipalkey", "apikey", "accesstoken", "token", "encryptedcredential", "privatekey",
+}
+
+
+def find_secret_values(value: Any, path: str = "") -> List[str]:
+    """Paths of literal string values under credential-looking keys (case-insensitive)."""
+    found: List[str] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            p = f"{path}.{k}" if path else str(k)
+            if str(k).lower() in _SECRET_KEYS and isinstance(v, str) and v:
+                found.append(p)
+            else:
+                found.extend(find_secret_values(v, p))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            found.extend(find_secret_values(v, f"{path}[{i}]"))
+    return found
+
+
+def _validate_reference_files(spec: Dict[str, Any]) -> None:
+    unknown = set(spec) - _REFERENCE_FILE_KEYS
+    if unknown:
+        raise ValueError(f"azure_batch_task_asset: reference_files has unknown keys {sorted(unknown)}; allowed: {sorted(_REFERENCE_FILE_KEYS)}.")
+    if spec.get("os", "linux") not in ("linux", "windows"):
+        raise ValueError("azure_batch_task_asset: reference_files.os must be 'linux' or 'windows'.")
+    for key in ("linked_services", "datasets"):
+        items = spec.get(key)
+        if items is not None and not (isinstance(items, list) and all(isinstance(x, dict) for x in items)):
+            raise ValueError(f"azure_batch_task_asset: reference_files.{key} must be a list of objects.")
+    secrets_found = find_secret_values({k: spec.get(k) for k in ("linked_services", "datasets")})
+    if secrets_found:
+        raise ValueError(
+            "azure_batch_task_asset: reference_files must not carry secrets, found literal values at "
+            f"{secrets_found}. Pass them to the task with environment_env_vars instead."
+        )
+
+
+def _put_blob(url: str, data: bytes) -> None:
+    """Put Block Blob over the Blob REST API (stdlib only; the SAS in `url` authorizes it)."""
+    import urllib.request
+
+    req = urllib.request.Request(url, data=data, method="PUT", headers={
+        "x-ms-blob-type": "BlockBlob", "x-ms-version": "2021-08-06", "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        if resp.status not in (200, 201):
+            raise Failure(description=f"azure_batch_task_asset: uploading a reference file returned {resp.status}.")
+
+
+def wrap_command_line(command_line: str, files: Dict[str, bytes], os_family: str) -> str:
+    """A command line that first writes `files` into the task working directory (base64 inline, so
+    no quoting of the JSON is involved), then runs `command_line` and exits with its exit code."""
+    import base64
+
+    if os_family == "windows":
+        lines = ["$ErrorActionPreference = 'Stop'", "$ProgressPreference = 'SilentlyContinue'"]
+        for name, data in files.items():
+            b64 = base64.b64encode(data).decode("ascii")
+            lines.append(f"[IO.File]::WriteAllBytes((Join-Path (Get-Location) '{name}'), [Convert]::FromBase64String('{b64}'))")
+        quoted = command_line.replace("'", "''")
+        lines.append(f"$p = Start-Process -FilePath cmd.exe -ArgumentList ('/c ' + '{quoted}') -NoNewWindow -Wait -PassThru")
+        lines.append("exit $p.ExitCode")
+        encoded = base64.b64encode("\n".join(lines).encode("utf-16-le")).decode("ascii")
+        return f"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
+    steps = [f"printf %s {base64.b64encode(data).decode('ascii')} | base64 -d > {name}" for name, data in files.items()]
+    inner = " && ".join(steps + [command_line])
+    return "/bin/sh -c '" + inner.replace("'", "'\\''") + "'"
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -123,6 +206,18 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
     environment: Optional[Dict[str, str]] = Field(default=None, description="Literal environment variables for the task.")
     environment_env_vars: Optional[Dict[str, str]] = Field(default=None, description="Task environment variables taken from this process's env vars: {task variable: env var}.")
     extended_properties: Optional[Dict[str, Any]] = Field(default=None, description="ADF extendedProperties, passed as JSON in the task env var ACTIVITY_EXTENDED_PROPERTIES.")
+    reference_files: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Opt-in: write ADF's Custom-activity reference files into the task working directory. "
+            "{activity: true (activity.json: name, type Custom, typeProperties command / extendedProperties / referenceObjects / "
+            "retentionTimeInDays), activity_name?: str (default the asset name), linked_services?: [linked service objects] "
+            "(linkedServices.json), datasets?: [dataset objects] (datasets.json), upload_container_url_env_var?: env var with a "
+            "blob container SAS URL (write + read) -> files uploaded and attached as Batch resource files; unset -> the command "
+            "line is wrapped to write them first, os?: linux (default, /bin/sh) | windows (PowerShell)}. Declared values only: "
+            "literal secrets (password, connectionString, accountKey, ...) are refused; pass secrets with environment_env_vars."
+        ),
+    )
     run_elevated: bool = Field(default=False, description="Run as an admin auto-user (pool scope); default: a non-admin auto-user.")
     max_wall_clock_seconds: Optional[int] = Field(default=None, description="Task constraint: maximum run time.")
     max_task_retry_count: Optional[int] = Field(default=None, description="Task constraint: retries Batch makes on a non-zero exit.")
@@ -155,7 +250,35 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
             raise Failure(description=f"azure_batch_task_asset: env var {self.batch_account_key_env_var!r} is not set.")
         return BatchServiceClient(SharedKeyCredentials(self.batch_account_name, key), batch_url=self.batch_account_url)
 
-    def task_parameter(self, task_id: str):
+    def activity_json(self) -> Dict[str, Any]:
+        """activity.json in ADF's Custom-activity shape, built from this component's fields."""
+        spec = self.reference_files or {}
+        type_properties: Dict[str, Any] = {"command": self.command_line}
+        if self.extended_properties is not None:
+            type_properties["extendedProperties"] = self.extended_properties
+        refs = {
+            "linkedServices": [{"referenceName": ls.get("name"), "type": "LinkedServiceReference"} for ls in spec.get("linked_services") or [] if ls.get("name")],
+            "datasets": [{"referenceName": ds.get("name"), "type": "DatasetReference"} for ds in spec.get("datasets") or [] if ds.get("name")],
+        }
+        if refs["linkedServices"] or refs["datasets"]:
+            type_properties["referenceObjects"] = refs
+        if self.retention_days is not None:
+            type_properties["retentionTimeInDays"] = self.retention_days
+        return {"name": spec.get("activity_name") or self.asset_name, "type": "Custom", "typeProperties": type_properties}
+
+    def reference_file_contents(self) -> Dict[str, bytes]:
+        """{file name: bytes} for the reference files reference_files asks for."""
+        spec = self.reference_files or {}
+        out: Dict[str, bytes] = {}
+        if spec.get("activity", True):
+            out["activity.json"] = json.dumps(self.activity_json(), indent=2).encode("utf-8")
+        if spec.get("linked_services") is not None:
+            out["linkedServices.json"] = json.dumps(spec["linked_services"], indent=2).encode("utf-8")
+        if spec.get("datasets") is not None:
+            out["datasets.json"] = json.dumps(spec["datasets"], indent=2).encode("utf-8")
+        return out
+
+    def task_parameter(self, task_id: str, job_id: str = ""):
         import azure.batch.models as bm
 
         files = []
@@ -176,6 +299,22 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
             env[name] = value
         if self.extended_properties is not None:
             env["ACTIVITY_EXTENDED_PROPERTIES"] = json.dumps(self.extended_properties)
+        command_line = self.command_line
+        if self.reference_files is not None:
+            contents = self.reference_file_contents()
+            container_env = self.reference_files.get("upload_container_url_env_var")
+            if container_env:
+                container_url = os.environ.get(container_env)
+                if not container_url:
+                    raise Failure(description=f"azure_batch_task_asset: env var {container_env!r} is not set.")
+                base, _, sas = container_url.partition("?")
+                prefix = "/".join(p for p in ("dagster-reference-files", job_id, task_id) if p)
+                for name, data in contents.items():
+                    blob_url = f"{base.rstrip('/')}/{prefix}/{name}" + (f"?{sas}" if sas else "")
+                    _put_blob(blob_url, data)
+                    files.append(bm.ResourceFile(http_url=blob_url, file_path=name))
+            elif contents:
+                command_line = wrap_command_line(command_line, contents, self.reference_files.get("os", "linux"))
         constraints = None
         if any(v is not None for v in (self.max_wall_clock_seconds, self.max_task_retry_count, self.retention_days)):
             constraints = bm.TaskConstraints(
@@ -191,7 +330,7 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
         )
         return bm.TaskAddParameter(
             id=task_id,
-            command_line=self.command_line,
+            command_line=command_line,
             resource_files=files or None,
             environment_settings=[bm.EnvironmentSetting(name=k, value=v) for k, v in env.items()] or None,
             constraints=constraints,
@@ -201,6 +340,8 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         if not self.pool_id and not self.job_id:
             raise ValueError("azure_batch_task_asset: set pool_id (a job is created) or job_id (an existing job).")
+        if self.reference_files is not None:
+            _validate_reference_files(self.reference_files)
         cfg = self
 
         @asset(
@@ -228,7 +369,7 @@ class AzureBatchTaskAssetComponent(Component, Model, Resolvable):
                 client.job.add(bm.JobAddParameter(id=job_id, pool_info=bm.PoolInformation(pool_id=cfg.pool_id)))
                 created_job = True
             try:
-                client.task.add(job_id=job_id, task=cfg.task_parameter(task_id))
+                client.task.add(job_id=job_id, task=cfg.task_parameter(task_id, job_id))
                 context.log.info(f"Batch task {task_id} added to job {job_id}")
                 waited = 0.0
                 while True:

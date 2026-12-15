@@ -44,11 +44,52 @@ attributes:
 Secrets go in `header_env_vars` (`{header: env var}`), read at run time; `headers` is for literal
 values only.
 
+## Authentication (ADF WebHook `authentication`)
+
+With no `resource_key` the request carries only `headers` / `header_env_vars` (unchanged default).
+For anything more, define an `http_resource` and name it in `resource_key`: the request is sent
+through that resource's `requests` session, so its auth modes apply exactly as they do everywhere
+else (one implementation, no copy), and a relative `url` is joined to its `base_url`.
+`headers` / `header_env_vars` are still added on top. Every credential stays in an env var.
+
+| ADF WebHook `authentication.type` | `http_resource` settings |
+|---|---|
+| `MSI` (`resource`) | `auth_type: azure_managed_identity`, `azure_scope: <resource>` (a bare resource gets `/.default`), optional `azure_managed_identity_client_id` (user-assigned identity) |
+| `ServicePrincipal` with a secret (`userTenant`, `username`, `password`, `resource`) | `auth_type: oauth2_client_credentials`, `oauth2_token_url: https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`, `oauth2_client_id: <app id>`, `oauth2_client_secret_env_var: <env var>`, `oauth2_scope: <resource>/.default` |
+| `ServicePrincipal` with a certificate (`pfx`) | `auth_type: azure_client_certificate`, `azure_tenant_id`, `azure_client_id`, `azure_client_certificate_env_var` (+ `_password_env_var`), `azure_scope: <resource>` |
+| `Basic` | `auth_type: basic`, `auth_username_env_var`, `auth_password_env_var` |
+| `ClientCertificate` (`pfx`, mutual TLS) | `client_cert_pfx_env_var` (+ `client_cert_password_env_var`); combines with any `auth_type` |
+| (bearer token / API key) | `auth_type: bearer` + `auth_token_env_var`, or `auth_header_env_var` (+ `auth_header_name`) |
+
+```yaml
+# defs/http/component.yaml
+type: dagster_community_components.HTTPResourceComponent
+attributes:
+  resource_key: jobs_api
+  base_url: https://jobs.example.com
+  auth_type: azure_managed_identity
+  azure_scope: api://jobs-api          # ADF MSI "resource"
+---
+# defs/refresh/component.yaml
+type: dagster_community_components.WebhookCallbackAssetComponent
+attributes:
+  asset_name: refresh_scoring_model
+  resource_key: jobs_api
+  url: /api/jobs                       # joined to the resource's base_url
+  body: {job: nightly_scoring}
+  callback_base_url: https://hooks.example.com/dagster
+  listen_port: 8085
+```
+
+The callback itself is still authenticated only by its unguessable token, as in ADF.
+
 ## Validation
 
 `unit`: `tests/test_webhook_callback_asset.py` runs the asset against a real local callee
 (stdlib `http.server`) that answers the request and then calls the callback URL, over real
-sockets, in both modes. The ADF callback body shape (`StatusCode`, `Error`, `Output`) is taken from
+sockets, in both modes, including through a real `http_resource` (basic auth, base_url join)
+and a stub resource whose session carries a bearer token. The Azure token paths are
+http_resource's own (tested there); they were not run against Entra ID from this component. The ADF callback body shape (`StatusCode`, `Error`, `Output`) is taken from
 Microsoft's WebHook activity documentation; it has not been run against Azure Data Factory itself.
 
 ## Fields
@@ -61,6 +102,7 @@ Microsoft's WebHook activity documentation; it has not been run against Azure Da
 | `body` | `dict` | — | JSON object sent; the callback URL is added to it. |
 | `headers` | `dict` | — | Literal headers. |
 | `header_env_vars` | `dict` | — | `{header: env var}` read at run time. |
+| `resource_key` | `str` | — | Key of an `http_resource` the request is sent through (its auth + base_url). |
 | `callback_uri_property` | `str` | `callBackUri` | Body property carrying the callback URL. |
 | `timeout` | `str` | `00:10:00` | Wait for the callback: `HH:MM:SS`, `D.HH:MM:SS` or seconds. |
 | `report_status_on_callback` | `bool` | `false` | Fail on a callback `StatusCode` >= 400 or `Error`. |

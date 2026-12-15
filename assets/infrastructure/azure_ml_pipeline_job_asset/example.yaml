@@ -1,0 +1,13 @@
+type: dagster_community_components.AzureMLPipelineJobAssetComponent
+attributes:
+  asset_name: ml/score_customers
+  subscription_id: 00000000-0000-0000-0000-000000000000
+  resource_group: ml-rg
+  workspace_name: ml-ws
+  pipeline_rest_endpoint: https://eastus.api.azureml.ms/pipelines/v1.0/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ml-rg/providers/Microsoft.MachineLearningServices/workspaces/ml-ws/PipelineRuns/PipelineSubmit/11111111-2222-3333-4444-555555555555
+  experiment_name: nightly-scoring
+  parameters:
+    run_date: "2026-12-14"
+  tenant_id_env_var: AZURE_TENANT_ID
+  client_id_env_var: AZURE_CLIENT_ID
+  client_secret_env_var: AZURE_CLIENT_SECRET

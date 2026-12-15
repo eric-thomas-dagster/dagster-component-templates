@@ -1,0 +1,14 @@
+type: dagster_community_components.AzureBatchTaskAssetComponent
+attributes:
+  asset_name: batch/score_files
+  batch_account_url: https://mybatch.eastus.batch.azure.com
+  batch_account_name: mybatch
+  batch_account_key_env_var: BATCH_ACCOUNT_KEY
+  pool_id: adf-pool
+  command_line: /bin/bash -c "python score.py"
+  resource_files:
+    - storage_container_url_env_var: SCRIPTS_CONTAINER_SAS_URL
+      blob_prefix: score/
+  extended_properties:
+    run_date: "2026-12-14"
+  retention_days: 1

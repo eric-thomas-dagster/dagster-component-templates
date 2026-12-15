@@ -135944,6 +135944,12 @@
               "type": "string"
             },
             {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
@@ -158157,6 +158163,18 @@
           "default": null,
           "title": "Reference Asset Keys"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
         "retry_policy_delay_seconds": {
           "anyOf": [
             {
@@ -158242,7 +158260,8 @@
         "include_preview_metadata",
         "preview_rows",
         "retry_policy_max_retries",
-        "retry_policy_delay_seconds"
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
       ],
       "x-app-managed": true
     },
@@ -233550,6 +233569,18 @@
           "default": null,
           "title": "Owners"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
         "retry_policy_delay_seconds": {
           "anyOf": [
             {
@@ -233652,7 +233683,8 @@
         "asset_tags",
         "kinds",
         "retry_policy_max_retries",
-        "retry_policy_delay_seconds"
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
       ],
       "x-app-managed": true
     },
@@ -285590,6 +285622,12 @@
               "type": "string"
             },
             {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
@@ -286469,9 +286507,19 @@
           "title": "Table Properties"
         },
         "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
           "description": "Upstream asset providing the DataFrame whose columns and partition values the table must hold.",
-          "title": "Upstream Asset Key",
-          "type": "string"
+          "title": "Upstream Asset Key"
         },
         "use_ssl": {
           "anyOf": [
@@ -319085,13 +319133,13 @@
         "upstream_asset_keys": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             }
           ],
           "description": "The inputs, in order (#1, #2, ...): two or more upstream DataFrame asset keys.",
@@ -319860,9 +319908,19 @@
           "title": "Typed Values"
         },
         "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
           "description": "Upstream DataFrame asset holding the JSON column.",
-          "title": "Upstream Asset Key",
-          "type": "string"
+          "title": "Upstream Asset Key"
         }
       },
       "required": [
@@ -534987,6 +535045,12 @@
                   "type": "string"
                 },
                 {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
                   "type": "null"
                 }
               ],
@@ -563009,6 +563073,12 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -617537,13 +617607,13 @@
         "upstream_asset_keys": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             },
             {
               "type": "null"

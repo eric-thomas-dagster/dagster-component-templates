@@ -284,6 +284,13 @@
       "label": "Run Request Tag Prefix",
       "description": "target: run_request only. Tag namespace on the launched run: '{prefix}/approved' ('true'/'false'), '{prefix}/approver', '{prefix}/reason', '{prefix}/partition_key'.",
       "required": false
+    },
+    "run_request_on_reject": {
+      "type": "boolean",
+      "label": "Run Request On Reject",
+      "description": "target: run_request only. True (default): a rejection (reject quorum, or a timeout with on_timeout: reject) also launches the run, tagged '{prefix}/approved: false', so the launched step must check that tag. False: only an approval launches a run; a rejection is resolved and logged on the sensor tick without launching anything.",
+      "default": true,
+      "required": false
     }
   },
   "tags": [

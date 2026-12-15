@@ -239,3 +239,55 @@ def test_escalation_fires_once_tracked_via_cursor_not_a_sidecar(mod, monkeypatch
     out2 = watcher(ctx2)
     escalation_posts_after = [m for m in client.messages.values() if "U_LEAD" in m["text"]]
     assert len(escalation_posts_after) == 1, "escalation must fire exactly once, not every tick"
+
+
+def _run_request_gate(mod, monkeypatch, tmp_path, client, **overrides):
+    comp, defs, _ = _post(
+        mod, monkeypatch, tmp_path, client, target="run_request",
+        run_request_mode="asset_selection", run_request_asset_selection=["downstream_asset"],
+        approval_dir=None, **overrides,
+    )
+    return next(s for s in defs.sensors if s.name == "gate_watcher")
+
+
+def test_target_run_request_still_fires_on_reject_by_default(mod, monkeypatch, tmp_path):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    watcher = _run_request_gate(mod, monkeypatch, tmp_path, client)
+    [ts] = client.messages.keys()
+    client.vote(ts, "x", "U1")
+    [rr] = watcher(dg.build_sensor_context()).run_requests
+    assert rr.tags["approval/approved"] == "false"
+
+
+def test_run_request_on_reject_false_launches_nothing_on_reject_and_resolves_it(mod, monkeypatch, tmp_path):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    watcher = _run_request_gate(mod, monkeypatch, tmp_path, client, run_request_on_reject=False)
+    [ts] = client.messages.keys()
+    client.vote(ts, "x", "U1")
+    out = watcher(dg.build_sensor_context())
+    assert not out.run_requests
+    assert "no run was launched" in out.skip_reason.skip_message
+    import json as _json
+    assert ts in _json.loads(out.cursor)["resolved_ts"]
+
+
+def test_run_request_on_reject_false_skips_a_timeout_reject_too(mod, monkeypatch, tmp_path):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    watcher = _run_request_gate(mod, monkeypatch, tmp_path, client, run_request_on_reject=False,
+                                timeout_hours=0.0, on_timeout="reject")
+    out = watcher(dg.build_sensor_context())
+    assert not out.run_requests
+    assert "Timed out" in out.skip_reason.skip_message
+
+
+def test_run_request_on_reject_false_still_fires_on_approve(mod, monkeypatch, tmp_path):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    watcher = _run_request_gate(mod, monkeypatch, tmp_path, client, run_request_on_reject=False)
+    [ts] = client.messages.keys()
+    client.vote(ts, "white_check_mark", "U1")
+    [rr] = watcher(dg.build_sensor_context()).run_requests
+    assert rr.tags["approval/approved"] == "true"

@@ -1,6 +1,9 @@
 """JiraIssueSensorComponent.
 
-Polls Jira's search API with a JQL query (auto-augmented with `updated >= cursor`). Triggers a RunRequest per new/updated issue. Basic-authed via API token.
+Polls Jira's enhanced search API (`/rest/api/3/search/jql`; the old `/rest/api/3/search` was removed
+by Atlassian) with a JQL query, auto-augmented with `updated >= cursor`. Triggers a RunRequest per new
+or updated issue, tagged with the issue's key, URL and summary so the launched assets know which
+ticket to work (`{tag.jira/issue_key}` in an agent prompt). Basic-authed via API token.
 """
 from typing import Dict, List, Optional
 
@@ -20,7 +23,7 @@ from pydantic import Field
 
 
 class JiraIssueSensorComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Trigger a run when Jira has new or updated issues matching a JQL query."""
+    """Trigger a run when Jira has new or updated issues matching a JQL query. Each run is tagged jira/issue_key, jira/url, jira/summary, jira/status and jira/priority, so an agent prompt can say which ticket to work with {tag.jira/issue_key}."""
 
     sensor_name: str = Field(description="Unique sensor name.")
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
@@ -51,14 +54,18 @@ class JiraIssueSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             tok = os.environ.get(_self.api_token_env_var, "")
             if not tok:
                 return SkipReason(f"{_self.api_token_env_var} not set")
-            jql = _self.jql
+            jql = f"({_self.jql})"
             if context.cursor:
-                jql = f"{jql} AND updated > \"{context.cursor}\""
+                # JQL compares `updated` at minute precision, so `>=` the last minute seen; the
+                # run_key (issue key + its `updated` stamp) drops the repeats this re-reads.
+                jql = f"{jql} AND updated >= \"{context.cursor}\""
             jql = f"{jql} ORDER BY updated ASC"
+            fields = list(dict.fromkeys([*_self.fields, "updated", "summary"]))
+            base = _self.base_url.rstrip("/")
             try:
                 resp = requests.get(
-                    f"{_self.base_url}/rest/api/3/search",
-                    params={"jql": jql, "fields": ",".join(_self.fields), "maxResults": 100},
+                    f"{base}/rest/api/3/search/jql",
+                    params={"jql": jql, "fields": ",".join(fields), "maxResults": 100},
                     auth=(_self.email, tok),
                     timeout=30,
                 )
@@ -68,12 +75,28 @@ class JiraIssueSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             issues = resp.json().get("issues", [])
             if not issues:
                 return SkipReason("no new issues")
-            latest_updated = max(i["fields"].get("updated", "") for i in issues if i["fields"].get("updated"))
-            if latest_updated:
-                # Strip TZ for JQL compatibility (e.g. drop ".000+0000")
-                context.update_cursor(latest_updated[:16].replace("T", " "))
+            stamps = [i.get("fields", {}).get("updated") for i in issues if i.get("fields", {}).get("updated")]
+            if stamps:
+                # Strip seconds and TZ for JQL compatibility (e.g. drop ":12.000+0000")
+                context.update_cursor(max(stamps)[:16].replace("T", " "))
+
+            def _tags(i: dict) -> Dict[str, str]:
+                f = i.get("fields") or {}
+                status = (f.get("status") or {}).get("name", "")
+                priority = (f.get("priority") or {}).get("name", "")
+                return {
+                    "status": status,
+                    "priority": priority,
+                    "jira/issue_key": i["key"],
+                    "jira/url": f"{base}/browse/{i['key']}",
+                    "jira/summary": str(f.get("summary") or "")[:200],
+                    "jira/status": status,
+                    "jira/priority": priority,
+                }
+
             return SensorResult(run_requests=[
-                RunRequest(run_key=i["key"], asset_selection=targets, tags={"status": i["fields"].get("status", {}).get("name", ""), "priority": i["fields"].get("priority", {}).get("name", "") if i["fields"].get("priority") else ""})
+                # Key + updated stamp: a ticket updated later triggers again, a re-read one doesn't.
+                RunRequest(run_key=f"{i['key']}:{(i.get('fields') or {}).get('updated', '')}", asset_selection=targets, tags=_tags(i))
                 for i in issues
             ])
 

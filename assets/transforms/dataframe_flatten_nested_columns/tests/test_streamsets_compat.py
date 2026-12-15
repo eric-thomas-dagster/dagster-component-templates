@@ -48,7 +48,7 @@ def test_default_bare_integer_naming(mod):
 
 
 def test_streamsets_naming_uses_l_prefix(mod):
-    out = _materialize(mod, [{"coordinates": [1.0, 2.0, 3.0]}], streamsets_list_index_naming=True)
+    out = _materialize(mod, [{"coordinates": [1.0, 2.0, 3.0]}], list_index_style="l_prefix")
     assert "coordinates.l.0" in out.columns
     assert "coordinates.l.1" in out.columns
     assert "coordinates.0" not in out.columns
@@ -59,7 +59,7 @@ def test_explicit_array_label_map_wins_over_streamsets_naming(mod):
     out = _materialize(
         mod,
         [{"coordinates": [1.0, 2.0, 3.0]}],
-        streamsets_list_index_naming=True,
+        list_index_style="l_prefix",
         array_label_map={"coordinates": ["lon", "lat", "depth"]},
     )
     assert "coordinates.lon" in out.columns
@@ -72,7 +72,18 @@ def test_streamsets_naming_applies_to_nested_second_pass_lists(mod):
     out = _materialize(
         mod,
         [{"geometry": {"coordinates": [10.0, 20.0]}}],
-        streamsets_list_index_naming=True,
+        list_index_style="l_prefix",
     )
     assert "geometry.coordinates.l.0" in out.columns
     assert "geometry.coordinates.l.1" in out.columns
+
+
+def test_deprecated_streamsets_list_index_naming_still_works(mod):
+    """`streamsets_list_index_naming: true` (released before the rename) still means `list_index_style: l_prefix`."""
+    out = _materialize(mod, [{"coordinates": [1.0, 2.0]}], streamsets_list_index_naming=True)
+    assert "coordinates.l.0" in out.columns and "coordinates.0" not in out.columns
+
+
+def test_explicit_list_index_style_wins_over_deprecated_alias(mod):
+    out = _materialize(mod, [{"coordinates": [1.0, 2.0]}], streamsets_list_index_naming=True, list_index_style="bare")
+    assert "coordinates.0" in out.columns

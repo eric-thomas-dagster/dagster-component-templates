@@ -240,7 +240,17 @@
     "streamsets_list_index_naming": {
       "type": "boolean",
       "label": "Streamsets List Index Naming",
-      "description": "False (default, backward-compatible): auto-generated array-index column labels are bare integers (`coordinates.0`, `coordinates.1`). True: labels get a literal `l` segment before the index (`coordinates.l.0`, `coordinates.l.1`) — matches StreamSets' Field Flattener naming for list elements. Ignored for any column with an explicit `array_label_map` entry (those names always win).",
+      "description": "Deprecated alias: true means `list_index_style: l_prefix` (kept so existing YAML loads). Use `list_index_style`.",
+      "required": false
+    },
+    "list_index_style": {
+      "type": "string",
+      "enum": [
+        "bare",
+        "l_prefix"
+      ],
+      "label": "List Index Style",
+      "description": "How auto-generated array-index column labels are written. 'bare' (default, unchanged): bare integers (`coordinates.0`, `coordinates.1`). 'l_prefix': a literal `l` segment before the index (`coordinates.l.0`, `coordinates.l.1`), the naming StreamSets' Field Flattener uses for list elements. Ignored for any column with an explicit `array_label_map` entry (those names always win).",
       "required": false
     }
   },

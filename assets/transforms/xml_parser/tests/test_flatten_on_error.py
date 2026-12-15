@@ -21,7 +21,7 @@ def _run(mod, xmls, **kw):
         return pd.DataFrame({"xml_data": xmls, "id": list(range(len(xmls)))})
 
     comp = mod.XmlParser(asset_name="parsed", xml_column="xml_data", upstream_asset_key="src",
-                         streamsets_flatten=True, flatten_style="xml_flattener", **kw)
+                         flatten_leaves=True, flatten_style="xml_flattener", **kw)
     res = dg.materialize([src, *comp.build_defs(load_context=None).assets],
                          resources={"io_manager": dg.InMemoryIOManager()})
     return res.output_for_node("parsed")

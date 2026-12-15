@@ -59,7 +59,7 @@
     "partition_type": {
       "type": "string",
       "label": "Partition Type",
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date \u00d7 static (e.g. day \u00d7 customer). Leave empty for unpartitioned.",
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
       "required": false,
       "default": null,
       "enum": [
@@ -135,7 +135,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -174,12 +174,12 @@
     "column_lineage": {
       "type": "object",
       "label": "Column Lineage",
-      "description": "Column-level lineage: output column \u2192 list of upstream input columns it derives from, e.g. {\"revenue\": [\"price\", \"quantity\"]}.",
+      "description": "Column-level lineage: output column → list of upstream input columns it derives from, e.g. {\"revenue\": [\"price\", \"quantity\"]}.",
       "required": false,
       "ui:widget": "key-value"
     },
     "mode": {
-      "description": "How to handle multi-match xpaths: 'first' returns the first match's text (scalar); 'findall' returns a list of all matches' text (cell becomes a list \u2014 pair with array_exploder to get one row per match).",
+      "description": "How to handle multi-match xpaths: 'first' returns the first match's text (scalar); 'findall' returns a list of all matches' text (cell becomes a list — pair with array_exploder to get one row per match).",
       "type": "string",
       "label": "Mode",
       "required": false,
@@ -290,31 +290,31 @@
     "streamsets_tree_column": {
       "type": "string",
       "label": "Streamsets Tree Column",
-      "description": "When set, parses the ENTIRE xml_column value into one new column holding a nested dict matching StreamSets' XML Parser output convention exactly (verified against a real StreamSets engine): each attribute becomes a key `attr\\|<name>`, an element's own text becomes a `value` key, and child elements are grouped by tag name into LISTS of these same dicts -- even a single child becomes a one-item list, for a consistently shaped structure regardless of cardinality. This is a different operation from `xpath_expressions` (targeted field extraction) -- it reproduces StreamSets' whole-document parse shape for pipelines migrating off a stage that assumed it downstream. Can be used together with or instead of `xpath_expressions`.",
+      "description": "Deprecated alias of `tree_column` (kept so existing YAML loads). Use `tree_column`.",
       "required": false
     },
     "streamsets_flatten": {
       "type": "boolean",
       "label": "Streamsets Flatten",
-      "description": "Flatten the whole document into one column per leaf, named the way StreamSets' flattened XML parser names fields: each element below the root is `<tag>(<n>)` (n counts same-tag siblings from 0), path segments are joined with flatten_field_delimiter, and an attribute is `<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. <order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. Off by default; can be combined with xpath_expressions / streamsets_tree_column.",
+      "description": "Deprecated alias of `flatten_leaves` (kept so existing YAML loads). Use `flatten_leaves`.",
       "required": false
     },
     "flatten_field_delimiter": {
       "type": "string",
       "label": "Flatten Field Delimiter",
-      "description": "Path separator for streamsets_flatten names. Default '.'.",
+      "description": "Path separator for flatten_leaves names. Default '.'.",
       "required": false
     },
     "flatten_attribute_delimiter": {
       "type": "string",
       "label": "Flatten Attribute Delimiter",
-      "description": "Attribute separator for streamsets_flatten names. Default '#'.",
+      "description": "Attribute separator for flatten_leaves names. Default '#'.",
       "required": false
     },
     "flatten_prefix": {
       "type": "string",
       "label": "Flatten Prefix",
-      "description": "Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
+      "description": "Prefix added to every flatten_leaves column name (e.g. 'xml_'). Default none.",
       "required": false
     },
     "flatten_style": {
@@ -324,20 +324,20 @@
         "xml_flattener"
       ],
       "label": "Flatten Style",
-      "description": "Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every element below the root indexed, e.g. #id, note(0), items(0).item(1). 'xml_flattener': StreamSets' XML Flattener processor -- names start with the root (or record delimiter) tag, only repeated sibling elements get an index, only leaf elements carry text, and namespaces are dropped, e.g. order#id, order.note, order.items.item(1).",
+      "description": "Naming for flatten_leaves. 'indexed' (default, unchanged): no root segment and every element below the root indexed, e.g. `#id`, `note(0)`, `items(0).item(1)`. 'xml_flattener': StreamSets' XML Flattener processor -- names start with the root (or record delimiter) tag, only repeated sibling elements get an index, only leaf elements carry text, and namespaces are dropped, e.g. `order#id`, `order.note`, `order.items.item(1)`.",
       "required": false,
       "default": "indexed"
     },
     "flatten_record_delimiter": {
       "type": "string",
       "label": "Flatten Record Delimiter",
-      "description": "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A document with no match (or not XML) is handled by flatten_on_error (default keep: one row with empty flatten columns). Default none: one row per document.",
+      "description": "Element tag that delimits records for flatten_leaves (StreamSets' 'Record Delimiter'): one output row per matching element anywhere in the document, flattened from that element, with the row's other columns copied. A document with no match (or not XML) is handled by flatten_on_error (default keep: one row with empty flatten columns). Default none: one row per document.",
       "required": false
     },
     "flatten_ignore_attributes": {
       "type": "boolean",
       "label": "Flatten Ignore Attributes",
-      "description": "Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
+      "description": "Leave XML attributes out of flatten_leaves columns (StreamSets 'Ignore Attributes'). Default false.",
       "required": false,
       "default": false
     },
@@ -349,9 +349,21 @@
         "fail"
       ],
       "label": "Flatten On Error",
-      "description": "What streamsets_flatten does with a document that is not parseable XML, or (with flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run, naming the row (StreamSets 'On Record Error: Stop Pipeline').",
+      "description": "What flatten_leaves does with a document that is not parseable XML, or (with flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run, naming the row (StreamSets 'On Record Error: Stop Pipeline').",
       "required": false,
       "default": "keep"
+    },
+    "tree_column": {
+      "type": "string",
+      "label": "Tree Column",
+      "description": "When set, parses the ENTIRE xml_column value into one new column holding a nested dict tree: each attribute becomes a key `attr\\|<name>`, an element's own text becomes a `value` key, and child elements are grouped by tag name into LISTS of these same dicts -- even a single child becomes a one-item list, for a consistently shaped structure regardless of cardinality. This is a different operation from `xpath_expressions` (targeted field extraction): a whole-document parse with a fixed shape (the shape StreamSets' XML Parser emits, verified against a real engine). Can be used together with or instead of `xpath_expressions`.",
+      "required": false
+    },
+    "flatten_leaves": {
+      "type": "boolean",
+      "label": "Flatten Leaves",
+      "description": "Flatten the whole document into one column per leaf (the naming StreamSets' flattened XML parser uses): each element below the root is `<tag>(<n>)` (n counts same-tag siblings from 0), path segments are joined with flatten_field_delimiter, and an attribute is `<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. <order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. Off by default; can be combined with xpath_expressions / tree_column.",
+      "required": false
     }
   },
   "tags": [

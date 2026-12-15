@@ -243,43 +243,50 @@ class XmlParser(Component, Model, Resolvable):
     xml_column: Union[str, int] = Field(description="Column containing XML strings")
     xpath_expressions: Optional[Dict[str, str]] = Field(
         default=None,
-        description="Mapping of {output_column_name: xpath_expression}. Required unless `streamsets_tree_column` is set.",
+        description="Mapping of {output_column_name: xpath_expression}. Required unless `tree_column` or `flatten_leaves` is set.",
     )
-    streamsets_tree_column: Optional[str] = Field(
+    tree_column: Optional[str] = Field(
         default=None,
         description=(
             "When set, parses the ENTIRE xml_column value into one new column holding a nested "
-            "dict matching StreamSets' XML Parser output convention exactly (verified against a "
-            "real StreamSets engine): each attribute becomes a key `attr|<name>`, an element's own "
+            "dict tree: each attribute becomes a key `attr|<name>`, an element's own "
             "text becomes a `value` key, and child elements are grouped by tag name into LISTS of "
             "these same dicts -- even a single child becomes a one-item list, for a consistently "
             "shaped structure regardless of cardinality. This is a different operation from "
-            "`xpath_expressions` (targeted field extraction) -- it reproduces StreamSets' whole-document "
-            "parse shape for pipelines migrating off a stage that assumed it downstream. Can be used "
+            "`xpath_expressions` (targeted field extraction): a whole-document parse with a fixed shape "
+            "(the shape StreamSets' XML Parser emits, verified against a real engine). Can be used "
             "together with or instead of `xpath_expressions`."
+        ),
+    )
+    streamsets_tree_column: Optional[str] = Field(
+        default=None,
+        description="Deprecated alias of `tree_column` (kept so existing YAML loads). Use `tree_column`.",
+    )
+    flatten_leaves: bool = Field(
+        default=False,
+        description=(
+            "Flatten the whole document into one column per leaf (the naming StreamSets' flattened XML "
+            "parser uses): each element below the root is `<tag>(<n>)` (n counts same-tag siblings "
+            "from 0), path segments are joined with flatten_field_delimiter, and an attribute is "
+            "`<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. "
+            "<order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. "
+            "Off by default; can be combined with xpath_expressions / tree_column."
         ),
     )
     streamsets_flatten: bool = Field(
         default=False,
-        description=(
-            "Flatten the whole document into one column per leaf, named the way StreamSets' flattened XML "
-            "parser names fields: each element below the root is `<tag>(<n>)` (n counts same-tag siblings "
-            "from 0), path segments are joined with flatten_field_delimiter, and an attribute is "
-            "`<element path>#<attr>` (the root's own attributes are `#<attr>`). E.g. "
-            "<order id='7'><item sku='a'>x</item></order> gives `#id`=7, `item(0)`=x, `item(0)#sku`=a. "
-            "Off by default; can be combined with xpath_expressions / streamsets_tree_column."
-        ),
+        description="Deprecated alias of `flatten_leaves` (kept so existing YAML loads). Use `flatten_leaves`.",
     )
-    flatten_field_delimiter: str = Field(default=".", description="Path separator for streamsets_flatten names. Default '.'.")
-    flatten_attribute_delimiter: str = Field(default="#", description="Attribute separator for streamsets_flatten names. Default '#'.")
+    flatten_field_delimiter: str = Field(default=".", description="Path separator for flatten_leaves names. Default '.'.")
+    flatten_attribute_delimiter: str = Field(default="#", description="Attribute separator for flatten_leaves names. Default '#'.")
     flatten_prefix: Optional[str] = Field(
         default=None,
-        description="Prefix added to every streamsets_flatten column name (e.g. 'xml_'). Default none.",
+        description="Prefix added to every flatten_leaves column name (e.g. 'xml_'). Default none.",
     )
     flatten_style: Literal["indexed", "xml_flattener"] = Field(
         default="indexed",
         description=(
-            "Naming for streamsets_flatten. 'indexed' (default, unchanged): no root segment and every "
+            "Naming for flatten_leaves. 'indexed' (default, unchanged): no root segment and every "
             "element below the root indexed, e.g. `#id`, `note(0)`, `items(0).item(1)`. 'xml_flattener': "
             "StreamSets' XML Flattener processor -- names start with the root (or record delimiter) tag, "
             "only repeated sibling elements get an index, only leaf elements carry text, and namespaces "
@@ -289,7 +296,7 @@ class XmlParser(Component, Model, Resolvable):
     flatten_record_delimiter: Optional[str] = Field(
         default=None,
         description=(
-            "Element tag that delimits records for streamsets_flatten (StreamSets' 'Record Delimiter'): "
+            "Element tag that delimits records for flatten_leaves (StreamSets' 'Record Delimiter'): "
             "one output row per matching element anywhere in the document, flattened from that element, "
             "with the row's other columns copied. A document with no match (or not XML) is handled by "
             "flatten_on_error (default keep: one row with empty flatten columns). Default none: one row per document."
@@ -297,12 +304,12 @@ class XmlParser(Component, Model, Resolvable):
     )
     flatten_ignore_attributes: bool = Field(
         default=False,
-        description="Leave XML attributes out of streamsets_flatten columns (StreamSets 'Ignore Attributes'). Default false.",
+        description="Leave XML attributes out of flatten_leaves columns (StreamSets 'Ignore Attributes'). Default false.",
     )
     flatten_on_error: Literal["keep", "drop", "fail"] = Field(
         default="keep",
         description=(
-            "What streamsets_flatten does with a document that is not parseable XML, or (with "
+            "What flatten_leaves does with a document that is not parseable XML, or (with "
             "flatten_record_delimiter) has no record-delimiter element. 'keep' (default, unchanged): "
             "one row with empty flatten columns. 'drop': leave the row out. 'fail': fail the run, "
             "naming the row (StreamSets 'On Record Error: Stop Pipeline')."
@@ -474,6 +481,17 @@ class XmlParser(Component, Model, Resolvable):
 
     @model_validator(mode="before")
     @classmethod
+    def _deprecated_option_names(cls, data):
+        # Old StreamSets-named options, already released: map them to the generic names.
+        if isinstance(data, dict):
+            data = dict(data)
+            for old, new in (("streamsets_tree_column", "tree_column"), ("streamsets_flatten", "flatten_leaves")):
+                if data.get(old) not in (None, False) and data.get(new) in (None, False):
+                    data[new] = data[old]
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
 
@@ -492,9 +510,9 @@ class XmlParser(Component, Model, Resolvable):
         return ComponentFormConfig(label='Xml Parser', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
-        if not self.xpath_expressions and not self.streamsets_tree_column and not self.streamsets_flatten:
-            raise ValueError("XmlParser: set `xpath_expressions`, `streamsets_tree_column` and/or `streamsets_flatten`.")
-        _flatten = self.streamsets_flatten
+        if not self.xpath_expressions and not self.tree_column and not self.flatten_leaves:
+            raise ValueError("XmlParser: set `xpath_expressions`, `tree_column` and/or `flatten_leaves`.")
+        _flatten = self.flatten_leaves
         _fdelim = self.flatten_field_delimiter
         _adelim = self.flatten_attribute_delimiter
         _fprefix = self.flatten_prefix or ""
@@ -503,7 +521,7 @@ class XmlParser(Component, Model, Resolvable):
         _fignore_attrs = self.flatten_ignore_attributes
         _fon_error = self.flatten_on_error
         if _fdelimiter and not _flatten:
-            raise ValueError("XmlParser: flatten_record_delimiter needs streamsets_flatten: true.")
+            raise ValueError("XmlParser: flatten_record_delimiter needs flatten_leaves: true.")
         # Standard catalog fields — phase 2 wiring
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -532,7 +550,7 @@ class XmlParser(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         xml_column = self.xml_column
         xpath_expressions = self.xpath_expressions
-        streamsets_tree_column = self.streamsets_tree_column
+        tree_column_name = self.tree_column
         namespace = self.namespace
         mode = self.mode
         group_name = self.group_name
@@ -664,8 +682,8 @@ group_name=group_name,
 
             # BEGIN StreamSets XML Parser compatibility tree (verified against a real
             # StreamSets engine's XML Parser output; see component docstring on
-            # `streamsets_tree_column` for the exact convention this reproduces).
-            def _element_to_streamsets_dict(elem):
+            # `tree_column` for the exact convention this reproduces).
+            def _element_to_tree_dict(elem):
                 out: Dict[str, Any] = {}
                 for attr_name, attr_val in elem.attrib.items():
                     out[f"attr|{attr_name}"] = attr_val
@@ -674,17 +692,17 @@ group_name=group_name,
                     out["value"] = text
                 children_by_tag: Dict[str, list] = {}
                 for child in elem:
-                    children_by_tag.setdefault(child.tag, []).append(_element_to_streamsets_dict(child))
+                    children_by_tag.setdefault(child.tag, []).append(_element_to_tree_dict(child))
                 # Even a single child becomes a one-item list — StreamSets' own
                 # convention for a consistently-shaped structure regardless of
                 # how many siblings with that tag exist.
                 out.update(children_by_tag)
                 return out
 
-            def parse_streamsets_tree(xml_str):
+            def parse_tree(xml_str):
                 try:
                     root = ET.fromstring(xml_str)
-                    return _element_to_streamsets_dict(root)
+                    return _element_to_tree_dict(root)
                 except Exception:
                     return None
             # END StreamSets XML Parser compatibility tree
@@ -695,8 +713,8 @@ group_name=group_name,
             for col_name, xpath in (xpath_expressions or {}).items():
                 df[col_name] = df[xml_column].apply(lambda x: extract_xpath(x, xpath, ns))
 
-            if streamsets_tree_column:
-                df[streamsets_tree_column] = df[xml_column].apply(parse_streamsets_tree)
+            if tree_column_name:
+                df[tree_column_name] = df[xml_column].apply(parse_tree)
 
             if _flatten:
                 def _local(tag):
@@ -759,9 +777,9 @@ group_name=group_name,
                 def _flatten_error(i, reason):
                     """flatten_on_error for a bad document: [{}] keep, [] drop, raise on fail."""
                     if _fon_error == "fail":
-                        raise ValueError(f"XmlParser: streamsets_flatten row {i} ({xml_column!r}): {reason}.")
+                        raise ValueError(f"XmlParser: flatten_leaves row {i} ({xml_column!r}): {reason}.")
                     if _fon_error == "drop":
-                        context.log.warning(f"XmlParser: streamsets_flatten dropped row {i}: {reason}.")
+                        context.log.warning(f"XmlParser: flatten_leaves dropped row {i}: {reason}.")
                         return []
                     return [{}]
 

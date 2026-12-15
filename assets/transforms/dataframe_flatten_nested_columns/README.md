@@ -86,7 +86,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `streamsets_list_index_naming` | `bool` | `false` | False (default, backward-compatible): auto-generated array-index column labels are bare integers (`coordinates.0`, `coordinates.1`). True: labels get a literal `l` segment before the index (`coordinates.l.0`, `coordinate… _(full docs in schema.json + component README)_ |
+| `streamsets_list_index_naming` | `bool` | `false` | Deprecated alias: true means `list_index_style: l_prefix` (kept so existing YAML loads). Use `list_index_style`. |
 
 ### Other
 
@@ -98,8 +98,9 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `separator` | `str` | `"."` | Separator used between parent/child keys when expand=True (e.g. '.', '_'). |
 | `strip_prefix` | `bool` | `false` | When expand=True, drop the parent column name from expanded columns. E.g. `properties.mag` becomes `mag`. Useful when you only care about the innermost fields. |
 | `expand_arrays` | `bool` | `false` | When expand=True, ALSO split lists-of-primitives into indexed columns. E.g. `coordinates: [lon, lat, depth]` becomes columns `coordinates.0`, `coordinates.1`, `coordinates.2` (or without prefix if strip_prefix=True). Han… _(full docs in schema.json + component README)_ |
-| `expand_document_arrays` | `bool` | `false` | With expand + expand_arrays, also index lists of documents at any depth, Alteryx style: `Revisions.0.Applications.0.FileName`. Columns replace the source column in place. |
+| `expand_document_arrays` | `bool` | `false` | With expand=True and expand_arrays=True, ALSO index lists of documents (and lists of lists) as dotted paths: every nested dict key and 0-based list position at any depth becomes one column, e.g. `Revisions: [{Application… _(full docs in schema.json + component README)_ |
 | `array_label_map` | `Dict[str, List[str]]` | — | Optional per-column labels for the indexed array columns. E.g. `{coordinates: [lon, lat, depth]}` names them `coordinates.lon`, `coordinates.lat`, `coordinates.depth` (or just `lon`/`lat`/`depth` with strip_prefix=True)… _(full docs in schema.json + component README)_ |
+| `list_index_style` | `Literal['bare', 'l_prefix']` | `"bare"` | How auto-generated array-index column labels are written. 'bare' (default, unchanged): bare integers (`coordinates.0`, `coordinates.1`). 'l_prefix': a literal `l` segment before the index (`coordinates.l.0`, `coordinates… _(full docs in schema.json + component README)_ |
 | `columns` | `List[str]` | — | Explicit columns to flatten. Default: every column with at least one dict/list value. |
 | `exclude_columns` | `List[str]` | — | Skip these columns even if they contain dicts/lists. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |

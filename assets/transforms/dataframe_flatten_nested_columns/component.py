@@ -271,19 +271,23 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
             "`coordinates.lon`, `coordinates.lat`, `coordinates.depth` (or "
             "just `lon`/`lat`/`depth` with strip_prefix=True). If missing, "
             "positional integer indices are used (or `l.<index>` instead of "
-            "bare `.<index>` when `streamsets_list_index_naming=True`)."
+            "bare `.<index>` when `list_index_style: l_prefix`)."
+        ),
+    )
+    list_index_style: Literal["bare", "l_prefix"] = Field(
+        default="bare",
+        description=(
+            "How auto-generated array-index column labels are written. 'bare' "
+            "(default, unchanged): bare integers (`coordinates.0`, `coordinates.1`). "
+            "'l_prefix': a literal `l` segment before the index "
+            "(`coordinates.l.0`, `coordinates.l.1`), the naming StreamSets' Field "
+            "Flattener uses for list elements. Ignored for any column with an "
+            "explicit `array_label_map` entry (those names always win)."
         ),
     )
     streamsets_list_index_naming: bool = Field(
         default=False,
-        description=(
-            "False (default, backward-compatible): auto-generated array-index "
-            "column labels are bare integers (`coordinates.0`, `coordinates.1`). "
-            "True: labels get a literal `l` segment before the index "
-            "(`coordinates.l.0`, `coordinates.l.1`) — matches StreamSets' Field "
-            "Flattener naming for list elements. Ignored for any column with an "
-            "explicit `array_label_map` entry (those names always win)."
-        ),
+        description="Deprecated alias: true means `list_index_style: l_prefix` (kept so existing YAML loads). Use `list_index_style`.",
     )
 
     columns: Optional[_StrList] = Field(
@@ -385,6 +389,14 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _deprecated_option_names(cls, data):
+        # `streamsets_list_index_naming: true` (already released) is `list_index_style: l_prefix`.
+        if isinstance(data, dict) and data.get("streamsets_list_index_naming") in (True, "true", "True") and not data.get("list_index_style"):
+            data = {**data, "list_index_style": "l_prefix"}
+        return data
 
     @classmethod
     def get_form_config(cls):
@@ -536,7 +548,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                 # Rows without a dict value in that column keep NaN.
                 sep = self.separator or "."
                 _label_map = self.array_label_map or {}
-                _streamsets_naming = self.streamsets_list_index_naming
+                _l_prefix_naming = self.list_index_style == "l_prefix"
                 if self.expand_arrays and self.expand_document_arrays:
                     # Full dotted-path flatten: dicts AND lists (of documents too)
                     # at every depth, columns inserted where the source column was.
@@ -598,7 +610,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                             _labels = _label_map.get(col) or []
                             _cols_to_add = {}
                             for _i in range(_max_len):
-                                _key = _labels[_i] if _i < len(_labels) else (f"l{sep}{_i}" if _streamsets_naming else str(_i))
+                                _key = _labels[_i] if _i < len(_labels) else (f"l{sep}{_i}" if _l_prefix_naming else str(_i))
                                 _name = _key if self.strip_prefix else f"{col}{sep}{_key}"
                                 _cols_to_add[_name] = [
                                     (lst[_i] if isinstance(lst, list) and _i < len(lst) else None)
@@ -672,7 +684,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                         _labels = _label_map.get(col) or _label_map.get(col.rsplit(sep, 1)[-1]) or []
                         _cols_to_add = {}
                         for _i in range(_max_len):
-                            _key = _labels[_i] if _i < len(_labels) else (f"l{sep}{_i}" if _streamsets_naming else str(_i))
+                            _key = _labels[_i] if _i < len(_labels) else (f"l{sep}{_i}" if _l_prefix_naming else str(_i))
                             _name = _key if self.strip_prefix else f"{col}{sep}{_key}"
                             _cols_to_add[_name] = [
                                 (lst[_i] if isinstance(lst, list) and _i < len(lst) else None)

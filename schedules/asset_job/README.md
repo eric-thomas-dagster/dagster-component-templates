@@ -90,6 +90,11 @@ attributes:
     project: jaffle_shop       # optional: only this dbt project's assets (manifest project_name)
 ```
 
+Path selectors (`path:models/staging`, or a bare `models/staging`) are evaluated relative to the
+dbt project directory, not the Dagster process's working directory, so they work the same as in
+dbt Cloud. This needs the dbt assets to carry their `DbtProject` (a `DbtProjectComponent` does;
+for `@dbt_assets`, pass `project=`); with a bare manifest dbt falls back to the working directory.
+
 If no dbt assets (or none of `project`) are in the location, loading fails with a clear error.
 `dbt_selection` adds to `asset_keys` / `asset_check_keys` when those are set too.
 

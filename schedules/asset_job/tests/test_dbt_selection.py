@@ -40,8 +40,17 @@ models:
     config: {tags: [finance]}
 """
 
+STAGING_YML = """
+version: 2
+models:
+  - name: stg_orders
+    columns:
+      - name: id
+        tests: [unique]
+"""
 
-def _write_project(root: pathlib.Path, extra_finance_model: bool = False) -> pathlib.Path:
+
+def _write_project(root: pathlib.Path, extra_finance_model: bool = False, staging_model: bool = False) -> pathlib.Path:
     (root / "models").mkdir(parents=True)
     (root / "dbt_project.yml").write_text(
         "name: shop\nversion: '1.0'\nprofile: shop\nconfig-version: 2\n", encoding="utf-8")
@@ -54,6 +63,11 @@ def _write_project(root: pathlib.Path, extra_finance_model: bool = False) -> pat
     (root / "models" / "customers.sql").write_text("select 1 as id", encoding="utf-8")
     (root / "models" / "orders.sql").write_text("select 1 as id, 1 as customer_id", encoding="utf-8")
     (root / "models" / "revenue.sql").write_text("select * from {{ ref('orders') }}", encoding="utf-8")
+    if staging_model:
+        (root / "models" / "staging").mkdir()
+        (root / "models" / "staging" / "stg_orders.sql").write_text(
+            "select * from {{ ref('orders') }}", encoding="utf-8")
+        (root / "models" / "staging" / "schema.yml").write_text(STAGING_YML, encoding="utf-8")
     if extra_finance_model:
         (root / "models" / "margins.sql").write_text(
             "{{ config(tags=['finance']) }} select * from {{ ref('orders') }}", encoding="utf-8")
@@ -64,10 +78,10 @@ def _write_project(root: pathlib.Path, extra_finance_model: bool = False) -> pat
     return root / "target" / "manifest.json"
 
 
-def _defs(manifest_path, comp):
+def _defs(manifest_path, comp, project=None):
     from dagster_dbt import dbt_assets
 
-    @dbt_assets(manifest=manifest_path)
+    @dbt_assets(manifest=manifest_path, project=project)
     def shop_dbt(context):
         yield from ()
 
@@ -124,3 +138,39 @@ def test_validation():
         AssetJobComponent(job_name="j", dbt_selection={"exclude": "tag:x"})
     with pytest.raises(Exception, match="unknown keys"):
         AssetJobComponent(job_name="j", dbt_selection={"select": "a", "slect": "b"})
+
+
+@pytest.mark.parametrize("dagster_dbt_sets_project_root", [True, False])
+def test_path_selection_resolves_against_the_dbt_project_dir(tmp_path, monkeypatch, dagster_dbt_sets_project_root):
+    """dbt evaluates path: terms against its project_root (else the cwd); the Dagster process runs
+    elsewhere. dagster-dbt 0.28.x never set project_root, simulated by the False case."""
+    import contextlib
+
+    import dagster_dbt.utils
+    from dagster_dbt import DbtProject
+
+    if not dagster_dbt_sets_project_root:
+        monkeypatch.setattr(dagster_dbt.utils, "_dbt_selector_project_root",
+                            lambda project: contextlib.nullcontext(), raising=False)
+
+    root = tmp_path / "p"
+    manifest = _write_project(root, staging_model=True)
+    elsewhere = tmp_path / "dagster_project"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    project = DbtProject(project_dir=root, profiles_dir=root)
+
+    comp = AssetJobComponent(job_name="stg", dbt_selection={"select": "path:models/staging"})
+    keys, checks = _defs(manifest, comp, project=project)
+    assert _names(keys) == {"stg_orders"}
+    assert {c.name for c in checks} == {"unique_stg_orders_id"}
+
+    comp = AssetJobComponent(job_name="stg_tests",
+                             dbt_selection={"select": "path:models/staging,resource_type:test"})
+    keys, checks = _defs(manifest, comp, project=project)
+    assert {c.name for c in checks} == {"unique_stg_orders_id"}
+
+    comp = AssetJobComponent(job_name="no_stg", dbt_selection={"select": "fqn:*", "exclude": "models/staging"})
+    keys, _ = _defs(manifest, comp, project=project)
+    assert "stg_orders" not in _names(keys) and "orders" in _names(keys)
+    assert pathlib.Path.cwd() == elsewhere  # the process cwd is restored

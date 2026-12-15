@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class BuildkiteIngestionComponent(Component, Model, Resolvable):
     """Ingest Buildkite organization, pipeline, and build data using dlt's generic REST API source.
 
@@ -337,6 +350,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_token: Optional[str] = Field(default=None, description='Buildkite API access token.')
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Buildkite API access token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     org_slug: Optional[str] = Field(default=None, description='Organization slug. Required for pipelines/builds resources; not needed for organizations.')
 
@@ -439,6 +453,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -619,6 +634,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -774,7 +790,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -790,16 +806,17 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Buildkite ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_token is None:
+                _api_token = _resolve_secret(self.api_token, self.api_token_env_var, "api_token_env_var")
+                if _api_token is None:
                     raise ValueError(
-                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        f"{asset_name}: neither api_token nor api_token_env_var is set. If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                         "before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": "https://api.buildkite.com/v2",
-                        "auth": {"type": "bearer", "token": self.api_token},
+                        "auth": {"type": "bearer", "token": _api_token},
                     },
                     "resources": [],
                 }
@@ -841,7 +858,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Buildkite data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Buildkite data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -924,6 +941,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -949,16 +967,17 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if self.api_token is None:
+            _api_token = _resolve_secret(self.api_token, self.api_token_env_var, "api_token_env_var")
+            if _api_token is None:
                 raise ValueError(
-                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    f"{asset_name}: neither api_token nor api_token_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.buildkite.com/v2",
-                    "auth": {"type": "bearer", "token": self.api_token},
+                    "auth": {"type": "bearer", "token": _api_token},
                 },
                 "resources": [],
             }
@@ -999,7 +1018,7 @@ class BuildkiteIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Buildkite data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Buildkite data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

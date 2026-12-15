@@ -29,7 +29,14 @@
       "type": "string",
       "label": "Api Key",
       "description": "Chargebee API key, used as the HTTP Basic auth username (password is blank).",
-      "required": true
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the Chargebee API key; read at run time. Alternative to api_key, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -76,6 +83,19 @@
       "required": false,
       "default": false,
       "ui:widget": "checkbox"
+    },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     },
     "destination_credentials_url": {
       "type": "string",
@@ -465,6 +485,37 @@
       ],
       "ui:widget": "select"
     },
+    "partition_date_column": {
+      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_window_params": {
+      "type": "object",
+      "label": "Partition Window Params",
+      "description": "Push the partition's time window into the API requests so each partition fetches only its own slice: {start_param, end_param, format (iso | date | epoch | epoch_ms, default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. Parameter names are API specific. Needs a time partition_type.",
+      "required": false,
+      "default": null
+    },
+    "partition_window_resources": {
+      "type": "array",
+      "label": "Partition Window Resources",
+      "description": "Resources that take partition_window_params (default: all). List only the resources whose endpoint filters by time.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
     "backfill_policy": {
       "x-dagster-group": "partitions",
       "type": "string",
@@ -549,6 +600,13 @@
         "linear"
       ],
       "ui:widget": "select"
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     },
     "column_lineage": {
       "type": "object",

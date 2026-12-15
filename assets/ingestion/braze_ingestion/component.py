@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class BrazeIngestionComponent(Component, Model, Resolvable):
     """Ingest Braze marketing automation data using dlt's generic REST API source.
 
@@ -339,6 +352,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
     rest_endpoint: Optional[str] = Field(default=None, description='Account-specific Braze REST endpoint (from the Braze dashboard). Required unless resource_key is set.')
 
     api_key: Optional[str] = Field(default=None, description='Braze REST API key. Use ${BRAZE_API_KEY} for env vars. Required unless resource_key is set.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Braze REST API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -449,6 +463,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -629,6 +644,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -784,7 +800,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -795,10 +811,11 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def braze_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.rest_endpoint and component.api_key):
+                _api_key = None if component.resource_key else _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+                if not component.resource_key and not (component.rest_endpoint and _api_key):
                     raise ValueError(
                         "BrazeIngestionComponent: supply resource_key (a registered "
-                        "BrazeResourceComponent) OR both of rest_endpoint/api_key."
+                        "BrazeResourceComponent) OR both of rest_endpoint/api_key (or api_key_env_var)."
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
@@ -810,7 +827,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
                     api_key = os.environ.get(_res.api_key_env_var)
                 else:
                     rest_endpoint = component.rest_endpoint
-                    api_key = component.api_key
+                    api_key = _api_key
 
                 context.log.info(f"Starting Braze ingestion, destination={destination or 'duckdb (in-memory)'}")
 
@@ -855,7 +872,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Braze data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Braze data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -938,6 +955,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -948,10 +966,11 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def braze_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.rest_endpoint and component.api_key):
+            _api_key = None if component.resource_key else _resolve_secret(component.api_key, component.api_key_env_var, "api_key_env_var")
+            if not component.resource_key and not (component.rest_endpoint and _api_key):
                 raise ValueError(
                     "BrazeIngestionComponent: supply resource_key (a registered "
-                    "BrazeResourceComponent) OR both of rest_endpoint/api_key."
+                    "BrazeResourceComponent) OR both of rest_endpoint/api_key (or api_key_env_var)."
                 )
 
             try:
@@ -971,7 +990,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
                 api_key = os.environ.get(_res.api_key_env_var)
             else:
                 rest_endpoint = component.rest_endpoint
-                api_key = component.api_key
+                api_key = _api_key
 
             context.log.info(f"Starting Braze ingestion for {selected_names!r}, destination={destination or 'duckdb (in-memory)'}")
 
@@ -1015,7 +1034,7 @@ class BrazeIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Braze data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Braze data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

@@ -29,6 +29,13 @@
       "default": null,
       "ui:widget": "password"
     },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the Asana Personal Access Token for API authentication; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
     "resource_key": {
       "x-dagster-required-unless": [
         "access_token"
@@ -177,6 +184,19 @@
       "label": "Persist Only",
       "required": false,
       "default": false
+    },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     },
     "destination_credentials_url": {
       "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
@@ -514,6 +534,13 @@
       ],
       "ui:widget": "select"
     },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
     "column_lineage": {
       "type": "object",
       "label": "Column Lineage",
@@ -535,7 +562,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Multi-partitioned assets: the dimension (axis) name whose key partition_static_column is matched against, e.g. 'customer' (partition_type='multi' names its static axis 'static_dim'). Unset: partition_static_column is matched against the whole partition key.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,

@@ -38,6 +38,7 @@ Set `destination` to persist directly to any dlt-supported destination
 `assets/ingestion/DESTINATIONS.md` for the full configuration reference.
 """
 
+import os
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import pandas as pd
@@ -97,6 +98,85 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+
+
 # BEGIN SP-API LWA refresh-token auth (inlined per component; see tests/test_amazon_sp_api_auth.py)
 _SP_API_REGION_ENDPOINTS = {
     "na": "https://sellingpartnerapi-na.amazon.com",
@@ -131,6 +211,19 @@ def exchange_lwa_refresh_token(client_id: str, client_secret: str, refresh_token
 _SP_API_RESOURCE_TYPES = {"orders", "catalog_items", "fba_inventory"}
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
     """Ingest Amazon Selling Partner API data (orders, catalog items, FBA inventory
     summaries) using dlt's generic REST API source.
@@ -153,7 +246,9 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
 
     lwa_client_id: str = Field(description="Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console.")
     lwa_client_secret: Optional[str] = Field(default=None, description="LWA client secret matching lwa_client_id.")
+    lwa_client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the LWA client secret matching lwa_client_id; read at run time. Alternative to lwa_client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     lwa_refresh_token: Optional[str] = Field(default=None, description="Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner).")
+    lwa_refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding the long-lived LWA refresh token; read at run time. Alternative to lwa_refresh_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     region: Literal["na", "eu", "fe"] = Field(default="na", description="SP-API region: 'na' (North America), 'eu' (Europe), or 'fe' (Far East). Selects the correct sellingpartnerapi-*.amazon.com host.")
     marketplace_ids: str = Field(
         description=(
@@ -200,6 +295,48 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
             "'block_all': reject both. A rejected change fails the run with a clear error."
         ),
     )
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given resource's rows is "
+            "skipped, not an error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to drop from every row before it reaches the destination. "
+            "Applied before hash_columns (so a column in both ends up excluded, not "
+            "hashed-then-excluded). A column missing from a given resource's rows is "
+            "skipped, not an error, matching hash_columns."
+        ),
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description=(
+            "Caps how many rows each resource loads. Unset (default): no cap. This still "
+            "loads real rows into the real destination -- it is not a dry run or a preview "
+            "-- meant for a first run to check a connection and the shape of the data "
+            "cheaply, not for routine use. Never applied unless you set it."
+        ),
+    )
 
     # --- Destination fields (see ../DESTINATIONS.md) --------------------------
 
@@ -216,6 +353,7 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
         default=False,
         description="If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md.")
     destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: name of an env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(
@@ -246,6 +384,40 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
     partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Comma-separated values for static or multi partitioning.")
     dynamic_partition_name: Optional[str] = Field(default=None, description="Name for DynamicPartitionsDefinition (when partition_type='dynamic').")
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+    )
+    backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(
+        default=None,
+        description=(
+            "Backfill strategy for a partitioned asset. 'single_run' materializes a whole backfill range in one run "
+            "(rows are filtered to the whole range); 'multi_run' launches one run per partition, optionally capped by "
+            "backfill_policy_max_partitions_per_run. Unset keeps Dagster's default. Needs a partition-range-aware IO "
+            "manager for single_run."
+        ),
+    )
+    backfill_policy_max_partitions_per_run: Optional[int] = Field(
+        default=None,
+        description="For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",
+    )
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
@@ -256,6 +428,11 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
             "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
             "as 'fixed'."
         ),
+    )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
 
     @model_validator(mode="before")
@@ -325,14 +502,16 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Amazon SP-API Ingestion', editable=True)
 
     def _get_access_token(self) -> str:
-        _missing = [n for n, v in [("lwa_client_secret", self.lwa_client_secret), ("lwa_refresh_token", self.lwa_refresh_token)] if v is None]
+        lwa_client_secret = _resolve_secret(self.lwa_client_secret, self.lwa_client_secret_env_var, "lwa_client_secret_env_var")
+        lwa_refresh_token = _resolve_secret(self.lwa_refresh_token, self.lwa_refresh_token_env_var, "lwa_refresh_token_env_var")
+        _missing = [n for n, v in [("lwa_client_secret", lwa_client_secret), ("lwa_refresh_token", lwa_refresh_token)] if v is None]
         if _missing:
             raise ValueError(
-                f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)}. "
+                f"{self.asset_name}: missing required credential field(s): {', '.join(_missing)} (set the field or its *_env_var sibling). "
                 "If templated from environment variables (e.g. \"{{ env.YOUR_VAR }}\"), make sure "
                 "they have values before this asset runs."
             )
-        return exchange_lwa_refresh_token(self.lwa_client_id, self.lwa_client_secret, self.lwa_refresh_token)
+        return exchange_lwa_refresh_token(self.lwa_client_id, lwa_client_secret, lwa_refresh_token)
 
     def _build_rest_api_config(self, resources_list, access_token: str) -> Dict[str, Any]:
         """Builds dlt rest_api_source's config dict. SP-API paginates via a `NextToken`
@@ -416,6 +595,16 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
         dataset_name = self.dataset_name or asset_name
         persist_only = self.persist_only
         on_schema_change = self.on_schema_change
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
+        partition_window_params = self.partition_window_params
+        partition_window_resources = self.partition_window_resources
+        _column_lineage_md = _column_lineage_metadata(self)
         resources_list = [r.strip() for r in self.resources.split(",") if r.strip()]
         output_names = {r: f"{asset_name}_{r}" for r in resources_list}
 
@@ -448,6 +637,15 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
             cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
             end_offset=self.partition_end_offset, timezone=self.partition_timezone,
         )
+        _backfill_policy_obj = None
+        if partitions_def is not None and self.backfill_policy == "single_run":
+            from dagster import BackfillPolicy as _BackfillPolicy
+
+            _backfill_policy_obj = _BackfillPolicy.single_run()
+        elif partitions_def is not None and self.backfill_policy == "multi_run":
+            from dagster import BackfillPolicy as _BackfillPolicy
+
+            _backfill_policy_obj = _BackfillPolicy.multi_run(max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1)
 
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -471,6 +669,10 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
                 raise RuntimeError(f"amazon_sp_api_ingestion: LWA token acquisition failed (environment/auth error, not a data error): {e}") from e
 
             config = component._build_rest_api_config(selected_resources, access_token)
+            if partition_window_params:
+                _apply_partition_window(config, context, partition_window_params, partition_window_resources)
+            elif partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
             if on_schema_change != "allow_all":
                 config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
 
@@ -481,18 +683,27 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
                 dataset_name=dataset_name,
             )
             context.log.info(f"amazon_sp_api_ingestion: extracting {selected_resources!r} from region={component.region!r}")
-            load_info = pipeline.run(rest_api_source(config))
+            source = rest_api_source(config)
+            if exclude_columns:
+                _apply_exclude_columns(source.resources.values(), exclude_columns)
+            if hash_columns:
+                _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
+            if max_rows_per_resource:
+                _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"amazon_sp_api_ingestion: load complete: {load_info}")
             return pipeline
 
         if self.asset_shape == "single":
             @asset(
-                retry_policy=_retry_policy, partitions_def=partitions_def,
+                pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name), description=description,
                 owners=owners, tags=_all_tags, freshness_policy=_freshness_policy,
                 group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             )
             def amazon_sp_api_ingestion_asset(context: AssetExecutionContext):
+                if _column_lineage_md:
+                    context.add_output_metadata(_column_lineage_md)
                 pipeline = _run_pipeline(context, resources_list)
 
                 base_metadata = {
@@ -528,6 +739,7 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -558,7 +770,8 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
-            outs=outs, name=asset_name, can_subset=True, partitions_def=partitions_def,
+            pool=self.pool, outs=outs, name=asset_name, can_subset=True, partitions_def=partitions_def,
+            backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
         def amazon_sp_api_ingestion_assets(context: AssetExecutionContext):
@@ -599,6 +812,8 @@ class AmazonSpApiIngestionComponent(Component, Model, Resolvable):
                     except Exception as e:
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
+
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
@@ -716,7 +931,7 @@ def _build_partitions_def(
 # END partitions helper
 
 
-# BEGIN dlt-schema-contract helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
 _SCHEMA_CONTRACT_MAP = {
     "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
     "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
@@ -727,9 +942,42 @@ _SCHEMA_CONTRACT_MAP = {
 def _resolve_schema_contract(on_schema_change):
     contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
     if contract is None:
-        raise ValueError(f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}.")
+        raise ValueError(
+            f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
+        )
     return dict(contract)
-# END dlt-schema-contract helper
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
@@ -746,3 +994,90 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

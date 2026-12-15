@@ -62,7 +62,7 @@
     "asset_shape": {
       "type": "string",
       "label": "Asset Shape",
-      "description": "'single' (default): one asset named `asset_name` holding the logs. 'multi_asset': kept for consistency with other ingestion components, but this component has only one real resource (logs), so this has no additional effect today.",
+      "description": "'single' (default): one asset named `asset_name` holding the logs (the logs_detail table when fetch_log_detail is on, else the logs list). 'multi_asset': the list (`logs`) and, when fetch_log_detail is on, the per-log detail (`logs_detail`) are separate assets keyed `{asset_name}_logs` / `{asset_name}_logs_detail`, each selectable on its own; materializing both together runs them in one step.",
       "required": false,
       "default": "single",
       "enum": [
@@ -70,6 +70,28 @@
         "multi_asset"
       ],
       "ui:widget": "select"
+    },
+    "hash_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Hash Columns",
+      "description": "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/pseudonymizing_columns). A column missing from a given resource's rows is skipped, not an error. Requires hash_salt or hash_salt_env_var.",
+      "required": false
+    },
+    "hash_salt": {
+      "type": "string",
+      "label": "Hash Salt",
+      "description": "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it stable across runs: changing it changes every hash.",
+      "required": false
+    },
+    "hash_salt_env_var": {
+      "type": "string",
+      "label": "Hash Salt Env Var",
+      "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "on_schema_change": {
       "type": "string",
@@ -83,6 +105,21 @@
         "block_all"
       ],
       "ui:widget": "select"
+    },
+    "exclude_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Columns",
+      "description": "Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given resource's rows is skipped, not an error, matching hash_columns.",
+      "required": false
+    },
+    "max_rows_per_resource": {
+      "type": "integer",
+      "label": "Max Rows Per Resource",
+      "description": "Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
+      "required": false
     },
     "destination": {
       "x-dagster-group": "destination",
@@ -121,6 +158,18 @@
       "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only).",
       "required": false,
       "default": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     },
     "destination_credentials_url": {
       "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
@@ -541,6 +590,35 @@
       "required": false,
       "default": null
     },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
+      "required": false
+    },
+    "partition_static_column": {
+      "type": "string",
+      "label": "Partition Static Column",
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+      "required": false
+    },
+    "backfill_policy": {
+      "type": "string",
+      "label": "Backfill Policy",
+      "description": "Backfill strategy for a partitioned asset. 'single_run' materializes a whole backfill range in one run (rows are filtered to the whole range); 'multi_run' launches one run per partition, optionally capped by backfill_policy_max_partitions_per_run. Unset keeps Dagster's default. Needs a partition-range-aware IO manager for single_run.",
+      "required": false,
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "ui:widget": "select"
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run",
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",
+      "required": false
+    },
     "retry_policy_max_retries": {
       "type": "integer",
       "label": "Retry Policy Max Retries",
@@ -561,6 +639,18 @@
       "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
       "required": false,
       "default": "fixed"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "required": false
     }
   }
 }

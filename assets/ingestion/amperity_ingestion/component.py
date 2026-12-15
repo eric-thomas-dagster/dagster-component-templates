@@ -386,6 +386,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, env_field):
+    """A credential's literal value if set, else the value of the env var named by its `<field>_env_var` sibling.
+    Called only when the asset runs, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(f"{env_field} names the environment variable {env_var!r}, but it is unset or empty.")
+        return resolved
+    return value
+
+
 class AmperityIngestionComponent(Component, Model, Resolvable):
     """Ingest Amperity CDP audit-event, campaign, segment, and ingest-job data using dlt's generic REST API source.
 
@@ -410,6 +423,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             "API keys -> 'Get token'. Short-lived (expiration chosen at generation time)."
         )
     )
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Amperity JWT access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="audit_events,segments",
@@ -524,6 +538,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             "destinations -- non-SQL destinations always emit MaterializeResult)."
         ),
     )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     destination_credentials_url: Optional[str] = Field(
         default=None,
         description=(
@@ -704,6 +719,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -862,7 +878,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -881,16 +897,17 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             config_resources = _build_resources_config(
                 resources, audit_events_happened_from, audit_events_happened_to, audit_events_limit,
             )
-            if component.access_token is None:
+            _access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token_env_var")
+            if _access_token is None:
                 raise ValueError(
-                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    f"{asset_name}: neither access_token nor access_token_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": f"https://{component.tenant}.amperity.com",
-                    "auth": {"type": "bearer", "token": component.access_token},
+                    "auth": {"type": "bearer", "token": _access_token},
                 },
                 "resources": config_resources,
             }
@@ -918,7 +935,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Amperity data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Amperity data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -1001,6 +1018,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1029,16 +1047,17 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
             config_resources = _build_resources_config(
                 ",".join(selected_names), audit_events_happened_from, audit_events_happened_to, audit_events_limit,
             )
-            if component.access_token is None:
+            _access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token_env_var")
+            if _access_token is None:
                 raise ValueError(
-                    f"{asset_name}: access_token is not set. If it's templated from an environment "
+                    f"{asset_name}: neither access_token nor access_token_env_var is set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": f"https://{component.tenant}.amperity.com",
-                    "auth": {"type": "bearer", "token": component.access_token},
+                    "auth": {"type": "bearer", "token": _access_token},
                 },
                 "resources": config_resources,
             }
@@ -1066,7 +1085,7 @@ class AmperityIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Amperity data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Amperity data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

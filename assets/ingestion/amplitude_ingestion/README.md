@@ -37,6 +37,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Amplitude project API key, used as the HTTP Basic auth username. Required unless resource_key is set. |
+| `api_key_env_var` | `str` | — | Env var holding the Amplitude project API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 | `resource_key` | `str` | — | Optional resource key registered by an AmplitudeResourceComponent. When set, api_key above is read from that resource at run time -- lets one Amplitude API key serve both this ingestion connector and the amplitude_event_… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
@@ -83,6 +84,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 
@@ -95,6 +97,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `secret_key` | `str` | — | Amplitude project secret key, used as the HTTP Basic auth password. Always required inline -- NOT sourced from resource_key, because AmplitudeResourceComponent only stores an API-key env var (for the HTTP V2 event-track… _(full docs in schema.json + component README)_ |
+| `secret_key_env_var` | `str` | — | Env var holding the Amplitude project secret key; read at run time. Alternative to secret_key, so the secret never appears in YAML. |
 | `eu_residency` | `bool` | — | Set true if your Amplitude project uses EU data residency. |
 | `resources` | `str` | `"events_list"` | Comma-separated list of resources to extract: events_list, cohorts |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
@@ -106,6 +109,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations -- non-SQL destinations always emit MaterializeResult). |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time. |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |

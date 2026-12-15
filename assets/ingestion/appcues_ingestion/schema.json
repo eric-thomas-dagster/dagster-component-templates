@@ -96,6 +96,19 @@
       "default": false,
       "ui:widget": "checkbox"
     },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
+    },
     "destination_credentials_url": {
       "type": "string",
       "label": "Destination Credentials Url",
@@ -599,6 +612,13 @@
         "linear"
       ],
       "ui:widget": "select"
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     },
     "column_lineage": {
       "type": "object",

@@ -8,3 +8,4 @@ attributes:
     region_id: str
     revenue: float
   group_name: ingestion
+  # file_name_field: SourceFile   # add the source file name (full_path | name | stem via file_name_format)

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SmtpSendAssetComponent",
-  "description": "SmtpSendAssetComponent \u2014 send emails via SMTP.",
+  "description": "SmtpSendAssetComponent — send emails via SMTP.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {
@@ -29,7 +29,8 @@
       "type": "string",
       "label": "Host",
       "required": false,
-      "description": "SMTP server hostname."
+      "description": "SMTP server hostname. Set this or host_env_var.",
+      "default": ""
     },
     "port": {
       "type": "integer",
@@ -56,21 +57,24 @@
       "type": "string",
       "label": "Username Env Var",
       "required": false,
-      "description": "Env var with SMTP username.",
-      "ui:widget": "env_var"
+      "description": "Env var with SMTP username. Leave both env vars unset for a relay without authentication (no login).",
+      "ui:widget": "env_var",
+      "default": null
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
-      "description": "Env var with SMTP password (Gmail: app password).",
-      "ui:widget": "env_var"
+      "description": "Env var with SMTP password (Gmail: app password). Unset with username_env_var: no login.",
+      "ui:widget": "env_var",
+      "default": null
     },
     "sender": {
       "type": "string",
       "label": "Sender",
       "required": false,
-      "description": "From address. Either bare 'alerts@me.com' or display form 'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user."
+      "description": "From address. Either bare 'alerts@me.com' or display form 'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user. Set this or sender_env_var.",
+      "default": ""
     },
     "mode": {
       "type": "string",
@@ -88,7 +92,7 @@
       "type": "string",
       "label": "To Template",
       "required": false,
-      "description": "Recipient template \u2014 `{column}` placeholders against upstream row. Example: '{user_email}' or 'alerts@me.com,team@me.com' (literal list)."
+      "description": "Recipient template — `{column}` placeholders against upstream row. Example: '{user_email}' or 'alerts@me.com,team@me.com' (literal list)."
     },
     "cc_template": {
       "type": "string",
@@ -126,7 +130,7 @@
       "type": "string",
       "label": "Summary Template",
       "required": false,
-      "description": "For mode='summary', a template rendered against the whole DataFrame's row summary (use Markdown \u2014 gets rendered into the body as text)."
+      "description": "For mode='summary', a template rendered against the whole DataFrame's row summary (use Markdown — gets rendered into the body as text)."
     },
     "attachment_path_columns": {
       "type": "array",
@@ -220,7 +224,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date \u00d7 static (e.g. day \u00d7 customer). Leave empty for unpartitioned.",
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
       "enum": [
         "daily",
         "weekly",
@@ -297,6 +301,22 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "host_env_var": {
+      "type": "string",
+      "label": "Host Env Var",
+      "description": "Env var holding the SMTP hostname, used when host is empty.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "sender_env_var": {
+      "type": "string",
+      "label": "Sender Env Var",
+      "description": "Env var holding the From address, used when sender is empty.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

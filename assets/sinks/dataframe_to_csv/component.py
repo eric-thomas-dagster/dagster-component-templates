@@ -355,6 +355,58 @@ def _write_each_partition_key(context, upstream, write_one, can_split_rows):
 
 
 
+# BEGIN file-name-from-field helper (inlined per writer: dataframe_to_csv / _excel / _parquet; keep copies identical)
+def _file_name_for_value(path, value, mode):
+    """The file one value of the file-name field goes to (Alteryx "Take File/Table Name From Field").
+
+    full_path: the value is the whole path. replace_name: the value replaces the file name, keeping
+    the directory (and the extension, when the value has none). prefix / suffix: the value goes
+    before the file name / between the name and its extension."""
+    if mode == "full_path":
+        return os.path.expandvars(value)
+    cut = max(path.rfind("/"), path.rfind("\\")) + 1
+    directory, name = path[:cut], path[cut:]
+    stem, ext = os.path.splitext(name)
+    if mode == "replace_name":
+        new_name = value if os.path.splitext(value)[1] else value + ext
+    elif mode == "prefix":
+        new_name = value + name
+    elif mode == "suffix":
+        new_name = stem + value + ext
+    else:
+        raise ValueError(f"file_name_mode must be full_path, replace_name, prefix or suffix (got {mode!r}).")
+    return directory + new_name
+
+
+def _split_by_file_name_field(frame, path, field, mode, keep_field):
+    """[(file path, rows)] in first-appearance order: one file per value of `field`."""
+    if field not in frame.columns:
+        raise ValueError(f"file_name_from_field: column {field!r} is not in the DataFrame.")
+    pieces = []
+    for value, rows in frame.groupby(field, dropna=False, sort=False):
+        value = value[0] if isinstance(value, tuple) else value
+        value = "" if pd.isna(value) else str(value)
+        pieces.append((_file_name_for_value(path, value, mode), rows if keep_field else rows.drop(columns=[field])))
+    return pieces
+
+
+def _merge_file_results(results, paths):
+    """One MaterializeResult for several files written by the file-name field."""
+    rows = 0
+    for res in results:
+        md = dict(getattr(res, "metadata", None) or {})
+        v = md.get("dagster/row_count", md.get("row_count"))
+        rows += int(getattr(v, "value", v) or 0)
+    return MaterializeResult(metadata={
+        "row_count": MetadataValue.int(rows),
+        "dagster/row_count": MetadataValue.int(rows),
+        "file_count": MetadataValue.int(len(paths)),
+        "file_path": MetadataValue.path(paths[0] if paths else ""),
+        "file_paths": MetadataValue.json(list(paths)),
+    })
+# END file-name-from-field helper
+
+
 class DataframeToCsvComponent(Component, Model, Resolvable):
     """Write a DataFrame to a CSV file."""
 
@@ -419,7 +471,24 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
             "supported for daily-partitioned assets."
         )
     )
-    delimiter: str = Field(default=",", description="Column delimiter")
+    delimiter: str = Field(
+        default=",",
+        description=(
+            "Column delimiter. An empty string writes a single-column frame as is: one value per "
+            "line, no quoting and no delimiter (Alteryx 'Delimiter: \\0', for flat text output)."
+        ),
+    )
+    header: bool = Field(
+        default=True,
+        description="Write the column names as the first line (default true; false = Alteryx 'First Row Contains Field Names' unchecked).",
+    )
+    line_terminator: Optional[str] = Field(
+        default=None,
+        description=(
+            "Line ending, e.g. \"\\n\" or \"\\r\\n\". Default unset: pandas' "
+            "default (os.linesep for a local file)."
+        ),
+    )
     include_index: bool = Field(default=False, description="Include row index in output")
     encoding: str = Field(default="utf-8", description="File encoding")
     storage_options: Optional[Dict[str, Any]] = Field(
@@ -434,6 +503,29 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
     )
     columns: Optional[_StrList] = Field(
         default=None, description="Subset of columns to write. If None, all columns are written."
+    )
+    file_name_from_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). "
+            "How the value builds each file's path is set by file_name_mode. Default unset: one file."
+        ),
+    )
+    file_name_mode: Literal["full_path", "replace_name", "prefix", "suffix"] = Field(
+        default="replace_name",
+        description=(
+            "With file_name_from_field: full_path = the value is the whole path; replace_name "
+            "(default) = the value replaces file_path's file name, keeping its directory (and its "
+            "extension when the value has none); prefix = value + file name; suffix = file name + "
+            "value, before the extension."
+        ),
+    )
+    keep_file_name_field: bool = Field(
+        default=True,
+        description=(
+            "With file_name_from_field: keep that column in the written files (default true). "
+            "false leaves it out (Alteryx 'Keep Field in Output' unchecked)."
+        ),
     )
     include_preview_metadata: bool = Field(
         default=False,
@@ -778,7 +870,7 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        def _write_one(context, upstream):
+        def _write_one(context, upstream, _path_override=None):
             # Defensive Output/MaterializeResult unwrap — some upstream
             # community components annotate `-> Output` instead of the
             # value type, which can leave the wrapper in the pipeline.
@@ -847,6 +939,15 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
                 except KeyError:
                     pass
             resolved_path = os.path.expandvars(_path_to_resolve)
+            if _path_override is not None:
+                resolved_path = _path_override
+            elif self.file_name_from_field:
+                _pieces = _split_by_file_name_field(
+                    upstream, resolved_path, self.file_name_from_field, self.file_name_mode, self.keep_file_name_field
+                )
+                _results = [_write_one(context, _rows, _path_override=_p) for _p, _rows in _pieces]
+                context.log.info(f"Wrote {len(_pieces)} file(s), one per value of {self.file_name_from_field!r}")
+                return _merge_file_results(_results, [_p for _p, _ in _pieces])
             # Skip os.makedirs for cloud / URL destinations — the target
             # doesn't have a filesystem "directory" concept. `"://"` catches
             # every URI scheme (s3, gs, az, abfs, http, https, and any future
@@ -856,10 +957,39 @@ class DataframeToCsvComponent(Component, Model, Resolvable):
                     os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".",
                     exist_ok=True,
                 )
-            df = upstream[columns] if columns is not None else upstream
+            df = upstream[[c for c in columns if _path_override is None or c in upstream.columns]] if columns is not None else upstream
+            if delimiter == "":
+                # Flat text: one value per line, as is (no quoting, no delimiter).
+                if len(df.columns) != 1:
+                    raise ValueError(
+                        f"dataframe_to_csv: an empty delimiter writes one column as is; got {len(df.columns)} columns "
+                        "(set columns: to the one to write)."
+                    )
+                _eol = self.line_terminator if self.line_terminator is not None else os.linesep
+                _lines = ([str(df.columns[0])] if self.header else []) + [
+                    "" if (not isinstance(_v, str) and pd.isna(_v)) else str(_v) for _v in df.iloc[:, 0].tolist()
+                ]
+                _text = "".join(_l + _eol for _l in _lines)
+                if "://" in resolved_path:
+                    import fsspec
+
+                    with fsspec.open(resolved_path, "w", encoding=encoding, newline="", **(storage_options or {})) as _fh:
+                        _fh.write(_text)
+                else:
+                    with open(resolved_path, "w", encoding=encoding, newline="") as _fh:
+                        _fh.write(_text)
+                context.log.info(f"Wrote {len(df)} lines to {resolved_path}")
+                return MaterializeResult(metadata={
+                    "row_count": MetadataValue.int(len(df)),
+                    "column_count": MetadataValue.int(1),
+                    "file_path": MetadataValue.path(resolved_path),
+                    "dagster/row_count": MetadataValue.int(len(df)),
+                })
             _to_csv_kwargs: Dict[str, Any] = {
-                "sep": delimiter, "index": include_index, "encoding": encoding,
+                "sep": delimiter, "index": include_index, "encoding": encoding, "header": self.header,
             }
+            if self.line_terminator is not None:
+                _to_csv_kwargs["lineterminator"] = self.line_terminator
             if storage_options:
                 _to_csv_kwargs["storage_options"] = storage_options
             df.to_csv(resolved_path, **_to_csv_kwargs)

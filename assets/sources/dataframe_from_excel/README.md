@@ -77,6 +77,8 @@ Built on `pandas.read_excel` (via the `openpyxl` engine for `.xlsx`/`.xlsm`). Th
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
+| `file_name_field` | `string` | `null` | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
+| `file_name_format` | `full_path \| name \| stem` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
 
 [//]: # (FIELDS:END)
 

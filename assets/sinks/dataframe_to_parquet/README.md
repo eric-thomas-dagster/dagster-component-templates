@@ -74,6 +74,9 @@ Writes a Pandas DataFrame to a Parquet file. This is a terminal sink component �
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `file_name_from_field` | `string` | `null` | Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file. |
+| `file_name_mode` | `full_path \| replace_name \| prefix \| suffix` | `"replace_name"` | With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension. |
+| `keep_file_name_field` | `boolean` | `true` | With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked). |
 
 [//]: # (FIELDS:END)
 

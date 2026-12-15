@@ -5,3 +5,4 @@ attributes:
   group_name: ingestion
   freshness_max_lag_minutes: 1440        # 24h
   retry_policy_max_retries: 2
+  # file_name_field: SourceFile   # add the source file name (full_path | name | stem via file_name_format)

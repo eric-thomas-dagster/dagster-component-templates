@@ -19,9 +19,10 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx",
+      "description": "Path to the Excel workbook. Supports env var substitution, e.g. ${DATA_DIR}/file.xlsx. Set this OR upstream_asset_key.",
       "required": false,
-      "ui:widget": "file"
+      "ui:widget": "file",
+      "default": null
     },
     "sheet_name": {
       "type": "string",
@@ -281,6 +282,25 @@
       "label": "Upstream Asset Key",
       "description": "Read the workbook from an upstream asset's value instead of file_path: bytes (e.g. a downloaded .xlsx/.xls), a file-like object, or a path string. Set this OR file_path.",
       "required": false
+    },
+    "file_name_field": {
+      "type": "string",
+      "label": "File Name Field",
+      "description": "Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column.",
+      "required": false,
+      "default": null
+    },
+    "file_name_format": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "name",
+        "stem"
+      ],
+      "label": "File Name Format",
+      "description": "With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension).",
+      "required": false,
+      "default": "name"
     }
   },
   "tags": [

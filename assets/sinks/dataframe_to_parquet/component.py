@@ -301,6 +301,58 @@ def _write_each_partition_key(context, upstream, write_one, can_split_rows):
 
 
 
+# BEGIN file-name-from-field helper (inlined per writer: dataframe_to_csv / _excel / _parquet; keep copies identical)
+def _file_name_for_value(path, value, mode):
+    """The file one value of the file-name field goes to (Alteryx "Take File/Table Name From Field").
+
+    full_path: the value is the whole path. replace_name: the value replaces the file name, keeping
+    the directory (and the extension, when the value has none). prefix / suffix: the value goes
+    before the file name / between the name and its extension."""
+    if mode == "full_path":
+        return os.path.expandvars(value)
+    cut = max(path.rfind("/"), path.rfind("\\")) + 1
+    directory, name = path[:cut], path[cut:]
+    stem, ext = os.path.splitext(name)
+    if mode == "replace_name":
+        new_name = value if os.path.splitext(value)[1] else value + ext
+    elif mode == "prefix":
+        new_name = value + name
+    elif mode == "suffix":
+        new_name = stem + value + ext
+    else:
+        raise ValueError(f"file_name_mode must be full_path, replace_name, prefix or suffix (got {mode!r}).")
+    return directory + new_name
+
+
+def _split_by_file_name_field(frame, path, field, mode, keep_field):
+    """[(file path, rows)] in first-appearance order: one file per value of `field`."""
+    if field not in frame.columns:
+        raise ValueError(f"file_name_from_field: column {field!r} is not in the DataFrame.")
+    pieces = []
+    for value, rows in frame.groupby(field, dropna=False, sort=False):
+        value = value[0] if isinstance(value, tuple) else value
+        value = "" if pd.isna(value) else str(value)
+        pieces.append((_file_name_for_value(path, value, mode), rows if keep_field else rows.drop(columns=[field])))
+    return pieces
+
+
+def _merge_file_results(results, paths):
+    """One MaterializeResult for several files written by the file-name field."""
+    rows = 0
+    for res in results:
+        md = dict(getattr(res, "metadata", None) or {})
+        v = md.get("dagster/row_count", md.get("row_count"))
+        rows += int(getattr(v, "value", v) or 0)
+    return MaterializeResult(metadata={
+        "row_count": MetadataValue.int(rows),
+        "dagster/row_count": MetadataValue.int(rows),
+        "file_count": MetadataValue.int(len(paths)),
+        "file_path": MetadataValue.path(paths[0] if paths else ""),
+        "file_paths": MetadataValue.json(list(paths)),
+    })
+# END file-name-from-field helper
+
+
 class DataframeToParquetComponent(Component, Model, Resolvable):
     """Write a DataFrame to a Parquet file (local, S3, or GCS)."""
 
@@ -349,6 +401,29 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
         description="Columns to partition by. Creates a directory structure (requires pyarrow).",
     )
     index: bool = Field(default=False, description="Include the DataFrame index in output")
+    file_name_from_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). "
+            "How the value builds each file's path is set by file_name_mode. Default unset: one file."
+        ),
+    )
+    file_name_mode: Literal["full_path", "replace_name", "prefix", "suffix"] = Field(
+        default="replace_name",
+        description=(
+            "With file_name_from_field: full_path = the value is the whole path; replace_name "
+            "(default) = the value replaces file_path's file name, keeping its directory (and its "
+            "extension when the value has none); prefix = value + file name; suffix = file name + "
+            "value, before the extension."
+        ),
+    )
+    keep_file_name_field: bool = Field(
+        default=True,
+        description=(
+            "With file_name_from_field: keep that column in the written files (default true). "
+            "false leaves it out (Alteryx 'Keep Field in Output' unchecked)."
+        ),
+    )
     include_preview_metadata: bool = Field(
         default=False,
         description=(
@@ -624,7 +699,7 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        def _write_one(context, upstream):
+        def _write_one(context, upstream, _path_override=None):
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
             # Tolerates upstream authors who annotate `-> Output` or
             # return `Output(value=df, ...)` / `MaterializeResult(value=df)`.
@@ -688,6 +763,17 @@ class DataframeToParquetComponent(Component, Model, Resolvable):
                 except KeyError:
                     pass
             resolved_path = os.path.expandvars(_path_to_resolve)
+            if self.file_name_from_field and _row_cols:
+                raise ValueError("dataframe_to_parquet: use either file_name_from_field or {row.<column>} placeholders in file_path, not both.")
+            if _path_override is not None:
+                resolved_path = _path_override
+            elif self.file_name_from_field:
+                _pieces = _split_by_file_name_field(
+                    upstream, resolved_path, self.file_name_from_field, self.file_name_mode, self.keep_file_name_field
+                )
+                _results = [_write_one(context, _rows, _path_override=_p) for _p, _rows in _pieces]
+                context.log.info(f"Wrote {len(_pieces)} file(s), one per value of {self.file_name_from_field!r}")
+                return _merge_file_results(_results, [_p for _p, _ in _pieces])
             _missing_row_cols = [c for c in _row_cols if c not in upstream.columns]
             if _missing_row_cols:
                 raise ValueError(

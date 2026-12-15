@@ -136,6 +136,8 @@ The template uses syntax that both Jinja2 and Nunjucks render, which is what let
 | `columns` | `_StrList` | — | Subset of columns to include. None = all columns. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `html_column` | `string` | `null` | template='html_rows': column holding each row's HTML document. Required for that mode. |
+| `output_path_column` | `string` | `null` | template='html_rows': column holding each row's output path (env vars and ~ expanded); a value without a directory is written next to file_path. Default unset: file_path is the per-row template. |
 
 [//]: # (FIELDS:END)
 

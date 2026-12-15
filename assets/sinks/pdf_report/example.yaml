@@ -8,3 +8,6 @@ attributes:
   rows_per_page: 40
   page_size: LETTER
   group_name: reports
+  # template: html_rows         # one PDF per row from an HTML column
+  # html_column: html
+  # file_path: ${REPORT_DIR}/invoice_{invoice_id}.pdf   # per-row path ({column} placeholders), or output_path_column

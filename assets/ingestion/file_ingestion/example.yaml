@@ -15,3 +15,4 @@ attributes:
   #   uri_template: "s3://my-bucket/{partition_key}"
   # partition_type: dynamic
   # dynamic_partition_name: "s3_keys"
+  # file_name_field: SourceFile   # add each row's source file name (full_path | name | stem via file_name_format)

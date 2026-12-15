@@ -1,0 +1,12 @@
+type: dagster_community_components.DataframeFromFileListComponent
+attributes:
+  asset_name: monthly_sales_all_files
+  upstream_asset_key: monthly_sales_files   # e.g. a file_lister asset
+  path_column: path
+  file_name_field: SourceFile
+  file_name_format: name
+  on_missing_file: skip
+  group_name: ingestion
+  # format: csv            # default auto: by extension (csv, tsv, excel, parquet, json, jsonl)
+  # format_column: fmt     # per-row format
+  # read_mode: blob        # one row per file: FileName + Blob (raw bytes)

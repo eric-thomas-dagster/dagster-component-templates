@@ -19,7 +19,7 @@
     "file_path": {
       "type": "string",
       "label": "yxdb File Path",
-      "description": "Path to .yxdb file. Supports env-var substitution. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.",
+      "description": "Path to the .yxdb file. Supports env var substitution (e.g. ${ALTERYX_DATA_DIR}/customers.yxdb). On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.",
       "required": true
     },
     "nrows": {
@@ -199,6 +199,25 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "file_name_field": {
+      "type": "string",
+      "label": "File Name Field",
+      "description": "Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column.",
+      "required": false,
+      "default": null
+    },
+    "file_name_format": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "name",
+        "stem"
+      ],
+      "label": "File Name Format",
+      "description": "With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension).",
+      "required": false,
+      "default": "name"
     }
   }
 }

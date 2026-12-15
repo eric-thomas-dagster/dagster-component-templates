@@ -1,0 +1,257 @@
+{
+  "component_type": "dagster_community_components.DataframeFromFileListComponent",
+  "description": "Read every file listed in an upstream DataFrame's path column (CSV, TSV, Excel, Parquet, JSON, JSON Lines; by extension or set explicitly) and union them column-aligned, optionally adding each row's source file; or return one row per file with its raw bytes (read_mode: blob).",
+  "category": "source",
+  "icon": "Database",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "description": "DataFrame listing the files, one path per row"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "The listed files' rows unioned, or one row of bytes per file"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output Dagster asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream asset whose DataFrame lists the files to read, one path per row (e.g. a file_lister asset).",
+      "required": true
+    },
+    "path_column": {
+      "type": "string",
+      "label": "Path Column",
+      "description": "Column of the upstream DataFrame holding each file's path or fsspec URL (default 'path', file_lister's column; use FullPath with its extended column set). Env vars are expanded; empty values are skipped.",
+      "required": false,
+      "default": "path"
+    },
+    "read_mode": {
+      "type": "string",
+      "enum": [
+        "union",
+        "blob"
+      ],
+      "label": "Read Mode",
+      "description": "union (default): read each file as a table and stack them, columns aligned by name (a column missing from a file is null there). blob: one row per file with its raw bytes in blob_column and its path in file_name_field (default FileName).",
+      "required": false,
+      "default": "union"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "csv",
+        "tsv",
+        "excel",
+        "parquet",
+        "json",
+        "jsonl"
+      ],
+      "label": "Format",
+      "description": "Reader for every file. auto (default) picks it from each file's extension: .csv/.txt csv, .tsv tsv, .xlsx/.xlsm/.xls excel, .parquet parquet, .json json, .jsonl/.ndjson jsonl.",
+      "required": false,
+      "default": "auto"
+    },
+    "format_column": {
+      "type": "string",
+      "label": "Format Column",
+      "description": "Upstream column naming each file's format (csv, tsv, excel, parquet, json, jsonl or auto); overrides format per row.",
+      "required": false,
+      "default": null
+    },
+    "file_name_field": {
+      "type": "string",
+      "label": "File Name Field",
+      "description": "Add a column with this name holding each row's source file (format set by file_name_format). read_mode union: default unset (no column). read_mode blob: default FileName.",
+      "required": false,
+      "default": null
+    },
+    "file_name_format": {
+      "type": "string",
+      "enum": [
+        "full_path",
+        "name",
+        "stem"
+      ],
+      "label": "File Name Format",
+      "description": "With file_name_field: full_path (default, absolute path), name (with extension) or stem (without extension).",
+      "required": false,
+      "default": "full_path"
+    },
+    "blob_column": {
+      "type": "string",
+      "label": "Blob Column",
+      "description": "read_mode blob: name of the bytes column (default Blob).",
+      "required": false,
+      "default": "Blob"
+    },
+    "delimiter": {
+      "type": "string",
+      "label": "Delimiter",
+      "description": "csv files: column delimiter (default ',').",
+      "required": false,
+      "default": ","
+    },
+    "encoding": {
+      "type": "string",
+      "label": "Encoding",
+      "description": "csv / tsv / json files: text encoding (default utf-8).",
+      "required": false,
+      "default": "utf-8"
+    },
+    "has_header": {
+      "type": "boolean",
+      "label": "Has Header",
+      "description": "csv / tsv / excel files: the first row holds the column names (default true). false names columns Field_1..Field_n.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "keep_default_na": {
+      "type": "boolean",
+      "label": "Keep Default Na",
+      "description": "csv / tsv files: true (default) turns '', 'NA', 'NULL'... into null; false keeps cells as written.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "sheet_name": {
+      "type": "string",
+      "label": "Sheet Name",
+      "description": "excel files: sheet name or 0-based position (default 0, the first sheet).",
+      "required": false,
+      "default": 0
+    },
+    "on_missing_file": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "skip"
+      ],
+      "label": "On Missing File",
+      "description": "A listed file that doesn't exist: fail (default) fails the run; skip logs a warning and leaves it out.",
+      "required": false,
+      "default": "fail"
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "description": "Non-secret fsspec options for remote paths (endpoint_url, anon...). Credentials come from the ambient environment.",
+      "required": false,
+      "default": null
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Add a markdown preview of the output to the asset metadata.",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows in the preview metadata.",
+      "required": false,
+      "default": 25
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description shown in the Dagster catalog.",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners, e.g. ['team:analytics', 'user@company.com'].",
+      "required": false,
+      "default": null
+    },
+    "asset_tags": {
+      "type": "string",
+      "label": "Asset Tags",
+      "description": "Extra asset tags.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds for the Dagster catalog. Defaults to ['python'].",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "default": null
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "FreshnessPolicy max lag in minutes.",
+      "required": false,
+      "default": null
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "FreshnessPolicy deadline cron.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure.",
+      "required": false,
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "source",
+    "file",
+    "csv",
+    "excel",
+    "parquet",
+    "json",
+    "dynamic-input",
+    "blob"
+  ],
+  "name": "dataframe_from_file_list"
+}

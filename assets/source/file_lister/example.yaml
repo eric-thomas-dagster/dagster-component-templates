@@ -11,3 +11,5 @@ attributes:
   # path: /data/incoming/*.pdf
   # — metadata-only listing, no bytes moved —
   # download: false
+  # recursive: true            # include subdirectories
+  # column_set: extended       # FullPath, Directory, FileName, ShortFileName, times, Size, attribute flags

@@ -98,6 +98,8 @@ Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first rows as markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when include_preview_metadata is True. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
+| `recursive` | `boolean` | `false` | List subdirectories too (Alteryx Directory 'Include Subdirectories'): a directory path lists every file below it; a glob like /data/*.csv matches *.csv in /data and all its subdirectories. Default false: one level. |
+| `column_set` | `default \| extended` | `"default"` | default: path, local_path, filename, size, modified_at. extended: the columns of a full directory listing (as Alteryx Directory gives them) FullPath, Directory, FileName, ShortFileName (8.3 name on Windows, else the name), CreationTime, LastAccessTime, LastWriteTime, Size and the ReadOnly, Hidden, System, Archive flags (from os.stat; Windows file attributes when available, elsewhere ReadOnly = not owner-writable, Hidden = dot file). Remote files get path, name, size and LastWriteTime only. local_path is added when download is true. |
 
 [//]: # (FIELDS:END)
 

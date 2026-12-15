@@ -16,3 +16,5 @@ attributes:
   group_name: output
   # if_sheet_exists: append   # add rows under the existing sheet instead of replacing the file
   # dry_run: true
+  # file_name_from_field: region   # one file per value (file_name_mode: full_path | replace_name | prefix | suffix)
+  # keep_file_name_field: false

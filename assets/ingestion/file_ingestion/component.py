@@ -477,6 +477,24 @@ def _safe_preview_markdown(df, preview_rows: int, max_cell_chars: int = 200) -> 
 # END preview-safe metadata
 
 
+# BEGIN file-name-field helper (inlined per file reader; keep copies identical)
+def _file_name_value(path, fmt):
+    """The source file's name as Alteryx 'Output File Name as Field' gives it: full_path (absolute
+    for a local file), name (with extension) or stem (without extension)."""
+    import os as _os
+
+    path = _os.fspath(path) if not isinstance(path, str) else path
+    if fmt == "full_path":
+        return path if "://" in path else _os.path.abspath(path)
+    name = path[max(path.rfind("/"), path.rfind("\\")) + 1:]
+    if fmt == "name":
+        return name
+    if fmt == "stem":
+        return _os.path.splitext(name)[0]
+    raise ValueError(f"file_name_format must be full_path, name or stem (got {fmt!r}).")
+# END file-name-field helper
+
+
 class FileIngestionComponent(Component, Model, Resolvable):
     """
     Unified tabular-file ingestion. Reads CSV / TSV / JSON / JSONL / Parquet
@@ -609,6 +627,20 @@ class FileIngestionComponent(Component, Model, Resolvable):
     )
 
     # CSV Reading Options
+    file_name_field: Optional[str] = Field(
+        default=None,
+        description=(
+            "Add a column with this name holding the source file's name (Alteryx 'Output File Name "
+            "as Field'); file_name_format sets its form. Default unset: no column."
+        ),
+    )
+    file_name_format: Literal["full_path", "name", "stem"] = Field(
+        default="name",
+        description=(
+            "With file_name_field: full_path (absolute path), name (default, file name with "
+            "extension) or stem (file name without extension)."
+        ),
+    )
     delimiter: str = Field(
         default=",",
         description="CSV delimiter character"
@@ -1109,6 +1141,8 @@ class FileIngestionComponent(Component, Model, Resolvable):
                     fixed_width_colspecs=fw_colspecs, fixed_width_names=fw_names,
                     storage_options=_storage_options_for(uri),
                 )
+                if self.file_name_field:
+                    df[self.file_name_field] = _file_name_value(uri, self.file_name_format)
                 meta = {
                     "row_count": int(len(df)),
                     "column_count": int(len(df.columns)),
@@ -1172,6 +1206,8 @@ class FileIngestionComponent(Component, Model, Resolvable):
                     )
                     if combine_mode == "concat_with_source":
                         df_part = df_part.assign(_source_file=source_key)
+                    if self.file_name_field:
+                        df_part[self.file_name_field] = _file_name_value(str(p), self.file_name_format)
                     dfs.append(df_part)
                 df = pd.concat(dfs, ignore_index=True) if len(dfs) > 1 else dfs[0]
                 context.log.info(f"Loaded {len(df)} rows × {len(df.columns)} cols total")
@@ -1301,7 +1337,13 @@ group_name=group_name,
                     context.log.error(f"Error reading CSV file: {str(e)}")
                     raise
 
-            dfs = [_read_one(pk) for pk in partition_keys]
+            def _read_one_named(partition_key):
+                _df = _read_one(partition_key)
+                if self.file_name_field and len(_df.columns):
+                    _df[self.file_name_field] = _file_name_value(_resolve_path(partition_key), self.file_name_format)
+                return _df
+
+            dfs = [_read_one_named(pk) for pk in partition_keys]
             df = pd.concat(dfs, ignore_index=True) if len(dfs) > 1 else dfs[0]
 
             context.log.info(f"Columns: {list(df.columns)}")

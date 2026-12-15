@@ -241,6 +241,14 @@
       "description": "Seconds between retries (default 1).",
       "required": false,
       "default": null
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default, same delay every retry), 'linear', or 'exponential'.",
+      "required": false,
+      "default": "fixed",
+      "enum": ["fixed", "linear", "exponential"]
     }
   },
   "tags": [

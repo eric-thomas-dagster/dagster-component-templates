@@ -930,9 +930,14 @@ class WorkbookSql(dg.Model):
 
 class WorkbookTable(dg.Model):
     name: str = Field(description="The table's name in joins and SQL mode: lowercase letters, digits and _ (e.g. teams).")
-    upstream_asset_key: str = Field(description="The asset with its rows (a DataFrame or list of dicts), written as table_<name>.parquet.")
+    upstream_asset_key: Union[str, List[str]] = Field(description="The asset with its rows (a DataFrame or list of dicts), written as table_<name>.parquet.")
     label: Optional[str] = Field(default=None, description="Its name in the join menu (defaults to name).")
     exclude: Optional[List[str]] = Field(default=None, description="Columns left out of its Parquet file.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
 
 class WorkbookJoin(dg.Model):

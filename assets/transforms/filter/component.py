@@ -21,6 +21,44 @@ from dagster import (
 from pydantic import Field
 
 
+def _flatten_expression(expr: str) -> str:
+    """Collapse whitespace runs (incl. newlines) to one space and strip the ends, the way
+    `" ".join(expr.split())` did, but leave quoted string literals untouched.
+
+    Multi-line YAML scalars need flattening before `eval()`/`compile()`, but a literal such as
+    "a  b" must keep its exact text. Handles single, double and triple quotes, and backslash
+    escapes inside a literal (so an escaped quote does not end it)."""
+    out: list = []
+    i, n = 0, len(expr)
+    pending_space = False
+    while i < n:
+        ch = expr[i]
+        if ch.isspace():
+            pending_space = True
+            i += 1
+            continue
+        if pending_space and out:
+            out.append(" ")
+        pending_space = False
+        if ch in ("'", '"'):
+            quote = expr[i:i + 3] if expr[i:i + 3] in ("'''", '"""') else ch
+            j = i + len(quote)
+            while j < n:
+                if expr[j] == "\\":
+                    j += 2
+                    continue
+                if expr.startswith(quote, j):
+                    j += len(quote)
+                    break
+                j += 1
+            out.append(expr[i:j])
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -699,7 +737,7 @@ group_name=group_name,
                     # Collapse embedded newlines + extra whitespace so
                     # multi-line YAML scalar conditions parse as a single
                     # Python expression. Same fix as the formula fallback.
-                    flat_condition = " ".join(condition.split())
+                    flat_condition = _flatten_expression(condition)
                     # No tolerance for missing-column NameError: filter that
                     # silently keeps all rows is a data-correctness risk in
                     # production. Let the workflow author see the failure.

@@ -22,6 +22,44 @@ from dagster import (
 from pydantic import BeforeValidator, Field
 
 
+def _flatten_expression(expr: str) -> str:
+    """Collapse whitespace runs (incl. newlines) to one space and strip the ends, the way
+    `" ".join(expr.split())` did, but leave quoted string literals untouched.
+
+    Multi-line YAML scalars need flattening before `eval()`/`compile()`, but a literal such as
+    "a  b" must keep its exact text. Handles single, double and triple quotes, and backslash
+    escapes inside a literal (so an escaped quote does not end it)."""
+    out: list = []
+    i, n = 0, len(expr)
+    pending_space = False
+    while i < n:
+        ch = expr[i]
+        if ch.isspace():
+            pending_space = True
+            i += 1
+            continue
+        if pending_space and out:
+            out.append(" ")
+        pending_space = False
+        if ch in ("'", '"'):
+            quote = expr[i:i + 3] if expr[i:i + 3] in ("'''", '"""') else ch
+            j = i + len(quote)
+            while j < n:
+                if expr[j] == "\\":
+                    j += 2
+                    continue
+                if expr.startswith(quote, j):
+                    j += len(quote)
+                    break
+                j += 1
+            out.append(expr[i:j])
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -211,7 +249,7 @@ def _multi_row_expression(df: "pd.DataFrame", out: str, expr: str, group_by, mis
     src = _re.sub(r"\[Row\s*([+-]\s*\d+)\s*:\s*([^\]]+)\]",
                   lambda m: f"_r({int(m.group(1).replace(' ', ''))}, {m.group(2).strip()!r})", expr)
     src = _re.sub(r"\[([^\]]+)\]", lambda m: f"_r(0, {m.group(1).strip()!r})", src)
-    code = compile(" ".join(src.split()), "<multi_row_formula>", "eval")
+    code = compile(_flatten_expression(src), "<multi_row_formula>", "eval")
     cols = {c: df[c].tolist() for c in df.columns}
     result: list = [missing] * len(df)
     if group_by:

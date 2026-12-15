@@ -351,6 +351,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     api_token: Optional[str] = Field(default=None, description="Workable API token for authentication")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Workable API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     subdomain: str = Field(description="Workable subdomain (e.g., 'your-company' from your-company.workable.com)")
 
@@ -554,6 +555,24 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
 
     # --------------------------------------------------------------------------
 
+    def _write_disposition_kwargs(self) -> dict:
+        """`write_disposition=` for every pipeline run, only when the override is set; otherwise nothing."""
+        return {"write_disposition": self.write_disposition} if self.write_disposition else {}
+
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
+
     def _resolve_destination(self):
         """Build the dlt `destination` argument.
 
@@ -663,6 +682,8 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
     )
 
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     retry_policy_max_retries: Optional[int] = Field(
 
 
@@ -726,7 +747,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -765,7 +786,6 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
-        api_token = self.api_token
         subdomain = self.subdomain
         resources_list = self.resources
         description = self.description or f"Workable data ({', '.join(resources_list)})"
@@ -830,6 +850,14 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if self.partition_static_dim and self.partition_type == "multi" and partitions_def is not None:
+            # Name the multi partitions' static axis (the shared helper calls it "static_dim").
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -864,7 +892,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
         partition_static_column = self.partition_static_column
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -890,9 +918,10 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
                     dataset_name=dataset_name,
                 )
 
+                api_token = component._resolve_secret("api_token", component.api_token, component.api_token_env_var)
                 if api_token is None:
                     raise ValueError(
-                        f"{asset_name}: api_token is not set. If it's templated from an environment "
+                        f"{asset_name}: api_token is not set (set api_token or api_token_env_var). If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                         "before this asset runs."
                     )
@@ -922,7 +951,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **self._write_disposition_kwargs())
                 context.log.info(f"Workable data loaded: {load_info}")
 
                 base_metadata = {
@@ -1007,7 +1036,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1040,9 +1069,10 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
                 dataset_name=dataset_name,
             )
 
+            api_token = component._resolve_secret("api_token", component.api_token, component.api_token_env_var)
             if api_token is None:
                 raise ValueError(
-                    f"{asset_name}: api_token is not set. If it's templated from an environment "
+                    f"{asset_name}: api_token is not set (set api_token or api_token_env_var). If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
@@ -1073,7 +1103,7 @@ class WorkableIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **self._write_disposition_kwargs())
             context.log.info(f"Workable data loaded: {load_info}")
 
             non_sql_destinations = {

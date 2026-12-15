@@ -22,8 +22,16 @@
       "type": "string",
       "label": "Access Token",
       "description": "TikTok Marketing API Access Token. Use ${TIKTOK_ACCESS_TOKEN} for env vars.",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the TikTok Marketing API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "advertiser_ids": {
       "type": "string",
@@ -34,17 +42,25 @@
     "app_id": {
       "type": "string",
       "label": "App Id",
-      "description": "TikTok App ID (optional, for API versioning)",
+      "description": "TikTok App ID. Not used by the extract: Marketing API calls authenticate with access_token alone. Accepted so existing configs keep loading; a run logs a note when it is set.",
       "required": false,
       "default": null
     },
     "secret": {
       "type": "string",
       "label": "Secret",
-      "description": "TikTok App Secret (optional, for token refresh). Use ${TIKTOK_SECRET} for env vars.",
+      "description": "TikTok App Secret. Not used: no token refresh is performed (TikTok Marketing API access tokens are long-lived, and a refresh would also need a refresh token, which this component does not take). Accepted so existing configs keep loading; a run logs a note when it is set.",
       "required": false,
       "default": null,
       "ui:widget": "password"
+    },
+    "secret_env_var": {
+      "type": "string",
+      "label": "Secret Env Var",
+      "description": "Env var holding the TikTok app secret; read at run time. Alternative to secret, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -122,7 +138,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -173,7 +189,7 @@
       "x-dagster-group": "advanced",
       "type": "integer",
       "label": "Preview Rows",
-      "description": "How many rows to include in the preview. Large tables (>10\u00d7 this number) are sampled randomly.",
+      "description": "How many rows to include in the preview. Large tables (>10× this number) are sampled randomly.",
       "required": false,
       "default": 25
     },
@@ -181,7 +197,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -219,14 +235,14 @@
     },
     "persist_only": {
       "x-dagster-group": "destination",
-      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations \u2014 non-SQL destinations always emit MaterializeResult).",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult).",
       "type": "boolean",
       "label": "Persist Only",
       "required": false,
       "default": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,
@@ -582,6 +598,27 @@
       ],
       "ui:widget": "select"
     },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null
+    },
     "column_lineage": {
       "type": "object",
       "label": "Column Lineage",
@@ -589,7 +626,7 @@
       "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved."
     },
     "partition_date_column": {
-      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
       "type": "string",
       "label": "Partition Date Column",
       "required": false,
@@ -603,14 +640,14 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
       "x-dagster-widget": "column"
     },
     "partition_static_column": {
-      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
       "type": "string",
       "label": "Partition Static Column",
       "required": false,

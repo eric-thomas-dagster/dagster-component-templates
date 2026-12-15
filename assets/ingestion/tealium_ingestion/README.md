@@ -23,6 +23,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `profile` | required | Tealium profile name. |
 | `username` | required | Tealium API username (email). |
 | `api_key` | required | Tealium API key. |
+| `api_key_env_var` | `str` | — | Env var holding the Tealium API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 | `lookup_attribute_id` | required | Visitor attribute ID to look up by (e.g. 'crm_id'). |
 | `lookup_values` | required | Comma-separated known identifier values. |
 | `include_historical` | optional | Also fetch historical profiles. Default: `false` |
@@ -87,6 +88,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

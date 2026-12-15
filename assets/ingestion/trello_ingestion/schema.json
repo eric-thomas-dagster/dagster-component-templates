@@ -23,14 +23,30 @@
       "type": "string",
       "label": "Api Key",
       "description": "Trello API key. Use ${TRELLO_API_KEY} for env vars.",
-      "required": true
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the Trello API key; read at run time. Alternative to api_key, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "api_token": {
       "ui:widget": "password",
       "type": "string",
       "label": "Api Token",
       "description": "Trello API token. Use ${TRELLO_API_TOKEN} for env vars.",
-      "required": true
+      "required": false
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "Api Token Env Var",
+      "description": "Env var holding the Trello API token; read at run time. Alternative to api_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -502,14 +518,14 @@
       "default": null
     },
     "partition_date_column": {
-      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
       "type": "string",
       "label": "Partition Date Column",
       "required": false,
       "x-dagster-widget": "column"
     },
     "partition_static_column": {
-      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
       "type": "string",
       "label": "Partition Static Column",
       "required": false,
@@ -581,6 +597,27 @@
         "linear"
       ],
       "ui:widget": "select"
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null
     },
     "column_lineage": {
       "type": "object",

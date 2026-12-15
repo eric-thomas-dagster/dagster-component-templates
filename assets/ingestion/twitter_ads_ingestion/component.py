@@ -32,6 +32,34 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -496,14 +524,17 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
     consumer_secret: Optional[str] = Field(default=None,
         description="Twitter API Consumer Secret (API Secret). Use ${TWITTER_CONSUMER_SECRET} for env vars."
     )
+    consumer_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the X (Twitter) Ads consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     access_token: Optional[str] = Field(default=None,
         description="Twitter Access Token. Use ${TWITTER_ACCESS_TOKEN} for env vars."
     )
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the X (Twitter) Ads access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     access_token_secret: Optional[str] = Field(default=None,
         description="Twitter Access Token Secret. Use ${TWITTER_ACCESS_TOKEN_SECRET} for env vars."
     )
+    access_token_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the X (Twitter) Ads access token secret; read at run time. Alternative to access_token_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     account_ids: str = Field(
         description="Comma-separated list of Twitter Ads Account IDs (e.g., 'abc123,xyz789')"
@@ -742,6 +773,24 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
 
     # --------------------------------------------------------------------------
 
+    def _write_disposition_kwargs(self) -> dict:
+        """`write_disposition=` for every pipeline run, only when the override is set; otherwise nothing."""
+        return {"write_disposition": self.write_disposition} if self.write_disposition else {}
+
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
+
     def _resolve_destination(self):
         """Build the dlt `destination` argument."""
         if not self.destination:
@@ -864,6 +913,8 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
     )
 
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     retry_policy_max_retries: Optional[int] = Field(
 
 
@@ -907,7 +958,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_date_column: Optional[Union[str, int]] = Field(
         default=None,
-        description="Column used to filter the upstream DataFrame to the current date partition key.",
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
     )
 
     dynamic_partition_name: Optional[str] = Field(
@@ -927,12 +978,12 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
         default=None,
-        description="Column used to filter the upstream DataFrame to the current static partition value.",
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
     )
 
     @classmethod
@@ -944,9 +995,6 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         consumer_key = self.consumer_key
-        consumer_secret = self.consumer_secret
-        access_token = self.access_token
-        access_token_secret = self.access_token_secret
         account_ids_str = self.account_ids
         resources_str = self.resources
         start_date = self.start_date
@@ -1017,6 +1065,14 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if self.partition_static_dim and self.partition_type == "multi" and partitions_def is not None:
+            # Name the multi partitions' static axis (the shared helper calls it "static_dim").
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
         backfill_policy = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -1030,6 +1086,9 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
 
+
+        partition_date_column = self.partition_date_column
+        partition_static_column = self.partition_static_column
 
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
@@ -1049,7 +1108,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
 
 
         if self.asset_shape == "single":
-          @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             key=AssetKey.from_user_string(asset_name),
             description=description,
@@ -1069,6 +1128,9 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
+            consumer_secret = component._resolve_secret("consumer_secret", component.consumer_secret, component.consumer_secret_env_var)
+            access_token = component._resolve_secret("access_token", component.access_token, component.access_token_env_var)
+            access_token_secret = component._resolve_secret("access_token_secret", component.access_token_secret, component.access_token_secret_env_var)
             _missing = [n for n, v in [("consumer_secret", consumer_secret), ("access_token", access_token), ("access_token_secret", access_token_secret)] if v is None]
             if _missing:
                 raise ValueError(
@@ -1309,7 +1371,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Twitter Ads data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **self._write_disposition_kwargs())
             context.log.info(f"Twitter data loaded: {load_info}")
 
             base_metadata = {
@@ -1373,6 +1435,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 return Output(value=pd.DataFrame(), metadata=base_metadata)
 
             combined_df = pd.concat(all_data, ignore_index=True)
+            combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
 
             context.log.info(
                 f"Extraction complete: {len(combined_df)} total rows, "
@@ -1411,7 +1474,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
             for r in resources_list_outer
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1437,6 +1500,9 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 f"{selected_names!r}, destination={destination or 'duckdb (in-memory)'}"
             )
 
+            consumer_secret = component._resolve_secret("consumer_secret", component.consumer_secret, component.consumer_secret_env_var)
+            access_token = component._resolve_secret("access_token", component.access_token, component.access_token_env_var)
+            access_token_secret = component._resolve_secret("access_token_secret", component.access_token_secret, component.access_token_secret_env_var)
             _missing = [n for n, v in [("consumer_secret", consumer_secret), ("access_token", access_token), ("access_token_secret", access_token_secret)] if v is None]
             if _missing:
                 raise ValueError(
@@ -1514,7 +1580,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Twitter Ads data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **self._write_disposition_kwargs())
             context.log.info(f"Twitter data loaded: {load_info}")
 
             non_sql_destinations = {
@@ -1556,6 +1622,7 @@ class TwitterAdsIngestionComponent(Component, Model, Resolvable):
                             context.log.warning(f"Could not load {table_name}: {e}")
 
                     df = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+                    df = _filter_df_to_partition(df, context, partition_date_column, partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),

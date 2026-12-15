@@ -13,8 +13,11 @@ dlt handles authentication (OAuth 1.0a), pagination, rate limiting, and incremen
 | `asset_name` | `str` | yes | Name of the output asset |
 | `consumer_key` | `str` | yes | Twitter API Consumer Key (use env var: `"${TWITTER_CONSUMER_KEY}"`) |
 | `consumer_secret` | `str` | yes | Twitter API Consumer Secret |
+| `consumer_secret_env_var` | `str` | — | Env var holding the X (Twitter) Ads consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
 | `access_token` | `str` | yes | Twitter Access Token |
+| `access_token_env_var` | `str` | — | Env var holding the X (Twitter) Ads access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `access_token_secret` | `str` | yes | Twitter Access Token Secret |
+| `access_token_secret_env_var` | `str` | — | Env var holding the X (Twitter) Ads access token secret; read at run time. Alternative to access_token_secret, so the secret never appears in YAML. |
 | `account_ids` | `str` | yes | Comma-separated Twitter Ads Account IDs |
 | `resources` | `str` | no | Comma-separated resource list. Default `"campaigns,analytics"`. Available: `accounts`, `campaigns`, `line_items`, `promoted_tweets`, `tweets`, `media`, `analytics` |
 | `start_date` | `str` | no | Analytics start date (YYYY-MM-DD). Defaults to 30 days ago |
@@ -95,11 +98,11 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
 | `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required when partition_type is set. |
-| `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
+| `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
-| `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
-| `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
+| `partition_static_dim` | `str` | — | Dimension name for the static axis when partition_type='multi', e.g. 'customer'. Unset (default): the axis is named 'static_dim'. |
+| `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
 
 ### Retry policy
 
@@ -108,6 +111,8 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

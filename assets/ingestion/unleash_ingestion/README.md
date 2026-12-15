@@ -25,6 +25,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | Unleash Admin API token (created under Admin > API access on your Unleash instance). Sent raw in the Authorization header, no prefix -- confirmed against docs.getunleash.io's Admin API overview. Required. |
+| `api_token_env_var` | `str` | — | Env var holding the Unleash Admin API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 | `base_url` | `str` | — | Base URL of the API (e.g. a self-hosted instance root, or the cloud default). Required (this is a self-hosted-first API with no safe cloud default). |
 
 ### Catalog metadata
@@ -71,6 +72,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. One of `append`, `replace`, `merge`. |
 
 ### Source / target
 

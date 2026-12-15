@@ -390,10 +390,11 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     # Snowflake fields
     snowflake_account: Optional[str] = Field(default=None, description="Snowflake account identifier")
     snowflake_database: Optional[str] = Field(default=None, description="Snowflake database name")
-    snowflake_schema: Optional[str] = Field(default="public", description="Snowflake schema name")
+    snowflake_schema: Optional[str] = Field(default=None, description="Snowflake schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.")
     snowflake_warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse name")
     snowflake_username: Optional[str] = Field(default=None, description="Snowflake username")
     snowflake_password: Optional[str] = Field(default=None, description="Snowflake password")
+    snowflake_password_env_var: Optional[str] = Field(default=None, description="Env var holding the Snowflake password; read at run time. Alternative to snowflake_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     snowflake_role: Optional[str] = Field(default=None, description="Snowflake role (optional)")
 
     # BigQuery fields
@@ -408,7 +409,8 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     postgres_database: Optional[str] = Field(default=None, description="PostgreSQL database name")
     postgres_username: Optional[str] = Field(default=None, description="PostgreSQL username")
     postgres_password: Optional[str] = Field(default=None, description="PostgreSQL password")
-    postgres_schema: Optional[str] = Field(default="public", description="PostgreSQL schema")
+    postgres_password_env_var: Optional[str] = Field(default=None, description="Env var holding the PostgreSQL password; read at run time. Alternative to postgres_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
+    postgres_schema: Optional[str] = Field(default=None, description="PostgreSQL schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.")
 
     # Redshift fields
     redshift_host: Optional[str] = Field(default=None, description="Redshift cluster endpoint")
@@ -416,7 +418,8 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     redshift_database: Optional[str] = Field(default=None, description="Redshift database name")
     redshift_username: Optional[str] = Field(default=None, description="Redshift username")
     redshift_password: Optional[str] = Field(default=None, description="Redshift password")
-    redshift_schema: Optional[str] = Field(default="public", description="Redshift schema")
+    redshift_password_env_var: Optional[str] = Field(default=None, description="Env var holding the Redshift password; read at run time. Alternative to redshift_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
+    redshift_schema: Optional[str] = Field(default=None, description="Redshift schema (the dlt dataset) the table is written to. Unset (default): the dataset is named after asset_name.")
 
     # DuckDB fields
     duckdb_database_path: Optional[str] = Field(default=None, description="Path to DuckDB file")
@@ -424,11 +427,13 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     # MotherDuck fields
     motherduck_database: Optional[str] = Field(default=None, description="MotherDuck database name")
     motherduck_token: Optional[str] = Field(default=None, description="MotherDuck authentication token")
+    motherduck_token_env_var: Optional[str] = Field(default=None, description="Env var holding the MotherDuck token; read at run time. Alternative to motherduck_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # Databricks fields
     databricks_server_hostname: Optional[str] = Field(default=None, description="Databricks workspace hostname")
     databricks_http_path: Optional[str] = Field(default=None, description="SQL warehouse HTTP path")
     databricks_access_token: Optional[str] = Field(default=None, description="Databricks personal access token")
+    databricks_access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Databricks access token; read at run time. Alternative to databricks_access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     databricks_catalog: Optional[str] = Field(default=None, description="Unity Catalog name")
     databricks_schema: Optional[str] = Field(default="default", description="Databricks schema name")
 
@@ -438,6 +443,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     clickhouse_database: Optional[str] = Field(default="default", description="ClickHouse database name")
     clickhouse_username: Optional[str] = Field(default=None, description="ClickHouse username")
     clickhouse_password: Optional[str] = Field(default=None, description="ClickHouse password")
+    clickhouse_password_env_var: Optional[str] = Field(default=None, description="Env var holding the ClickHouse password; read at run time. Alternative to clickhouse_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # MSSQL fields
     mssql_host: Optional[str] = Field(default="localhost", description="SQL Server host")
@@ -445,6 +451,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     mssql_database: Optional[str] = Field(default=None, description="SQL Server database name")
     mssql_username: Optional[str] = Field(default=None, description="SQL Server username")
     mssql_password: Optional[str] = Field(default=None, description="SQL Server password")
+    mssql_password_env_var: Optional[str] = Field(default=None, description="Env var holding the SQL Server password; read at run time. Alternative to mssql_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # Athena fields
     athena_query_result_bucket: Optional[str] = Field(default=None, description="S3 bucket for query results")
@@ -459,6 +466,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     mysql_database: Optional[str] = Field(default=None, description="MySQL database name")
     mysql_username: Optional[str] = Field(default=None, description="MySQL username")
     mysql_password: Optional[str] = Field(default=None, description="MySQL password")
+    mysql_password_env_var: Optional[str] = Field(default=None, description="Env var holding the MySQL password; read at run time. Alternative to mysql_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # Filesystem fields
     filesystem_bucket_path: Optional[str] = Field(default=None, description="Local or S3 path")
@@ -469,6 +477,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
     synapse_database: Optional[str] = Field(default=None, description="Synapse database name")
     synapse_username: Optional[str] = Field(default=None, description="Synapse username")
     synapse_password: Optional[str] = Field(default=None, description="Synapse password")
+    synapse_password_env_var: Optional[str] = Field(default=None, description="Env var holding the Synapse password; read at run time. Alternative to synapse_password, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     # Environment-aware routing
     use_environment_routing: bool = Field(
@@ -513,6 +522,31 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
             # Fallback to main destination field
             return self.destination
 
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        import os
+
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
+
+    def _dataset_name(self, destination: Optional[str]) -> str:
+        """The dlt dataset: the destination's schema field (snowflake/postgres/redshift) when set, else asset_name."""
+        schema = {
+            "snowflake": self.snowflake_schema,
+            "postgres": self.postgres_schema,
+            "redshift": self.redshift_schema,
+        }.get(destination or "")
+        return schema or self.asset_name
+
     def _build_destination_config(self) -> dict:
         """Build dlt destination config from structured fields."""
         if not self.destination:
@@ -523,7 +557,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.snowflake_database,
                     "username": self.snowflake_username,
-                    "password": self.snowflake_password,
+                    "password": self._resolve_secret("snowflake_password", self.snowflake_password, self.snowflake_password_env_var),
                     "host": self.snowflake_account,
                     "warehouse": self.snowflake_warehouse,
                     "role": self.snowflake_role if self.snowflake_role else None,
@@ -544,7 +578,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.postgres_database,
                     "username": self.postgres_username,
-                    "password": self.postgres_password,
+                    "password": self._resolve_secret("postgres_password", self.postgres_password, self.postgres_password_env_var),
                     "host": self.postgres_host,
                     "port": self.postgres_port,
                 }
@@ -554,7 +588,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.redshift_database,
                     "username": self.redshift_username,
-                    "password": self.redshift_password,
+                    "password": self._resolve_secret("redshift_password", self.redshift_password, self.redshift_password_env_var),
                     "host": self.redshift_host,
                     "port": self.redshift_port,
                 }
@@ -567,7 +601,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
             return {
                 "credentials": {
                     "database": self.motherduck_database,
-                    "token": self.motherduck_token,
+                    "token": self._resolve_secret("motherduck_token", self.motherduck_token, self.motherduck_token_env_var),
                 }
             }
         elif self.destination == "databricks":
@@ -575,7 +609,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "server_hostname": self.databricks_server_hostname,
                     "http_path": self.databricks_http_path,
-                    "access_token": self.databricks_access_token,
+                    "access_token": self._resolve_secret("databricks_access_token", self.databricks_access_token, self.databricks_access_token_env_var),
                 }
             }
             if self.databricks_catalog:
@@ -588,7 +622,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.clickhouse_database,
                     "username": self.clickhouse_username,
-                    "password": self.clickhouse_password,
+                    "password": self._resolve_secret("clickhouse_password", self.clickhouse_password, self.clickhouse_password_env_var),
                     "host": self.clickhouse_host,
                     "port": self.clickhouse_port,
                 }
@@ -598,7 +632,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.mssql_database,
                     "username": self.mssql_username,
-                    "password": self.mssql_password,
+                    "password": self._resolve_secret("mssql_password", self.mssql_password, self.mssql_password_env_var),
                     "host": self.mssql_host,
                     "port": self.mssql_port,
                 }
@@ -618,7 +652,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.mysql_database,
                     "username": self.mysql_username,
-                    "password": self.mysql_password,
+                    "password": self._resolve_secret("mysql_password", self.mysql_password, self.mysql_password_env_var),
                     "host": self.mysql_host,
                     "port": self.mysql_port,
                 }
@@ -635,7 +669,7 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
                 "credentials": {
                     "database": self.synapse_database,
                     "username": self.synapse_username,
-                    "password": self.synapse_password,
+                    "password": self._resolve_secret("synapse_password", self.synapse_password, self.synapse_password_env_var),
                     "host": self.synapse_host,
                 }
             }
@@ -884,7 +918,7 @@ group_name=group_name,
             pipeline_kwargs = {
                 "pipeline_name": f"{asset_name}_pipeline",
                 "destination": use_destination,
-                "dataset_name": asset_name
+                "dataset_name": self._dataset_name(use_destination),
             }
 
             # Credentials are NOT a dlt.pipeline() argument (that raises TypeError); they belong on the

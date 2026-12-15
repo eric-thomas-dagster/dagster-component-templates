@@ -334,6 +334,7 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='WorkOS API key (starts with sk_).')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the WorkOS API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="connections,organizations",
@@ -598,6 +599,8 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
         description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
@@ -624,6 +627,24 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+
+    def _write_disposition_kwargs(self) -> dict:
+        """`write_disposition=` for every pipeline run, only when the override is set; otherwise nothing."""
+        return {"write_disposition": self.write_disposition} if self.write_disposition else {}
+
+    def _resolve_secret(self, field: str, value: Optional[str], env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `<field>` (value) if set, else os.environ[`<field>_env_var`]."""
+        if value:
+            return value
+        if env_var:
+            env_value = os.environ.get(env_var)
+            if not env_value:
+                raise ValueError(
+                    f"{self.asset_name}: {field}_env_var={env_var!r} is set, but that environment variable "
+                    "is unset or empty."
+                )
+            return env_value
+        return value
 
     def _resolve_destination(self):
         """Build the dlt `destination` argument."""
@@ -779,7 +800,7 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
         }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -795,16 +816,16 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting WorkOS ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_key is None:
+                if self._resolve_secret("api_key", self.api_key, self.api_key_env_var) is None:
                     raise ValueError(
-                        f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                        f"{self.asset_name}: api_key is not set (set api_key or api_key_env_var). If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                         "before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": "https://api.workos.com",
-                        "auth": {"type": "bearer", "token": self.api_key},
+                        "auth": {"type": "bearer", "token": self._resolve_secret("api_key", self.api_key, self.api_key_env_var)},
                     },
                     "resources": [],
                 }
@@ -836,7 +857,7 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting WorkOS data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **self._write_disposition_kwargs())
                 context.log.info(f"WorkOS data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -918,7 +939,7 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -944,16 +965,16 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if self.api_key is None:
+            if self._resolve_secret("api_key", self.api_key, self.api_key_env_var) is None:
                 raise ValueError(
-                    f"{self.asset_name}: api_key is not set. If it's templated from an environment "
+                    f"{self.asset_name}: api_key is not set (set api_key or api_key_env_var). If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.workos.com",
-                    "auth": {"type": "bearer", "token": self.api_key},
+                    "auth": {"type": "bearer", "token": self._resolve_secret("api_key", self.api_key, self.api_key_env_var)},
                 },
                 "resources": [],
             }
@@ -984,7 +1005,7 @@ class WorkOSIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting WorkOS data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **self._write_disposition_kwargs())
             context.log.info(f"WorkOS data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

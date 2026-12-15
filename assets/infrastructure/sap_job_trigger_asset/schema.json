@@ -431,11 +431,32 @@
       "description": "background_job mode only. 'run' (default): start a job as before. 'monitor': start nothing -- poll the existing job job_name + job_count (or job_count_selector) until it finishes. 'raise_event': raise the SAP background event event_id (+ event_param) with BAPI_XBP_EVENT_RAISE and materialize. 'watch_event': wait until event_id (+ event_param) is raised in SAP (polls event_history_function for an entry not there when the run started).",
       "required": false
     },
+    "job_count_selector": {
+      "type": "string",
+      "label": "Job Count Selector",
+      "description": "Resolve the job count at run time by job name (Control-M R3 COPY/monitor 'JobCount' other than SpecificJob) instead of a fixed job_count: BAPI_XBP_JOB_SELECT with job_name, ordered by job count. '*_scheduled' selects among jobs in status scheduled (P) only. Used with copy_job, a plain start, or operation 'monitor'.",
+      "required": false,
+      "enum": [
+        "first_scheduled",
+        "last_scheduled",
+        "first",
+        "last"
+      ]
+    },
     "job_select_params": {
       "type": "object",
       "label": "Job Select Params",
       "description": "job_count_selector only: extra/overriding fields of BAPI_XBP_JOB_SELECT's JOB_SELECT_PARAM (e.g. USERNAME).",
       "required": false
+    },
+    "steps": {
+      "type": "array",
+      "label": "Steps",
+      "description": "Create a job with several steps (instead of program_name's one ABAP step). Each item: {type: abap, program, variant?, variant_parameters?, sap_user?, language?} -> BAPI_XBP_JOB_ADD_ABAP_STEP; {type: external_program, program, parameters?, target_host?, wait_for_termination? (default true)} -> BAPI_XBP_JOB_ADD_EXT_STEP (EXT_PROGRAM_NAME); {type: external_command, command, parameters?, operating_system?, target_host?} -> BAPI_XBP_JOB_ADD_EXT_STEP (EXT_COMMAND_NAME, an SM69 command). Every step also takes params: {RFC_PARAM: value} merged last, to fix a parameter name on your release.",
+      "required": false,
+      "items": {
+        "type": "object"
+      }
     },
     "variant_parameters": {
       "type": "object",

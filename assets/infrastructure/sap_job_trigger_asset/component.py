@@ -1184,10 +1184,20 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
+        if isinstance(data, dict) and isinstance(data.get("job_count"), int) and not isinstance(data.get("job_count"), bool):
+            # JOBCOUNT is CHAR 8 of digits: an unquoted 00123456 reads as 123456, so pad it back.
+            data = {**data, "job_count": str(data["job_count"]).zfill(8)}
         return coerce_field_shapes(
             data,
             lists=("deps", "owners", "kinds", "success_statuses", "failure_statuses"),
             tags=("asset_tags",),
+            # SAP ids and names are strings, but a YAML scalar like 12345678 (or a Jinja-rendered
+            # '12345678') reaches the model as an int: accept it and keep it as text.
+            strs=(
+                "job_count", "job_name", "copy_target_job_name", "job_class", "program_name",
+                "variant_name", "process_chain_id", "event_id", "event_param", "start_event_id",
+                "start_event_param", "target_server", "external_user_name", "spool_path",
+            ),
         )
 
     @model_validator(mode="after")

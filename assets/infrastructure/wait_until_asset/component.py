@@ -607,6 +607,68 @@ def _window_closed_metadata(run_window, only_on=None) -> dict:
 # END on_window_closed
 
 
+# BEGIN resource_gate step hold (inlined per component; keep copies identical)
+import time as _gate_time  # noqa: E402
+
+_RESOURCE_GATE_KEYS = {"resource_key", "counters", "locks", "timeout_seconds"}
+
+
+def _validate_resource_gate(spec, owner):
+    """The `resource_gate` field's shape: {resource_key?, counters?: {name: units >= 1},
+    locks?: {name: shared|exclusive}, timeout_seconds?}, with at least one counter or lock."""
+    if spec is None:
+        return
+    if not isinstance(spec, dict):
+        raise ValueError(f"{owner}: resource_gate must be a mapping, got {type(spec).__name__}")
+    unknown = set(spec) - _RESOURCE_GATE_KEYS
+    if unknown:
+        raise ValueError(f"{owner}: resource_gate has unknown key(s) {sorted(unknown)} (allowed: {sorted(_RESOURCE_GATE_KEYS)})")
+    counters = spec.get("counters") or {}
+    locks = spec.get("locks") or {}
+    if not counters and not locks:
+        raise ValueError(f"{owner}: resource_gate needs counters and/or locks")
+    for name, units in counters.items():
+        if isinstance(units, bool) or not isinstance(units, int) or units < 1:
+            raise ValueError(f"{owner}: resource_gate.counters.{name} must be an integer >= 1, got {units!r}")
+    for name, mode in locks.items():
+        if mode not in ("shared", "exclusive"):
+            raise ValueError(f"{owner}: resource_gate.locks.{name} must be 'shared' or 'exclusive', got {mode!r}")
+    timeout = spec.get("timeout_seconds")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0):
+        raise ValueError(f"{owner}: resource_gate.timeout_seconds must be a number >= 0, got {timeout!r}")
+
+
+def _resource_gate_key(spec):
+    return (spec or {}).get("resource_key") or "resource_gate"
+
+
+def _resource_gate_hold(context, spec):
+    """Context manager holding the step's counters / locks on the resource_gate_resource named
+    by spec.resource_key for as long as the step runs."""
+    gate = getattr(context.resources, _resource_gate_key(spec))
+    run = getattr(context, "run", None)
+    run_id = getattr(run, "run_id", None) or context.run_id
+    step = "step"
+    for read in (
+        lambda: context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.op.name,
+    ):
+        try:
+            step = read()
+            break
+        except Exception:
+            continue
+    return gate.acquire(
+        f"{run_id}:{step}",
+        counters=spec.get("counters") or None,
+        locks=spec.get("locks") or None,
+        timeout_seconds=spec.get("timeout_seconds"),
+        log=context.log,
+    )
+# END resource_gate step hold
+
+
 class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Hold this step open, polling a condition every `poll_seconds`, until it's true or
     `timeout_seconds` elapses (then `on_timeout` fails or skips). Airflow sensor-mode
@@ -782,6 +844,22 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     dry_run: bool = Field(default=False, description="If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run.")
+    resource_gate: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this "
+            "step runs (several units, several resources, shared vs exclusive -- what `pool` can't express). "
+            "{resource_key: resource_gate (default), counters: {db_connections: 3}, locks: {gl_ledger: "
+            "exclusive | shared}, timeout_seconds: 3600 (unset waits forever)}. The step waits until everything "
+            "is free, then holds it all; a dry run or a closed run window takes nothing. Default: none."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_resource_gate_field(self):
+        _validate_resource_gate(self.resource_gate, type(self).__name__)
+        return self
+
     pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
     poll_seconds: float = Field(default=30, description="Seconds between condition checks.")
     timeout_seconds: float = Field(default=3600, description="Give up after this many seconds total.")
@@ -903,9 +981,22 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=component.group_name,
             deps=deps_keys,
             pool=component.pool,
+            required_resource_keys={_resource_gate_key(component.resource_gate)} if (component.resource_gate and not component.dry_run) else None,
             retry_policy=_retry_policy,
         )
         def _wait_until(context: dg.AssetExecutionContext):
+            gate_spec = component.resource_gate
+            if not gate_spec or component.dry_run or _run_window_closed(
+                _gate_time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates,
+                only_on=component.run_window_only_on, holidays=component.run_window_holidays,
+                holiday_calendar=component.run_window_holiday_calendar,
+            ):
+                yield from _wait_until_body(context)
+                return
+            with _resource_gate_hold(context, gate_spec):
+                yield from _wait_until_body(context)
+
+        def _wait_until_body(context: dg.AssetExecutionContext):
             if _run_window_closed(
                 time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates,
                 only_on=component.run_window_only_on, holidays=component.run_window_holidays,

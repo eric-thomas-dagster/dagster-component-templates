@@ -5,6 +5,7 @@
   var C = JSON.parse(document.getElementById("dashcfg").textContent);
   var D = JSON.parse(document.getElementById("dashdata").textContent);
   var root = document.getElementById("dash");
+  var CLICK = C.cross_filter !== false || !!C.drill;  // chart clicks do something: cross-filter, or open the drill menu
   var PALETTE = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
   var col, T, N, times, dataEpoch = 0;
   function setData(d) {  // the rows embedded in the page, or (live mode) the rows api/dash just returned
@@ -53,13 +54,14 @@
   }
   // A link into the workbook page (site_type pages / dashboard.workbook_url) that opens the rows these filters (and a
   // tile's where) select. The workbook reads its view from #v=<base64 JSON>; q holds its filters.
-  function workbookHref(where) {
+  function workbookHref(where, ranges) {
     var q = {};
     Object.keys(S.f).forEach(function (c) { if (S.f[c] && S.f[c].length) q[c] = {v: S.f[c].map(function (v) { return v === "(empty)" ? null : v; })}; });
     Object.keys(S.q).forEach(function (c) { if (S.q[c]) q[c] = {s: S.q[c]}; });
     Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) q[c] = {lo: r[0] == null ? "" : r[0], hi: r[1] == null ? "" : r[1]}; });
     if (C.time_column && (S.from || S.to)) q[C.time_column] = {from: S.from || "", to: S.to || ""};
-    Object.keys(where || {}).forEach(function (c) { var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    Object.keys(where || {}).forEach(function (c) { if (col[c] === undefined) return; var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    Object.keys(ranges || {}).forEach(function (c) { q[c] = {from: ranges[c][0], to: ranges[c][1]}; });
     var v = btoa(unescape(encodeURIComponent(JSON.stringify({q: q})))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     return String(C.workbook_url).replace(/#.*$/, "") + "#v=" + v;
   }
@@ -203,10 +205,31 @@
   }
   function fmtT(t, b) { var s = new Date(t).toISOString(); return b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
 
-  // A tile's spec with its URL overrides applied.
+  // A tile's spec with its URL overrides applied (and its drill-by steps: each narrows to what was clicked and re-splits by a column).
   function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2];
     for (var l in LISTS) if (o[l] !== undefined) s[l] = listOf(o[l]);
+    delete s.drill; if (o.drill) applyDrill(s, drillSteps(o.drill));
     return s; }
+  function drillSteps(v) { try { var st = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(st) ? st : []; } catch (e) { return []; } }
+  function pairKey(p) { return p[2] ? p[0] + "@" + p[2] : p[0]; }  // a time bucket matches by its label: "ordered_at@month" = "2026-10"
+  function applyDrill(s, steps) {
+    steps.forEach(function (st) {
+      if (!st || !st.x || col[st.x] === undefined) return;
+      var w = {}, k; for (k in s.where || {}) w[k] = s.where[k];
+      (st.where || []).forEach(function (p) { w[pairKey(p)] = p[1]; if (p[0] === s.group) s.group = null; });
+      s.where = w; s.x = st.x; s.compare = null; s.facet = null;
+      if ((s.kind === "line" || s.kind === "area") && T[st.x] !== "time") s.kind = "bar";
+    });
+  }
+  // rows whose column equals a value or one of a list ({status: FAILURE}); a "col@bucket" key matches a time bucket's label
+  function whereFilter(idx, where) {
+    Object.keys(where || {}).forEach(function (c) {
+      var at = c.lastIndexOf("@"), bk = col[c] === undefined && at > 0 && col[c.slice(0, at)] !== undefined ? c.slice(at + 1) : null, cc = bk ? c.slice(0, at) : c;
+      var want = [].concat(where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
+      idx = idx.filter(function (n) { return want.indexOf(bk ? axisKey(n, cc, bk) : key(cell(n, cc))) >= 0; });
+    });
+    return idx;
+  }
   function measureOf(s, i, c) { return s.value ? cell(i, s.value) : (aggOf(s) === "count_distinct" ? cell(i, c) : 1); }
   function aggOf(s) { return s.agg || (s.value ? "sum" : "count"); }
 
@@ -310,6 +333,15 @@
     var cnt = {}; for (var i = 0; i < N; i++) { var k = key(cell(i, c)); cnt[k] = (cnt[k] || 0) + 1; }
     return Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, 500);
   }
+  // a cascading filter (depends_on) lists the values left by the filters it depends on, with counts; picked values stay listed
+  function cascadeValues(c, deps) {
+    var skip = Object.keys(S.f).concat(Object.keys(S.q), Object.keys(S.r)).filter(function (k) { return deps.indexOf(k) < 0; }).concat([c]);
+    var idx = rowsFor(skip, deps.indexOf(C.time_column) >= 0 ? null : [null, null]), cnt = {};
+    idx.forEach(function (n) { var k = key(cell(n, c)); cnt[k] = (cnt[k] || 0) + 1; });
+    var out = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, 500);
+    (S.f[c] || []).forEach(function (v) { if (!cnt[v]) { out.unshift(v); cnt[v] = 0; } });
+    return {vals: out, cnt: cnt};
+  }
   function filterType(f) { if (f.type) return f.type; var t = T[f.column]; return t === "time" ? "date_range" : t === "number" ? "range" : "multiselect"; }
   var filterUi = [];
   function buildFilters() {
@@ -345,9 +377,10 @@
       } else {  // multiselect / select: a dropdown of values, most common first
         var dd = el("details", "ddrop"), sum = el("summary"), panel = el("div", "ddpanel"), find = el("input"), list = el("div", "ddlist");
         find.type = "search"; find.placeholder = "Find…"; panel.appendChild(find); panel.appendChild(list); dd.appendChild(sum); dd.appendChild(panel); lab.appendChild(dd);
-        var vals = null, valsEpoch = -1, single = type === "select";
+        var vals = null, valsEpoch = -1, single = type === "select", deps = listOf(f.depends_on), counts = null;
         var draw = function () {
-          if (valsEpoch !== dataEpoch) { vals = distinct(f.column); valsEpoch = dataEpoch; }
+          if (deps.length) { var cv = cascadeValues(f.column, deps); vals = cv.vals; counts = cv.cnt; }
+          else if (valsEpoch !== dataEpoch) { vals = distinct(f.column); valsEpoch = dataEpoch; }
           var sel = S.f[f.column] || [], needle = find.value.toLowerCase();
           list.innerHTML = "";
           vals.filter(function (v) { return !needle || v.toLowerCase().indexOf(needle) >= 0; }).slice(0, 200).forEach(function (v) {
@@ -357,7 +390,7 @@
               if (single) cur = box.checked ? [v] : []; else if (box.checked) cur.push(v); else cur = cur.filter(function (x) { return x !== v; });
               S.f[f.column] = cur; refresh();
             });
-            row.appendChild(box); row.appendChild(document.createTextNode(" " + v)); list.appendChild(row);
+            row.appendChild(box); row.appendChild(document.createTextNode(" " + v)); if (counts) row.appendChild(el("span", "ddn", counts[v].toLocaleString())); list.appendChild(row);
           });
         };
         dd.addEventListener("toggle", function () { if (dd.open) { draw(); find.focus(); } });
@@ -398,6 +431,11 @@
   var tiles = [];
   function toggleValue(c, v) {
     if (OTHERS[v]) return;
+    if (C.drill && clickTile >= 0) return drillMenu(clickTile, [[c, v]], function () { applyToggle(c, v); });
+    applyToggle(c, v);
+  }
+  function applyToggle(c, v) {
+    if (C.cross_filter === false) return;
     var cur = (S.f[c] || []).slice(), at = cur.indexOf(v);
     if (at >= 0) cur.splice(at, 1); else cur.push(v);
     S.f[c] = cur; refresh();
@@ -407,6 +445,78 @@
     return [head].concat(rows).map(function (r) { return r.map(q).join(","); }).join("\n") + "\n";
   }
   function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  // ---- drill (dashboard.drill): a click on a bar, slice, point or row opens a menu: filter by it, Show rows, or Drill by a column
+  var lastXY = [0, 0], clickTile = -1, menu = null, modal = null;
+  var DRILLABLE = {line: 1, bar: 1, area: 1, pie: 1, table: 1, rose: 1, polar: 1, funnel: 1, waffle: 1, waterfall: 1};
+  document.addEventListener("pointerdown", function (e) {
+    lastXY = [e.clientX, e.clientY];
+    if (menu && !menu.contains(e.target)) closeMenu();
+    var b = e.target.closest ? e.target.closest(".dtile") : null; clickTile = -1;
+    tiles.forEach(function (t, n) { if (t.box === b) clickTile = n; });
+  }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (menu) closeMenu(); else closeModal(); } });
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  function closeModal() { if (modal) { modal.remove(); modal = null; } }
+  function pairText(pairs) { return pairs.map(function (p) { return p[0] + ": " + p[1]; }).join(" · "); }
+  function drillMenu(n, pairs, apply) {
+    closeMenu();
+    pairs = pairs.filter(function (p) { return p[0] && p[1] != null && !OTHERS[p[1]]; });
+    if (!pairs.length) return;
+    menu = el("div", "ddrill"); menu.setAttribute("role", "menu");
+    menu.appendChild(el("div", "ddh", pairText(pairs)));
+    var item = function (label, fn, cls) {
+      var b = el("button", "ddi" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem");
+      b.addEventListener("click", function () { closeMenu(); fn(); }); menu.appendChild(b); return b;
+    };
+    if (apply && C.cross_filter !== false) item("Filter the dashboard by this", apply);
+    item("Show rows", function () { showRows(n, pairs); });
+    var s = spec(n), used = pairs.map(function (p) { return p[0]; }).concat([s.x]);
+    var by = DRILLABLE[s.kind] ? D.columns.filter(function (c) { return used.indexOf(c) < 0 && T[c] !== "number"; }) : [];
+    if (by.length) { menu.appendChild(el("div", "ddh2", "Drill by")); by.slice(0, 12).forEach(function (c) { item(c + (T[c] === "time" ? " (time)" : ""), function () { drillBy(n, pairs, c); }, "ddsub"); }); }
+    document.body.appendChild(menu);
+    menu.style.left = Math.max(4, Math.min(lastXY[0], innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(4, Math.min(lastXY[1], innerHeight - menu.offsetHeight - 8)) + "px";
+    menu.querySelector("button").focus();
+  }
+  function drillBy(n, pairs, c) {
+    var o = S.tiles[n] = S.tiles[n] || {}, st = drillSteps(o.drill);
+    st.push({where: pairs, x: c}); o.drill = JSON.stringify(st);
+    tiles[n].rebuild(); refresh();
+  }
+  function popDrill(n, depth) {
+    var o = S.tiles[n] || {}, st = drillSteps(o.drill).slice(0, depth);
+    if (st.length) o.drill = JSON.stringify(st); else delete o.drill;
+    tiles[n].rebuild(); refresh();
+  }
+  // the rows behind a click: every filter (not just the ones the tile doesn't skip), the tile's where and drill steps, and the click
+  function drillRows(n, pairs) {
+    var w = {}, s = spec(n), k; for (k in s.where || {}) w[k] = s.where[k];
+    pairs.forEach(function (p) { w[pairKey(p)] = p[1]; });
+    return {idx: whereFilter(rowsFor(null), w), where: w};
+  }
+  function showRows(n, pairs) {
+    closeModal();
+    var r = drillRows(n, pairs), idx = r.idx, cols = D.columns, MAXR = 500, s = spec(n);
+    modal = el("div", "dmodal"); modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
+    var card = el("div", "dmcard"), head = el("div", "dmhead"), h = el("h3", null, (s.title ? s.title + " · " : "") + pairText(pairs));
+    head.appendChild(h); head.appendChild(el("span", "dcount", idx.length.toLocaleString() + " rows" + (idx.length > MAXR ? " (first " + MAXR + " shown)" : "")));
+    var csv = el("button", "dbtn", "CSV"); csv.type = "button"; head.appendChild(csv);
+    csv.addEventListener("click", function () { download(fileName({title: (s.title || "rows") + " rows"}, "csv"), URL.createObjectURL(new Blob([csvOf(cols, idx.map(function (n2) { return cols.map(function (c) { return cell(n2, c); }); }))], {type: "text/csv"}))); });
+    if (C.workbook_url) {  // the same rows in the workbook: value filters, plus a time bucket as a date range
+      var ranges = {}, all = drillSteps((S.tiles[n] || {}).drill).reduce(function (a, st) { return a.concat(st.where || []); }, []).concat(pairs);
+      all.forEach(function (p) { if (p[2] && p[3] != null && !DERIVED[p[2]]) ranges[p[0]] = [new Date(p[3]).toISOString().slice(0, 10), new Date(nextT(p[3], p[2]) - 1).toISOString().slice(0, 10)]; });
+      var wb = el("a", "dbtn", "Open in workbook ↗"); wb.href = workbookHref(r.where, ranges); wb.target = "_blank"; wb.rel = "noopener"; head.appendChild(wb);
+    }
+    var x = el("button", "dbtn", "Close"); x.type = "button"; x.addEventListener("click", closeModal); head.appendChild(x);
+    var bodyEl = el("div", "dmbody");
+    var fmt = function (v, c) { return v == null ? "" : typeof v === "number" ? v.toLocaleString(undefined, {maximumFractionDigits: 2}) : T[c] === "time" && typeof v === "string" ? v.replace("T", " ").replace(/(:\d\d)?(\.\d+)?Z$/, "") : String(v); };
+    bodyEl.innerHTML = idx.length ? "<table><thead><tr>" + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      idx.slice(0, MAXR).map(function (n2) { return "<tr>" + cols.map(function (c) { return "<td>" + esc(fmt(cell(n2, c), c)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>"
+      : '<div class="dempty">No rows.</div>';
+    card.appendChild(head); card.appendChild(bodyEl); modal.appendChild(card);
+    modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
+    document.body.appendChild(modal); x.focus();
+  }
   function fileName(s, ext) { return ((s.title || "tile").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tile") + "." + ext; }
 
   // one tooltip look for every library: Chart.js, ECharts and Leaflet (the .leaflet-tooltip CSS matches it)
@@ -442,6 +552,7 @@
     menuBtn.type = "button"; menuBtn.title = "Tile settings and downloads"; menuBtn.setAttribute("aria-label", "Tile settings");
     head.appendChild(title); head.appendChild(menuBtn); box.appendChild(head);
     if (C.tiles[i].description) { desc.textContent = C.tiles[i].description; box.appendChild(desc); }
+    var crumb = el("div", "dcrumb"); crumb.hidden = true; box.appendChild(crumb);  // drill-by steps, each a link back
     var ctl = el("div", "dctl"); ctl.hidden = true; box.appendChild(ctl);
     var body = el("div", "dtbody"); box.appendChild(body); grid.appendChild(box);
     menuBtn.addEventListener("click", function () { ctl.hidden = !ctl.hidden; });
@@ -640,16 +751,21 @@
       return [s.x];
     }
     function tileRows(s, win) {  // the rows a tile draws: the filters (win replaces the date range) and its own where
-      var idx = rowsFor(skipCols(s), win);
-      if (s.where) Object.keys(s.where).forEach(function (c) {  // the tile's own filter
-        var want = [].concat(s.where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
-        idx = idx.filter(function (n) { return want.indexOf(key(cell(n, c))) >= 0; });
+      return whereFilter(rowsFor(skipCols(s), win), s.where);
+    }
+    function drawCrumb() {
+      var st = drillSteps((S.tiles[i] || {}).drill);
+      crumb.hidden = !st.length; crumb.innerHTML = ""; if (!st.length) return;
+      var back = function (label, depth) { var b = el("button", null, label); b.type = "button"; b.addEventListener("click", function () { popDrill(i, depth); }); crumb.appendChild(b); };
+      back(C.tiles[i].x ? "by " + C.tiles[i].x : "All", 0);
+      st.forEach(function (x, n) {
+        crumb.appendChild(document.createTextNode(" › " + (x.where || []).map(function (p) { return p[1]; }).join(", ") + " › "));
+        if (n < st.length - 1) back("by " + x.x, n + 1); else crumb.appendChild(el("b", null, "by " + x.x));
       });
-      return idx;
     }
     function render() {
       var s = spec(i), idx = tileRows(s);
-      title.textContent = s.title || "";
+      title.textContent = s.title || ""; drawCrumb();
       var fam = family(s.kind);
       if (fam !== mode) { teardown(); mode = fam; }
       drawId++;
@@ -755,12 +871,17 @@
               return "<td" + (rs ? ' class="drule" style="' + esc(rs) + '"' : "") + ">" + (href ? '<a class="dlink" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>" : txt) + "</td>";
             }).join("") + "</tr>";
         }).join("") + "</tbody></table></div>";
-      if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; toggleValue(clickCol, tr.getAttribute("data-v")); }); });
+      if (clickCol && CLICK) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; toggleValue(clickCol, tr.getAttribute("data-v")); }); });
     }
     // Set several column filters at once (a heatmap cell, a pivot cell, a treemap block); the same click again clears them.
     function pickAll(pairs) {
       pairs = pairs.filter(function (p) { return p[0] && T[p[0]] !== "time" && p[1] != null && !OTHERS[p[1]]; });
-      if (!pairs.length || C.cross_filter === false) return;
+      if (!pairs.length || !CLICK) return;
+      if (C.drill && clickTile >= 0) return drillMenu(clickTile, pairs, function () { applyPairs(pairs); });
+      applyPairs(pairs);
+    }
+    function applyPairs(pairs) {
+      if (C.cross_filter === false) return;
       var on = pairs.every(function (p) { var f = S.f[p[0]] || []; return f.length === 1 && f[0] === String(p[1]); });
       pairs.forEach(function (p) { if (on) delete S.f[p[0]]; else S.f[p[0]] = [String(p[1])]; });
       refresh();
@@ -853,7 +974,7 @@
           pickAll(pairs);
         });
       });
-      body.querySelectorAll("th.prh[data-c]").forEach(function (th) { th.addEventListener("click", function () { if (T[th.getAttribute("data-c")] !== "time" && C.cross_filter !== false) toggleValue(th.getAttribute("data-c"), th.getAttribute("data-v")); }); });
+      body.querySelectorAll("th.prh[data-c]").forEach(function (th) { th.addEventListener("click", function () { if (T[th.getAttribute("data-c")] !== "time" && CLICK) toggleValue(th.getAttribute("data-c"), th.getAttribute("data-v")); }); });
     }
 
     // ---- Chart.js: line, bar, area, pie, scatter, bubble
@@ -913,12 +1034,12 @@
         plugins: {legend: {display: pie || data.datasets.length > 1, position: "bottom", labels: {boxWidth: 12},
           onClick: function (e, item, legend) {  // with a group, a legend entry filters to it (like clicking its bars); else show/hide
             var cur = spec(i), ds = legend.chart.data.datasets[item.datasetIndex], g = !pie && cur.group && ds && groupOf(ds);
-            if (g && C.cross_filter !== false) toggleValue(cur.group, g);
+            if (g && CLICK) toggleValue(cur.group, g);
             else window.Chart.defaults.plugins.legend.onClick.call(this, e, item, legend);
           }}, tooltip: {}},
         scales: scales,
         onClick: function (evt, els) {
-          var cur = spec(i); if (C.cross_filter === false || !chart) return;
+          var cur = spec(i); if (!CLICK || !chart) return;
           if (cur.group && !pie) {  // a stacked / grouped bar segment (or a line's point) filters to its group, e.g. status FAILURE
             var hit = chart.getElementsAtEventForMode(evt, "nearest", {intersect: true}, false), g = hit.length && groupOf(chart.data.datasets[hit[0].datasetIndex]);
             if (g) return toggleValue(cur.group, g);
@@ -927,13 +1048,16 @@
           var k = chart.__keys[els[0].index];
           if (T[cur.x] === "time") {  // a time bucket narrows the date range to it
             var b = cur.bucket || "day";
-            if (cur.x !== C.time_column || DERIVED[b]) return;
-            S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
-            if (b === "hour") S.to = S.from;
-            refresh();
+            var narrow = cur.x !== C.time_column || DERIVED[b] ? null : function () {
+              S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
+              if (b === "hour") S.to = S.from;
+              refresh();
+            };
+            if (C.drill && clickTile >= 0) return drillMenu(clickTile, [[cur.x, chart.data.labels[els[0].index], b, DERIVED[b] ? null : k]], narrow);
+            if (narrow && C.cross_filter !== false) narrow();
           } else toggleValue(cur.x, String(k));
         },
-        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && C.cross_filter !== false && !derived ? "pointer" : "default"; }}, r.keys);
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && CLICK && !derived ? "pointer" : "default"; }}, r.keys);
     }
     // small multiples: one mini chart per value of facet (12 at most), sharing the x categories and the y scale
     function facets(s, idx) {
@@ -953,7 +1077,7 @@
         vals.forEach(function (v, f) {
           var cellBox = el("div", "dfacet" + (sel.length && sel.indexOf(v) < 0 ? " dim" : "")), h = el("div", "dfh", v + " (" + cnt[v].toLocaleString() + ")"), cw = el("div", "dfc"), cv = el("canvas");
           cw.appendChild(cv); cellBox.appendChild(h); cellBox.appendChild(cw); wrap.appendChild(cellBox);
-          h.addEventListener("click", function () { if (C.cross_filter !== false && T[s.facet] !== "time") toggleValue(s.facet, v); });
+          h.addEventListener("click", function () { if (CLICK && T[s.facet] !== "time") toggleValue(s.facet, v); });
           minis.push(new window.Chart(cv, {type: s.kind === "area" ? "line" : s.kind, data: {labels: all.labels, datasets: names.map(function (nm, n) {
               var x = per[f].filter(function (y) { return y.name === nm; })[0], c = PALETTE[n % PALETTE.length];
               return {label: nm, data: x ? x.values : [], borderColor: c, backgroundColor: s.kind === "area" ? c + "55" : c, fill: s.kind === "area", pointRadius: 0, borderWidth: s.kind === "bar" ? 0 : 1.5, tension: 0.25, spanGaps: true, stack: s.stacked ? "s" : undefined};
@@ -991,8 +1115,8 @@
         plugins: {legend: {display: names.length > 1, position: "bottom", labels: {boxWidth: 12}},
                   tooltip: {callbacks: {label: function (c) { var p = c.raw; return (names.length > 1 ? c.dataset.label + ": " : "") + s.x + " " + fx(p.x) + ", " + s.y + " " + fmtNum(p.y, s.format) + (bubble ? ", " + s.size + " " + fmtNum(p.z) : ""); }}}},
         scales: {x: {type: "linear", title: {display: true, text: s.x}, ticks: {callback: fx}}, y: {title: {display: true, text: s.y}, ticks: {callback: function (v) { return fmtNum(v, s.format); }}}},
-        onClick: function (evt, els) { var cur = spec(i); if (els.length && cur.group && C.cross_filter !== false && chart) toggleValue(cur.group, chart.data.datasets[els[0].datasetIndex].label); },
-        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && s.group && C.cross_filter !== false ? "pointer" : "default"; }}, null);
+        onClick: function (evt, els) { var cur = spec(i); if (els.length && cur.group && CLICK && chart) toggleValue(cur.group, chart.data.datasets[els[0].datasetIndex].label); },
+        onHover: function (evt, els) { evt.native.target.style.cursor = els.length && s.group && CLICK ? "pointer" : "default"; }}, null);
     }
 
     // ---- ECharts: heatmap, sankey, network graph, chord, tree, treemap, sunburst
@@ -1072,7 +1196,7 @@
           links: list, lineStyle: {color: "gradient", opacity: 0.35}, label: {formatter: function (q) { return name(q.name); }, fontSize: 11}}]
       }, function (q) {
         if (q.dataType === "edge") pickAll([[p[level(q.data.source)], name(q.data.source)], [p[level(q.data.target)], name(q.data.target)]]);
-        else if (C.cross_filter !== false && T[p[level(q.name)]] !== "time") toggleValue(p[level(q.name)], name(q.name));
+        else if (CLICK && T[p[level(q.name)]] !== "time") toggleValue(p[level(q.name)], name(q.name));
       });
     }
     function network(s, idx) {
@@ -1106,7 +1230,7 @@
                     force: {repulsion: 160, edgeLength: [40, 140], gravity: 0.08}, label: {show: names.length <= 40, position: "right", fontSize: 11},
                     lineStyle: {opacity: 0.5, curveness: 0.12, color: "source"}, emphasis: {focus: "adjacency"}}]};
       echart(opt, function (q) {
-        if (C.cross_filter === false) return;
+        if (!CLICK) return;
         if (q.dataType === "edge") pickAll([[s.source, q.data.source], [s.target, q.data.target]]);
         else if (q.dataType === "node" || q.name) toggleValue(colOf(q.name), q.name);
       });
@@ -1175,7 +1299,7 @@
         legend: {bottom: 0, type: "scroll"},
         series: [{type: "pie", roseType: "area", radius: ["12%", "78%"], center: ["50%", "46%"], itemStyle: {borderRadius: 4},
           label: {fontSize: 11}, data: r.map(function (d) { return {name: d.k, value: d.v, itemStyle: sel.length && sel.indexOf(d.k) < 0 ? {opacity: 0.3} : undefined}; })}]},
-        function (q) { if (C.cross_filter !== false && T[s.x] !== "time") toggleValue(s.x, q.name); });
+        function (q) { if (CLICK && T[s.x] !== "time") toggleValue(s.x, q.name); });
     }
     function polarBar(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
@@ -1187,7 +1311,7 @@
         radiusAxis: {axisLabel: {formatter: tipFmt(s), fontSize: 9}, splitLine: {lineStyle: {opacity: 0.25}}},
         series: [{type: "bar", coordinateSystem: "polar", barWidth: "80%",
           data: r.map(function (d, n) { return {value: d.v, name: d.k, itemStyle: {color: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(d.k) < 0 ? 0.3 : 1}}; })}]},
-        function (q) { if (C.cross_filter !== false && T[s.x] !== "time") toggleValue(s.x, q.name); });
+        function (q) { if (CLICK && T[s.x] !== "time") toggleValue(s.x, q.name); });
     }
     function radar(s, idx) {
       var agg = aggOf(s), axes = listOf(s.columns), byCol = axes.length > 0;
@@ -1209,7 +1333,7 @@
         radar: {indicator: axes.map(function (c, j) { return {name: c, max: mx[j]}; }), radius: "64%", center: ["50%", "48%"], axisName: {fontSize: 11}},
         series: [{type: "radar", areaStyle: {opacity: 0.15}, symbolSize: 4,
           data: names.map(function (g, n) { return {name: g, value: vals[n], lineStyle: {opacity: s.group && (S.f[s.group] || []).length && S.f[s.group].indexOf(g) < 0 ? 0.25 : 1}}; })}]},
-        function (q) { if (s.group && C.cross_filter !== false) toggleValue(s.group, q.name); });
+        function (q) { if (s.group && CLICK) toggleValue(s.group, q.name); });
     }
     function gauge(s, idx) {
       if (s.group) return multiGauge(s, idx);
@@ -1253,7 +1377,7 @@
       echart({grid: {left: 8, right: 24, top: 8, bottom: 8, containLabel: true}, tooltip: {trigger: "axis", axisPointer: {type: "shadow"},
           formatter: function (ps) { var d = r[ps[0].dataIndex]; return esc(d.k) + "<br>actual <b>" + esc(fmtNum(d.v, s.format)) + "</b>" + (d.g != null ? "<br>goal " + esc(fmtNum(d.g, s.format)) : ""); }},
         xAxis: {type: "value", max: mx, axisLabel: {formatter: tipFmt(s)}, splitLine: {show: false}}, yAxis: {type: "category", data: labels, inverse: true, axisTick: {show: false}},
-        series: series}, function (q) { if (s.x && T[s.x] !== "time" && C.cross_filter !== false && q.seriesName === "actual") toggleValue(s.x, labels[q.dataIndex]); });
+        series: series}, function (q) { if (s.x && T[s.x] !== "time" && CLICK && q.seriesName === "actual") toggleValue(s.x, labels[q.dataIndex]); });
     }
     function spiral(s, idx) {
       var tc = s.x || C.time_column; if (!tc || T[tc] !== "time") return empty("A spiral needs a time column as X.");
@@ -1352,7 +1476,7 @@
                    tooltip: {callbacks: {label: function (c) { var p = c.raw; return (names.length > 1 ? c.dataset.label + ": " : "") + fx(p.x[0]) + " → " + fx(p.x[1]) + (xt ? " (" + fmtNum((p.x[1] - p.x[0]) / 1000, "duration") + ")" : ""); }}}},
          scales: {x: {type: "linear", min: Math.min.apply(null, sorted.map(function (n) { return tv(n, s.x); })), ticks: {callback: fx, maxRotation: 0, autoSkip: true}},
                   y: {type: "category", ticks: {autoSkip: ylabels.length > 40}}},
-         onClick: function (evt, els) { if (els.length && s.group && C.cross_filter !== false && chart) toggleValue(s.group, chart.data.datasets[els[0].datasetIndex].label); }}, null);
+         onClick: function (evt, els) { if (els.length && s.group && CLICK && chart) toggleValue(s.group, chart.data.datasets[els[0].datasetIndex].label); }}, null);
     }
     function quantile(sorted, q) { if (!sorted.length) return null; var p = (sorted.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo); }
     // Fan: per time bucket, the median with 25-75% and 10-90% bands of value (or given lower/upper columns around value)
@@ -1415,7 +1539,7 @@
          plugins: {legend: {display: g.names.length > 1, position: "bottom", labels: {boxWidth: 12}}, tooltip: {}},
          scales: {x: {stacked: true, ticks: {maxRotation: 0, autoSkip: true}}, y: {stacked: true, beginAtZero: true, title: {display: true, text: "rows"}}},
          onClick: function (evt, els) {  // a bin sets a range filter on the column
-           if (!els.length || C.cross_filter === false) return; var j = els[0].index, cur = S.r[c];
+           if (!els.length || !CLICK) return; var j = els[0].index, cur = S.r[c];
            S.r[c] = cur && cur[0] === edges[j] && cur[1] === edges[j + 1] ? [null, null] : [edges[j], edges[j + 1]]; refresh();
          }}, null);
     }
@@ -1464,7 +1588,7 @@
       if (!violin) series.push({type: "scatter", name: "outliers", symbolSize: 4, itemStyle: {color: PALETTE[1], opacity: 0.6}, data: [].concat.apply([], st.map(function (x, n) { return sample(x.out, 200).map(function (v) { return [n, v]; }); }))});
       echart({tooltip: {trigger: "item"}, grid: {left: 8, right: 12, top: 12, bottom: 8, containLabel: true},
         xAxis: {type: "category", data: g.names, axisLabel: {interval: 0, rotate: g.names.length > 6 ? 30 : 0}}, yAxis: {type: "value", scale: true, axisLabel: {formatter: tipFmt(s)}, splitLine: {lineStyle: {opacity: 0.3}}},
-        series: series}, function (q) { var k = g.names[q.dataIndex]; if (s.x && T[s.x] !== "time" && C.cross_filter !== false && k != null && q.seriesType === "boxplot") toggleValue(s.x, k); });
+        series: series}, function (q) { var k = g.names[q.dataIndex]; if (s.x && T[s.x] !== "time" && CLICK && k != null && q.seriesType === "boxplot") toggleValue(s.x, k); });
     }
     // ---- time: candlestick, stream graph
     function candlestick(s, idx) {
@@ -1496,7 +1620,7 @@
       var data = []; r.series.forEach(function (x) { r.labels.forEach(function (l, n) { data.push([l, x.values[n] || 0, x.name]); }); });
       echart({tooltip: {trigger: "axis", axisPointer: {type: "line"}}, legend: {bottom: 0, type: "scroll", data: r.series.map(function (x) { return x.name; })},
         singleAxis: {type: "time", top: 10, bottom: 50, axisLabel: {hideOverlap: true}}, series: [{type: "themeRiver", data: data, label: {show: false}, emphasis: {focus: "self"}}]},
-        function (q) { if (q.data && C.cross_filter !== false) toggleValue(s.group, q.data[2]); });
+        function (q) { if (q.data && CLICK) toggleValue(s.group, q.data[2]); });
     }
     // ---- parts of a whole: waterfall, funnel, waffle, marimekko
     function waterfall(s, idx) {
@@ -1514,7 +1638,7 @@
         series: [{type: "bar", stack: "w", silent: true, itemStyle: {color: "transparent"}, data: base},
                  {type: "bar", stack: "w", name: "increase", data: up.map(function (v, n) { return {value: v, itemStyle: {color: n === tot ? PALETTE[0] : "#1f9d8b", opacity: sel.length && n < tot && sel.indexOf(labels[n]) < 0 ? 0.3 : 1}}; })},
                  {type: "bar", stack: "w", name: "decrease", data: down.map(function (v, n) { return {value: v, itemStyle: {color: n === tot ? PALETTE[0] : "#e2603f", opacity: sel.length && n < tot && sel.indexOf(labels[n]) < 0 ? 0.3 : 1}}; })}]},
-        function (q) { if (q.dataIndex < tot && T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, labels[q.dataIndex]); });
+        function (q) { if (q.dataIndex < tot && T[s.x] !== "time" && CLICK) toggleValue(s.x, labels[q.dataIndex]); });
     }
     function funnel(s, idx) {
       if (!s.x) return empty("Pick the stage column as X in this tile's settings (⋯).");
@@ -1526,7 +1650,7 @@
         series: [{type: "funnel", sort: order.length ? "none" : "descending", left: "8%", width: "84%", top: 8, bottom: 8, gap: 2, minSize: "8%",
           label: {position: "inside", formatter: function (q) { return q.name + "  " + fmtNum(q.value, s.format === "percent" ? "percent" : "compact"); }, fontSize: 11},
           data: r.map(function (d) { return {name: d.k, value: d.v, itemStyle: sel.length && sel.indexOf(d.k) < 0 ? {opacity: 0.3} : undefined}; })}]},
-        function (q) { if (T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, q.name); });
+        function (q) { if (T[s.x] !== "time" && CLICK) toggleValue(s.x, q.name); });
     }
     function waffle(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
@@ -1538,7 +1662,7 @@
       r.forEach(function (d, n) { for (var j = 0; j < cellsN[n]; j++) sq.push('<i title="' + esc(d.k) + ": " + esc(fmtNum(d.v, s.format)) + '" data-v="' + esc(d.k) + '" style="background:' + PALETTE[n % PALETTE.length] + (sel.length && sel.indexOf(d.k) < 0 ? "40" : "") + '"></i>'); });
       body.innerHTML = '<div class="dwaffle"><div class="dwgrid">' + sq.join("") + '</div><div class="dwleg">' + r.map(function (d, n) { return '<span data-v="' + esc(d.k) + '"><i style="background:' + PALETTE[n % PALETTE.length] + '"></i>' + esc(d.k) + " <b>" + cellsN[n] + "%</b></span>"; }).join("") + "</div></div>";
       last = {head: [s.x, s.value ? agg + " of " + s.value : agg, "squares (of 100)"], rows: r.map(function (d, n) { return [d.k, d.v, cellsN[n]]; })};
-      if (T[s.x] !== "time" && C.cross_filter !== false) body.querySelectorAll("[data-v]").forEach(function (e) { e.addEventListener("click", function () { if (e.getAttribute("data-v") !== "other") toggleValue(s.x, e.getAttribute("data-v")); }); });
+      if (T[s.x] !== "time" && CLICK) body.querySelectorAll("[data-v]").forEach(function (e) { e.addEventListener("click", function () { if (e.getAttribute("data-v") !== "other") toggleValue(s.x, e.getAttribute("data-v")); }); });
     }
     function marimekko(s, idx) {
       if (!s.x || !s.group) return empty("Pick X (column widths) and Split by (segments) in this tile's settings (⋯).");
@@ -1563,7 +1687,7 @@
             return {type: "rect", shape: {x: a[0] + 1, y: a[1] + 1, width: Math.max(0, w - 2), height: Math.max(0, h - 2)},
                     style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: "#fff", fontSize: 10}};
           }}; })},
-        function (q) { var j = q.value && q.value[5]; if (j != null && T[s.x] !== "time" && C.cross_filter !== false) toggleValue(s.x, String(r.keys[j])); });
+        function (q) { var j = q.value && q.value[5]; if (j != null && T[s.x] !== "time" && CLICK) toggleValue(s.x, String(r.keys[j])); });
     }
     // ---- relations: parallel coordinates, arc diagram, org chart
     function parallel(s, idx) {
@@ -1592,7 +1716,7 @@
             label: {show: true, position: "bottom", rotate: names.length > 8 ? 45 : 0, fontSize: 10, align: names.length > 8 ? "right" : "center"}}; }),
           links: list.map(function (e) { var i = names.indexOf(e.source), j = names.indexOf(e.target); return {source: e.source, target: e.target, value: e.value, lineStyle: {width: 1 + 6 * e.value / emax, curveness: i < j ? 0.6 : -0.6}}; }),
           lineStyle: {color: "source", opacity: 0.45}, emphasis: {focus: "adjacency"}, edgeSymbol: ["none", "arrow"], edgeSymbolSize: 5}]},
-        function (q) { if (C.cross_filter === false) return; if (q.dataType === "edge") pickAll([[s.source, q.data.source], [s.target, q.data.target]]); else toggleValue(s.source, q.name); });
+        function (q) { if (!CLICK) return; if (q.dataType === "edge") pickAll([[s.source, q.data.source], [s.target, q.data.target]]); else toggleValue(s.source, q.name); });
     }
     function org(s, idx) {
       if (!s.item || !s.parent) return empty("Pick the Item (each box) and its Parent column in this tile's settings (⋯).");
@@ -1703,7 +1827,7 @@
           onEachFeature: function (f, lyr) {
             var k = regionOf(f);
             lyr.bindTooltip(esc(nameOf(f)) + (k ? ": <b>" + esc(fmtNum(vals[k], s.format)) + "</b>" : ": no data"), {sticky: true});
-            if (k) lyr.on("click", function () { if (C.cross_filter !== false) toggleValue(s.region, raw[k]); });
+            if (k) lyr.on("click", function () { if (CLICK) toggleValue(s.region, raw[k]); });
           }
         }).addTo(map);
         var hit = L.featureGroup(); layer.eachLayer(function (l) { if (regionOf(l.feature)) hit.addLayer(L.geoJSON(l.feature)); });

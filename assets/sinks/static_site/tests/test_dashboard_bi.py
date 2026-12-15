@@ -69,3 +69,26 @@ def test_format_rule_columns_are_sent(mod, tmp_path):
                                    dashboard={"tiles": [{"title": "t", "kind": "table", "columns": ["day"],
                                                          "format_rules": [{"column": "status", "op": "=", "value": "ok", "color": "good"}]}]})
     assert "status" in comp._dashboard_columns()
+
+
+def test_drill_and_cascading_filters_reach_the_page(mod, tmp_path):
+    html, cfg = _build(mod, tmp_path, [{"title": "By product", "kind": "bar", "x": "product"}], drill=True,
+                       filters=[{"column": "status"}, {"column": "product", "depends_on": ["status", "day"]}])
+    assert cfg["drill"] is True and cfg["filters"][1]["depends_on"] == ["status", "day"] and "depends_on" not in cfg["filters"][0]
+    for fn in ("function drillMenu", "function showRows", "function drillBy", "function cascadeValues", "var CLICK = "):
+        assert fn in html
+
+
+def test_drill_is_off_unless_asked(mod, tmp_path):
+    _, cfg = _build(mod, tmp_path, [{"title": "By product", "kind": "bar", "x": "product"}], filters=[{"column": "status"}])
+    assert "drill" not in cfg and "depends_on" not in cfg["filters"][0]
+
+
+@pytest.mark.parametrize("filters", [
+    [{"column": "product", "depends_on": ["product"]}],
+    [{"column": "product", "depends_on": ["status"]}],
+])
+def test_depends_on_names_other_filters(mod, tmp_path, filters):
+    with pytest.raises(ValueError, match="depends_on"):
+        mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="rows", output_dir=str(tmp_path / "s"),
+                                dashboard={"time_column": "day", "filters": filters, "tiles": [{"title": "t", "kind": "number"}]})

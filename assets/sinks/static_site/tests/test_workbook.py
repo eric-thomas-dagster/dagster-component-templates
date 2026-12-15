@@ -220,3 +220,33 @@ def test_formatting_styles(mod, tmp_path):
     assert "linear-gradient" in got[9] and "50.0%" in got[9]
     assert got[10] == "background-color:#fde2e1;"  # the first rule that matches wins
     assert got[11] == "background-color:#123456;"  # a matching rule beats the scale
+
+
+def test_sql_mode_config(mod, tmp_path):
+    _wb(mod, tmp_path, sql={"query": "SELECT jobName, COUNT(*) AS n FROM data GROUP BY 1"}, mode="sql").write(_runs())
+    _, cfg = _cfg(tmp_path)
+    assert cfg["mode"] == "sql" and cfg["sql"] == {"query": "SELECT jobName, COUNT(*) AS n FROM data GROUP BY 1", "max_rows": 100000}
+    with pytest.raises(ValueError, match="sql block"):
+        _wb(mod, tmp_path, mode="sql").write(_runs())
+
+
+def test_sql_mode_is_read_only(mod, tmp_path):
+    cases = ["SELECT 1", "with x as (select 1) select * from x", "FROM data", "  -- note\nSELECT 'drop table x; delete' AS s;",
+             'SELECT "update" FROM data', "SUMMARIZE data", "PIVOT data ON status USING count(*)",
+             "DROP TABLE base", "SELECT 1; DROP TABLE base", "CREATE TABLE x AS SELECT 1", "INSERT INTO base VALUES (1)",
+             "SELECT * FROM data; SELECT 2", "ATTACH 'x.db'", "SELECT 1 /* ok */ ; ", "COPY base TO 'x.csv'", "", "SET threads = 1"]
+    got = _sqlgen(mod, tmp_path, "%s.map(sqlCheck)" % json.dumps(cases))
+    assert got[:7] == [None] * 7, got[:7]
+    assert all(got[7:13]) and got[13] is None and got[14] and got[15] and got[16], got
+
+
+def test_sql_mode_result_table(mod, tmp_path):
+    """The query is kept as the temp table wbsql (capped), which the grid then reads like the rows."""
+    df = _pivot_frame()
+    sql = _sqlgen(mod, tmp_path, 'sqlWrap("SELECT job, SUM(cost) AS cost FROM data GROUP BY 1 ORDER BY 2 DESC;", 2)')
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.register("base", df)
+    con.execute("CREATE VIEW data AS SELECT * FROM base")
+    con.execute(sql)
+    assert con.execute("SELECT * FROM wbsql").fetchall() == [("b", 12.0), (None, 6.0)]

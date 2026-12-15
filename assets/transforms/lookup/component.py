@@ -474,6 +474,12 @@ class LookupComponent(Component, Model, Resolvable):
         description="Env var holding the SQLAlchemy URL reference_query runs on.",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "No database access. reference_query is logged, not run: the output is the primary frame with the lookup's known output columns added as nulls (columns_to_add after rename, match_flag_column, or output_column for output_mode='is_match'); when columns_to_add is unset the lookup columns are unknown, so the primary frame passes through unchanged. A `source` primary query is logged and yields an empty frame. A lookup from lookup_asset_key is pure pandas/polars and runs normally. database_url_env_var is never read and source's resource_key is not required. Output metadata includes dry_run: true."
+        ),
+    )
     no_match: Optional[Literal["fail", "ignore", "output"]] = Field(
         default=None,
         description=(
@@ -831,6 +837,7 @@ class LookupComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         group_name = self.group_name
+        dry_run = self.dry_run
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -886,16 +893,61 @@ class LookupComponent(Component, Model, Resolvable):
         if upstream_asset_key:
             ins["primary"] = AssetIn(key=AssetKey.from_user_string(upstream_asset_key))
 
+        def _dry_run_reference(context, primary):
+            """dry_run + reference_query: the primary frame plus the lookup's known output columns as nulls."""
+            context.log.info(f"[dry_run] would run reference_query: {reference_query}")
+            if hasattr(primary, "value") and hasattr(primary, "metadata"):
+                primary = primary.value
+            _to_polars = backend == "polars"
+            try:
+                import polars as pl
+                if isinstance(primary, pl.DataFrame):
+                    primary = primary.to_pandas()
+            except ImportError:
+                pass
+            if isinstance(primary, dict):
+                _frames = [v for v in primary.values() if isinstance(v, pd.DataFrame)]
+                primary = pd.concat(_frames, ignore_index=True) if _frames else pd.DataFrame()
+            out = primary.copy()
+            if output_mode == "is_match":
+                _new = [output_column]
+            else:
+                _new = [(rename or {}).get(c, c) for c in (columns_to_add or [])]
+                if match_flag_column:
+                    _new.append(match_flag_column)
+            for _c in _new:
+                if _c not in out.columns:
+                    out[_c] = None
+            context.add_output_metadata({
+                "dry_run": MetadataValue.bool(True),
+                "dagster/row_count": MetadataValue.int(len(out)),
+            })
+            _unmatched = primary.iloc[0:0] if no_match_output else None
+            if _to_polars:
+                import polars as pl
+                out = pl.from_pandas(out)
+                if _unmatched is not None:
+                    _unmatched = pl.from_pandas(_unmatched)
+            return out, _unmatched
+
         def _run(context, **kwargs):
             """The lookup itself. Returns (output frame, unmatched primary rows or None)."""
             lookup = kwargs.get("lookup")
-            if lookup is None:
+            if dry_run:
+                context.add_output_metadata({"dry_run": MetadataValue.bool(True)})
+            if lookup is None and not dry_run:
                 lookup = _ingest_warehouse_query(
                     {"sql": reference_query, "database_url_env_var": reference_url_env_var}, context
                 )
             primary = kwargs.get("primary")
             if primary is None:
-                primary = _ingest_warehouse_query(self.source, context)
+                if dry_run:
+                    context.log.info(f"[dry_run] would run source query: {(self.source or {}).get('sql')}")
+                    primary = pd.DataFrame(columns=list(on or left_on or []))
+                else:
+                    primary = _ingest_warehouse_query(self.source, context)
+            if lookup is None:  # dry_run with reference_query: no DB access, no join
+                return _dry_run_reference(context, primary)
             # Defensive Output/MaterializeResult unwrap -- tolerates upstream
             # authors who annotate `-> Output` or return
             # `Output(value=df, ...)` / `MaterializeResult(value=df)`.
@@ -1224,7 +1276,7 @@ class LookupComponent(Component, Model, Resolvable):
             @asset(
                 key=AssetKey.from_user_string(asset_name),
                 ins=ins,
-                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not dry_run) else None),
                 partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 owners=owners,
                 tags=_all_tags,
@@ -1268,7 +1320,7 @@ class LookupComponent(Component, Model, Resolvable):
             @multi_asset(
                 outs=_outs,
                 ins=ins,
-                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not dry_run) else None),
                 partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 retry_policy=_retry_policy,
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],

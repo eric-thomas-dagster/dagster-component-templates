@@ -33,6 +33,13 @@
       "required": false,
       "default": null
     },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Pivot is pure pandas, so with an upstream_asset_key the transform runs normally (it has no DB or file side effects) and only records dry_run: true metadata. With `source`, the query is logged and not run -- no resource is looked up, no engine is created, the source's database_url_env_var is never read -- and the pivot runs on an empty frame with the index/pivot/value columns.",
+      "required": false,
+      "default": false
+    },
     "index_columns": {
       "type": "array",
       "label": "Index Columns",

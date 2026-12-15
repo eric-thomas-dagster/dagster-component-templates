@@ -24,6 +24,7 @@ This is a different problem than a plain left join (already covered by `datafram
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url_env_var` | `str` | — | Env var holding the SQLAlchemy URL reference_query runs on. |
+| `dry_run` | `bool` | `false` | No database access. With `reference_query` the query is logged, not run, and the output is the primary frame plus the lookup's known output columns as nulls (`columns_to_add` after `rename`, `match_flag_column`, or `output_column` for `is_match`). If `columns_to_add` is unset, the primary frame passes through unchanged. A `source` query yields an empty frame. A `lookup_asset_key` lookup runs normally. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 

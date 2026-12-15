@@ -173,6 +173,12 @@ class PivotComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    dry_run: bool = Field(
+        default=False,
+        description=(
+            "Pivot is pure pandas, so with an upstream_asset_key the transform runs normally (it has no DB or file side effects) and only records dry_run: true metadata. With `source`, the query is logged and not run -- no resource is looked up, no engine is created, the source's database_url_env_var is never read -- and the pivot runs on an empty frame with the index/pivot/value columns."
+        ),
+    )
     index_columns: list = Field(description="Columns that stay as rows (group keys)")
     pivot_column: Union[str, int] = Field(description="Column whose values become new column headers")
     value_column: Optional[Union[str, int]] = Field(
@@ -361,7 +367,7 @@ class PivotComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(self.kinds or ['pivot']),
             deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
             ins=({"df": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else None),
-            required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key")) else None),
+            required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not self.dry_run) else None),
             owners=self.owners or None,
             tags=self.asset_tags or None,
             retry_policy=retry_policy,
@@ -370,7 +376,13 @@ class PivotComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _asset(context: dg.AssetExecutionContext, **kwargs) -> pd.DataFrame:
             df = kwargs.get("df")
-            if df is None:
+            if _self.dry_run:
+                context.add_output_metadata({"dry_run": dg.MetadataValue.bool(True)})
+            if df is None and _self.dry_run:
+                context.log.info(f"[dry_run] would run source query: {(_self.source or {}).get('sql')}")
+                _vcols = [s["column"] for s in _self.value_columns] if _self.value_columns else [_self.value_column]
+                df = pd.DataFrame(columns=list(dict.fromkeys(list(_self.index_columns) + [_self.pivot_column] + _vcols)))
+            elif df is None:
                 df = _ingest_warehouse_query(_self.source, context)
             # partition bridge dict-concat: when an unpartitioned
             # asset consumes a partitioned upstream, Dagster's IO

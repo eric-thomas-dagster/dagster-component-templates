@@ -127,7 +127,7 @@
     "effective_from_column": {
       "type": "string",
       "label": "Effective From Column",
-      "description": "Column for version start",
+      "description": "Column for version start. Set null for an end-date-only table with no start-date column: no start date is written or read, and history is tracked with effective_to_column alone (plus is_current_column when set) -- a new version gets effective_to NULL, a changed row's current version is closed by setting effective_to.",
       "required": false,
       "default": "effective_from",
       "x-dagster-widget": "column"
@@ -153,6 +153,13 @@
       "label": "As Of Timestamp",
       "description": "ISO timestamp for the new version's effective_from (default: now UTC)",
       "required": false
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Write nothing and open no connection. mode 'warehouse_merge': log the target table and the statements that would run (built from the declared business key / attribute columns, since the source query is not probed) -- no resource is looked up, no engine is created, and source.database_url_env_var is never read. mode 'dataframe': the comparison is pure pandas and runs normally; a `source` query is logged and not run (the incoming frame is empty). Output metadata includes dry_run: true.",
+      "required": false,
+      "default": false
     },
     "description": {
       "type": "string",

@@ -261,6 +261,13 @@
       "description": "Backfill execution strategy for a partitioned asset. 'single_run' fires ONE query/call covering the whole backfill range (partition tokens reflect the full range, comma-joined for partition_key) rather than one call per partition. 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run). Leave unset for Dagster's default (one run per partition, uncapped). Ignored when no partitioning is configured.",
       "required": false
     },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the fully-resolved query and return an empty DataFrame without running it -- no SQLAlchemy engine is created, no connection is opened, and database_url_env_var is never read (so it need not be set). The empty frame carries the column_lineage output columns when declared, else no columns. Output metadata includes dry_run: true.",
+      "required": false,
+      "default": false
+    },
     "backfill_policy_max_partitions_per_run": {
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",

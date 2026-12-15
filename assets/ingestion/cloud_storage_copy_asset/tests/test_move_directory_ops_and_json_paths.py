@@ -132,3 +132,38 @@ def test_json_path_mappings_need_dataframe_mode(mod, tmp_path):
     with pytest.raises(ValueError, match="copy_mode='dataframe'"):
         mod.CloudStorageCopyAssetComponent(asset_key="j", source_path="a.json", sink_path="b.json",
                                            json_path_mappings=[{"path": "$.a", "column": "a"}])
+
+
+def test_json_paths_written_as_in_the_docs_survive_dagster_yaml_resolution(mod, tmp_path):
+    """Loaded the way `dg` loads defs.yaml: Dagster renders every string attribute as a Jinja NativeTemplate,
+    which literal_evals it, so "['sku']" used to arrive as the list ['sku'] and fail validation."""
+    import yaml
+
+    src = tmp_path / "doc.json"
+    src.write_text(json.dumps({"wrap": {"orders": DOC["orders"]}, "customer": DOC["customer"], "2024": "y"}))
+    out = tmp_path / "out.parquet"
+    attrs = yaml.safe_load(f"""
+asset_key: j
+source_path: '{src}'
+sink_path: '{out}'
+copy_mode: dataframe
+sink_format: parquet
+json_path_mappings:
+  - {{path: "$['customer']['id']", column: customer_id}}
+  - {{path: "['sku']", column: sku}}
+  - {{path: "[\\"qty\\"]", column: "2024"}}
+  - {{path: "$['2024']", column: year}}
+collection_reference: "['wrap']['orders']"
+""")
+    component = mod.CloudStorageCopyAssetComponent.from_attributes_dict(attributes=attrs)
+    assert [m["path"] for m in component.json_path_mappings] == ["$['customer']['id']", "['sku']", "['qty']",
+                                                                 "$['2024']"]
+    assert component.json_path_mappings[2]["column"] == "2024"
+    _materialize(component)
+    df = pd.read_parquet(out)
+    assert df["sku"].tolist() == ["A1", "B2"] and df["customer_id"].tolist() == ["C-001", "C-001"]
+    assert df["2024"].iloc[0] == 2 and df["year"].tolist() == ["y", "y"]
+    # a bare bracket collection_reference and an index path
+    assert mod._restore_json_path(["orders"]) == "['orders']"
+    assert mod._restore_json_path([0]) == "[0]" and mod._restore_json_path(["it's"]) == "[\"it's\"]"
+    assert mod._restore_json_path(7) == "7"

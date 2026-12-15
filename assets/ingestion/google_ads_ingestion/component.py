@@ -766,7 +766,7 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -797,23 +797,39 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+    developer_token_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Ads developer token; read at run time. Alternative to developer_token, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Ads OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Ads OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+    private_key_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Ads service account private key; read at run time. Alternative to private_key, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Google Ads Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         customer_id = self.customer_id
-        developer_token = self.developer_token
         client_id = self.client_id
-        client_secret = self.client_secret
-        refresh_token = self.refresh_token
         use_service_account = self.use_service_account
         project_id = self.project_id
         service_account_email = self.service_account_email
-        private_key = self.private_key
         impersonated_email = self.impersonated_email
         resources_str = self.resources
         start_date = self.start_date
@@ -883,6 +899,13 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        # partition_static_dim names the static axis of partition_type='multi' (default 'static_dim').
+        if self.partition_static_dim and partitions_def is not None and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -935,6 +958,11 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
         max_rows_per_resource = self.max_rows_per_resource
 
         def _build_auth_config():
+            # Credentials resolve here, at run time: the literal field, else its *_env_var.
+            developer_token = component._read_secret("developer_token", component.developer_token_env_var)
+            client_secret = component._read_secret("client_secret", component.client_secret_env_var)
+            refresh_token = component._read_secret("refresh_token", component.refresh_token_env_var)
+            private_key = component._read_secret("private_key", component.private_key_env_var)
             _missing = [n for n, v in [("developer_token", developer_token)] if v is None]
             if not use_service_account:
                 _missing += [n for n, v in [("client_secret", client_secret), ("refresh_token", refresh_token)] if v is None]
@@ -980,7 +1008,7 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
                     getattr(source, r).apply_hints(table_name=dest_table_names[r])
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -1017,7 +1045,7 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(load_data.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(load_data.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(load_data)
+                load_info = pipeline.run(load_data, **_write_disposition_kw)
                 context.log.info(f"Google Ads data loaded: {load_info}")
 
                 base_metadata = {
@@ -1104,6 +1132,7 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1147,7 +1176,7 @@ class GoogleAdsIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(subset_source.resources.values(), max_rows_per_resource)
 
-            load_info = pipeline.run(subset_source)
+            load_info = pipeline.run(subset_source, **_write_disposition_kw)
             context.log.info(f"Google Ads data loaded: {load_info}")
 
             non_sql_destinations = {

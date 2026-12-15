@@ -65,6 +65,150 @@ def _filter_df_to_partition(df: pd.DataFrame, context, partition_date_column, pa
     return df
 
 
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+_SCHEMA_CONTRACT_MAP = {
+    "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
+    "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
+    "block_all": {"tables": "evolve", "columns": "freeze", "data_type": "freeze"},
+}
+
+
+def _resolve_schema_contract(on_schema_change):
+    contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
+    if contract is None:
+        raise ValueError(
+            f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
+        )
+    return dict(contract)
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
+
+
+class _SheetRowMapCollector:
+    """Stands in for a DltResource so the in-memory DataFrame path (no `destination`)
+    reuses the exact same exclude/hash/row-cap helpers -- and the same salt
+    validation -- as the dlt path, and returns what dlt would have landed."""
+
+    def __init__(self):
+        self.maps = []
+        self.limit = None
+
+    def add_map(self, fn):
+        self.maps.append(fn)
+        return self
+
+    def add_limit(self, max_items, count_rows=False):
+        self.limit = max_items
+        return self
+
+
+def _transform_sheet_frame(df, exclude_columns, hash_columns, hash_salt, hash_salt_env_var, max_rows_per_resource):
+    """Apply exclude_columns -> hash_columns -> max_rows_per_resource to one sheet's
+    DataFrame, row by row, with the helpers' own map functions (same order as the dlt
+    path's call sites). Returns `df` unchanged when none of the three is set."""
+    if not (exclude_columns or hash_columns or max_rows_per_resource):
+        return df
+    collector = _SheetRowMapCollector()
+    if exclude_columns:
+        _apply_exclude_columns([collector], exclude_columns)
+    if hash_columns:
+        _apply_hash_columns([collector], hash_columns, hash_salt, hash_salt_env_var)
+    if max_rows_per_resource:
+        _apply_max_rows_per_resource([collector], max_rows_per_resource)
+    tag = df["_resource_type"].iloc[0] if "_resource_type" in df.columns and len(df) else None
+    data_cols = [c for c in df.columns if c != "_resource_type"]
+    records = df[data_cols].to_dict(orient="records")
+    if collector.limit:
+        records = records[: collector.limit]
+    for fn in collector.maps:
+        records = [fn(r) for r in records]
+    excluded = set(exclude_columns or [])
+    out = pd.DataFrame(records, columns=[c for c in data_cols if c not in excluded])
+    if "_resource_type" in df.columns:
+        out["_resource_type"] = tag
+    return out
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -300,6 +444,65 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
             "separately."
         ),
     )
+
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given resource's rows is "
+            "skipped, not an error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
+        default="allow_all",
+        description=(
+            "What to do when incoming data's shape differs from the destination table's "
+            "established schema (new columns, or a column's data type changing). "
+            "'allow_all' (default, today's behavior): accept any change. "
+            "'allow_new_columns': accept new columns, but reject (fail the run) a column "
+            "whose data type would change. 'block_all': reject both new columns and data "
+            "type changes. A resource's own first materialization can always create its "
+            "initial schema in every mode -- 'block_all' only locks down an ALREADY-"
+            "established table's columns/types. A rejected change fails the run with a "
+            "clear error naming the table and column -- it is never silently dropped."
+        ),
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to drop from every row before it reaches the destination. "
+            "Applied before hash_columns (so a column in both ends up excluded, not "
+            "hashed-then-excluded). A column missing from a given resource's rows is "
+            "skipped, not an error, matching hash_columns."
+        ),
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description=(
+            "Caps how many rows each resource loads. Unset (default): no cap. This still "
+            "loads real rows into the real destination -- it is not a dry run or a preview "
+            "-- meant for a first run to check a connection and the shape of the data "
+            "cheaply, not for routine use. Never applied unless you set it."
+        ),
+    )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     # --- Destination fields (see ../DESTINATIONS.md) --------------------------
 
@@ -598,7 +801,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -635,6 +838,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Google Sheets Ingestion', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
 
@@ -658,6 +862,12 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
         dataset_name = self.dataset_name or asset_name
         persist_only = self.persist_only
         component = self
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        on_schema_change = self.on_schema_change
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
 
         # Infer kinds from destination + asset name
         _kind_map = {
@@ -705,6 +915,13 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        # partition_static_dim names the static axis of partition_type='multi' (default 'static_dim').
+        if self.partition_static_dim and partitions_def is not None and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -751,7 +968,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
         partition_static_column = self.partition_static_column
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(retry_policy=_retry_policy, pool=self.pool, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -867,16 +1084,38 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
                     resources = []
                     for df in all_data:
                         rname = df["_resource_type"].iloc[0]
-                        @dlt.resource(name=rname, write_disposition="replace")
-                        def _row_resource(_df=df, _rname=rname):
-                            for r in _df.drop(columns=["_resource_type"]).to_dict(orient="records"):
-                                yield r
-                        resources.append(_row_resource())
+                        # Rows passed as plain data (dlt builds a config spec from a decorated
+                        # function's defaults and cannot handle a DataFrame/list default there).
+                        resources.append(dlt.resource(
+                            df.drop(columns=["_resource_type"]).to_dict(orient="records"),
+                            name=rname,
+                            write_disposition="replace",
+                        ))
+                    if on_schema_change != "allow_all":
+                        for _r in resources:
+                            _r.apply_hints(schema_contract=_resolve_schema_contract(on_schema_change))
+                    if exclude_columns:
+                        _apply_exclude_columns(resources, exclude_columns)
+                    if hash_columns:
+                        _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var)
+                    if max_rows_per_resource:
+                        _apply_max_rows_per_resource(resources, max_rows_per_resource)
                     if resources:
-                        load_info = pipeline.run(resources)
+                        load_info = pipeline.run(resources, **_write_disposition_kw)
                         context.log.info(f"dlt load_info: {load_info}")
                     base_metadata["destination"] = MetadataValue.text(destination)
                     base_metadata["dataset_name"] = MetadataValue.text(dataset_name)
+                elif on_schema_change != "allow_all":
+                    context.log.warning(
+                        f"on_schema_change={on_schema_change!r} has no effect without `destination`: "
+                        "there is no destination table schema to enforce in DataFrame mode."
+                    )
+
+                # Same exclude/hash/row cap on the returned DataFrame as on the rows dlt lands.
+                all_data = [
+                    _transform_sheet_frame(df, exclude_columns, hash_columns, hash_salt, hash_salt_env_var, max_rows_per_resource)
+                    for df in all_data
+                ]
 
                 non_sql_destinations = {
                     "filesystem", "weaviate", "qdrant", "lancedb", "lance", "huggingface",
@@ -944,6 +1183,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
+            pool=self.pool,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
@@ -1044,14 +1284,36 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
                 resources = []
                 for df in sheet_dfs.values():
                     rname = df["_resource_type"].iloc[0]
-                    @dlt.resource(name=rname, write_disposition="replace")
-                    def _row_resource(_df=df, _rname=rname):
-                        for r in _df.drop(columns=["_resource_type"]).to_dict(orient="records"):
-                            yield r
-                    resources.append(_row_resource())
+                    # Rows passed as plain data (dlt builds a config spec from a decorated
+                    # function's defaults and cannot handle a DataFrame/list default there).
+                    resources.append(dlt.resource(
+                        df.drop(columns=["_resource_type"]).to_dict(orient="records"),
+                        name=rname,
+                        write_disposition="replace",
+                    ))
+                if on_schema_change != "allow_all":
+                    for _r in resources:
+                        _r.apply_hints(schema_contract=_resolve_schema_contract(on_schema_change))
+                if exclude_columns:
+                    _apply_exclude_columns(resources, exclude_columns)
+                if hash_columns:
+                    _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var)
+                if max_rows_per_resource:
+                    _apply_max_rows_per_resource(resources, max_rows_per_resource)
                 if resources:
-                    load_info = pipeline.run(resources)
+                    load_info = pipeline.run(resources, **_write_disposition_kw)
                     context.log.info(f"dlt load_info: {load_info}")
+            elif on_schema_change != "allow_all":
+                context.log.warning(
+                    f"on_schema_change={on_schema_change!r} has no effect without `destination`: "
+                    "there is no destination table schema to enforce in DataFrame mode."
+                )
+
+            # Same exclude/hash/row cap on the returned DataFrames as on the rows dlt lands.
+            sheet_dfs = {
+                k: _transform_sheet_frame(v, exclude_columns, hash_columns, hash_salt, hash_salt_env_var, max_rows_per_resource)
+                for k, v in sheet_dfs.items()
+            }
 
             non_sql_destinations = {
                 "filesystem", "weaviate", "qdrant", "lancedb", "lance", "huggingface",

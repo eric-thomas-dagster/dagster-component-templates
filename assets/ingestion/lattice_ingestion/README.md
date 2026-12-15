@@ -30,6 +30,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `api_key` | `str` | Lattice API key (Bearer token), generated at Admin > Platform > API keys in the Lattice admin UI. Shown in full only once at creation -- store it securely, there is no way to re-reveal it afterward. |
+| `api_key_env_var` | `str` | Env var holding the Lattice API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -75,6 +76,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

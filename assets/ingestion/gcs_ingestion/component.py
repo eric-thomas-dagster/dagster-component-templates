@@ -96,6 +96,7 @@ and a permanently-failing object is still re-runnable by hand via Dagster's
   it were a real, successful load. Fixed via a sanity check.
 """
 import json
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
@@ -154,11 +155,57 @@ def _require_env(name: str) -> str:
     return value
 
 
-# BEGIN schema-contract-only helper (NOT the shared "dlt-advanced-options helper" --
-# this component passes a DataFrame directly to pipeline.run(), not a dlt source
-# with per-resource hints, so exclude_columns/max_rows_per_resource's
-# resource.add_map()/add_limit() mechanism (see tests/test_dlt_advanced_options_ingestion.py)
-# doesn't apply here -- only the schema_contract piece is relevant)
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
 _SCHEMA_CONTRACT_MAP = {
     "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
     "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
@@ -173,7 +220,38 @@ def _resolve_schema_contract(on_schema_change):
             f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
         )
     return dict(contract)
-# END schema-contract-only helper
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
 
 
 _NON_SQL_DESTINATIONS = {
@@ -485,16 +563,94 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: str = Field(default="fixed", description="Backoff strategy: 'fixed', 'linear', or 'exponential'.")
 
+    # --- Row shaping (applied to every loaded object's rows) ------------------
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given resource's rows is "
+            "skipped, not an error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to drop from every row before it reaches the destination. "
+            "Applied before hash_columns (so a column in both ends up excluded, not "
+            "hashed-then-excluded). A column missing from a given resource's rows is "
+            "skipped, not an error, matching hash_columns."
+        ),
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description=(
+            "Caps how many rows each resource loads. Unset (default): no cap. This still "
+            "loads real rows into the real destination -- it is not a dry run or a preview "
+            "-- meant for a first run to check a connection and the shape of the data "
+            "cheaply, not for routine use. Never applied unless you set it."
+        ),
+    )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+
     # --- Governance -----------------------------------------------------------
     description: Optional[str] = Field(default=None)
     group_name: Optional[str] = Field(default="ingestion")
     owners: Optional[List[str]] = Field(default=None)
     kinds: Optional[List[str]] = Field(default=None)
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
+        default=None,
+        description="Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'}",
+    )
+    deps: Optional[List[str]] = Field(
+        default=None,
+        description="Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset'])",
+    )
+    freshness_max_lag_minutes: Optional[int] = Field(
+        default=None,
+        description="Maximum acceptable lag in minutes before the asset is considered stale.",
+    )
+    freshness_cron: Optional[str] = Field(
+        default=None,
+        description="Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'.",
+    )
+    include_preview_metadata: bool = Field(
+        default=False, description="Include sample data preview in metadata"
+    )
+    preview_rows: int = Field(
+        default=25,
+        ge=1,
+        le=500,
+        description=(
+            "Rows to include in the preview metadata when `include_preview_metadata` is True. "
+            "For long DataFrames (>10x preview_rows), a random sample is used so the preview "
+            "reflects the data distribution; otherwise head() is used."
+        ),
+    )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds'))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), tags=('asset_tags',))
 
     @model_validator(mode="after")
     def _check_fields(self):
@@ -566,7 +722,16 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     # ---------------------------------------------------------------------------
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        _column_lineage_md = _column_lineage_metadata(self)
         _self = self
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        on_schema_change = self.on_schema_change
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
+        include_preview = self.include_preview_metadata
+        preview_rows = self.preview_rows
         op_name = self.asset_name
         resolved_sensor_name = self.sensor_name or f"{self.asset_name}_monitor"
         resource_key = self.resource_key
@@ -694,6 +859,12 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             _inferred_kinds = ["python"]
         kinds = set(dict.fromkeys(_inferred_kinds))
         asset_key = dg.AssetKey.from_user_string(self.asset_name)
+        _all_tags = dict(self.asset_tags or {})
+
+        _freshness_policy = None
+        if self.freshness_max_lag_minutes is not None:
+            from dagster import FreshnessPolicy
+            _freshness_policy = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
 
         @dg.asset(
             key=asset_key,
@@ -701,10 +872,16 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=self.group_name,
             owners=self.owners or [],
             kinds=kinds,
+            tags=_all_tags,
+            freshness_policy=_freshness_policy,
+            deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
+            pool=self.pool,
             retry_policy=_retry_policy,
             required_resource_keys={resource_key} if resource_key else set(),
         )
         def gcs_ingestion_asset(context: AssetExecutionContext, config: GcsIngestConfig):
+            if _column_lineage_md:
+                context.add_output_metadata(_column_lineage_md)
             import dlt
             import pandas as pd
             import google.api_core.exceptions as gcp_exceptions
@@ -761,6 +938,51 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             dataset_name = _self.dataset_name or _self.asset_name
             is_non_sql = _self.destination in _NON_SQL_DESTINATIONS
 
+            # A missing salt is a configuration error, not a file-content one: fail before
+            # the load's try block so it never quarantines a perfectly good object.
+            if hash_columns and not _resolve_hash_salt(hash_salt, hash_salt_env_var):
+                raise ValueError(
+                    "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+                    "salt is required (a hardcoded/shared salt would let the hash be reversed "
+                    "by dictionary attack on common values, e.g. emails)."
+                )
+
+            def _rows_of(df: pd.DataFrame) -> List[Dict[str, Any]]:
+                return df.astype(object).where(df.notna(), None).to_dict(orient="records")
+
+            def _load_input(df: pd.DataFrame, row_cap: Optional[int]):
+                """What pipeline.run() loads for one object (or one chunk of it). With none of
+                exclude_columns / hash_columns / max_rows_per_resource set this is the DataFrame
+                itself, exactly as before. With any of them set, the frame's rows become one dlt
+                resource so the shared helpers apply per row (add_map) and cap real rows
+                (add_limit) before anything reaches the destination."""
+                if not (exclude_columns or hash_columns or row_cap):
+                    return df
+                resource = dlt.resource(_rows_of(df), name=_self.table_name)
+                if exclude_columns:
+                    _apply_exclude_columns([resource], exclude_columns)
+                if hash_columns:
+                    _apply_hash_columns([resource], hash_columns, hash_salt, hash_salt_env_var)
+                if row_cap:
+                    _apply_max_rows_per_resource([resource], row_cap)
+                return resource
+
+            def _loaded_column_count(df: pd.DataFrame) -> int:
+                return len([c for c in df.columns if c not in (exclude_columns or [])])
+
+            def _preview_metadata(df: pd.DataFrame):
+                """Preview of the rows as they landed: excluded columns dropped, hashed columns hashed."""
+                _prev = df.sample(min(preview_rows, len(df))) if len(df) > preview_rows * 10 else df.head(preview_rows)
+                if exclude_columns or hash_columns:
+                    rows = _rows_of(_prev)
+                    if exclude_columns:
+                        rows = [_make_exclude_columns_map(exclude_columns)(r) for r in rows]
+                    if hash_columns:
+                        _hash_map = _make_hash_columns_map(hash_columns, _resolve_hash_salt(hash_salt, hash_salt_env_var))
+                        rows = [_hash_map(r) for r in rows]
+                    _prev = pd.DataFrame(rows)
+                return MetadataValue.md(_prev.to_markdown(index=False))
+
             try:
                 pipeline = dlt.pipeline(
                     pipeline_name=f"{_self.asset_name}_pipeline",
@@ -773,6 +995,8 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 total_cols = 0
                 files_loaded: List[str] = []
                 files_skipped: List[str] = []
+                files_truncated: List[str] = []
+                preview_source = None
 
                 for bucket, name, size, updated in objects_to_process:
                     source_file = f"gs://{bucket}/{name}"
@@ -839,6 +1063,10 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
 
                     bucket_obj = client.bucket(bucket)
                     blob = bucket_obj.blob(name)
+                    # max_rows_per_resource caps the rows loaded from each object (its chunks
+                    # counted together); an object cut short by it is left in place below.
+                    remaining = max_rows_per_resource
+                    truncated = False
 
                     if fmt == "csv" and _self.chunk_size:
                         csv_kwargs = {"delimiter": _self.csv_delimiter, "header": _self.header_row, "dtype": dtype_mapping, "chunksize": _self.chunk_size}
@@ -849,14 +1077,23 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         content = blob.download_as_bytes()
                         buf = BytesIO(content)
                         for chunk in pd.read_csv(buf, **csv_kwargs):
+                            if max_rows_per_resource and remaining <= 0:
+                                truncated = True
+                                break
                             _check_not_all_null(chunk, name)
                             chunk = _stamp(chunk)
                             pipeline.run(
-                                chunk, table_name=_self.table_name, write_disposition="append",
-                                schema_contract=_resolve_schema_contract(_self.on_schema_change),
+                                _load_input(chunk, remaining), table_name=_self.table_name, write_disposition="append",
+                                schema_contract=_resolve_schema_contract(on_schema_change),
                             )
-                            total_rows += len(chunk)
-                            total_cols = len(chunk.columns)
+                            n_loaded = min(len(chunk), remaining) if max_rows_per_resource else len(chunk)
+                            if max_rows_per_resource:
+                                remaining -= n_loaded
+                                truncated = truncated or n_loaded < len(chunk)
+                            if include_preview and preview_source is None:
+                                preview_source = chunk.head(n_loaded)
+                            total_rows += n_loaded
+                            total_cols = _loaded_column_count(chunk)
                     else:
                         content = blob.download_as_bytes()
                         if fmt == "parquet":
@@ -873,11 +1110,24 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         _check_not_all_null(df, name)
                         df = _stamp(df)
                         pipeline.run(
-                            df, table_name=_self.table_name, write_disposition="append",
-                            schema_contract=_resolve_schema_contract(_self.on_schema_change),
+                            _load_input(df, remaining), table_name=_self.table_name, write_disposition="append",
+                            schema_contract=_resolve_schema_contract(on_schema_change),
                         )
-                        total_rows += len(df)
-                        total_cols = len(df.columns)
+                        n_loaded = min(len(df), remaining) if max_rows_per_resource else len(df)
+                        truncated = n_loaded < len(df)
+                        if include_preview and preview_source is None:
+                            preview_source = df.head(n_loaded)
+                        total_rows += n_loaded
+                        total_cols = _loaded_column_count(df)
+
+                    if truncated:
+                        context.log.warning(
+                            f"{source_file}: loaded only the first {max_rows_per_resource} row(s) "
+                            f"(max_rows_per_resource) -- leaving the object in place (on_success={_self.on_success!r} not applied)."
+                        )
+                        files_truncated.append(source_file)
+                        files_loaded.append(source_file)
+                        continue
 
                     # on_success -- real server-side copy (never downloads content to move).
                     # Same verified API as resources/gcs_object_resource/component.py's own
@@ -898,6 +1148,13 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     "destination": MetadataValue.text(_self.destination or "duckdb (in-memory)"),
                     "table": MetadataValue.text(f"{dataset_name}.{_self.table_name}"),
                 }
+                if files_truncated:
+                    metadata["files_truncated_by_max_rows_per_resource"] = MetadataValue.json(files_truncated)
+                if include_preview and preview_source is not None and len(preview_source) > 0:
+                    try:
+                        metadata["preview"] = _preview_metadata(preview_source)
+                    except Exception as _e:
+                        context.log.warning(f"preview emission failed: {_e}")
                 if self_resolving and new_watermark_state is not None:
                     metadata[_INGEST_WATERMARK_METADATA_KEY] = MetadataValue.json(new_watermark_state)
                 return dg.MaterializeResult(metadata=metadata)
@@ -937,3 +1194,55 @@ class GcsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             definitions_kwargs["sensors"] = [_build_sensor()]
 
         return dg.Definitions(**definitions_kwargs)
+
+
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper

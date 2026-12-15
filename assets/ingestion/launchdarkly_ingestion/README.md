@@ -34,6 +34,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | LaunchDarkly API access token, sent raw in the Authorization header (no 'Bearer ' prefix). Required unless resource_key is set. |
+| `api_token_env_var` | `str` | — | Env var holding the LaunchDarkly API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 | `resource_key` | `str` | — | Optional resource key registered by a LaunchDarklyResourceComponent. When set, api_token is read from that resource at run time instead of api_token above -- lets one LaunchDarkly credential serve both this ingestion con… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
@@ -80,6 +81,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

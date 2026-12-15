@@ -52,13 +52,6 @@ Set `destination` to persist directly to any dlt-supported destination
 (snowflake, bigquery, postgres, filesystem, etc.). See
 `assets/ingestion/DESTINATIONS.md` for the full configuration reference.
 
-No column_lineage field: like servicenow_ingestion (this component's closest
-structural precedent -- also no official dlt source, also multi-table with
-both asset_shape branches), this component can produce several independently
--schemaed table-assets from one instance (`tables`), and column_lineage's
-mapping is inherently single-upstream-asset-shaped -- it doesn't generalize
-across heterogeneous tables (projects vs. issues vs. commits have entirely
-different columns).
 """
 
 import os
@@ -727,7 +720,7 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
     )
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+        description="Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
     )
     partition_static_column: Optional[Union[str, int]] = Field(
         default=None,
@@ -766,11 +759,6 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays at 9am).",
     )
-    # No column_lineage field: see module docstring -- this component can produce several
-    # independently-schemaed table-assets from one instance (`tables`), and column_lineage's
-    # mapping is inherently single-upstream-asset-shaped -- it doesn't generalize across
-    # heterogeneous tables (same reasoning as servicenow_ingestion).
-
     include_preview_metadata: bool = Field(
         default=False,
         description=(
@@ -806,6 +794,28 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
     description: Optional[str] = Field(
         default=None,
         description="Asset description shown in the Dagster catalog.",
+    )
+
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
     )
 
     @model_validator(mode="before")
@@ -907,6 +917,10 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
         return resources
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        partition_window_params = self.partition_window_params
+        partition_window_resources = self.partition_window_resources
+        _column_lineage_md = _column_lineage_metadata(self)
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         component = self
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
@@ -952,6 +966,13 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
             cron_schedule=self.partition_cron_schedule,
             cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
         )
+        # partition_static_dim names the static axis of partition_type='multi' (default 'static_dim').
+        if self.partition_static_dim and partitions_def is not None and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
         hash_columns = self.hash_columns
@@ -1041,7 +1062,7 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
             return config
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=self.description or f"GitLab pipeline: {', '.join(tables_list)}",
                 owners=owners,
@@ -1051,6 +1072,8 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
                 deps=[AssetKey.from_user_string(d) for d in (deps or [])],
             )
             def gitlab_pipeline_asset(context: AssetExecutionContext):
+                if _column_lineage_md:
+                    context.add_output_metadata(_column_lineage_md)
                 if context.has_partition_key:
                     context.log.info(f"Running for partition: {context.partition_key}")
 
@@ -1059,6 +1082,10 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting GitLab ingestion, destination={destination or 'duckdb (in-memory)'}")
 
                 config = _build_pipeline_config(tables_list)
+                if partition_window_params:
+                    _apply_partition_window(config, context, partition_window_params, partition_window_resources)
+                elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                    context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
 
                 pipeline = dlt.pipeline(
                     pipeline_name=f"{asset_name}_pipeline",
@@ -1077,7 +1104,7 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting GitLab data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **_write_disposition_kw)
                 context.log.info(f"GitLab data loaded: {load_info}")
 
                 base_metadata = {
@@ -1163,6 +1190,7 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1192,6 +1220,10 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
             )
 
             config = _build_pipeline_config(selected_tables)
+            if partition_window_params:
+                _apply_partition_window(config, context, partition_window_params, partition_window_resources)
+            elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
 
             pipeline = dlt.pipeline(
                 pipeline_name=f"{asset_name}_pipeline",
@@ -1210,7 +1242,7 @@ class GitlabIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting GitLab data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **_write_disposition_kw)
             context.log.info(f"GitLab data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -1288,3 +1320,91 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

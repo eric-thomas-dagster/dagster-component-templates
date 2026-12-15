@@ -33,6 +33,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Klaviyo private API key. Use ${KLAVIYO_API_KEY} for env vars. Required unless resource_key is set. |
+| `api_key_env_var` | `str` | — | Env var holding the Klaviyo API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 | `resource_key` | `str` | — | Optional resource key registered by a KlaviyoResourceComponent (that component defaults its own resource_key to 'klaviyo', not 'klaviyo_resource'). When set, api_key is read from that resource at run time instead of api_… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
@@ -79,6 +80,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

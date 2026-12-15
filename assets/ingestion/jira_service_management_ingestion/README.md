@@ -31,6 +31,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `site_domain` | `str` | Your Atlassian site subdomain (for mysite.atlassian.net). |
 | `email` | `str` | Atlassian account email for HTTP Basic auth. |
 | `api_token` | `str` | Atlassian API token, used as the Basic auth password. |
+| `api_token_env_var` | `str` | Env var holding the Jira Service Management API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -76,6 +77,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

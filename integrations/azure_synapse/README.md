@@ -11,7 +11,7 @@ Import Azure Synapse Analytics entities as Dagster assets for comprehensive data
 
 ## `notebooks:` / `spark_jobs:` -- declared items, no live workspace needed
 
-Set `notebooks: [{name, parameters?}, ...]` and/or `spark_jobs: [{name}, ...]` to use an explicit list
+Set `notebooks: [{name, parameters?}, ...]` and/or `spark_jobs: [{name, ...overrides}, ...]` to use an explicit list
 instead of discovering notebooks/Spark job definitions from the live Synapse workspace. When set, no
 Azure client (nor credential) is constructed for that category at all -- useful for a
 converter-generated static definition (e.g. from an ADF/Synapse migration tool) where the deploy
@@ -20,11 +20,30 @@ still gate whether each category is imported at all; a declared list only change
 items are found. Set `import_pipelines: false` too if you want the project to load with zero live
 service calls (pipelines have no declared-list bypass -- discovering them always needs a client).
 
-`SynapseSparkJobDeclaration` has no `args`/`conf`/driver-or-executor-sizing override fields: confirmed
-against the real `azure-synapse-artifacts` SDK/REST surface that `begin_execute_spark_job_definition`
-takes only the job definition's name -- there's no per-execution parameter override at the API level at
-all. A Spark job definition's args/conf/sizing are fixed when the job definition itself is authored in
-Synapse Studio.
+### Spark job overrides (a pipeline SparkJob activity)
+
+A declared Spark job with no override runs as saved (`begin_execute_spark_job_definition(name)`, which
+takes only the name). A pipeline's SparkJob activity can override `args`, `targetBigDataPool`,
+`executorSize` / `driverSize`, `numExecutors`, `conf`, `file` and `className`; set the matching fields
+and the saved definition is read (`get_spark_job_definition`), changed **in memory** and submitted with
+`begin_debug_spark_job_definition` -- the saved definition is never modified, as in Synapse. The batch
+is then polled to its final state as before (on `target_big_data_pool` when the submission does not
+name a pool). Sizes are Synapse node sizes: `Small` (4 cores, 28g), `Medium` (8, 56g), `Large`
+(16, 112g), `XLarge` (32, 224g), `XXLarge` (64, 400g); an unknown size fails before anything is sent.
+
+```yaml
+spark_jobs:
+  - name: Score Sales
+    args: ["--date", "2026-12-14"]
+    target_big_data_pool: bigpool
+    executor_size: Medium
+    driver_size: Small
+    num_executors: 4
+    conf: {spark.sql.shuffle.partitions: "64"}
+```
+
+Validated with the Azure SDK faked at its boundary (`tests/test_spark_job_overrides.py`); not run
+against a live Synapse workspace.
 
 ## Asset keys: names with spaces
 
@@ -118,7 +137,7 @@ success. Both now poll to a real terminal state and raise if it isn't a successf
 | `generate_sensor` | `bool` | `true` | Generate observation sensor for pipeline runs |
 | `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-asset overrides keyed by the emitted asset's name (e.g. `synapse_pipeline_orders_load`, `synapse_notebook_scoring`). Today supports `depends_on: [upstream_key, ...]` to add Dagster asset dependencies. Matches the pat… _(full docs in schema.json + component README)_ |
 | `notebooks` | `List[SynapseNotebookDeclaration]` | — | Explicit list of notebooks ({name, parameters?}), in place of discovering them from the live Synapse workspace. When set, no Azure client is constructed for notebook discovery at all -- useful for a converter-generated s… _(full docs in schema.json + component README)_ |
-| `spark_jobs` | `List[SynapseSparkJobDeclaration]` | — | Explicit list of Spark job definitions ({name, args?, conf?, driver/executor sizing?}), in place of discovering them from the live Synapse workspace (ignored unless import_spark_jobs is also true). |
+| `spark_jobs` | `List[SynapseSparkJobDeclaration]` | — | Explicit list of Spark job definitions ({name, asset_key?, args?, target_big_data_pool?, executor_size?, driver_size?, num_executors?, conf?, file?, class_name?}), in place of discovering them from the live Synapse workspace (ignored unless import_spark_jobs is also true). Any override submits a debug run of the definition changed in memory. |
 | `dry_run` | `bool` | `false` | Log what would be triggered (pipeline run / Spark batch / notebook run, with its resolved parameters) and skip the real Azure call entirely -- same convention as the SQL, email, and SAP job-trigger components' own dry_run flag. |
 | `default_spark_pool_name` | `str` | — | Fallback Spark pool name used to poll a submitted Spark batch's terminal state, only if begin_execute_spark_job_definition's own response doesn't carry spark_pool_name (it normally does). Required if that fallback is eve… _(full docs in schema.json + component README)_ |
 

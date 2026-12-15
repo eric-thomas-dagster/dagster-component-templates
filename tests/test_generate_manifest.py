@@ -64,3 +64,17 @@ def test_sync_keeps_existing_unavailable_reason_without_flag(tmp_path, monkeypat
     assert out["unavailable_reason"] == "curated reason"
     raw = (tmp_path / "manifest.json").read_bytes()
     assert b"\r\n" not in raw
+
+
+def test_every_manifest_entry_has_a_first_added_timestamp():
+    """The registry site's "New in the catalog" sorts by first_added (UTC ISO, set once by
+    generate_manifest.py from git history), so every entry needs one and it must parse."""
+    import json
+    from datetime import datetime
+    from pathlib import Path
+
+    components = json.loads((Path(__file__).resolve().parents[1] / "manifest.json").read_text(encoding="utf-8"))["components"]
+    missing = [c["id"] for c in components if not c.get("first_added")]
+    assert not missing, f"no first_added: {missing[:10]}"
+    for c in components:
+        assert datetime.fromisoformat(c["first_added"]).utcoffset().total_seconds() == 0, c["id"]

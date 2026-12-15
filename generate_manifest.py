@@ -43,8 +43,9 @@ import argparse
 import importlib.util
 import json
 import re
+import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -229,6 +230,43 @@ def build_derivable_fields(component_dir: Path, existing: dict | None = None,
     return entry
 
 
+
+def _first_added_by_id() -> dict[str, str]:
+    """When each component first appeared: {component id (its directory name): ISO timestamp of the
+    earliest commit that added a component.py in a directory of that name}. The earliest across paths,
+    so a component moved to another category keeps its original date. Empty when git or the history
+    is unavailable (a shallow CI checkout): callers then keep what the manifest has, or use today."""
+    try:
+        out = subprocess.run(
+            ["git", "log", "--no-renames", "--diff-filter=A", "--format=@@%cI", "--name-only", "--", "*component.py"],
+            cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=120,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: dict[str, str] = {}
+    when = None
+    for line in out.splitlines():  # newest commit first, so older commits overwrite
+        if line.startswith("@@"):
+            when = line[2:].strip()
+        elif line.strip().endswith("component.py") and when:
+            parts = line.strip().split("/")
+            if len(parts) >= 2:
+                cid = parts[-2]
+                if cid not in found or when < found[cid]:
+                    found[cid] = when
+    return found
+
+
+def _to_utc(stamp: str | None) -> str | None:
+    """A git ISO timestamp (any offset) as UTC, so first_added values sort as plain strings."""
+    if not stamp:
+        return None
+    try:
+        return datetime.fromisoformat(stamp).astimezone(timezone.utc).isoformat()
+    except ValueError:
+        return None
+
+
 def sync(check_only: bool, check_availability: bool = False) -> int:
     with open(MANIFEST_PATH, encoding="utf-8") as f:
         manifest = json.load(f)
@@ -277,6 +315,15 @@ def sync(check_only: bool, check_availability: bool = False) -> int:
         merged_components.append(entry)
 
     stale_ids = sorted(set(existing_by_id) - on_disk_ids)
+
+    # first_added: when the component first appeared (the site's "New in the catalog" sorts by it).
+    # Set once and kept; filled from git history, or today for a component git can't date yet.
+    if not check_only and any(not c.get("first_added") for c in merged_components):
+        dates = _first_added_by_id()
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        for c in merged_components:
+            if not c.get("first_added"):
+                c["first_added"] = _to_utc(dates.get(c["id"])) or now
 
     merged_components.sort(key=lambda c: c["id"])
     manifest["components"] = merged_components

@@ -512608,6 +512608,22 @@
           "default": null,
           "title": "Program Name"
         },
+        "resource_gate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Gate"
+        },
         "restart_failed_chain_attempts": {
           "anyOf": [
             {
@@ -513070,6 +513086,7 @@
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
         "pool",
+        "resource_gate",
         "group_name",
         "description",
         "deps",

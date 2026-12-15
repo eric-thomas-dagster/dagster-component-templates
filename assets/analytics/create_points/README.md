@@ -40,6 +40,8 @@ Takes a DataFrame with lat/lng columns and returns a GeoDataFrame with a `geomet
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
@@ -52,7 +54,7 @@ Takes a DataFrame with lat/lng columns and returns a GeoDataFrame with a `geomet
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -68,6 +70,8 @@ Takes a DataFrame with lat/lng columns and returns a GeoDataFrame with a `geomet
 | `lng_column` | `Union[str, int]` | `"lng"` | Longitude column name. |
 | `crs` | `str` | `"EPSG:4326"` | Coordinate reference system. |
 | `drop_invalid` | `bool` | `true` | Drop rows where lat/lng is NaN/invalid. |
+| `geometry_format` | `Literal['wkt', 'geojson']` | `"wkt"` | Text format of the output geometry column: 'wkt' (default, e.g. 'POINT (-73.98 40.75)') or 'geojson' (e.g. '{"type": "Point", "coordinates": [-73.98, 40.75]}', the shape of an Alteryx Create Points Centroid). |
+| `null_invalid` | `bool` | `false` | Keep rows whose lat/lng is missing or not numeric and give them a null geometry, instead of dropping them (Alteryx Create Points writes a Null object). Takes precedence over drop_invalid. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -94,3 +98,9 @@ pandas
 geopandas
 shapely
 ```
+
+## Output format and missing coordinates
+
+`geometry_format: geojson` writes `{"type": "Point", "coordinates": [lng, lat]}` instead of WKT (the shape
+of an Alteryx Create Points centroid). `null_invalid: true` keeps rows whose lat/lng is missing or not
+numeric, with a null geometry, instead of dropping them. Only shapely is needed (no geopandas).

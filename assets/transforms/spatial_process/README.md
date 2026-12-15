@@ -80,6 +80,8 @@ attributes:
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -101,6 +103,8 @@ attributes:
 | `geometry_column` | `Union[str, int]` | `"geometry"` | Input geometry column. Accepts Shapely objects or WKT/GeoJSON strings. |
 | `tolerance` | `float` | `0.0001` | Douglas-Peucker tolerance for `method=simplify`. |
 | `buffer_distance` | `float` | `0.0` | Buffer distance for `method=buffer` (CRS units). |
+| `second_geometry_column` | `Union[str, int]` | — | Second geometry column of the same row for the two-field methods intersection, difference (geometry_column minus this one), symmetric_difference and union (Alteryx Spatial Process Intersect / Cut / Combine on two objects… _(full docs in schema.json + component README)_ |
+| `group_by` | `List[str]` | — | With method=dissolve: columns to group by. Each group's geometries are unioned into one row holding the group columns and the output geometry; unset unions every row into one. |
 | `precision_decimals` | `int` | `6` | Decimal places to keep for `method=set_precision`. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -110,3 +114,10 @@ attributes:
 ## Partitioning
 
 Set `partition_type` (with `partition_start` for time partitions) to partition this asset. Each run then processes only the upstream rows in its partition: `partition_date_column` selects the rows whose date falls in a time partition's window (a backfill run covers its whole range), and `partition_static_column` (with `partition_static_dim` for multi-partitions) selects the rows for a static/dynamic partition key. Unpartitioned runs process every row.
+
+## Two-field operations and dissolve
+
+- `intersection`, `difference` (geometry_column minus second_geometry_column), `symmetric_difference`
+  and `union` combine two geometry columns of the same row (`second_geometry_column`).
+- `dissolve` unions the geometries of all rows into one row, or one row per `group_by` group
+  (Alteryx Spatial Process Combine / Summarize spatial combine).

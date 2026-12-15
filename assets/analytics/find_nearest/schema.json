@@ -1,0 +1,365 @@
+{
+  "component_type": "dagster_community_components.FindNearestComponent",
+  "description": "For each target row, find the N nearest universe objects (points, lines or polygons) within an optional maximum distance, with rank, geodesic distance (miles / km / m / feet) and direction columns.",
+  "category": "analytics",
+  "icon": "MapPin",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "Targets DataFrame (upstream_asset_key) and universe DataFrame (universe_asset_key)"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per target and match: target columns, universe columns, rank, distance, direction"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "description": "Output Dagster asset name",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "description": "Targets asset key: the rows to find neighbours for.",
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "required": true
+    },
+    "include_preview_metadata": {
+      "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "default": false,
+      "required": false
+    },
+    "preview_rows": {
+      "description": "Rows in the preview when include_preview_metadata=True.",
+      "type": "integer",
+      "label": "Preview Rows",
+      "default": 25,
+      "required": false
+    },
+    "group_name": {
+      "description": "Dagster asset group name",
+      "type": "string",
+      "label": "Group Name",
+      "required": false
+    },
+    "description": {
+      "description": "Asset description.",
+      "type": "string",
+      "label": "Description",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false
+    },
+    "asset_tags": {
+      "description": "Asset tags.",
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false
+    },
+    "kinds": {
+      "description": "Asset kinds.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false
+    },
+    "freshness_max_lag_minutes": {
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Builds a FreshnessPolicy when set.",
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "required": false
+    },
+    "freshness_cron": {
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays 9am).",
+      "type": "string",
+      "label": "Freshness Cron",
+      "required": false,
+      "x-dagster-widget": "cron"
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "required": false,
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved."
+    },
+    "partition_type": {
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned.",
+      "type": "string",
+      "label": "Partition Type",
+      "required": false,
+      "enum": [
+        "daily",
+        "hourly",
+        "weekly",
+        "monthly",
+        "static",
+        "multi",
+        "dynamic"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "description": "Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types.",
+      "type": "string",
+      "label": "Partition Start",
+      "required": false
+    },
+    "partition_date_column": {
+      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_values": {
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'.",
+      "type": "string",
+      "label": "Partition Values",
+      "required": false
+    },
+    "partition_static_dim": {
+      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "type": "string",
+      "label": "Partition Static Dim",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on failure. Defines a RetryPolicy when set.",
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "default": "fixed",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...).",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "required": false,
+      "default": null
+    },
+    "backfill_policy": {
+      "type": "string",
+      "label": "Backfill Policy",
+      "description": "Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in one run (the row-filter logic below already handles a multi-partition range correctly). 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run). Leave unset for Dagster's default (one run per partition, uncapped). Ignored when partition_type is not set. 'single_run' requires a partition-range-aware IO manager (e.g. a DB-table IO manager with partition_expr set) -- a generic filesystem/default IO manager cannot persist a single_run output spanning multiple partitions and will raise a clear error at materialization time.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "ui:widget": "select"
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Max Partitions Per Run",
+      "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+      "required": false,
+      "default": null
+    },
+    "universe_asset_key": {
+      "type": "string",
+      "label": "Universe Asset Key",
+      "description": "Universe asset key: the objects to search among.",
+      "required": true
+    },
+    "num_nearest": {
+      "type": "integer",
+      "label": "Num Nearest",
+      "description": "How many nearest universe objects to return per target.",
+      "required": false,
+      "default": 1
+    },
+    "max_distance": {
+      "type": "number",
+      "label": "Max Distance",
+      "description": "Only match universe objects within this distance (in distance_units). Unset: no limit.",
+      "required": false
+    },
+    "distance_units": {
+      "type": "string",
+      "enum": [
+        "miles",
+        "km",
+        "m",
+        "feet"
+      ],
+      "label": "Distance Units",
+      "description": "Unit of the distance column and of max_distance: miles (default), km, m or feet.",
+      "required": false,
+      "default": "miles",
+      "ui:widget": "select"
+    },
+    "direction_format": {
+      "type": "string",
+      "enum": [
+        "compass",
+        "degrees",
+        "none"
+      ],
+      "label": "Direction Format",
+      "description": "Direction from the target to the match: 'compass' (default; N, NE, E, SE, S, SW, W, NW), 'degrees' (bearing 0-360, clockwise from north) or 'none' (no direction column).",
+      "required": false,
+      "default": "compass",
+      "ui:widget": "select"
+    },
+    "ignore_zero_distance": {
+      "type": "boolean",
+      "label": "Ignore Zero Distance",
+      "description": "Skip universe objects at distance 0 (useful when targets and universe are the same data).",
+      "required": false,
+      "default": false
+    },
+    "keep_unmatched": {
+      "type": "boolean",
+      "label": "Keep Unmatched",
+      "description": "Keep targets with no universe object in range, with null universe columns, rank, distance and direction.",
+      "required": false,
+      "default": false
+    },
+    "universe_prefix": {
+      "type": "string",
+      "label": "Universe Prefix",
+      "description": "Prefix for universe columns whose name clashes with a target column (e.g. 'Universe_' to match Alteryx).",
+      "required": false,
+      "default": "universe_"
+    },
+    "rank_column": {
+      "type": "string",
+      "label": "Rank Column",
+      "description": "Output column with the 1-based rank of each match (1 = nearest).",
+      "required": false,
+      "default": "rank"
+    },
+    "distance_column": {
+      "type": "string",
+      "label": "Distance Column",
+      "description": "Output column with the geodesic distance in distance_units.",
+      "required": false,
+      "default": "distance"
+    },
+    "direction_column": {
+      "type": "string",
+      "label": "Direction Column",
+      "description": "Output column with the direction (see direction_format).",
+      "required": false,
+      "default": "direction"
+    },
+    "target_geometry_column": {
+      "type": "string",
+      "label": "Target Geometry Column",
+      "description": "Target geometry column (shapely objects or WKT / GeoJSON text, lon/lat). When unset the target location comes from target_lat_column / target_lng_column.",
+      "required": false
+    },
+    "target_lat_column": {
+      "type": "string",
+      "label": "Target Lat Column",
+      "description": "Target latitude column (when target_geometry_column is unset).",
+      "required": false,
+      "default": "latitude"
+    },
+    "target_lng_column": {
+      "type": "string",
+      "label": "Target Lng Column",
+      "description": "Target longitude column (when target_geometry_column is unset).",
+      "required": false,
+      "default": "longitude"
+    },
+    "universe_geometry_column": {
+      "type": "string",
+      "label": "Universe Geometry Column",
+      "description": "Universe geometry column (shapely objects or WKT / GeoJSON text, lon/lat). When unset the universe location comes from universe_lat_column / universe_lng_column.",
+      "required": false
+    },
+    "universe_lat_column": {
+      "type": "string",
+      "label": "Universe Lat Column",
+      "description": "Universe latitude column (when universe_geometry_column is unset).",
+      "required": false,
+      "default": "latitude"
+    },
+    "universe_lng_column": {
+      "type": "string",
+      "label": "Universe Lng Column",
+      "description": "Universe longitude column (when universe_geometry_column is unset).",
+      "required": false,
+      "default": "longitude"
+    }
+  },
+  "tags": [
+    "analytics",
+    "spatial",
+    "nearest",
+    "distance",
+    "geodesic"
+  ],
+  "name": "FindNearest"
+}

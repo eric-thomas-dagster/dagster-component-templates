@@ -24,3 +24,21 @@ attributes:
 #   method: buffer
 #   buffer_distance: 100   # CRS units (meters for EPSG:3857)
 #   group_name: geospatial
+
+# Overlap of two geometry columns of the same row (also difference, symmetric_difference, union):
+# type: dagster_community_components.SpatialProcessComponent
+# attributes:
+#   asset_name: store_area_in_county
+#   upstream_asset_key: store_with_county
+#   method: intersection
+#   geometry_column: trade_area
+#   second_geometry_column: county_geometry
+#   output_column: overlap
+
+# Union all rows per region into one geometry:
+# type: dagster_community_components.SpatialProcessComponent
+# attributes:
+#   asset_name: region_outlines
+#   upstream_asset_key: zip_polygons
+#   method: dissolve
+#   group_by: [region]

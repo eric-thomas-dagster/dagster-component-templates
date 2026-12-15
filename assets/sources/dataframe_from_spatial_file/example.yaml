@@ -1,0 +1,7 @@
+type: dagster_community_components.DataframeFromSpatialFileComponent
+attributes:
+  asset_name: county_boundaries
+  file_path: ${GIS_DIR}/counties.shp     # or .zip / .geojson
+  geometry_format: wkt                   # or geojson
+  target_crs: "EPSG:4326"
+  group_name: spatial

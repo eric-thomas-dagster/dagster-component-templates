@@ -10,6 +10,7 @@ attributes:
     - bounds
     - geom_type
   projected_crs: EPSG:3857
+  measurement: projected      # geodesic: measure on the WGS84 ellipsoid instead
   area_unit: sq_miles
   length_unit: miles
   group_name: geospatial

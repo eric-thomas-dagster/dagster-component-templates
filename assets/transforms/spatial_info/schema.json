@@ -243,6 +243,27 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "measurement": {
+      "type": "string",
+      "enum": [
+        "projected",
+        "geodesic"
+      ],
+      "label": "Measurement",
+      "description": "How area and length are measured. 'projected' (default): planar math in projected_crs. 'geodesic': on the WGS84 ellipsoid with pyproj.Geod (what Alteryx Spatial Info does); accurate anywhere, whereas Web Mercator inflates areas about 1.7x at 40 degrees latitude. projected_crs is ignored with 'geodesic'.",
+      "required": false
+    },
+    "geometry_format": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "wkt",
+        "geojson"
+      ],
+      "label": "Geometry Format",
+      "description": "How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', otherwise WKT), 'wkt' or 'geojson'. Shapely objects are used as they are.",
+      "required": false
     }
   }
 }

@@ -8,4 +8,7 @@ attributes:
   lng_column: longitude
   geometry_column: geometry
   how: left
+  predicate: within           # intersects | contains | touches | overlaps | crosses
+  # unmatched_asset_name: events_without_region
+  # right_prefix: Universe_   # prefix for clashing region columns (default suffix _right)
   group_name: geospatial

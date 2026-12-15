@@ -13,6 +13,9 @@ Covers the common grab-bag of conversions / extractions:
   - simplify           any geom → simplified (Douglas-Peucker; needs tolerance)
   - buffer             any geom → buffered polygon (needs distance)
   - set_precision      round coordinates to N decimal places (compression)
+  - intersection / difference / symmetric_difference / union
+                       geometry_column OP second_geometry_column, per row
+  - dissolve           union of all rows' geometries (one row per group_by group)
 
 The output geometry replaces the input column (in place) by default, or
 lands in `output_column` when set. Accepts both Shapely objects and
@@ -47,7 +50,15 @@ _VALID_METHODS = (
     "simplify",
     "buffer",
     "set_precision",
+    # two geometry columns of the same row (needs second_geometry_column)
+    "intersection",
+    "difference",
+    "symmetric_difference",
+    "union",
+    # combines rows: union of every row's geometry, optionally per group_by
+    "dissolve",
 )
+_TWO_FIELD_METHODS = ("intersection", "difference", "symmetric_difference", "union")
 
 
 
@@ -142,6 +153,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+
+
 class SpatialProcessComponent(Component, Model, Resolvable):
     """Apply a single geometry op (centroid, boundary, convex_hull, buffer, …) to each row."""
 
@@ -166,6 +179,21 @@ class SpatialProcessComponent(Component, Model, Resolvable):
     buffer_distance: float = Field(
         default=0.0,
         description="Buffer distance for `method=buffer` (CRS units).",
+    )
+    second_geometry_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description=(
+            "Second geometry column of the same row for the two-field methods intersection, difference "
+            "(geometry_column minus this one), symmetric_difference and union (Alteryx Spatial Process "
+            "Intersect / Cut / Combine on two objects). Shapely objects or WKT / GeoJSON text."
+        ),
+    )
+    group_by: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "With method=dissolve: columns to group by. Each group's geometries are unioned into one row "
+            "holding the group columns and the output geometry; unset unions every row into one."
+        ),
     )
     precision_decimals: int = Field(
         default=6,
@@ -262,7 +290,7 @@ class SpatialProcessComponent(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=(), tags=('asset_tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'group_by'), csv=(), tags=('asset_tags',))
 
     @model_validator(mode="before")
     @classmethod
@@ -302,6 +330,10 @@ class SpatialProcessComponent(Component, Model, Resolvable):
                 f"spatial_process: method must be one of {sorted(_VALID_METHODS)}; "
                 f"got {self.method!r}."
             )
+        if self.method in _TWO_FIELD_METHODS and self.second_geometry_column is None:
+            raise ValueError(f"spatial_process: method={self.method!r} needs second_geometry_column.")
+        if self.group_by and self.method != "dissolve":
+            raise ValueError("spatial_process: group_by applies with method='dissolve'.")
 
         tags = dict(self.asset_tags or {})
         for k in (self.kinds or ["python", "spatial"]):
@@ -436,7 +468,48 @@ class SpatialProcessComponent(Component, Model, Resolvable):
                     return _transform(_round, g)
                 return g
 
-            df[out_col] = df[geom_col].apply(_apply)
+            if method in _TWO_FIELD_METHODS:
+                g2_col = _self.second_geometry_column
+                if g2_col not in df.columns:
+                    raise ValueError(
+                        f"spatial_process: second_geometry_column {g2_col!r} not in upstream "
+                        f"DataFrame. Available: {list(df.columns)[:10]}."
+                    )
+
+                def _pair(a, b):
+                    a, b = _to_geom(a), _to_geom(b)
+                    if a is None or b is None:
+                        # A missing side counts as empty: union / symmetric_difference give the
+                        # other side, difference keeps the first, intersection is empty.
+                        if method in ("union", "symmetric_difference"):
+                            return b if a is None else a
+                        return a if method == "difference" else None
+                    out = getattr(a, method)(b)
+                    return None if out.is_empty else out
+
+                df[out_col] = [_pair(a, b) for a, b in zip(df[geom_col], df[g2_col])]
+            elif method == "dissolve":
+                from shapely import union_all
+
+                groups = list(_self.group_by or [])
+                missing = [c for c in groups if c not in df.columns]
+                if missing:
+                    raise ValueError(f"spatial_process: group_by columns {missing} not in upstream DataFrame.")
+                df["__geom"] = df[geom_col].apply(_to_geom)
+
+                def _dissolve(series):
+                    parts = [g for g in series if g is not None and not g.is_empty]
+                    return union_all(parts) if parts else None
+
+                if groups:
+                    df = (
+                        df.groupby(groups, dropna=False, sort=False)["__geom"]
+                        .agg(_dissolve).reset_index().rename(columns={"__geom": out_col})
+                    )
+                else:
+                    df = pd.DataFrame({out_col: [_dissolve(df["__geom"])]})
+            else:
+                df[out_col] = df[geom_col].apply(_apply)
             context.log.info(
                 f"spatial_process: applied {method!r} on column {geom_col!r}; "
                 f"{df[out_col].notna().sum()} non-null outputs out of {len(df)} rows."

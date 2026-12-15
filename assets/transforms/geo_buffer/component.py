@@ -129,12 +129,173 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN spatial geometry helpers (inlined per component; shapely + pyproj only, imported lazily)
+def _geom_from_value(value, fmt="auto"):
+    """A shapely geometry from a shapely object, WKT or GeoJSON text, a GeoJSON dict or WKB bytes.
+
+    None / NaN / blank / "NULL" give None. ``fmt`` is "auto" (GeoJSON when the text starts with "{",
+    otherwise WKT), "wkt" or "geojson"."""
+    import json as _json
+
+    from shapely import wkb as _wkb
+    from shapely import wkt as _wkt
+    from shapely.geometry import shape as _shape
+    from shapely.geometry.base import BaseGeometry
+
+    if value is None:
+        return None
+    if isinstance(value, BaseGeometry):
+        return value
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return _wkb.loads(bytes(value))
+    if isinstance(value, dict):
+        if value.get("type") == "Feature":
+            value = value.get("geometry")
+        return _shape(value) if value else None
+    text = str(value).strip()
+    if not text or text.upper() in ("NONE", "NAN", "NULL"):
+        return None
+    if fmt == "geojson" or (fmt != "wkt" and text.startswith("{")):
+        data = _json.loads(text)
+        if data.get("type") == "Feature":
+            data = data.get("geometry")
+        return _shape(data) if data else None
+    return _wkt.loads(text)
+
+
+def _detect_geom_format(values):
+    """'wkt', 'geojson' or 'shapely' from the first non-null value of a column (default 'shapely')."""
+    from shapely.geometry.base import BaseGeometry
+
+    for value in values:
+        if value is None or (isinstance(value, float) and value != value):
+            continue
+        if isinstance(value, BaseGeometry):
+            return "shapely"
+        if isinstance(value, dict):
+            return "geojson"
+        text = str(value).strip()
+        if not text or text.upper() in ("NONE", "NAN", "NULL"):
+            continue
+        return "geojson" if text.startswith("{") else "wkt"
+    return "shapely"
+
+
+def _geom_to_value(geom, fmt):
+    """Write a shapely geometry as 'wkt' text, 'geojson' text, or leave it as a shapely object."""
+    import json as _json
+
+    from shapely.geometry import mapping as _mapping
+
+    if geom is None:
+        return None
+    if fmt == "wkt":
+        return geom.wkt
+    if fmt == "geojson":
+        return _json.dumps(_mapping(geom))
+    return geom
+
+
+def _geod():
+    from pyproj import Geod
+
+    return Geod(ellps="WGS84")
+
+
+def _geodesic_area_m2(geom, geod=None):
+    """Area on the WGS84 ellipsoid in square metres (0 for points and lines, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return abs((geod or _geod()).geometry_area_perimeter(geom)[0])
+
+
+def _geodesic_length_m(geom, geod=None):
+    """Length on the WGS84 ellipsoid in metres (the perimeter for polygons, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return (geod or _geod()).geometry_length(geom)
+
+
+def _geodesic_buffer(geom, meters, resolution=16):
+    """Buffer a lon/lat geometry by a true ground distance in metres.
+
+    The buffer is built in an azimuthal-equidistant projection centred on the geometry, where distances
+    from the centre are exact, and projected back to lon/lat."""
+    from pyproj import CRS, Transformer
+
+    if geom is None or geom.is_empty:
+        return geom
+    centre = geom.centroid
+    local = CRS.from_proj4(
+        f"+proj=aeqd +lat_0={centre.y} +lon_0={centre.x} +datum=WGS84 +units=m +no_defs"
+    )
+    fwd = Transformer.from_crs("EPSG:4326", local, always_xy=True)
+    inv = Transformer.from_crs(local, "EPSG:4326", always_xy=True)
+    return _reproject(_reproject(geom, fwd).buffer(meters, quad_segs=resolution), inv)
+
+
+def _reproject(geom, transformer):
+    """Apply a pyproj Transformer (always_xy) to a shapely geometry; None passes through."""
+    import numpy as np
+    import shapely
+
+    if geom is None or geom.is_empty:
+        return geom
+    return shapely.transform(geom, lambda c: np.column_stack(transformer.transform(c[:, 0], c[:, 1])))
+# END spatial geometry helpers
+
+
 class GeoBufferComponent(Component, Model, Resolvable):
     """Expand each geometry by `distance` units, producing a polygon buffer."""
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a (Geo)DataFrame with a geometry column")
-    distance: float = Field(description="Buffer distance, in `units`.")
+    distance: Optional[float] = Field(
+        default=None,
+        description="Buffer distance, in `units`. Required unless `distances` is set.",
+    )
+    distances: Optional[List[float]] = Field(
+        default=None,
+        description=(
+            "Several buffer radii, in `units` (Alteryx Trade Area with multiple radii). Each input row "
+            "becomes one row per radius, smallest first, with the radius in distance_column. Overrides "
+            "`distance`."
+        ),
+    )
+    rings: bool = Field(
+        default=False,
+        description=(
+            "With `distances`: make each row a ring, buffer(r_i) minus buffer(r_i-1), instead of a full "
+            "disc (Alteryx's 'eliminate overlap'). The smallest radius stays a full buffer."
+        ),
+    )
+    distance_column: str = Field(
+        default="buffer_distance",
+        description="Output column holding each row's radius (in `units`) when `distances` is set.",
+    )
+    measurement: Literal["projected", "geodesic"] = Field(
+        default="projected",
+        description=(
+            "'projected' (default): buffer in projected_crs and project back. 'geodesic': a true ground "
+            "distance, built in an azimuthal-equidistant projection centred on each geometry (what Alteryx "
+            "Trade Area does); Web Mercator buffers shrink on the ground away from the equator, about 0.77x "
+            "at 40 degrees latitude. projected_crs is ignored with 'geodesic'."
+        ),
+    )
+    geometry_format: Literal["auto", "wkt", "geojson"] = Field(
+        default="auto",
+        description=(
+            "How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', "
+            "otherwise WKT), 'wkt' or 'geojson'. Text input is written back as text in the same format; "
+            "shapely input stays shapely."
+        ),
+    )
     units: str = Field(
         default="meters",
         description="Unit for `distance`: meters / km / miles / feet / yards.",
@@ -285,7 +446,18 @@ class GeoBufferComponent(Component, Model, Resolvable):
             raise ValueError(
                 f"Unknown unit {units!r}. Valid: {sorted(_METER_FACTORS)}."
             )
-        distance_m = distance * _METER_FACTORS[units]
+        if distance is None and not self.distances:
+            raise ValueError("geo_buffer: set `distance` or `distances`.")
+        if self.rings and not self.distances:
+            raise ValueError("geo_buffer: `rings` needs `distances` (several radii).")
+        distances = sorted(float(d) for d in self.distances) if self.distances else None
+        distance_m = (distances[0] if distances else distance) * _METER_FACTORS[units]
+        measurement = self.measurement
+        geometry_format = self.geometry_format
+        rings = self.rings
+        distance_column = self.distance_column
+        if distance is None:
+            distance = ", ".join(f"{d:g}" for d in distances)
         geometry_column = self.geometry_column
         projected_crs = self.projected_crs
         resolution = self.resolution
@@ -345,8 +517,21 @@ class GeoBufferComponent(Component, Model, Resolvable):
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             try:
                 import geopandas as gpd
-            except ImportError as e:
-                raise ImportError("geopandas required: pip install geopandas") from e
+            except ImportError:
+                gpd = None
+            _is_gdf = gpd is not None and isinstance(upstream, gpd.GeoDataFrame)
+            _text_input = (
+                geometry_column in getattr(upstream, "columns", [])
+                and _detect_geom_format(upstream[geometry_column]) != "shapely"
+                and not _is_gdf
+            )
+            if gpd is None or _text_input or distances or measurement == "geodesic":
+                return _buffer_frame(
+                    context, upstream, geometry_column=geometry_column, geometry_format=geometry_format,
+                    radii=distances or [float(distance)], factor=_METER_FACTORS[units],
+                    multi=bool(distances), rings=rings, distance_column=distance_column,
+                    measurement=measurement, projected_crs=projected_crs, resolution=resolution,
+                )
 
             if not isinstance(upstream, gpd.GeoDataFrame):
                 if geometry_column not in upstream.columns:
@@ -378,6 +563,69 @@ class GeoBufferComponent(Component, Model, Resolvable):
             return out
 
         return Definitions(assets=[_asset])
+
+
+def _buffer_frame(context, upstream, *, geometry_column, geometry_format, radii, factor, multi, rings,
+                  distance_column, measurement, projected_crs, resolution):
+    """Buffer with shapely + pyproj only: text (WKT / GeoJSON) or shapely input, several radii, rings,
+    projected or geodesic distances. Returns a plain DataFrame."""
+    from pyproj import Transformer
+
+    if getattr(upstream, "crs", None) is not None and hasattr(upstream, "to_crs"):
+        upstream = upstream.to_crs("EPSG:4326")
+    df = pd.DataFrame(upstream).copy()
+    if geometry_column not in df.columns:
+        raise ValueError(
+            f"Input has no {geometry_column!r} column. Run "
+            "`points_from_latlon` (or equivalent) first."
+        )
+    out_fmt = _detect_geom_format(df[geometry_column]) if geometry_format == "auto" else geometry_format
+    geoms = [_geom_from_value(v, geometry_format) for v in df[geometry_column]]
+    if measurement == "geodesic":
+        def _buffers(g):
+            return [_geodesic_buffer(g, r * factor, resolution) for r in radii]
+    else:
+        fwd = Transformer.from_crs("EPSG:4326", projected_crs, always_xy=True)
+        inv = Transformer.from_crs(projected_crs, "EPSG:4326", always_xy=True)
+
+        def _buffers(g):
+            if g is None or g.is_empty:
+                return [g for _ in radii]
+            pg = _reproject(g, fwd)
+            return [_reproject(pg.buffer(r * factor, quad_segs=resolution), inv) for r in radii]
+
+    per_radius = [[] for _ in radii]
+    for g in geoms:
+        bufs = _buffers(g)
+        if rings:
+            bufs = [b if i == 0 or b is None else b.difference(bufs[i - 1]) for i, b in enumerate(bufs)]
+        for i, b in enumerate(bufs):
+            per_radius[i].append(_geom_to_value(b, out_fmt))
+    if not multi:
+        df[geometry_column] = per_radius[0]
+        out = df
+    else:
+        frames = []
+        for i, r in enumerate(radii):
+            f = df.copy()
+            f[geometry_column] = per_radius[i]
+            f[distance_column] = r
+            f["_row"] = range(len(f))
+            frames.append(f)
+        out = (
+            pd.concat(frames, ignore_index=True)
+            .sort_values(["_row", distance_column], kind="stable")
+            .drop(columns="_row")
+            .reset_index(drop=True)
+        )
+    context.add_output_metadata({
+        "dagster/row_count": MetadataValue.int(len(out)),
+        "buffer_distance_meters": MetadataValue.float(float(radii[0] * factor)),
+        "buffer_radii_meters": MetadataValue.json([float(r * factor) for r in radii]),
+        "measurement": MetadataValue.text(measurement),
+        "projected_crs": MetadataValue.text(projected_crs),
+    })
+    return out
 
 
 # BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)

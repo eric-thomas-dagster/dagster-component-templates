@@ -61,10 +61,12 @@ class FakePipeline:
     def __init__(self, table_rows=None, **pipeline_kwargs):
         self.pipeline_kwargs = pipeline_kwargs
         self.run_calls: List[Any] = []
+        self.run_kwargs: List[dict] = []
         self._table_rows = table_rows or {}
 
-    def run(self, source):
+    def run(self, source, **kwargs):
         self.run_calls.append(source)
+        self.run_kwargs.append(kwargs)
         return f"fake-load-info(resources={len(self.run_calls)})"
 
     def sql_client(self):
@@ -84,3 +86,48 @@ def install_fake_dlt(monkeypatch, mod, table_rows=None):
 
     monkeypatch.setattr(mod.dlt, "pipeline", fake_pipeline_factory)
     return fake_pipeline
+
+
+class FakeResource:
+    """Records add_map/add_limit calls so the exclude/hash/max_rows wiring can be checked
+    without iterating a real resource (which would call Granola's API)."""
+
+    def __init__(self, name):
+        self.name = name
+        self.maps = []
+        self.limits = []
+
+    def add_map(self, fn):
+        self.maps.append(fn)
+        return self
+
+    def add_limit(self, **kwargs):
+        self.limits.append(kwargs)
+        return self
+
+    def transform(self, doc):
+        for fn in self.maps:
+            doc = fn(doc)
+        return doc
+
+
+class FakeSource:
+    def __init__(self, config):
+        self.config = config
+        self.resources = {r["name"]: FakeResource(r["name"]) for r in config["resources"]}
+
+
+def install_fake_rest_api_source(monkeypatch):
+    """Replaces dlt.sources.rest_api.rest_api_source with one that records the config it was
+    handed and returns a FakeSource. Returns the list of built sources."""
+    import dlt.sources.rest_api as rest_api
+
+    built: List[FakeSource] = []
+
+    def fake_rest_api_source(config, *a, **k):
+        src = FakeSource(config)
+        built.append(src)
+        return src
+
+    monkeypatch.setattr(rest_api, "rest_api_source", fake_rest_api_source)
+    return built

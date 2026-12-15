@@ -546,6 +546,123 @@
       "required": false,
       "type": "string",
       "ui:widget": "select"
+    },
+    "hash_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Hash Columns",
+      "description": "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/pseudonymizing_columns). A column missing from a given resource's rows is skipped, not an error. Requires hash_salt or hash_salt_env_var.",
+      "required": false
+    },
+    "hash_salt": {
+      "type": "string",
+      "label": "Hash Salt",
+      "description": "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it stable across runs: changing it changes every hash.",
+      "required": false
+    },
+    "hash_salt_env_var": {
+      "type": "string",
+      "label": "Hash Salt Env Var",
+      "description": "Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "exclude_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Columns",
+      "description": "Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given resource's rows is skipped, not an error, matching hash_columns.",
+      "required": false
+    },
+    "max_rows_per_resource": {
+      "type": "integer",
+      "label": "Max Rows Per Resource",
+      "description": "Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
+      "required": false
+    },
+    "partition_date_column": {
+      "description": "Column used to filter the upstream DataFrame to the current date partition key.",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the upstream DataFrame to the current static partition value.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_window_params": {
+      "type": "object",
+      "label": "Partition Window Params",
+      "description": "Push the partition's time window into the API requests so each partition fetches only its own slice: {start_param, end_param, format (iso | date | epoch | epoch_ms, default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. Parameter names are API specific. Needs a time partition_type.",
+      "required": false,
+      "default": null
+    },
+    "partition_window_resources": {
+      "type": "array",
+      "label": "Partition Window Resources",
+      "description": "Resources that take partition_window_params (default: all). List only the resources whose endpoint filters by time.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "backfill_policy": {
+      "x-dagster-group": "partitions",
+      "type": "string",
+      "label": "Backfill Policy",
+      "description": "Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in one run: the full dataset is fetched once (as always) and then filtered down to the whole range via Partition Date Column/Partition Static Column (same mechanism as a normal tick, just spanning more rows). 'multi_run' launches one run per partition (optionally capped via Backfill Max Partitions Per Run). Leave empty for Dagster's default (one run per partition, uncapped). Ignored when Partition Type is not set. Requires a partition-range-aware IO manager (e.g. a DB-table IO manager with partition_expr set) -- a generic filesystem/default IO manager cannot persist a single_run output spanning multiple partitions and will raise a clear error at materialization time.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "ui:widget": "select"
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "x-dagster-group": "partitions",
+      "type": "integer",
+      "label": "Backfill Max Partitions Per Run",
+      "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
+      "required": false,
+      "default": null
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "required": false,
+      "default": null
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   }
 }

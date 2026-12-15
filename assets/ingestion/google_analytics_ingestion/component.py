@@ -745,7 +745,7 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -776,21 +776,37 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+    private_key_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Analytics service account private key; read at run time. Alternative to private_key, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Analytics OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+    refresh_token_env_var: Optional[str] = Field(default=None, description='Env var holding the Google Analytics OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Google Analytics Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         project_id = self.project_id
         client_email = self.client_email
-        private_key = self.private_key
         use_oauth = self.use_oauth
         oauth_client_id = self.client_id
-        oauth_client_secret = self.client_secret
-        oauth_refresh_token = self.refresh_token
         dimensions_str = self.dimensions
         metrics_str = self.metrics
         start_date = self.start_date
@@ -853,6 +869,13 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        # partition_static_dim names the static axis of partition_type='multi' (default 'static_dim').
+        if self.partition_static_dim and partitions_def is not None and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -904,7 +927,7 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
         exclude_columns = self.exclude_columns
         max_rows_per_resource = self.max_rows_per_resource
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -958,8 +981,8 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
             elif use_oauth:
                 credentials = {
                     "client_id": oauth_client_id,
-                    "client_secret": oauth_client_secret,
-                    "refresh_token": oauth_refresh_token,
+                    "client_secret": component._read_secret("client_secret", component.client_secret_env_var),
+                    "refresh_token": component._read_secret("refresh_token", component.refresh_token_env_var),
                     "project_id": project_id or "default",
                 }
             else:
@@ -974,7 +997,7 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
                     credentials = {
                         "project_id": project_id,
                         "client_email": client_email,
-                        "private_key": private_key,
+                        "private_key": component._read_secret("private_key", component.private_key_env_var),
                     }
 
             queries = [{
@@ -1001,7 +1024,7 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **_write_disposition_kw)
             context.log.info(f"Google Analytics data loaded: {load_info}")
 
             resource_keys = ["ga4_data"]

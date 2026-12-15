@@ -277,6 +277,34 @@ def _build_partitions_def(
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -616,6 +644,19 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    api_key_env_var: Optional[str] = Field(default=None, description='Env var holding the Linear API key; read at run time. Alternative to api_key, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition key (e.g. 'updated_at').",
+    )
+
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -682,6 +723,18 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Linear Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         _column_lineage_md = _column_lineage_metadata(self)
         component = self
@@ -701,7 +754,6 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         exclude_columns = self.exclude_columns
         max_rows_per_resource = self.max_rows_per_resource
         write_disposition = self.write_disposition
-        api_key = self.api_key
 
         _kind_map = {
             "snowflake": "snowflake", "bigquery": "bigquery", "redshift": "redshift",
@@ -796,6 +848,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         def _make_resource(name, query_template, node_path, supports_filter, filter_gql):
             @dlt.resource(name=name)
             def _resource():
+                api_key = component._read_secret("api_key", component.api_key_env_var)
                 if api_key is None:
                     raise ValueError(
                         f"{asset_name}: api_key is not set. If it's templated from an environment "
@@ -825,7 +878,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
             return _resource
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -937,6 +990,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -972,6 +1026,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1072,6 +1127,7 @@ class LinearIngestionComponent(Component, Model, Resolvable):
                     df, duplicate_rows_removed = _dedupe_by_key(df, "id", ("updatedAt", "createdAt"))
                     if duplicate_rows_removed:
                         context.log.warning(f"Dropped {duplicate_rows_removed} duplicate id row(s) from {r!r}.")
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),

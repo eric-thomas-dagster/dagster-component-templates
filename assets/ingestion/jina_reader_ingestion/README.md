@@ -88,6 +88,9 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `partition_static_column` | `str` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
+| `partition_date_column` | `str` | — | Column used to filter the returned DataFrame to the current date partition key (e.g. 'updated_at'). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

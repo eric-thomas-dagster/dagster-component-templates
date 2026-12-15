@@ -165,7 +165,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -196,7 +196,7 @@
       "required": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,
@@ -576,7 +576,7 @@
     "partition_static_dim": {
       "type": "string",
       "label": "Partition Static Dim",
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer' or 'region'.",
+      "description": "Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
       "required": false
     },
     "partition_static_column": {
@@ -687,6 +687,51 @@
       "label": "Description",
       "description": "Asset description shown in the Dagster catalog.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "description": "Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "required": false,
+      "default": null
+    },
+    "partition_window_params": {
+      "type": "object",
+      "label": "Partition Window Params",
+      "description": "Push the partition's time window into the API requests so each partition fetches only its own slice: {start_param, end_param, format (iso | date | epoch | epoch_ms, default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. Parameter names are API specific. Needs a time partition_type.",
+      "required": false,
+      "default": null
+    },
+    "partition_window_resources": {
+      "type": "array",
+      "label": "Partition Window Resources",
+      "description": "Resources that take partition_window_params (default: all). List only the resources whose endpoint filters by time.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
     }
   },
   "tags": [

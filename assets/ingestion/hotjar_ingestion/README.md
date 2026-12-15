@@ -47,6 +47,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `site_id` | `str` | Hotjar site ID. Hotjar's API is scoped per-site; find this in the Hotjar app URL when viewing a site's Surveys page (insights.hotjar.com/sites/{site_id}/surveys/list). |
 | `client_id` | `str` | Hotjar API client ID (OAuth2 client_credentials flow), generated in the Hotjar app under Organization Settings -> API. |
 | `client_secret` | `str` | Hotjar API client secret (OAuth2 client_credentials flow), generated alongside client_id in the Hotjar app under Organization Settings -> API. |
+| `client_secret_env_var` | `str` | Env var holding the Hotjar OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -92,6 +93,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 

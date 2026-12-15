@@ -110,7 +110,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -141,7 +141,7 @@
       "required": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,
@@ -638,6 +638,30 @@
       "label": "Strip Boilerplate",
       "description": "Jina's Reader API already strips most nav/footer chrome server-side before returning clean markdown -- this adds a cross-page pass on top: any line that repeats across a wide fraction of this run's fetched pages (e.g. a 'Sign in' link or promo banner Jina's own cleaning still let through) is dropped from every page it appears on. Needs at least 2 URLs to have any cross-page signal; a no-op below that. Run metadata reports `removed_chars`.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "partition_date_column": {
+      "x-dagster-group": "partitions",
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "Column used to filter the returned DataFrame to the current date partition key (e.g. 'updated_at').",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "x-dagster-group": "partitions",
+      "type": "string",
+      "label": "Partition Static Column",
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+      "required": false,
+      "x-dagster-widget": "column"
     }
   },
   "tags": [

@@ -28,8 +28,16 @@
       "type": "string",
       "label": "Developer Token",
       "description": "Google Ads API Developer Token. Use ${GOOGLE_ADS_DEV_TOKEN} for env vars.",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "developer_token_env_var": {
+      "type": "string",
+      "label": "Developer Token Env Var",
+      "description": "Env var holding the Google Ads developer token; read at run time. Alternative to developer_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "client_id": {
       "type": "string",
@@ -41,15 +49,31 @@
       "type": "string",
       "label": "Client Secret",
       "description": "Google OAuth Client Secret. Use ${GOOGLE_ADS_CLIENT_SECRET} for env vars.",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var holding the Google Ads OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "refresh_token": {
       "type": "string",
       "label": "Refresh Token",
       "description": "Google OAuth Refresh Token. Use ${GOOGLE_ADS_REFRESH_TOKEN} for env vars.",
-      "required": true,
+      "required": false,
       "ui:widget": "password"
+    },
+    "refresh_token_env_var": {
+      "type": "string",
+      "label": "Refresh Token Env Var",
+      "description": "Env var holding the Google Ads OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "use_service_account": {
       "type": "boolean",
@@ -80,6 +104,14 @@
       "description": "Service account private key (for service account auth).",
       "required": false,
       "default": null
+    },
+    "private_key_env_var": {
+      "type": "string",
+      "label": "Private Key Env Var",
+      "description": "Env var holding the Google Ads service account private key; read at run time. Alternative to private_key, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     },
     "impersonated_email": {
       "type": "string",
@@ -130,7 +162,7 @@
         "type": "string"
       },
       "label": "Owners",
-      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
       "required": false,
       "ui:widget": "list"
     },
@@ -181,7 +213,7 @@
       "x-dagster-group": "advanced",
       "type": "integer",
       "label": "Preview Rows",
-      "description": "How many rows to include in the preview. Large tables (>10\u00d7 this number) are sampled randomly.",
+      "description": "How many rows to include in the preview. Large tables (>10× this number) are sampled randomly.",
       "required": false,
       "default": 25
     },
@@ -189,7 +221,7 @@
       "x-dagster-group": "destination",
       "type": "string",
       "label": "Destination",
-      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB \u2192 DataFrame mode.",
+      "description": "dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB → DataFrame mode.",
       "required": false,
       "default": null,
       "enum": [
@@ -227,14 +259,14 @@
     },
     "persist_only": {
       "x-dagster-group": "destination",
-      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations \u2014 non-SQL destinations always emit MaterializeResult).",
+      "description": "If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult).",
       "type": "boolean",
       "label": "Persist Only",
       "required": false,
       "default": false
     },
     "destination_credentials_url": {
-      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars \u2014 see ../DESTINATIONS.md.",
+      "description": "Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md.",
       "type": "string",
       "label": "Destination Credentials Url",
       "required": false,
@@ -590,7 +622,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -737,6 +769,27 @@
       "label": "Max Rows Per Resource",
       "description": "Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

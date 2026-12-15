@@ -836,7 +836,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -867,12 +867,29 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+    access_token_env_var: Optional[str] = Field(default=None, description='Env var holding the GitHub access token; read at run time. Alternative to access_token, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Git Hub Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         owner = self.owner
@@ -948,6 +965,13 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        # partition_static_dim names the static axis of partition_type='multi' (default 'static_dim').
+        if self.partition_static_dim and partitions_def is not None and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -997,7 +1021,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
             if component.resource_key:
                 _res = getattr(context.resources, component.resource_key)
                 return _res.token
-            return component.access_token
+            return component._read_secret("access_token", component.access_token_env_var)
 
         def _apply_table_name_overrides(source, names):
             for r in names:
@@ -1005,7 +1029,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                     getattr(source, r).apply_hints(table_name=dest_table_names[r])
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -1016,7 +1040,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def github_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.access_token:
+                if not component.resource_key and not component._read_secret("access_token", component.access_token_env_var):
                     raise ValueError(
                         "GitHubIngestionComponent: supply resource_key (a registered "
                         "GithubResourceComponent) OR access_token."
@@ -1067,7 +1091,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **_write_disposition_kw)
                 context.log.info(f"GitHub data loaded: {load_info}")
 
                 base_metadata = {
@@ -1154,6 +1178,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1164,7 +1189,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def github_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.access_token:
+            if not component.resource_key and not component._read_secret("access_token", component.access_token_env_var):
                 raise ValueError(
                     "GitHubIngestionComponent: supply resource_key (a registered "
                     "GithubResourceComponent) OR access_token."
@@ -1212,7 +1237,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(subset_source.resources.values(), max_rows_per_resource)
 
-            load_info = pipeline.run(subset_source)
+            load_info = pipeline.run(subset_source, **_write_disposition_kw)
             context.log.info(f"GitHub data loaded: {load_info}")
 
             non_sql_destinations = {

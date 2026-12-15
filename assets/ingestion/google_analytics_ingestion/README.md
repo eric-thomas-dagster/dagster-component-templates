@@ -72,8 +72,10 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `resource_key` | `str` | — | Optional resource key registered by a GoogleAnalyticsResourceComponent. When set, property_id and service-account credentials are read from that resource at run time instead of property_id/credentials_json (and the other… _(full docs in schema.json + component README)_ |
 | `private_key` | `str` | — | Service account private key (alternative to credentials_json). |
+| `private_key_env_var` | `str` | — | Env var holding the Google Analytics service account private key; read at run time. Alternative to private_key, so the secret never appears in YAML. |
 | `client_id` | `str` | — | OAuth Client ID (if use_oauth=true) |
 | `client_secret` | `str` | — | OAuth Client Secret (if use_oauth=true) |
+| `client_secret_env_var` | `str` | — | Env var holding the Google Analytics OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -108,7 +110,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'. |
-| `partition_static_dim` | `str` | — | Dimension name for the static axis in multi-partitioning, e.g. 'customer'. |
+| `partition_static_dim` | `str` | — | Name of the static axis when partition_type='multi' (default 'static_dim'), e.g. 'customer': partition keys then read {date: ..., customer: ...}. |
 | `partition_static_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current static partition value. |
 
 ### Retry policy
@@ -118,6 +120,8 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Source / target
 
@@ -135,6 +139,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `client_email` | `str` | — | Service account email (alternative to credentials_json) |
 | `use_oauth` | `bool` | `false` | Use OAuth instead of service account authentication |
 | `refresh_token` | `str` | — | OAuth Refresh Token (if use_oauth=true) |
+| `refresh_token_env_var` | `str` | — | Env var holding the Google Analytics OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 | `dimensions` | `str` | `"date,sessionSource,sessionMedium,deviceCategory"` | Comma-separated list of dimensions (e.g., 'date,city,sessionSource') |
 | `metrics` | `str` | `"sessions,totalUsers,screenPageViews,conversions"` | Comma-separated list of metrics (e.g., 'sessions,totalUsers,conversions') |
 | `start_date` | `str` | `"2024-01-01"` | Start date for data extraction (YYYY-MM-DD) |

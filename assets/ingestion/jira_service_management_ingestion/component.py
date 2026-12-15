@@ -629,6 +629,10 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+    api_token_env_var: Optional[str] = Field(default=None, description='Env var holding the Jira Service Management API token; read at run time. Alternative to api_token, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -695,7 +699,20 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Jira Service Management Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         component = self
         asset_name = self.asset_name
@@ -784,7 +801,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
         }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -802,7 +819,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
 
 
                 resources_list = [r.strip() for r in resources.split(",")]
-                if self.api_token is None:
+                if self._read_secret("api_token", self.api_token_env_var) is None:
                     raise ValueError(
                         f"{self.asset_name}: api_token is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -811,7 +828,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": f"https://{self.site_domain}.atlassian.net/rest/servicedeskapi",
-                        "auth": {"type": "http_basic", "username": self.email, "password": self.api_token},
+                        "auth": {"type": "http_basic", "username": self.email, "password": self._read_secret("api_token", self.api_token_env_var)},
                         "headers": {"Accept": "application/json"},
                     },
                     "resources": [],
@@ -845,7 +862,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **_write_disposition_kw)
                 context.log.info(f"Jira Service Management data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -928,6 +945,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -954,7 +972,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self.api_token is None:
+            if self._read_secret("api_token", self.api_token_env_var) is None:
                 raise ValueError(
                     f"{self.asset_name}: api_token is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -963,7 +981,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": f"https://{self.site_domain}.atlassian.net/rest/servicedeskapi",
-                    "auth": {"type": "http_basic", "username": self.email, "password": self.api_token},
+                    "auth": {"type": "http_basic", "username": self.email, "password": self._read_secret("api_token", self.api_token_env_var)},
                     "headers": {"Accept": "application/json"},
                 },
                 "resources": [],
@@ -995,7 +1013,7 @@ class JiraServiceManagementIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Jira Service Management data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **_write_disposition_kw)
             context.log.info(f"Jira Service Management data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

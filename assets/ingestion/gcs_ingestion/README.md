@@ -69,6 +69,13 @@ attributes:
 | `group_name` | `str` | `"ingestion"` | — |
 | `owners` | `List[str]` | — | — |
 | `kinds` | `List[str]` | — | — |
+| `asset_tags` | `Dict[str, Any] \| List[str]` | — | Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'} |
+| `deps` | `List[str]` | — | Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset']) |
+| `freshness_max_lag_minutes` | `int` | — | Maximum acceptable lag in minutes before the asset is considered stale (e.g. no new object has landed). |
+| `freshness_cron` | `str` | — | Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'. |
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage emitted as `dagster/column_lineage` metadata: {output column: [upstream columns]}. The upstream asset is the only entry of `deps` (or name each column '<asset_key>:<column>'). |
+| `include_preview_metadata` | `bool` | `false` | Opt-in: add a `preview` markdown table of the loaded rows (as they landed: excluded columns dropped, hashed columns hashed) to the materialization metadata. |
+| `preview_rows` | `int` | `25` | Rows in that preview (a random sample when the loaded frame is over 10x this). |
 
 ### Retry policy
 
@@ -77,6 +84,7 @@ attributes:
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed', 'linear', or 'exponential'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 ### Sensor configuration
 
@@ -122,5 +130,10 @@ attributes:
 | `archive_prefix` | `str` | — | Required when on_success='archive'. Blob-name prefix to copy successfully-loaded objects under (same bucket). |
 | `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the object after a load fails for a FILE-CONTENT reason (can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' copies it under quarantine_prefix -- a best-effort side action; the… _(full docs in schema.json + component README)_ |
 | `quarantine_prefix` | `str` | — | Required when on_failure='quarantine'. Blob-name prefix to copy failed objects under (same bucket). |
+| `exclude_columns` | `List[str]` | — | Column names to drop from every loaded row before it reaches the destination. Applied before hash_columns. A column missing from an object is skipped, not an error. |
+| `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination. Requires hash_salt or hash_salt_env_var; a missing salt fails the run before anything loads (never quarantines the object). |
+| `hash_salt` | `str` | — | Salt for hash_columns. Keep it stable across runs: changing it changes every hash. |
+| `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run time. |
+| `max_rows_per_resource` | `int` | — | Caps the rows loaded from each object (a chunked object's chunks count together). Real rows into the real destination, for a cheap first run -- not routine use. An object cut short by the cap is left in place (on_success is not applied) and listed under `files_truncated_by_max_rows_per_resource`; note that dedup_mode='skip_if_loaded' will then treat it as loaded. |
 
 [//]: # (FIELDS:END)

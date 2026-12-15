@@ -625,6 +625,10 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
 
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
+    api_key_env_var: Optional[str] = Field(default=None, description='Env var holding the Freshservice API key; read at run time. Alternative to api_key, so the secret never appears in YAML.', json_schema_extra={"ui:widget": "env_var"})
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -691,7 +695,20 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Freshservice Ingestion', editable=True)
 
+    def _read_secret(self, field: str, env_var: Optional[str]) -> Optional[str]:
+        """Run-time credential lookup: the literal `field` if set, else the env var named by `<field>_env_var`."""
+        value = getattr(self, field)
+        if value or not env_var:
+            return value
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(
+                f"{self.asset_name}: {field}_env_var is {env_var!r}, but that environment variable is unset or empty."
+            )
+        return env_value
+
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        _write_disposition_kw = {"write_disposition": self.write_disposition} if self.write_disposition else {}
         _column_lineage_md = _column_lineage_metadata(self)
         component = self
         asset_name = self.asset_name
@@ -780,7 +797,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -797,7 +814,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Freshservice ingestion, destination={destination or 'duckdb (in-memory)'}")
 
 
-                if self.api_key is None:
+                if self._read_secret("api_key", self.api_key_env_var) is None:
                     raise ValueError(
                         f"{self.asset_name}: api_key is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -806,7 +823,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": f"https://{self.domain}/api/v2",
-                        "auth": {"type": "http_basic", "username": self.api_key, "password": "X"},
+                        "auth": {"type": "http_basic", "username": self._read_secret("api_key", self.api_key_env_var), "password": "X"},
                     },
                     "resources": [],
                 }
@@ -838,7 +855,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Freshservice data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **_write_disposition_kw)
                 context.log.info(f"Freshservice data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -921,6 +938,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -947,7 +965,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self.api_key is None:
+            if self._read_secret("api_key", self.api_key_env_var) is None:
                 raise ValueError(
                     f"{self.asset_name}: api_key is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -956,7 +974,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": f"https://{self.domain}/api/v2",
-                    "auth": {"type": "http_basic", "username": self.api_key, "password": "X"},
+                    "auth": {"type": "http_basic", "username": self._read_secret("api_key", self.api_key_env_var), "password": "X"},
                 },
                 "resources": [_resource_endpoint_map[r] for r in selected_names if r in _resource_endpoint_map],
             }
@@ -984,7 +1002,7 @@ class FreshserviceIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Freshservice data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **_write_disposition_kw)
             context.log.info(f"Freshservice data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

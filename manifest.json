@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-14",
+  "last_updated": "2026-12-15",
   "components": [
     {
       "id": "ab_controls",
@@ -9403,6 +9403,34 @@
       "vertical": "security"
     },
     {
+      "id": "azure_batch_task_asset",
+      "name": "Azure Batch Task",
+      "category": "infrastructure",
+      "description": "Run one command as an Azure Batch task on an existing pool (in a job created for the run, or an existing job), with resource files, environment and ADF extendedProperties, wait for it to complete and fail on a non-zero exit code; stdout / stderr tails go to the run log. The ADF / Synapse Custom activity.",
+      "path": "assets/infrastructure/azure_batch_task_asset",
+      "tags": [
+        "azure",
+        "batch",
+        "custom-activity",
+        "adf",
+        "synapse",
+        "compute"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_batch_task_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_batch_task_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_batch_task_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_batch_task_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_batch_task_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "azure-batch>=14,<15"
+        ]
+      }
+    },
+    {
       "id": "azure_blob_parquet_io_manager",
       "component_type": "dagster_community_components.AzureBlobParquetIOManagerComponent",
       "name": "AzureBlobParquetIOManager",
@@ -9569,6 +9597,36 @@
         "read",
         "load"
       ]
+    },
+    {
+      "id": "azure_ml_pipeline_job_asset",
+      "name": "Azure ML Pipeline Run",
+      "category": "infrastructure",
+      "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml: the ADF / Synapse Machine Learning Execute Pipeline (AzureMLExecutePipeline) activity.",
+      "path": "assets/infrastructure/azure_ml_pipeline_job_asset",
+      "tags": [
+        "azure",
+        "azureml",
+        "machine-learning",
+        "pipeline",
+        "adf",
+        "synapse"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_ml_pipeline_job_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_ml_pipeline_job_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_ml_pipeline_job_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_ml_pipeline_job_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/azure_ml_pipeline_job_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "azure-identity",
+          "azure-ai-ml"
+        ]
+      }
     },
     {
       "id": "azure_openai_resource",
@@ -17205,8 +17263,7 @@
       "dependencies": {
         "pip": [
           "pandas",
-          "geopandas",
-          "shapely"
+          "shapely>=2.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/create_points/README.md",
@@ -20741,6 +20798,36 @@
       ]
     },
     {
+      "id": "dataframe_from_file_list",
+      "name": "Dataframe From File List",
+      "category": "source",
+      "description": "Read every file listed in an upstream DataFrame's path column (CSV, TSV, Excel, Parquet, JSON, JSON Lines; by extension or set explicitly) and union them column-aligned, optionally adding each row's source file; or return one row per file with its raw bytes (read_mode: blob).",
+      "path": "assets/sources/dataframe_from_file_list",
+      "tags": [
+        "source",
+        "file",
+        "csv",
+        "excel",
+        "parquet",
+        "json",
+        "dynamic-input",
+        "blob"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_file_list/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_file_list/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_file_list/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_file_list/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_file_list/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      }
+    },
+    {
       "id": "dataframe_from_kusto",
       "name": "DataFrame from Kusto",
       "category": "source",
@@ -20840,6 +20927,35 @@
         "load"
       ],
       "vendor": "Prometheus"
+    },
+    {
+      "id": "dataframe_from_spatial_file",
+      "name": "DataframeFromSpatialFile",
+      "category": "source",
+      "description": "Read a shapefile (pyshp; .shp or .zip) or GeoJSON file as a pandas DataFrame: attributes as columns plus a WKT or GeoJSON geometry column, reprojected to WGS84 (or target_crs) when the .prj says otherwise. No geopandas/GDAL needed.",
+      "path": "assets/sources/dataframe_from_spatial_file",
+      "tags": [
+        "source",
+        "spatial",
+        "shapefile",
+        "geojson",
+        "file"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_spatial_file/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_spatial_file/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_spatial_file/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_spatial_file/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_spatial_file/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas>=1.3",
+          "pyshp>=2.3",
+          "shapely>=2.0",
+          "pyproj>=3.4"
+        ]
+      }
     },
     {
       "id": "dataframe_from_sql",
@@ -29077,6 +29193,32 @@
       ]
     },
     {
+      "id": "ensure_fields",
+      "name": "Ensure Fields",
+      "category": "transformation",
+      "description": "Add the listed columns that the input lacks, filled with a value and optionally typed; existing columns stay untouched (CReW Ensure Fields).",
+      "path": "assets/transforms/ensure_fields",
+      "tags": [
+        "transformation",
+        "dataframe",
+        "columns",
+        "schema"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/ensure_fields/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/ensure_fields/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/ensure_fields/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/ensure_fields/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/ensure_fields/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      }
+    },
+    {
       "id": "entity_extractor",
       "component_type": "dagster_community_components.EntityExtractorComponent",
       "name": "Entity Extractor",
@@ -32169,7 +32311,7 @@
       "component_type": "dagster_community_components.FailureAlertSensorComponent",
       "name": "Failure Alert Sensor",
       "category": "sensor",
-      "description": "A sensor that notifies Slack, Microsoft Teams or email when watched assets fail to materialize or watched asset checks fail (WARN only if asked), once per failure streak, and optionally when they recover. Reads finished runs instance-wide, so it watches assets in any code location; state is kept in the sensor cursor. What the ingestion and asset check monitor sites' Notify me button opens as a pull request. Secrets are env var names; dry_run writes payloads without sending.",
+      "description": "Notify Slack, Teams or email when watched assets fail to materialize or watched asset checks fail (and when they recover). What the monitor sites' Notify me button writes.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "sensors/failure_alert_sensor",
@@ -32186,7 +32328,6 @@
       ],
       "dependencies": {
         "pip": [
-          "dagster",
           "requests"
         ]
       },
@@ -32421,6 +32562,32 @@
         "reshape"
       ],
       "icon": "Lock"
+    },
+    {
+      "id": "field_info",
+      "name": "Field Info",
+      "category": "transformation",
+      "description": "One row per input column with Name, Type (Alteryx type name), Size, Scale, Source and Description (Alteryx Field Info).",
+      "path": "assets/transforms/field_info",
+      "tags": [
+        "transformation",
+        "dataframe",
+        "schema",
+        "metadata"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_info/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_info/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_info/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_info/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_info/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      }
     },
     {
       "id": "field_mapper",
@@ -33055,6 +33222,35 @@
         "llm",
         "genai"
       ]
+    },
+    {
+      "id": "find_nearest",
+      "name": "FindNearest",
+      "category": "analytics",
+      "description": "For each target row, find the N nearest universe objects (points, lines or polygons) within an optional maximum distance, with rank, geodesic distance (miles / km / m / feet) and direction columns.",
+      "path": "assets/analytics/find_nearest",
+      "tags": [
+        "analytics",
+        "spatial",
+        "nearest",
+        "distance",
+        "geodesic"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/find_nearest/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/find_nearest/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/find_nearest/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/find_nearest/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/find_nearest/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas",
+          "numpy",
+          "shapely>=2.0",
+          "pyproj>=3.4"
+        ]
+      }
     },
     {
       "id": "find_replace",
@@ -66782,6 +66978,32 @@
       "unavailable_reason": "pip install cohere (missing in the environment that generated this manifest)"
     },
     {
+      "id": "resource_gate_resource",
+      "name": "Resource Gate Resource",
+      "category": "resource",
+      "description": "Named counters (N units each) and shared/exclusive locks that steps hold while they run, kept in a SQL table (SQLite on one host, Postgres/MySQL across hosts): Control-M quantitative and control resources.",
+      "path": "resources/resource_gate_resource",
+      "tags": [
+        "resource",
+        "concurrency",
+        "semaphore",
+        "lock",
+        "control-m"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/resource_gate_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/resource_gate_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/resource_gate_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/resource_gate_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/resource_gate_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "sqlalchemy>=2.0"
+        ]
+      }
+    },
+    {
       "id": "rest_api_ingestion",
       "component_type": "dagster_community_components.RestApiIngestionComponent",
       "name": "REST API Fetcher",
@@ -69081,6 +69303,36 @@
       "unavailable_reason": "pip install pyjwt (missing in the environment that generated this manifest)"
     },
     {
+      "id": "salesforce_to_file_asset",
+      "name": "Salesforce To File",
+      "category": "ingestion",
+      "description": "Run one SOQL query on a salesforce_resource (REST /query or /queryAll, or a Bulk API 2.0 query job) and write the rows to one file at an fsspec path (abfss, az, s3, gs, local) as CSV, JSON, JSON Lines or Parquet, with the sink's delimiter, quote, escape, header, encoding, line terminator and null text: the ADF Copy activity's Salesforce / SalesforceV2 source to a DelimitedText sink. Relationship fields become dotted columns (Account.Name).",
+      "path": "assets/ingestion/salesforce_to_file_asset",
+      "tags": [
+        "salesforce",
+        "soql",
+        "csv",
+        "adls",
+        "blob",
+        "s3",
+        "adf"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/salesforce_to_file_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/salesforce_to_file_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/salesforce_to_file_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/salesforce_to_file_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/salesforce_to_file_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "fsspec"
+        ]
+      }
+    },
+    {
       "id": "salesloft_people_ingestion",
       "name": "Salesloft People Ingestion",
       "category": "source",
@@ -69852,7 +70104,7 @@
         "pip": [
           "dagster",
           "requests",
-          "playwright"
+          "playwright>=1.45"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/README.md",
@@ -76142,8 +76394,8 @@
         "pip": [
           "dagster>=1.8.0",
           "pandas>=2.0.0",
-          "geopandas>=0.14.0",
-          "shapely>=2.0.0"
+          "shapely>=2.0.0",
+          "pyproj>=3.4"
         ]
       },
       "agent_hints": {
@@ -76168,7 +76420,7 @@
       "id": "spatial_join",
       "name": "Spatial Join",
       "category": "analytics",
-      "description": "Spatially join a points DataFrame against a regions DataFrame.",
+      "description": "Spatially join a target DataFrame (points, lines or polygons) against a regions DataFrame with a chosen predicate; optional second asset with the unmatched rows.",
       "path": "assets/analytics/spatial_join",
       "tags": [
         "analytics",
@@ -76205,7 +76457,7 @@
           "dagster",
           "pandas",
           "geopandas",
-          "shapely"
+          "shapely>=2.0"
         ]
       },
       "produces": [
@@ -86919,6 +87171,34 @@
       ]
     },
     {
+      "id": "webhook_callback_asset",
+      "name": "Webhook With Callback",
+      "category": "infrastructure",
+      "description": "Send a request carrying a one-off callback URL (ADF / Synapse WebHook activity: callBackUri added to the JSON body), then wait up to a timeout for the called service to call it back; with report_status_on_callback a callback StatusCode >= 400 or Error fails the asset. The callback is received by the asset itself (listen mode) or through a webhook_inbox_receiver inbox.",
+      "path": "assets/infrastructure/webhook_callback_asset",
+      "tags": [
+        "webhook",
+        "callback",
+        "http",
+        "adf",
+        "synapse",
+        "fabric"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/webhook_callback_asset/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/webhook_callback_asset/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/webhook_callback_asset/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/webhook_callback_asset/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/webhook_callback_asset/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests"
+        ]
+      }
+    },
+    {
       "id": "webhook_inbox_sensor",
       "component_type": "dagster_community_components.WebhookInboxSensorComponent",
       "name": "Webhook Inbox Sensor",
@@ -89148,5 +89428,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1621
+  "total": 1631
 }

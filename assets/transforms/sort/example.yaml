@@ -11,3 +11,4 @@ attributes:
   group_name: order_processing
   # stable: true             # default: ties keep input order
   # dictionary_order: true   # Alteryx dictionary order: case-blind, digits as numbers
+  # dictionary_order_style: by_character   # punctuation < digits < letters, lower case first on ties

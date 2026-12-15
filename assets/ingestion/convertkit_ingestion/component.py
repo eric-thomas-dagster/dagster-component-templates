@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class ConvertKitIngestionComponent(Component, Model, Resolvable):
     """Ingest ConvertKit (rebranded 'Kit') subscriber, broadcast, and tag data using dlt's generic REST API source.
 
@@ -336,6 +349,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='ConvertKit (Kit) v4 API key, sent as the X-Kit-Api-Key header.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="subscribers,tags",
@@ -621,6 +635,8 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -780,7 +796,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
             return [_map[r] for r in names if r in _map]
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -797,16 +813,16 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting ConvertKit (Kit) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
 
-                if self.api_key is None:
+                if _resolve_secret(self.api_key, self.api_key_env_var, "api_key") is None:
                     raise ValueError(
-                        f"{self.asset_name}: api_key is not set. If it's templated from an "
+                        f"{self.asset_name}: api_key is not set (nor api_key_env_var). If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                         "variable has a value before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": "https://api.kit.com/v4",
-                        "auth": {"type": "api_key", "api_key": self.api_key, "name": "X-Kit-Api-Key", "location": "header"},
+                        "auth": {"type": "api_key", "api_key": _resolve_secret(self.api_key, self.api_key_env_var, "api_key"), "name": "X-Kit-Api-Key", "location": "header"},
                     },
                     "resources": _build_resource_configs(resources_list),
                 }
@@ -834,7 +850,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting ConvertKit (Kit) data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"ConvertKit (Kit) data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -917,6 +933,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -943,16 +960,16 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self.api_key is None:
+            if _resolve_secret(self.api_key, self.api_key_env_var, "api_key") is None:
                 raise ValueError(
-                    f"{self.asset_name}: api_key is not set. If it's templated from an "
+                    f"{self.asset_name}: api_key is not set (nor api_key_env_var). If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                     "variable has a value before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.kit.com/v4",
-                    "auth": {"type": "api_key", "api_key": self.api_key, "name": "X-Kit-Api-Key", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": _resolve_secret(self.api_key, self.api_key_env_var, "api_key"), "name": "X-Kit-Api-Key", "location": "header"},
                 },
                 "resources": _build_resource_configs(selected_names),
             }
@@ -980,7 +997,7 @@ class ConvertKitIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting ConvertKit (Kit) data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"ConvertKit (Kit) data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

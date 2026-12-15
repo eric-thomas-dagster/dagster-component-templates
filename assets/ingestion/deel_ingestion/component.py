@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class DeelIngestionComponent(Component, Model, Resolvable):
     """Ingest Deel global payroll/contractor data using dlt's generic REST API source.
 
@@ -337,6 +350,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_token: Optional[str] = Field(default=None, description='Deel API bearer token. Use ${DEEL_API_TOKEN} for env vars.')
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     client_id: Optional[str] = Field(default=None, description='Deel OAuth2 client ID (sent as x-client-id header; only needed for OAuth2 apps, not personal API tokens).')
 
@@ -624,6 +638,8 @@ class DeelIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -781,7 +797,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
             return [{"name": r, "endpoint": {"path": _map[r], "data_selector": "data"}} for r in names if r in _map]
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -798,16 +814,16 @@ class DeelIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Starting Deel ingestion, destination={destination or 'duckdb (in-memory)'}")
 
 
-                if self.api_token is None:
+                if _resolve_secret(self.api_token, self.api_token_env_var, "api_token") is None:
                     raise ValueError(
-                        f"{self.asset_name}: api_token is not set. If it's templated from an "
+                        f"{self.asset_name}: api_token is not set (nor api_token_env_var). If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                         "variable has a value before this asset runs."
                     )
                 config = {
                     "client": {
                         "base_url": "https://api.letsdeel.com/rest",
-                        "auth": {"type": "bearer", "token": self.api_token},
+                        "auth": {"type": "bearer", "token": _resolve_secret(self.api_token, self.api_token_env_var, "api_token")},
                     },
                     "resources": _build_resource_configs(resources_list),
                 }
@@ -837,7 +853,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Deel data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Deel data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -920,6 +936,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -946,16 +963,16 @@ class DeelIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self.api_token is None:
+            if _resolve_secret(self.api_token, self.api_token_env_var, "api_token") is None:
                 raise ValueError(
-                    f"{self.asset_name}: api_token is not set. If it's templated from an "
+                    f"{self.asset_name}: api_token is not set (nor api_token_env_var). If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                     "variable has a value before this asset runs."
                 )
             config = {
                 "client": {
                     "base_url": "https://api.letsdeel.com/rest",
-                    "auth": {"type": "bearer", "token": self.api_token},
+                    "auth": {"type": "bearer", "token": _resolve_secret(self.api_token, self.api_token_env_var, "api_token")},
                 },
                 "resources": _build_resource_configs(selected_names),
             }
@@ -985,7 +1002,7 @@ class DeelIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Deel data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Deel data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

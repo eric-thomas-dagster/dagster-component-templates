@@ -320,6 +320,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class DoceboIngestionComponent(Component, Model, Resolvable):
     """Ingest Docebo LMS user, course, and enrollment data using dlt's generic REST API source.
 
@@ -342,6 +355,7 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(description='Docebo OAuth2 client ID.')
 
     client_secret: Optional[str] = Field(default=None, description='Docebo OAuth2 client secret.')
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="users,courses",
@@ -627,6 +641,8 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     @model_validator(mode="before")
     @classmethod
@@ -779,16 +795,16 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
         def _fetch_access_token():
             import requests as _requests
 
-            if self.client_secret is None:
+            if _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret") is None:
                 raise ValueError(
-                    f"{asset_name}: client_secret is not set. If it's templated from an environment "
+                    f"{asset_name}: client_secret is not set (nor client_secret_env_var). If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
                     "before this asset runs."
                 )
 
             _token_resp = _requests.post(
                 f"https://{self.subdomain}.docebosaas.com/oauth2/token",
-                data={"grant_type": "client_credentials", "client_id": self.client_id, "client_secret": self.client_secret},
+                data={"grant_type": "client_credentials", "client_id": self.client_id, "client_secret": _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret")},
             )
             _token_resp.raise_for_status()
             return _token_resp.json()["access_token"]
@@ -802,7 +818,7 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
             return [_map[r] for r in names if r in _map]
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -851,7 +867,7 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Docebo data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Docebo data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -934,6 +950,7 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -992,7 +1009,7 @@ class DoceboIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Docebo data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Docebo data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

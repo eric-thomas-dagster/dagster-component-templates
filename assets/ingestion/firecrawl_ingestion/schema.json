@@ -650,6 +650,26 @@
       "label": "Strip Boilerplate",
       "description": "On top of only_main_content (Firecrawl's own server-side chrome removal), drop any line that repeats across a wide fraction of this run's scraped/crawled pages -- catches chrome Firecrawl's own heuristic still lets through (e.g. a 'Sign in' link or promo banner it treats as real content). Needs at least 2 pages to have any cross-page signal; a no-op below that. Run metadata reports `removed_chars`.",
       "required": false
+    },
+    "partition_date_column": {
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
     }
   }
 }

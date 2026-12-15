@@ -347,6 +347,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class DropboxIngestionComponent(Component, Model, Resolvable):
     """Ingest Dropbox file/folder listings via a hand-written cursor-paginated fetch.
 
@@ -367,7 +380,9 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
 
     client_id: str = Field(description="Dropbox app client ID (used for the OAuth2 refresh-token exchange).")
     client_secret: Optional[str] = Field(default=None, description="Dropbox app client secret.")
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     refresh_token: Optional[str] = Field(default=None, description="OAuth2 refresh token obtained once via Dropbox's OAuth consent flow (token_access_type=offline) -- Dropbox deprecated long-lived static access tokens, so there is no simpler static-token path.")
+    refresh_token_env_var: Optional[str] = Field(default=None, description="Env var holding the OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
     folder_path: str = Field(default="", description="Dropbox folder path to list, e.g. '/Reports'. Empty string lists the root.")
     recursive: bool = Field(default=True, description="List all nested subfolders' contents too, not just the immediate folder.")
 
@@ -642,6 +657,7 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     @model_validator(mode="before")
     @classmethod
@@ -729,8 +745,6 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
         write_disposition = self.write_disposition
         resources = self.resources
         client_id = self.client_id
-        client_secret = self.client_secret
-        refresh_token = self.refresh_token
         folder_path = self.folder_path
         recursive = self.recursive
 
@@ -793,7 +807,7 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+        @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -806,6 +820,8 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             context.log.info(f"Starting Dropbox ingestion, destination={destination or 'duckdb (in-memory)'}")
+            client_secret = _resolve_secret(component.client_secret, component.client_secret_env_var, "client_secret")
+            refresh_token = _resolve_secret(component.refresh_token, component.refresh_token_env_var, "refresh_token")
 
             resources_list = [r.strip() for r in resources.split(",")]
 

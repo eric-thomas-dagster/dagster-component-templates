@@ -324,6 +324,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class FacebookAdsIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Facebook Ads data using dlt.
 
@@ -363,10 +376,12 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
     account_id: Optional[str] = Field(default=None, description="Facebook Ads Account ID (format: act_123456789). Find in Ads Manager URL. Required unless resource_key is set.")
 
     access_token: Optional[str] = Field(default=None, description="Facebook Access Token with ads_read and lead_retrieval permissions. Required unless resource_key is set.")
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     app_id: Optional[str] = Field(default=None, description="Facebook App ID (optional, for long-lived tokens)")
 
     app_secret: Optional[str] = Field(default=None, description="Facebook App Secret (optional, for long-lived tokens)")
+    app_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the app secret; read at run time. Alternative to app_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -746,6 +761,8 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     partition_date_column: Optional[Union[str, int]] = Field(
         default=None,
@@ -769,7 +786,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Dimension name for the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Cannot be 'date'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -881,6 +898,16 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if partitions_def is not None and self.partition_type == "multi" and self.partition_static_dim:
+            # Name the static axis of partition_type='multi' (default name 'static_dim').
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+
+            if self.partition_static_dim == "date":
+                raise ValueError("partition_static_dim cannot be 'date' -- that is the name of the date axis.")
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -941,7 +968,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
                     os.environ.get(_res.app_id_env_var),
                     os.environ.get(_res.app_secret_env_var),
                 )
-            return component.account_id, component.access_token, component.app_id, component.app_secret
+            return component.account_id, _resolve_secret(component.access_token, component.access_token_env_var, "access_token"), component.app_id, _resolve_secret(component.app_secret, component.app_secret_env_var, "app_secret")
 
         def _apply_table_name_overrides(source, names):
             for r in names:
@@ -978,7 +1005,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(load_data.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(load_data.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(load_data)
+                load_info = pipeline.run(load_data, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Facebook Ads standard resources loaded: {load_info}")
                 loaded_resources.extend(standard_resources)
 
@@ -1004,14 +1031,14 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(insights_source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(insights_source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(insights_source)
+                load_info = pipeline.run(insights_source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Facebook Insights loaded: {load_info}")
                 loaded_resources.append("insights")
 
             return loaded_resources
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -1022,7 +1049,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def facebook_ads_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.account_id and component.access_token):
+                if not component.resource_key and not (component.account_id and _resolve_secret(component.access_token, component.access_token_env_var, "access_token")):
                     raise ValueError(
                         "FacebookAdsIngestionComponent: supply resource_key (a registered "
                         "FacebookAdsResourceComponent) OR all of account_id/access_token."
@@ -1130,6 +1157,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1140,7 +1168,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def facebook_ads_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.account_id and component.access_token):
+            if not component.resource_key and not (component.account_id and _resolve_secret(component.access_token, component.access_token_env_var, "access_token")):
                 raise ValueError(
                     "FacebookAdsIngestionComponent: supply resource_key (a registered "
                     "FacebookAdsResourceComponent) OR all of account_id/access_token."

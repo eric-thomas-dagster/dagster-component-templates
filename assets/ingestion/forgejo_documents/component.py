@@ -1039,6 +1039,7 @@ class ForgejoDocumentsComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     # No column_lineage field: 'files' rows and 'issues'/'pulls' rows carry different
     # extra columns (path/sha vs number/state) -- this component can produce several
@@ -1295,7 +1296,7 @@ class ForgejoDocumentsComponent(Component, Model, Resolvable):
             return dlt_resources
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=backfill_policy,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -1418,6 +1419,7 @@ class ForgejoDocumentsComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,

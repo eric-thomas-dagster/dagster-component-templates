@@ -325,6 +325,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's value at run time: the literal `<field>` if set, else the env var named by
+    `<field>_env_var` (a clear error if that env var is unset or empty), else None."""
+    if value:
+        return value
+    if env_var:
+        env_value = os.environ.get(env_var)
+        if not env_value:
+            raise ValueError(f"{field}_env_var={env_var!r} names an environment variable that is unset or empty.")
+        return env_value
+    return value
+
+
 class FreshdeskIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Freshdesk help-desk data using dlt.
 
@@ -352,6 +365,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     api_key: Optional[str] = Field(default=None, description="Freshdesk API key for authentication. Required unless resource_key is set.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     domain: Optional[str] = Field(default=None, description="Freshdesk domain (e.g., 'my-company' for my-company.freshdesk.com). Required unless resource_key is set.")
 
@@ -714,6 +728,8 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     partition_date_column: Optional[Union[str, int]] = Field(
         default=None,
@@ -737,7 +753,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Dimension name for the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Cannot be 'date'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -839,6 +855,16 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if partitions_def is not None and self.partition_type == "multi" and self.partition_static_dim:
+            # Name the static axis of partition_type='multi' (default name 'static_dim').
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+
+            if self.partition_static_dim == "date":
+                raise ValueError("partition_static_dim cannot be 'date' -- that is the name of the date axis.")
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _d.name == "static_dim" else _d.name): _d.partitions_def
+                for _d in partitions_def.partitions_defs
+            })
 
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -891,11 +917,11 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
                 api_key = os.environ.get(_res.api_key_env_var)
             else:
                 domain = component.domain
-                api_key = component.api_key
+                api_key = _resolve_secret(component.api_key, component.api_key_env_var, "api_key")
             return domain, api_key
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -906,7 +932,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def freshdesk_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.api_key and component.domain):
+                if not component.resource_key and not (_resolve_secret(component.api_key, component.api_key_env_var, "api_key") and component.domain):
                     raise ValueError(
                         "FreshdeskIngestionComponent: supply resource_key (a registered "
                         "FreshdeskResourceComponent) OR all of api_key/domain."
@@ -953,7 +979,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Freshdesk data loaded: {load_info}")
 
                 base_metadata = {
@@ -1039,6 +1065,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1049,7 +1076,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def freshdesk_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.api_key and component.domain):
+            if not component.resource_key and not (_resolve_secret(component.api_key, component.api_key_env_var, "api_key") and component.domain):
                 raise ValueError(
                     "FreshdeskIngestionComponent: supply resource_key (a registered "
                     "FreshdeskResourceComponent) OR all of api_key/domain."
@@ -1103,7 +1130,7 @@ class FreshdeskIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Freshdesk data loaded: {load_info}")
 
             non_sql_destinations = {

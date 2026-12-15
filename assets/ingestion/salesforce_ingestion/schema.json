@@ -62,6 +62,14 @@
       "default": null,
       "description": "Optional resource key registered by a SalesforceResourceComponent. When set, credentials are read from that resource at run time instead of username/password/security_token -- lets one Salesforce credential serve both ingestion and the salesforce_record_upsert reverse-ETL sink. Only meaningful when that resource is configured with auth_mode='password'."
     },
+    "api_version": {
+      "type": "string",
+      "label": "API Version",
+      "required": false,
+      "default": null,
+      "pattern": "^[vV]?\\d+\\.\\d+$",
+      "description": "Salesforce API version to call, as a quoted string like '43.0' or '62.0' (a leading 'v' is accepted) -- set it when a migrated pipeline (e.g. a StreamSets Salesforce origin) pinned a specific version. Unset (default): simple_salesforce's own default version, as before."
+    },
     "sf_objects": {
       "type": "array",
       "items": {

@@ -57,6 +57,8 @@ Both transports:
 - **`run_config`** (every monitor's default): `config.events = [{table, _cdc_op, before, after, ...}]`. Values arrive as the monitor coerced them for JSON (datetime / Decimal / bytes as strings).
 - **`parquet`** (`mysql_cdc_monitor` `batch_transport: parquet`): `config.batch_uri` / `config.batch_files` point at Parquet files with `before.<col>` / `after.<col>` columns; Decimal, datetime, date and bytes keep their types. Local paths and fsspec URLs (`s3://`, `gs://`, ...) both work; install the filesystem package (`s3fs`, `gcsfs`, ...) where the run executes.
 
+On both transports an integer column that holds a null comes out as a pandas nullable integer (`Int64`; `Int32` etc. for narrower Parquet ints) instead of `float64`; integer columns without nulls stay plain `int64`, and float columns stay `float64`.
+
 Event shapes it understands (each monitor's own keys):
 
 | Monitor | Batch keys | Per-event keys besides the images |

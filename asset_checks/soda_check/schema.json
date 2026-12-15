@@ -88,6 +88,12 @@
       "label": "Fail On Warn",
       "description": "Treat a 'warn' outcome as a failure: ERROR severity instead of WARN (so a blocking check fails the step), overriding severity_override and a SodaCL warn: severity. Default false: a warn outcome is a WARN-severity non-pass, as before.",
       "required": false
+    },
+    "strict_outcomes": {
+      "type": "boolean",
+      "label": "Strict Outcomes",
+      "description": "A 'fail' / 'error' outcome is ERROR even when the SodaCL check's `attributes: severity: warn` would make it WARN -- the way `soda scan` treats it (exit code 2 fails a shell task). severity_override still wins when set. Default false: the attribute's severity applies, as before.",
+      "required": false
     }
   },
   "tags": [

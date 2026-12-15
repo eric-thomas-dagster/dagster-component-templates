@@ -1,3 +1,3 @@
-from .component import TeradataResourceComponent
+from .component import TeradataResourceComponent, parse_bteq_import
 
-__all__ = ["TeradataResourceComponent"]
+__all__ = ["TeradataResourceComponent", "parse_bteq_import"]

@@ -92,3 +92,34 @@ def test_depends_on_names_other_filters(mod, tmp_path, filters):
     with pytest.raises(ValueError, match="depends_on"):
         mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="rows", output_dir=str(tmp_path / "s"),
                                 dashboard={"time_column": "day", "filters": filters, "tiles": [{"title": "t", "kind": "number"}]})
+
+
+def test_editable_page_gets_the_tile_schema(mod, tmp_path):
+    html, cfg = _build(mod, tmp_path, [{"title": "By product", "kind": "bar", "x": "product"}], editable=True)
+    assert cfg["editable"] is True and "compare" in cfg["tile_keys"] and "text" in cfg["tile_kinds"] and cfg["tile_defaults"]["width"] == 2
+    for fn in ("function setEditing", "function commitLayout", "function tilesYaml", "function cleanTile", 'p.set("L"'):
+        assert fn in html
+    _, plain = _build(mod, tmp_path, [{"title": "By product", "kind": "bar", "x": "product"}])
+    assert "editable" not in plain and "tile_keys" not in plain
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="needs node")
+def test_export_yaml_round_trips(mod, tmp_path):
+    """Export YAML (the page's tilesYaml) reads back as the same tiles, and the component accepts them."""
+    import subprocess
+    import yaml
+    js = mod.DASHBOARD_JS
+    code = js[js.index("  function yScalar"):js.index("  function exportYaml")]
+    tiles = [{"title": "Revenue: total", "kind": "number", "value": "revenue", "compare": "1y", "width": 1,
+              "format_rules": [{"op": ">", "value": 0.5, "color": "bad"}]},
+             {"title": "yes", "kind": "bar", "x": "product", "top_n": 3, "where": {"status": ["ok", "no"]}, "bucket": "day"},
+             {"title": "Notes", "kind": "text", "text": "## Hi\n- one: two\n- **three** #4"}]
+    script = tmp_path / "y.js"
+    script.write_text("var C = {tile_defaults: {bucket: 'day', width: 2, kind: 'bar'}};\n" + code +
+                      f"\nprocess.stdout.write(tilesYaml({json.dumps(tiles)}));\n", encoding="utf-8")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, check=True).stdout
+    back = yaml.safe_load(out)["tiles"]
+    tiles[1].pop("bucket")  # equal to its default, so left out
+    assert back == tiles
+    mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="rows", output_dir=str(tmp_path / "s"),
+                            dashboard={"time_column": "day", "tiles": back})

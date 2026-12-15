@@ -345,6 +345,12 @@ attributes:
     - {column: country, depends_on: [region]}
     - {column: product, depends_on: [region, country, ordered_at]}
   ```
+- **Edit mode.** `editable: true` (under `dashboard`) adds an **Edit** button to the filter bar. In edit mode every tile gets a bar to drag it (⠿) into a new place, rename it, set its width (¼ to full) and height, move it to another tab, move it left or right, or remove it. **+ Chart**, **+ Number** and **+ Text** add tiles, the ⋯ menu configures them as usual, and a text tile's markdown is edited in place. The edited layout lives in the URL (`L=`), so a link shares it. **Discard edits** goes back to the YAML layout. **Export YAML** opens the `tiles:` block for the current layout (and copies it): paste it under `dashboard:` and commit it, so the edited layout becomes the one everybody gets. Nothing is saved on a server.
+  ```yaml
+  dashboard:
+    editable: true
+    tiles: [...]
+  ```
 - **Text tiles.** `kind: text` with `text:` in markdown puts a note, a heading for a section, or links on the dashboard. It grows to fit its text.
 - **Clicking filters.** Clicking a bar, slice, cell, node, region or row filters the other tiles. Clicking again clears the filter. The clicked tile keeps everything visible and dims what's left out.
 - **Tile menu (⋯).** Every tile can change its type and its fields from this menu, and offers CSV and PNG downloads.

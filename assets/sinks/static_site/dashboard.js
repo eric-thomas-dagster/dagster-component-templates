@@ -38,7 +38,21 @@
       else { var m = /^t(\d+)\.(\w+)$/.exec(k); if (m) { (S.tiles[m[1]] = S.tiles[m[1]] || {})[m[2]] = v; } }
     });
     if (!p.has("from") && !p.has("to") && C.default_range) S.from = presetFrom(C.default_range);
+    if (C.editable && p.get("L")) {  // an edited layout (edit mode): the whole tiles list, base64url JSON
+      var t = null; try { t = JSON.parse(decodeURIComponent(escape(atob(p.get("L").replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) {}
+      if (Array.isArray(t)) { C.tiles = t.map(cleanTile).filter(Boolean); S.layout = p.get("L"); }
+    }
+    S.edit = !!C.editable && p.get("edit") === "1";
   })();
+  // a tile that didn't come from YAML (a URL layout, edit mode, Ask): only known settings, a known kind
+  function cleanTile(t) {
+    if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+    var out = {title: String(t.title == null ? "" : t.title)};
+    Object.keys(t).forEach(function (k) { if ((C.tile_keys || []).indexOf(k) >= 0 && k !== "title" && t[k] != null && t[k] !== "") out[k] = t[k]; });
+    if ((C.tile_kinds || []).indexOf(out.kind) < 0) out.kind = "bar";
+    out.width = Math.max(1, Math.min(4, Number(out.width) || 2));
+    return out;
+  }
   function save() {
     var p = new URLSearchParams();
     Object.keys(S.f).forEach(function (c) { if (S.f[c].length) p.set("f." + c, S.f[c].join("|")); });
@@ -47,6 +61,8 @@
     if (S.from) p.set("from", S.from);
     if (S.to) p.set("to", S.to);
     if (S.tab && S.tab !== TABS[0]) p.set("tab", S.tab);
+    if (S.layout) p.set("L", S.layout);
+    if (S.edit) p.set("edit", "1");
     if (!S.from && !S.to && C.default_range) p.set("from", "");
     Object.keys(S.tiles).forEach(function (i) { var o = S.tiles[i]; Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null) p.set("t" + i + "." + k, o[k]); }); });
     var qs = p.toString();
@@ -328,6 +344,7 @@
       tabBar.appendChild(b);
     });
   }
+  var editBar = el("div", "deditbar"); editBar.hidden = true; if (C.editable) root.appendChild(editBar);
   var grid = el("div", "dgrid"); root.appendChild(grid);
   function distinct(c) {
     var cnt = {}; for (var i = 0; i < N; i++) { var k = key(cell(i, c)); cnt[k] = (cnt[k] || 0) + 1; }
@@ -404,8 +421,13 @@
       ["mouseenter", "focus", "mousedown", "click"].forEach(function (e) { wbl.addEventListener(e, function () { wbl.href = workbookHref(); }); });  // hover, middle-click and Copy link address get the filtered view too
       bar.appendChild(wbl);
     }
+    if (C.editable) {
+      var edit = el("button", "dbtn dedbtn", S.edit ? "Done editing" : "Edit"); edit.type = "button";
+      edit.addEventListener("click", function () { setEditing(!S.edit); edit.textContent = S.edit ? "Done editing" : "Edit"; });
+      bar.appendChild(edit);
+    }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
-    reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
+    reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab, layout: S.layout, edit: S.edit}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);
     filterUi.push(function () {
       var n = rowsFor(null).length; count.textContent = n.toLocaleString() + " of " + N.toLocaleString() + " rows";
@@ -550,7 +572,10 @@
     var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : isText(C.tiles[i].kind) ? "auto" : "m")));
     var head = el("div", "dthead"), title = el("h3"), menuBtn = el("button", "dbtn dmenu", "⋯"), desc = el("p", "dtdesc");
     menuBtn.type = "button"; menuBtn.title = "Tile settings and downloads"; menuBtn.setAttribute("aria-label", "Tile settings");
-    head.appendChild(title); head.appendChild(menuBtn); box.appendChild(head);
+    head.appendChild(title); head.appendChild(menuBtn);
+    var edbar = null;
+    if (C.editable) { edbar = el("div", "dedbar"); edbar.hidden = true; box.appendChild(edbar); }
+    box.appendChild(head);
     if (C.tiles[i].description) { desc.textContent = C.tiles[i].description; box.appendChild(desc); }
     var crumb = el("div", "dcrumb"); crumb.hidden = true; box.appendChild(crumb);  // drill-by steps, each a link back
     var ctl = el("div", "dctl"); ctl.hidden = true; box.appendChild(ctl);
@@ -621,6 +646,10 @@
       ctl.innerHTML = "";
       var s = spec(i), k = s.kind, isNum = function (c) { return T[c] === "number"; };
       if (!isText(k)) sel("Type", "kind", KINDS.concat(C.tiles[i].kind === "map" ? [["map", "map"]] : []), k);
+      else if (C.editable) {  // edit a note's markdown in place
+        var ta = el("textarea", "dtext"); ta.value = s.text || ""; ta.setAttribute("aria-label", "Note text (markdown)");
+        ta.addEventListener("change", function () { setOpt("text", ta.value); }); ctl.appendChild(ta);
+      }
       if (k === "line" || k === "bar" || k === "area" || k === "pie" || k === "table") {
         sel("X", "x", colOpts(null, "(none)"), s.x);
         if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
@@ -765,7 +794,7 @@
     }
     function render() {
       var s = spec(i), idx = tileRows(s);
-      title.textContent = s.title || ""; drawCrumb();
+      title.textContent = s.title || ""; drawCrumb(); drawEdbar();
       var fam = family(s.kind);
       if (fam !== mode) { teardown(); mode = fam; }
       drawId++;
@@ -1844,8 +1873,46 @@
         legend.addTo(map); mapExtras.push(legend);
       }).catch(function (e) { if (my === drawId) empty("Couldn't load the region shapes (" + e.message + ")."); });
     }
+    // the edit bar: drag handle, title, width, height, tab, move, remove (edit mode only)
+    function drawEdbar() {
+      if (!edbar) return;
+      edbar.hidden = !S.edit; if (!S.edit) { edbar.innerHTML = ""; return; }
+      if (edbar.childNodes.length) return;
+      var t = bake(i), mk = function (tag, cls, text) { var e = el(tag, cls, text); edbar.appendChild(e); return e; };
+      var h = mk("span", "dhandle", "⠿"); h.title = "Drag to reorder";
+      h.addEventListener("pointerdown", function (e) {  // pointer events, so it works with a mouse, a pen or a finger
+        e.preventDefault(); box.classList.add("ddragging");
+        var over = null;
+        var move = function (ev) {
+          var t = document.elementFromPoint(ev.clientX, ev.clientY), b = t && t.closest ? t.closest(".dtile") : null;
+          if (over && over !== b) over.classList.remove("ddropto");
+          over = b && b !== box ? b : null; if (over) over.classList.add("ddropto");
+        };
+        var up = function () {
+          document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); box.classList.remove("ddragging");
+          if (!over) return; over.classList.remove("ddropto");
+          var to = -1; tiles.forEach(function (t, n) { if (t.box === over) to = n; }); if (to >= 0) moveTile(i, to);
+        };
+        document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+      });
+      var ti = mk("input"); ti.value = t.title || ""; ti.setAttribute("aria-label", "Tile title");
+      ti.addEventListener("change", function () { editTile(i, {title: ti.value}); });
+      var pick = function (label, k, opts, cur) {
+        var s = el("select"); s.setAttribute("aria-label", label); s.title = label;
+        opts.forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; if (String(cur) === o[0]) op.selected = true; s.appendChild(op); });
+        s.addEventListener("change", function () { var o = {}; o[k] = k === "width" ? Number(s.value) : s.value || null; editTile(i, o); });
+        edbar.appendChild(s);
+      };
+      pick("Width", "width", [["1", "¼ width"], ["2", "½ width"], ["3", "¾ width"], ["4", "full width"]], t.width || 2);
+      pick("Height", "height", [["", "default height"], ["s", "small"], ["m", "medium"], ["l", "large"]], t.height || "");
+      if (TABS.length) pick("Tab", "tab", [["", "every tab"]].concat(TABS.map(function (x) { return [x, x]; })), t.tab || "");
+      var mv = function (label, aria, fn) { var b = mk("button", "dbtn", label); b.type = "button"; b.setAttribute("aria-label", aria); b.addEventListener("click", fn); };
+      mv("◀", "Move earlier", function () { moveTile(i, i - 1); }); mv("▶", "Move later", function () { moveTile(i, i + 1); });
+      mv("✕", "Remove tile", function () { removeTile(i); });
+    }
+    function destroy() { teardown(); box.remove(); }
     rebuild();
-    return {render: render, rebuild: rebuild, box: box};
+    return {render: render, rebuild: rebuild, box: box, destroy: destroy, drawEdbar: drawEdbar, openMenu: function () { ctl.hidden = false; }};
   }
 
   // charts take their text and grid colors from the theme: redraw them when it changes
@@ -1874,6 +1941,98 @@
       else console.warn("live refresh failed:", e.message);
     });
   }
+  // ---- edit mode (dashboard.editable): add, remove, resize, reorder and re-configure tiles. Each change "bakes" the tile menu
+  // settings into the tiles list, which goes into the URL (L=); Export YAML writes that list as the dashboard's tiles block.
+  function bake(n) {  // tile n as YAML would say it: its settings plus the menu's, without drill steps or empty values
+    var t = C.tiles[n], o = S.tiles[n] || {}, s = {title: t.title, kind: t.kind}, k;
+    for (k in t) s[k] = t[k];
+    for (k in o) if (k !== "drill") s[k] = o[k] === "" ? null : (LISTS[k] ? listOf(o[k]) : o[k]);
+    ["width", "top_n", "bins", "limit"].forEach(function (f) { if (s[f] != null && !isNaN(Number(s[f]))) s[f] = Number(s[f]); });
+    for (k in s) if (s[k] == null || (Array.isArray(s[k]) && !s[k].length)) delete s[k];
+    return s;
+  }
+  function bakeAll() { return C.tiles.map(function (_, n) { return bake(n); }); }
+  function b64(o) { return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+  function commitLayout(list) {
+    C.tiles = list.map(cleanTile).filter(Boolean); S.tiles = {}; S.layout = b64(C.tiles);
+    rebuildGrid(); refresh();
+  }
+  function rebuildGrid() {
+    closeMenu(); tiles.forEach(function (t) { t.destroy(); }); tiles = [];
+    TABS.length = 0; C.tiles.forEach(function (t) { if (t.tab && TABS.indexOf(t.tab) < 0) TABS.push(t.tab); });
+    if (TABS.length && !tabBar.parentNode) root.insertBefore(tabBar, C.editable ? editBar : grid);
+    if (!TABS.length && tabBar.parentNode) tabBar.remove();
+    C.tiles.forEach(function (_, n) { tiles.push(makeTile(n)); });
+  }
+  function editTile(n, o) { var list = bakeAll(); for (var k in o) { if (o[k] == null) delete list[n][k]; else list[n][k] = o[k]; } commitLayout(list); }
+  function moveTile(from, to) { if (to < 0 || to >= C.tiles.length || from === to) return; var list = bakeAll(), t = list.splice(from, 1)[0]; list.splice(to, 0, t); commitLayout(list); }
+  function removeTile(n) { var list = bakeAll(); list.splice(n, 1); commitLayout(list); }
+  function addTile(t) {
+    if (TABS.length && !t.tab) t.tab = activeTab();
+    var list = bakeAll(); list.push(t); commitLayout(list);
+    var last = tiles[tiles.length - 1]; if (last) { last.openMenu(); last.box.scrollIntoView({behavior: "smooth", block: "center"}); }
+  }
+  function firstCol(test) { return D.columns.filter(test)[0] || null; }
+  function setEditing(on) {
+    S.edit = !!on; root.classList.toggle("dedit", S.edit); editBar.hidden = !S.edit;
+    if (S.edit && !editBar.childNodes.length) {
+      editBar.appendChild(el("span", null, "Editing: drag ⠿ to reorder, size and remove from each tile's bar, configure with ⋯."));
+      var btn = function (label, fn, cls) { var b = el("button", "dbtn" + (cls ? " " + cls : ""), label); b.type = "button"; b.addEventListener("click", fn); editBar.appendChild(b); return b; };
+      btn("+ Chart", function () { var x = firstCol(function (c) { return T[c] === "text"; }) || D.columns[0]; addTile({title: "New chart", kind: "bar", x: x, width: 2}); });
+      btn("+ Number", function () { addTile({title: "New number", kind: "number", width: 1}); });
+      btn("+ Text", function () { addTile({title: "Notes", kind: "text", text: "Write **markdown** here.", width: 2}); });
+      btn("Export YAML", exportYaml);
+      if (S.layout) btn("Discard edits", function () { S.layout = ""; S.tiles = {}; save(); location.reload(); });
+    }
+    if (!S.edit) editBar.innerHTML = "";
+    save(); tiles.forEach(function (t) { t.drawEdbar(); });
+  }
+  // ---- Export YAML: the tiles block, ready to paste under dashboard: in the component's YAML
+  function yScalar(v) {
+    if (v === null || v === undefined) return "null";
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    var s = String(v);
+    return /^[A-Za-z_][\w .\/()-]*$/.test(s) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(s) && !/\s$/.test(s) ? s : JSON.stringify(s);
+  }
+  function yFlow(v) {
+    if (Array.isArray(v)) return "[" + v.map(yFlow).join(", ") + "]";
+    if (v && typeof v === "object") return "{" + Object.keys(v).map(function (k) { return yScalar(k) + ": " + yFlow(v[k]); }).join(", ") + "}";
+    return yScalar(v);
+  }
+  function tilesYaml(list) {
+    var out = ["tiles:"], dflt = C.tile_defaults || {};
+    list.forEach(function (t) {
+      var first = true;
+      Object.keys(t).forEach(function (k) {
+        var v = t[k]; if (v == null || v === "" || (k !== "kind" && dflt[k] === v)) return;
+        var pre = first ? "  - " : "    "; first = false;
+        if (typeof v === "string" && v.indexOf("\n") >= 0) out.push(pre + k + ": |-\n" + v.replace(/\s+$/, "").split("\n").map(function (l) { return "      " + l; }).join("\n"));
+        else if (Array.isArray(v) && v.some(function (x) { return x && typeof x === "object"; })) { out.push(pre + k + ":"); v.forEach(function (x) { out.push("      - " + yFlow(x)); }); }
+        else out.push(pre + k + ": " + yFlow(v));
+      });
+      if (first) out.push("  - {}");
+    });
+    return out.join("\n") + "\n";
+  }
+  function exportYaml() {
+    closeModal();
+    var yaml = tilesYaml(bakeAll());
+    modal = el("div", "dmodal"); modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
+    var card = el("div", "dmcard"), head = el("div", "dmhead"), ta = el("textarea", "dyaml"), note = el("span", "dcount", "");
+    head.appendChild(el("h3", null, "Export YAML: paste under dashboard: in the component's YAML"));
+    var copy = el("button", "dbtn", "Copy"), x = el("button", "dbtn", "Close"); copy.type = x.type = "button";
+    head.appendChild(note); head.appendChild(copy); head.appendChild(x);
+    ta.value = yaml; ta.readOnly = true; ta.setAttribute("aria-label", "Tiles YAML");
+    var doCopy = function () {
+      var done = function () { note.textContent = "Copied"; }, fallback = function () { ta.select(); try { document.execCommand("copy"); done(); } catch (e) { note.textContent = "Select and copy"; } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(yaml).then(done, fallback); else fallback();
+    };
+    copy.addEventListener("click", doCopy); x.addEventListener("click", closeModal);
+    var bodyEl = el("div", "dmbody"); bodyEl.appendChild(ta);
+    card.appendChild(head); card.appendChild(bodyEl); modal.appendChild(card);
+    modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
+    document.body.appendChild(modal); doCopy();
+  }
   function refresh() {
     if (C.live && live.started) liveFetch(false);
     save();
@@ -1886,6 +2045,7 @@
   function start() {
     buildFilters();
     C.tiles.forEach(function (_, i) { tiles.push(makeTile(i)); });
+    if (S.edit) setEditing(true);
     refresh();
   }
   if (!C.live) start();

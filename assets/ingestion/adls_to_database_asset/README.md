@@ -63,6 +63,10 @@ Without `collection_reference` there is one row per document, and a file holding
 array is one document per element. Paths may be written `$['a']['b']`, `$.a.b`, `['a']`, `a.b`
 or with an index (`$.items[0].sku`). Objects and arrays are written as their JSON text;
 `read_as_text` makes every value text; integers with nulls stay integers (nullable Int64).
+Quote each path in YAML (`"['sku']"`): unquoted, YAML itself reads `['sku']` as a list. A quoted
+bracket path is safe even though Dagster renders every string attribute as a Jinja native template
+(which turns the text `['sku']` into a Python list, `[0]` into `[0]`, `"123"` into `123`): the
+component turns those back into the path text before using them.
 
 ```yaml
   file_format: json

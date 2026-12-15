@@ -2,17 +2,20 @@
 
 ## Consumers
 
-Today, exactly one consumer reads this field:
+These read `manifest.json[].validation.level`:
 
 - The catalog site at <https://dagster-component-ui.vercel.app/> renders
-  a "Trust & feedback" section per component driven by
-  `manifest.json[].validation.level`.
+  a "Trust & feedback" section per component from it.
+- `dagster-community-components-cli`: `dagster-component search --json`
+  emits it as `validation_level`, and the migration skills'
+  `provider_coverage.py` prints it next to each registry match in its
+  coverage report. Both pass the string through verbatim (no mapping,
+  no allow-list), so whatever level a component carries is what a
+  migration session sees.
 
-Other tools that install / plan / recommend components from this
-manifest (e.g. `dagster-community-components-cli`, Dagster Designer's
-AI planner) **do not currently read this field**. So `validation:` is
-a signal for humans browsing the catalog, not a runtime gate. If you
-want it to gate installation, add a filter to your installer of choice.
+None of them gate on it. `validation:` is a signal for humans and
+planning agents, not a runtime gate. If you want it to gate
+installation, add a filter to your installer of choice.
 
 ## Manifest field
 
@@ -31,11 +34,21 @@ Add a `validation` block to the component's manifest entry:
 
 ## Levels
 
+Every value in use, strongest first. `live`, `infra`, `unit`,
+`component_only`, `code` and `unverified` are the canonical set; use
+one of those for new entries.
+
 | Level | Meaning |
 |---|---|
-| `code` | Compile-validated. Code follows the SDK/spec but never run end-to-end. |
-| `infra` | Validated against the right *kind* of infrastructure (e.g. spinning up a local container, mocking a service). Component does what it says, but not against the live external system. |
-| `live` | Validated end-to-end against a live external system. The gold standard — there's a specific demo / walkthrough that runs the component against the real backend and gets the expected result. |
+| `live` | Validated end-to-end against the real external system (a real account, workspace or production-shape service with real credentials). The gold standard: a specific demo / walkthrough ran the component against the real backend and got the expected result. |
+| `infra` | Validated end-to-end against a real running instance of the *same kind* of system, self-hosted or local, rather than the vendor's hosted service: e.g. a Docker container of the database / server (ArangoDB, NiFi, Presto, Samba, Hadoop), or a real local protocol server (pyftpdlib FTP, `http.server`). The real client library and wire protocol are exercised; nothing at the library boundary is mocked. Not validated against the live hosted product. |
+| `unit` | The component's own `tests/` run it through `dg.materialize` / `build_defs` with the external service faked (stub modules, recording fakes, `memory://` filesystems, patched subprocess). Behaviour of the component's logic is tested; the real service is not involved. `evidence` should point at the test file. |
+| `component_only` | The component was built and its own tests pass (typically against a local fake HTTP server implementing the documented API), but nothing beyond the component itself was exercised: no real backend, no end-to-end demo. Used for vendor integrations whose API was read from the vendor's docs. Roughly the same bar as `unit`; set `evidence` if you can. |
+| `code` | Compile-validated: imports, passes `dg check defs` / L1 manifest validation, follows the SDK/API spec, but never run end-to-end. |
+| `unverified` | Explicitly not validated: the author is flagging that the existing tests mock the external library at its boundary so heavily that they say little about real behaviour (e.g. the CDC monitors, whose replication / LogMiner streams are mocked). `evidence` says what is missing. Omitting `validation` entirely also means unverified. |
+
+Legacy spellings still present in the manifest (treat as aliases, don't
+use for new entries): `tested` and `unit_tested` mean `unit`.
 
 When you're building a component, default to omitting `validation`
 (unverified). Only set it when you genuinely meet the bar.
@@ -94,18 +107,14 @@ the producer side.
 
 ## Counts at last update
 
-- **949 components total** in the manifest.
-- **613 (65%) have `validation: live`** — validated end-to-end against a
-  live system or via a worked walkthrough demo.
-- **336 (35%) have `validation: code`** — compile-validated to the SDK
-  spec but not yet run against a live backend.
-- **0 currently unverified** — every component has some validation level
-  set. To gate strictly on the `live` bar, filter on
-  `validation.level == "live"`.
-- Regenerate these counts with:
-  ```bash
-  python3 -c "import json; d=json.load(open('manifest.json'));
-  from collections import Counter;
-  print(Counter((c.get('validation') or {}).get('level','unverified')
-                for c in d['components']))"
-  ```
+As of 2026-12-14 (1,618 entries): `live` 688, `code` 680, `unit` 21,
+`component_only` 11, `infra` 11, `tested` 6, `unverified` 4,
+`unit_tested` 1, no `validation` block (unverified) 196. Regenerate
+these counts with:
+
+```bash
+python3 -c "import json; d=json.load(open('manifest.json'));
+from collections import Counter;
+print(Counter((c.get('validation') or {}).get('level','unverified')
+              for c in d['components']))"
+```

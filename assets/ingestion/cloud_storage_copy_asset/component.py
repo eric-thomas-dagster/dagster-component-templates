@@ -21,7 +21,7 @@ import shutil
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -440,6 +440,45 @@ def _json_path_frame(text: str, mappings: List[Dict[str, str]], collection_refer
         else:
             data[c] = pd.Series(values, dtype=object)
     return pd.DataFrame(data, columns=columns)
+
+
+def _restore_json_path(value: Any) -> Any:
+    """Undo Dagster's template rendering of a JSON path. Dagster renders every string attribute of a
+    component YAML as a Jinja NativeTemplate, which runs ast.literal_eval on the result: a relative path
+    written "['sku']" (the bracket form the docs show) reaches the component as the list ['sku'], "[0]" as
+    [0], a key "123" as the int 123. Turn those back into the path text ("['sku']", "[0]", "123")."""
+    if isinstance(value, (list, tuple)):
+        parts = []
+        for t in value:
+            if isinstance(t, bool) or not isinstance(t, (str, int)):
+                return value  # not something a path renders to: let validation report it
+            if isinstance(t, int):
+                parts.append(f"[{t}]")
+            else:
+                q = '"' if "'" in t else "'"
+                parts.append(f"[{q}{t}{q}]")
+        return "".join(parts)
+    if isinstance(value, (bool, int, float)):
+        return str(value)
+    return value
+
+
+def _restore_json_path_mappings(value: Any) -> Any:
+    """_restore_json_path on every mapping's 'path'; a numeric-looking 'column' ("2024") back to text."""
+    if not isinstance(value, list):
+        return value
+    out = []
+    for m in value:
+        if isinstance(m, dict):
+            m = dict(m)
+            if "path" in m:
+                m["path"] = _restore_json_path(m["path"])
+            if isinstance(m.get("column"), (bool, int, float)):
+                m["column"] = str(m["column"])
+        out.append(m)
+    return out
+
+
 # END JSON path mappings
 
 
@@ -1355,6 +1394,16 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent copies sharing the same pool name.")
+
+    @field_validator("json_path_mappings", mode="before")
+    @classmethod
+    def _restore_rendered_json_paths(cls, v):
+        return _restore_json_path_mappings(v)
+
+    @field_validator("collection_reference", mode="before")
+    @classmethod
+    def _restore_rendered_collection_reference(cls, v):
+        return _restore_json_path(v)
 
     @model_validator(mode="before")
     @classmethod

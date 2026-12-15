@@ -75,3 +75,28 @@ def test_read_as_text_and_helper_edge_cases(mod):
     assert mod._parse_json_path("$['a b'][0].c") == (True, ["a b", 0, "c"])
     with pytest.raises(ValueError, match="path"):
         mod._json_path_rows([DOC], [{"column": "x"}])
+
+
+def test_json_paths_written_as_in_the_readme_survive_dagster_yaml_resolution(mod):
+    """The README's YAML, loaded the way `dg` loads defs.yaml: Dagster renders every string attribute as a Jinja
+    NativeTemplate (literal_eval), so "['sku']" used to arrive as the list ['sku'] and fail validation."""
+    import yaml
+
+    attrs = yaml.safe_load("""
+asset_name: a
+table_name: sales
+connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING
+database_url_env_var: DATABASE_URL
+file_format: json
+json_path_mappings:
+  - {path: "$['customer']['id']", column: customer_id}
+  - {path: "$['customer']['Contact']['Email']", column: email}
+  - {path: "['sku']", column: sku}
+  - {path: "['qty']", column: qty}
+collection_reference: "['orders']"
+""")
+    component = mod.ADLSToDatabaseAssetComponent.from_attributes_dict(attributes=attrs)
+    assert [m["path"] for m in component.json_path_mappings][2:] == ["['sku']", "['qty']"]
+    assert component.collection_reference == "['orders']"
+    rows = mod._json_path_rows([DOC], component.json_path_mappings, component.collection_reference)
+    assert [(r["customer_id"], r["sku"], r["qty"]) for r in rows] == [("C-001", "A1", 2), ("C-001", "B2", None)]

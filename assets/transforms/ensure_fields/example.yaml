@@ -1,0 +1,12 @@
+type: dagster_community_components.EnsureFieldsComponent
+attributes:
+  asset_name: orders_conformed
+  upstream_asset_key: raw_orders
+  fields:
+    - order_id
+    - customer_id
+    - {name: discount, dtype: Float64, fill_value: 0}
+    - {name: notes, dtype: string}
+  fill_value: null          # for added columns without their own fill_value
+  reorder: false            # true: listed fields first, in this order
+  group_name: transforms

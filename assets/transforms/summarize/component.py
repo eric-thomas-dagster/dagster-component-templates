@@ -178,9 +178,38 @@ def _spatial_agg(series, mode: str):
         except Exception:
             return None
 
+    # Output in the input's representation: WKT text in -> WKT text out, GeoJSON text in ->
+    # GeoJSON text out, a GeoJSON dict -> a dict; shapely objects stay shapely objects.
+    _fmt = "geometry"
+    for _v in series:
+        if _v is None or (isinstance(_v, float) and _v != _v):
+            continue
+        if isinstance(_v, BaseGeometry):
+            _fmt = "geometry"
+        elif isinstance(_v, dict):
+            _fmt = "dict"
+        else:
+            _fmt = "geojson" if str(_v).strip().startswith("{") else "wkt"
+        break
     geoms = [g for g in (_to_geom(v) for v in series) if g is not None]
     if not geoms:
         return None
+    return _geom_out(_spatial_reduce(geoms, mode), _fmt)
+
+
+def _geom_out(g, fmt: str):
+    if fmt == "wkt":
+        return g.wkt
+    if fmt in ("dict", "geojson"):
+        import json as _json
+        from shapely.geometry import mapping as _mapping
+        m = _json.loads(_json.dumps(_mapping(g)))
+        return m if fmt == "dict" else _json.dumps(m)
+    return g
+
+
+def _spatial_reduce(geoms, mode: str):
+    from shapely.ops import unary_union
     if mode == "intersect":
         # Pairwise intersection across the whole group. Result is the geometry
         # common to every input shape; empty geometry if any pair is disjoint.
@@ -421,6 +450,13 @@ class SummarizeComponent(Component, Model, Resolvable):
             "Alteryx Concatenate's default is ','."
         ),
     )
+    sum_all_null: Literal["zero", "null"] = Field(
+        default="zero",
+        description=(
+            "Result of a sum over a group whose values are all Null. zero (default): 0, as "
+            "pandas gives. null: Null."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -631,6 +667,7 @@ class SummarizeComponent(Component, Model, Resolvable):
         aggregations = self.aggregations
         dropna_groups = self.dropna_groups
         concat_separator = self.concat_separator
+        sum_all_null = self.sum_all_null
         group_name = self.group_name
         backend = (self.backend or "pandas").lower()
         if backend not in ("pandas", "polars"):
@@ -811,6 +848,16 @@ group_name=group_name,
                 # `centroid` is Alteryx's name for the spatial centroid.
                 "spatialobjcentroid": lambda s: _spatial_agg(s, "center"),
                 "spatialobjenvelope": lambda s: _spatial_agg(s, "envelope"),
+                # Alteryx's Bounding Rectangle, plus plain-word aliases. The geometry column
+                # may hold WKT or GeoJSON text (or shapely objects); output keeps that form.
+                "spatialobjboundingrect": lambda s: _spatial_agg(s, "envelope"),
+                "spatialobjboundingrectangle": lambda s: _spatial_agg(s, "envelope"),
+                "bounding_rectangle": lambda s: _spatial_agg(s, "envelope"),
+                "bounding_rect": lambda s: _spatial_agg(s, "envelope"),
+                "convex_hull": lambda s: _spatial_agg(s, "convex_hull"),
+                "spatial_combine": lambda s: _spatial_agg(s, "combine"),
+                "spatial_obj_combine": lambda s: _spatial_agg(s, "combine"),
+                "spatial_union": lambda s: _spatial_agg(s, "combine"),
                 "spatialobjintersect": lambda s: _spatial_agg(s, "intersect"),
                 # GroupBy / Sort markers — non-aggregating, drop.
                 "groupby": None,
@@ -845,7 +892,9 @@ group_name=group_name,
                     """Map pandas agg-func name → polars expression."""
                     col = pl.col(src_col)
                     f = func.lower()
-                    if f == "sum":      expr = col.sum()
+                    if f == "sum" and sum_all_null == "null":
+                        expr = pl.when(col.count() > 0).then(col.sum()).otherwise(None)
+                    elif f == "sum":    expr = col.sum()
                     elif f == "mean":   expr = col.mean()
                     elif f in ("min",): expr = col.min()
                     elif f in ("max",): expr = col.max()
@@ -913,32 +962,14 @@ group_name=group_name,
                         return lambda s: int(s.notna().sum())
                     if key in ("countdistinct", "count_distinct", "nunique"):
                         return "nunique"
+                    if key == "sum" and sum_all_null == "null":
+                        def sum(s):  # noqa: A001 -- the name keeps the numeric coercion below
+                            return s.sum(min_count=1)
+                        return sum
                     if key in ("first",):
                         return "first"
                     if key in ("last",):
                         return "last"
-                    if key in ("spatialobjcombine", "spatial_obj_combine", "spatial_union"):
-                        # Aggregate Shapely geometries by unary union.
-                        def _spatial_combine(s):
-                            try:
-                                from shapely.ops import unary_union
-                                from shapely import wkt as _wkt
-                                from shapely.geometry.base import BaseGeometry
-                            except ImportError as e:
-                                raise ImportError("shapely required for spatial agg: pip install shapely") from e
-                            geoms = []
-                            for v in s.dropna():
-                                if isinstance(v, BaseGeometry):
-                                    geoms.append(v)
-                                else:
-                                    try:
-                                        geoms.append(_wkt.loads(str(v)))
-                                    except Exception:
-                                        continue
-                            if not geoms:
-                                return None
-                            return unary_union(geoms)
-                        return _spatial_combine
                     return f
                 _simple = {k: _to_callable(v) for k, v in _simple.items()}
                 _named = {k: (src, _to_callable(fn)) for k, (src, fn) in _named.items()}

@@ -13,3 +13,5 @@ attributes:
   # merge_case_insensitive_headers: true
   # sanitize_headers: true                # 'New York' -> New_York
   # concat_separator: ","                 # for agg_func: concat
+  # dropna_groups: false                 # keep a Null group key as its own row
+  # column_order: dictionary             # a9 before a10, a before B

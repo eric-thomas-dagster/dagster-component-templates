@@ -41,11 +41,12 @@
       "type": "string",
       "enum": [
         "long",
-        "wide"
+        "wide",
+        "matrix_with_field_column"
       ],
       "default": "long",
       "label": "Output Shape",
-      "description": "'long' (one row per pair) or 'wide' (square matrix)"
+      "description": "'long' (one row per pair), 'wide' (square matrix, labels in a 'field' column) or 'matrix_with_field_column' (square matrix, labels in a 'FieldName' column, as Alteryx's Pearson Correlation outputs it)"
     },
     "method": {
       "type": "string",
@@ -57,6 +58,18 @@
       "default": "pearson",
       "label": "Method",
       "description": "Correlation method passed to pd.DataFrame.corr()"
+    },
+    "null_handling": {
+      "type": "string",
+      "label": "Null Handling",
+      "description": "pairwise (default): Nulls are left out pair by pair (pandas .corr()). zero: a Null counts as 0, as Alteryx's Pearson Correlation tool does.",
+      "required": false,
+      "default": "pairwise",
+      "enum": [
+        "pairwise",
+        "zero"
+      ],
+      "ui:widget": "select"
     },
     "min_periods": {
       "type": "integer",

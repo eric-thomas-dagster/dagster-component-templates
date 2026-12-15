@@ -324,7 +324,11 @@ class SelectColumnsComponent(Component, Model, Resolvable):
     )
     columns: Optional[_StrList] = Field(
         default=None,
-        description="Columns to keep, in this order. None = keep all.",
+        description=(
+            "Columns to keep, in this order. None = keep all. A '*Unknown' entry stands for every "
+            "column not listed (in input order) at that position, as Alteryx Select's *Unknown "
+            "row does in a reordered grid; without it, unlisted columns are dropped."
+        ),
     )
     drop_columns: Optional[_StrList] = Field(
         default=None,
@@ -604,7 +608,7 @@ class SelectColumnsComponent(Component, Model, Resolvable):
         if not column_lineage:
             _cols_list = self.columns if hasattr(self, 'columns') else (self.column_names if hasattr(self, 'column_names') else [])
             if _cols_list:
-                column_lineage = {col: [col] for col in _cols_list}
+                column_lineage = {col: [col] for col in _cols_list if col != "*Unknown"}
 
         _backfill_policy_obj = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -676,8 +680,20 @@ group_name=group_name,
                 context.log.info(f"Dropped columns: {drop_columns}")
 
             if columns and reorder:
-                available = [c for c in columns if c in df.columns]
-                skipped = [c for c in columns if c not in df.columns]
+                _cols = list(columns)
+                if "*Unknown" in _cols and "*Unknown" not in df.columns:
+                    # Alteryx *Unknown: every unlisted column, in input order, at this position.
+                    _listed = set(_cols)
+                    _unknown = [c for c in df.columns if c not in _listed]
+                    _expanded = []
+                    for c in _cols:
+                        if c == "*Unknown":
+                            _expanded.extend(u for u in _unknown if u not in _expanded)
+                        elif c not in _expanded:
+                            _expanded.append(c)
+                    _cols = _expanded
+                available = [c for c in _cols if c in df.columns]
+                skipped = [c for c in _cols if c not in df.columns]
                 if skipped:
                     context.log.warning(f"Columns not found, skipped: {skipped}")
                 df = df[available]

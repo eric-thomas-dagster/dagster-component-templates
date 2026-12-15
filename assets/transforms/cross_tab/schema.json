@@ -327,6 +327,27 @@
       "required": false,
       "default": false,
       "ui:widget": "checkbox"
+    },
+    "dropna_groups": {
+      "type": "boolean",
+      "label": "Dropna Groups",
+      "description": "true (default): rows whose index_column value is Null are dropped (pandas pivot_table). false: a Null group key is kept as its own output row, as Alteryx Cross Tab does; Null group rows sort first.",
+      "required": false,
+      "default": true,
+      "ui:widget": "checkbox"
+    },
+    "column_order": {
+      "type": "string",
+      "label": "Column Order",
+      "description": "Order of the new pivot columns. code_point (default): sorted by value as pandas does ('B' before 'a', 'a10' before 'a9'), or pivot_values' order when that is set. input: order of first appearance in the data. dictionary: Alteryx's order, case-blind with digit runs compared as numbers ('a' before 'B', 'a9' before 'a10').",
+      "required": false,
+      "default": "code_point",
+      "enum": [
+        "code_point",
+        "input",
+        "dictionary"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

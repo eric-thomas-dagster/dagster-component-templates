@@ -305,6 +305,18 @@
       "description": "Separator for the concat / concat_unique aggregations (default ', '). Alteryx Concatenate's default is ','.",
       "required": false,
       "default": ", "
+    },
+    "sum_all_null": {
+      "type": "string",
+      "label": "Sum All Null",
+      "description": "Result of a sum over a group whose values are all Null. zero (default): 0, as pandas gives. null: Null.",
+      "required": false,
+      "default": "zero",
+      "enum": [
+        "zero",
+        "null"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

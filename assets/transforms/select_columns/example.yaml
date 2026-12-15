@@ -7,6 +7,7 @@ attributes:
     - email
     - full_name
     - signup_date
+    # - "*Unknown"   # Alteryx Select's *Unknown: unlisted columns go here, in input order
   drop_columns:
     - internal_notes
     - legacy_id

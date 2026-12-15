@@ -150,8 +150,10 @@ class PearsonCorrelationComponent(Component, Model, Resolvable):
     output_shape: str = Field(
         default="long",
         description=(
-            "Output shape: 'long' (default — one row per (field1, field2) pair) "
-            "or 'wide' (the correlation matrix as a square DataFrame)."
+            "Output shape: 'long' (default — one row per (field1, field2) pair), "
+            "'wide' (the correlation matrix as a square DataFrame, labels in a 'field' column), "
+            "or 'matrix_with_field_column' (the same matrix with the labels in a 'FieldName' column, as Alteryx's "
+            "Pearson Correlation tool outputs it)."
         ),
     )
     method: str = Field(
@@ -159,6 +161,13 @@ class PearsonCorrelationComponent(Component, Model, Resolvable):
         description=(
             "Correlation method passed to `pd.DataFrame.corr`. 'pearson' "
             "(default), 'spearman' (rank), or 'kendall' (Kendall tau)."
+        ),
+    )
+    null_handling: Literal["pairwise", "zero"] = Field(
+        default="pairwise",
+        description=(
+            "pairwise (default): Nulls are left out pair by pair (pandas .corr()). zero: a Null "
+            "counts as 0, as Alteryx's Pearson Correlation tool does."
         ),
     )
     min_periods: int = Field(
@@ -294,8 +303,9 @@ class PearsonCorrelationComponent(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         cols_filter = self.columns
         output_shape = self.output_shape.lower()
-        if output_shape not in ("long", "wide"):
-            raise ValueError(f"output_shape must be 'long' or 'wide', got {output_shape!r}")
+        if output_shape not in ("long", "wide", "matrix_with_field_column"):
+            raise ValueError(f"output_shape must be 'long', 'wide' or 'matrix_with_field_column', got {output_shape!r}")
+        null_handling = self.null_handling
         method = self.method.lower()
         if method not in ("pearson", "spearman", "kendall"):
             raise ValueError(f"method must be pearson/spearman/kendall, got {method!r}")
@@ -360,14 +370,20 @@ class PearsonCorrelationComponent(Component, Model, Resolvable):
             missing = [c for c in cols if c not in upstream.columns]
             if missing:
                 raise ValueError(f"columns {missing!r} not in upstream DataFrame")
-            matrix = upstream[cols].corr(method=method, min_periods=min_periods)
+            _data = upstream[cols]
+            if null_handling == "zero":
+                _data = _data.apply(pd.to_numeric, errors="coerce").fillna(0)
+            matrix = _data.corr(method=method, min_periods=min_periods)
             context.add_output_metadata({
                 "dagster/row_count": MetadataValue.int(len(matrix)),
                 "method": MetadataValue.text(method),
                 "n_columns": MetadataValue.int(len(cols)),
             })
-            if output_shape == "wide":
-                return matrix.reset_index().rename(columns={"index": "field"})
+            if output_shape in ("wide", "matrix_with_field_column"):
+                _label = "FieldName" if output_shape == "matrix_with_field_column" else "field"
+                _wide = matrix.reset_index().rename(columns={"index": _label})
+                _wide.columns.name = None
+                return _wide
             # long form
             long = matrix.reset_index().melt(
                 id_vars="index", var_name="field2", value_name="correlation"

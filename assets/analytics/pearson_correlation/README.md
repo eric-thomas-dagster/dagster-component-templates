@@ -4,12 +4,15 @@ Compute the Pearson correlation matrix across selected numeric columns of an
 upstream DataFrame and emit the result as its own asset. Drop-in for Alteryx's
 **Pearson Correlation** tool.
 
-Two output shapes via `output_shape`:
+Three output shapes via `output_shape`:
 
 - `long` (default) — one row per `(field1, field2)` pair with the correlation
   value. Easy to filter, join, or sort downstream.
 - `wide` — the full correlation matrix as a square DataFrame (column names ==
   index labels), useful for heatmaps and matrix display.
+- `matrix_with_field_column` — the same matrix with a `FieldName` label column, as Alteryx's
+  tool outputs it. Pair it with `null_handling: zero` (Alteryx counts a Null
+  as 0; pandas' default leaves Nulls out pair by pair).
 
 `method` accepts `pearson` (default), `spearman` (rank-based), or `kendall`
 (Kendall tau), matching `pd.DataFrame.corr()`'s options.
@@ -63,7 +66,8 @@ Two output shapes via `output_shape`:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `output_shape` | `str` | `"long"` | Output shape: 'long' (default — one row per (field1, field2) pair) or 'wide' (the correlation matrix as a square DataFrame). |
+| `output_shape` | `str` | `"long"` | Output shape: 'long' (default — one row per (field1, field2) pair), 'wide' (the correlation matrix as a square DataFrame, labels in a 'field' column), or 'matrix_with_field_column' (the same matrix with the labels in a 'FieldName' column, as Alteryx's Pearson Correlation tool outputs it). |
+| `null_handling` | `str` | `"pairwise"` | pairwise (default): Nulls are left out pair by pair (pandas .corr()). zero: a Null counts as 0, as Alteryx's Pearson Correlation tool does. |
 
 ### Other
 

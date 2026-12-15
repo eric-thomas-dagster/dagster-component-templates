@@ -75,6 +75,18 @@
       "default": true,
       "ui:widget": "checkbox"
     },
+    "output_format": {
+      "type": "string",
+      "label": "Output Format",
+      "description": "wide (default): one row per source column, one column per statistic (pandas describe() transposed). long: one row per (column, statistic) with columns FieldName / Name / Value (Value as text; statistics that do not apply to a column are left out), like Alteryx's Basic Data Profile.",
+      "required": false,
+      "default": "wide",
+      "enum": [
+        "wide",
+        "long"
+      ],
+      "ui:widget": "select"
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

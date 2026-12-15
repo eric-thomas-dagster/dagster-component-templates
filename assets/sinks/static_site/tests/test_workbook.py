@@ -179,3 +179,44 @@ def test_pivot_sql_caps_columns_and_handles_time_keys(mod, tmp_path):
     assert ms == sorted(ms) and pd.to_datetime(ms[1], unit="ms") == pd.Timestamp("2026-03-01")
     out = _duck(df, _sqlgen(mod, tmp_path, "pivotSql(%s, %s)" % (json.dumps(o), json.dumps([[m] for m in ms]))))
     assert len(out) == 1 and out["__x0_0"].iloc[0] == 2 and out["__x1_0"].iloc[0] == 6 and out["__t0"].iloc[0] == 6  # no row levels: one row
+
+
+def test_formatting_config(mod, tmp_path):
+    rules = {"duration_seconds": [{"bar": "accent"}, {"op": ">", "value": 2, "background": "bad"}], "status": [{"op": "=", "value": "FAILURE", "color": "#b42318"}],
+             "started_at": [{"op": "empty", "background": "warn"}]}
+    _wb(mod, tmp_path, formatting=rules).write(_runs())
+    _, cfg = _cfg(tmp_path)
+    assert cfg["formatting"]["duration_seconds"] == [{"bar": "accent"}, {"op": ">", "value": 2.0, "background": "bad"}]
+
+
+@pytest.mark.parametrize("rule, msg", [
+    ({"op": ">", "value": 1}, "color or background"),
+    ({"op": ">", "background": "bad"}, "needs a value"),
+    ({"op": "between", "value": 1, "background": "bad"}, "value2"),
+    ({"scale": ["white"]}, "2 or 3"),
+    ({"scale": ["white", "good"], "bar": "accent"}, "one of"),
+    ({"bar": "url(x)"}, "hex"),
+])
+def test_formatting_rejects_bad_rules(mod, tmp_path, rule, msg):
+    with pytest.raises(ValueError, match=msg):
+        _wb(mod, tmp_path, formatting={"duration_seconds": [rule]}).write(_runs())
+    with pytest.raises(ValueError, match="nope"):
+        _wb(mod, tmp_path, formatting={"nope": [{"bar": "accent"}]}).write(_runs())
+
+
+def test_formatting_styles(mod, tmp_path):
+    got = _sqlgen(mod, tmp_path, """[
+      cfStyle([{op: ">", value: 10, background: "bad"}], 11, null), cfStyle([{op: ">", value: 10, background: "bad"}], 10, null),
+      cfStyle([{op: "between", value: 1, value2: 3, color: "good"}], 3, null), cfStyle([{op: "=", value: "FAILURE", color: "bad"}], "FAILURE", null),
+      cfStyle([{op: "contains", value: "fail", background: "warn"}], "FAILURE", null), cfStyle([{op: "empty", background: "muted"}], null, null),
+      cfStyle([{scale: ["white", "good"]}], 0, {lo: 0, hi: 10}), cfStyle([{scale: ["white", "good"]}], 10, {lo: 0, hi: 10}),
+      cfStyle([{scale: ["bad", "white", "good"]}], 5, {lo: 0, hi: 10}), cfStyle([{bar: "good"}], 5, {lo: 0, hi: 10}),
+      cfStyle([{op: ">", value: 1, background: "bad"}, {op: ">", value: 0, background: "good"}], 2, null),
+      cfStyle([{scale: ["white", "good"]}, {op: ">", value: 8, background: "#123456"}], 9, {lo: 0, hi: 10})
+    ]""")
+    assert got[0] == "background-color:#fde2e1;" and got[1] == ""
+    assert "color:#17803d" in got[2] and "color:#b42318" in got[3] and got[4] == "background-color:#fef3c7;" and "rgba" in got[5]
+    assert got[6] == "background-color:rgb(255,255,255);" and got[7] == "background-color:rgb(87,187,138);" and got[8] == "background-color:rgb(255,255,255);"
+    assert "linear-gradient" in got[9] and "50.0%" in got[9]
+    assert got[10] == "background-color:#fde2e1;"  # the first rule that matches wins
+    assert got[11] == "background-color:#123456;"  # a matching rule beats the scale

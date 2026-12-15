@@ -1,0 +1,282 @@
+{
+  "component_type": "dagster_community_components.SalesforceToFileAssetComponent",
+  "description": "Run one SOQL query on a salesforce_resource (REST /query or /queryAll, or a Bulk API 2.0 query job) and write the rows to one file at an fsspec path (abfss, az, s3, gs, local) as CSV, JSON, JSON Lines or Parquet, with the sink's delimiter, quote, escape, header, encoding, line terminator and null text: the ADF Copy activity's Salesforce / SalesforceV2 source to a DelimitedText sink. Relationship fields become dotted columns (Account.Name).",
+  "category": "ingestion",
+  "icon": "Cloud",
+  "tags": [
+    "salesforce",
+    "soql",
+    "csv",
+    "adls",
+    "blob",
+    "s3",
+    "adf"
+  ],
+  "name": "Salesforce To File",
+  "attributes": {
+    "asset_key": {
+      "type": "string",
+      "label": "Asset Key",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key of a salesforce_resource (SalesforceResource) the query runs on.",
+      "required": false,
+      "default": "salesforce"
+    },
+    "soql_query": {
+      "type": "string",
+      "label": "Soql Query",
+      "description": "The SOQL query. On a partitioned run {partition_key}, {partition_start} and {partition_end} are substituted.",
+      "required": true,
+      "ui:widget": "textarea"
+    },
+    "include_deleted": {
+      "type": "boolean",
+      "label": "Include Deleted",
+      "description": "Also return deleted and archived records (REST /queryAll; Bulk includeDeleted). ADF: includeDeletedObjects.",
+      "required": false,
+      "default": false
+    },
+    "read_mode": {
+      "type": "string",
+      "label": "Read Mode",
+      "description": "'rest': the REST query API (paged). 'bulk': a Bulk API 2.0 query job (large results).",
+      "enum": [
+        "rest",
+        "bulk"
+      ],
+      "required": false,
+      "default": "rest"
+    },
+    "columns": {
+      "type": "array",
+      "label": "Columns",
+      "description": "Output columns in this order (missing ones written empty). Unset: every field returned, in first-seen order.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "column_mapping": {
+      "type": "object",
+      "label": "Column Mapping",
+      "description": "Rename columns before writing: {source column: sink column}.",
+      "required": false,
+      "default": null
+    },
+    "sink_path": {
+      "type": "string",
+      "label": "Sink Path",
+      "description": "Destination file: any fsspec URL or local path (abfss://, az://, s3://, gs://, /path). {partition_key} is substituted on a partitioned run.",
+      "required": true
+    },
+    "sink_format": {
+      "type": "string",
+      "label": "Sink Format",
+      "description": "File format.",
+      "enum": [
+        "csv",
+        "json",
+        "jsonl",
+        "parquet"
+      ],
+      "required": false,
+      "default": "csv"
+    },
+    "sink_compression": {
+      "type": "string",
+      "label": "Sink Compression",
+      "description": "e.g. 'gzip' (csv / json) or 'snappy' (parquet).",
+      "required": false,
+      "default": null
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "Csv Delimiter",
+      "description": "csv: field delimiter (default ',').",
+      "required": false,
+      "default": null
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "Csv Quotechar",
+      "description": "csv: quote character (default '\"').",
+      "required": false,
+      "default": null
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "Csv Escapechar",
+      "description": "csv: escape character (default none).",
+      "required": false,
+      "default": null
+    },
+    "csv_header": {
+      "type": "boolean",
+      "label": "Csv Header",
+      "description": "csv: write the header row.",
+      "required": false,
+      "default": true
+    },
+    "csv_encoding": {
+      "type": "string",
+      "label": "Csv Encoding",
+      "description": "csv: file encoding, e.g. 'utf-8-sig' (default utf-8).",
+      "required": false,
+      "default": null
+    },
+    "csv_line_terminator": {
+      "type": "string",
+      "label": "Csv Line Terminator",
+      "description": "csv: 'lf', 'crlf', 'cr' or escape text ('\\r\\n'). Default: the OS line separator.",
+      "required": false,
+      "default": null
+    },
+    "csv_null_value": {
+      "type": "string",
+      "label": "Csv Null Value",
+      "description": "csv: text written for nulls (default empty).",
+      "required": false,
+      "default": null
+    },
+    "azure_account_name_env_var": {
+      "type": "string",
+      "label": "Azure Account Name Env Var",
+      "description": "abfs/az sink: env var with the storage account name.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_account_key_env_var": {
+      "type": "string",
+      "label": "Azure Account Key Env Var",
+      "description": "abfs/az sink: env var with the account key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_connection_string_env_var": {
+      "type": "string",
+      "label": "Azure Connection String Env Var",
+      "description": "abfs/az sink: env var with a connection string (wins over the account key).",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_sas_token_env_var": {
+      "type": "string",
+      "label": "Azure Sas Token Env Var",
+      "description": "abfs/az sink: env var with a SAS token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_tenant_id_env_var": {
+      "type": "string",
+      "label": "Azure Tenant Id Env Var",
+      "description": "abfs/az sink, service principal: env var with the tenant ID.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_client_id_env_var": {
+      "type": "string",
+      "label": "Azure Client Id Env Var",
+      "description": "abfs/az sink, service principal: env var with the client ID.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "azure_client_secret_env_var": {
+      "type": "string",
+      "label": "Azure Client Secret Env Var",
+      "description": "abfs/az sink, service principal: env var with the client secret.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "storage_options_env_vars": {
+      "type": "object",
+      "label": "Storage Options Env Vars",
+      "description": "Other fsspec storage options from env vars: {option: env var} (e.g. {key: AWS_KEY, secret: AWS_SECRET} for s3).",
+      "required": false,
+      "default": null
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the query and the destination; nothing is queried or written.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "ingestion"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream Dagster asset keys for lineage.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (default salesforce + the format).",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition the asset by time (substitutes {partition_*}).",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly"
+      ],
+      "required": false,
+      "default": null
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "First partition date (YYYY-MM-DD) when partition_type is set.",
+      "required": false,
+      "default": null
+    }
+  }
+}

@@ -1,0 +1,6 @@
+dagster
+pandas
+fsspec
+# adlfs     # abfs:// / az:// sink paths
+# s3fs      # s3:// sink paths
+# pyarrow   # sink_format: parquet

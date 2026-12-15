@@ -1,0 +1,194 @@
+{
+  "component_type": "dagster_community_components.WebhookCallbackAssetComponent",
+  "description": "Send a request carrying a one-off callback URL (ADF / Synapse WebHook activity: callBackUri added to the JSON body), then wait up to a timeout for the called service to call it back; with report_status_on_callback a callback StatusCode >= 400 or Error fails the asset. The callback is received by the asset itself (listen mode) or through a webhook_inbox_receiver inbox.",
+  "category": "infrastructure",
+  "icon": "Globe",
+  "tags": [
+    "webhook",
+    "callback",
+    "http",
+    "adf",
+    "synapse",
+    "fabric"
+  ],
+  "name": "Webhook With Callback",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "url": {
+      "type": "string",
+      "label": "Url",
+      "description": "URL the request is sent to (the WebHook activity's url).",
+      "required": true
+    },
+    "method": {
+      "type": "string",
+      "label": "Method",
+      "description": "HTTP method (ADF's WebHook activity sends POST).",
+      "enum": [
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
+      "required": false,
+      "default": "POST"
+    },
+    "body": {
+      "type": "object",
+      "label": "Body",
+      "description": "JSON object sent as the request body; the callback URL is added to it under callback_uri_property.",
+      "required": false,
+      "default": null
+    },
+    "headers": {
+      "type": "object",
+      "label": "Headers",
+      "description": "Literal request headers (no secrets).",
+      "required": false,
+      "default": null
+    },
+    "header_env_vars": {
+      "type": "object",
+      "label": "Header Env Vars",
+      "description": "Request headers whose values come from env vars at run time: {header name: env var name} (API keys, bearer tokens).",
+      "required": false,
+      "default": null
+    },
+    "callback_uri_property": {
+      "type": "string",
+      "label": "Callback Uri Property",
+      "description": "Body property that carries the callback URL (ADF: callBackUri).",
+      "required": false,
+      "default": "callBackUri"
+    },
+    "timeout": {
+      "type": "string",
+      "label": "Timeout",
+      "description": "How long to wait for the callback: 'HH:MM:SS', 'D.HH:MM:SS' or seconds (ADF's default is 10 minutes).",
+      "required": false,
+      "default": "00:10:00"
+    },
+    "report_status_on_callback": {
+      "type": "boolean",
+      "label": "Report Status On Callback",
+      "description": "ADF reportStatusOnCallBack: fail when the callback body has StatusCode >= 400 or an Error object. Off: any callback succeeds.",
+      "required": false,
+      "default": false
+    },
+    "request_timeout_seconds": {
+      "type": "number",
+      "label": "Request Timeout Seconds",
+      "description": "Timeout for sending the request itself.",
+      "required": false,
+      "default": 60.0
+    },
+    "callback_mode": {
+      "type": "string",
+      "label": "Callback Mode",
+      "description": "'listen': the asset listens for the callback itself for the length of the wait. 'inbox': wait for a webhook_inbox_receiver's JSONL inbox to get the callback.",
+      "enum": [
+        "listen",
+        "inbox"
+      ],
+      "required": false,
+      "default": "listen"
+    },
+    "callback_base_url": {
+      "type": "string",
+      "label": "Callback Base Url",
+      "description": "Public URL prefix the called service can reach the listener (or the inbox receiver) by; the callback URL is '<callback_base_url>/<token>'. Required for inbox mode.",
+      "required": false,
+      "default": null
+    },
+    "listen_host": {
+      "type": "string",
+      "label": "Listen Host",
+      "description": "listen mode: interface to bind.",
+      "required": false,
+      "default": "0.0.0.0"
+    },
+    "listen_port": {
+      "type": "integer",
+      "label": "Listen Port",
+      "description": "listen mode: port to bind (0 = any free port; then set no callback_base_url, or one without a fixed port mapping).",
+      "required": false,
+      "default": 0
+    },
+    "advertise_host": {
+      "type": "string",
+      "label": "Advertise Host",
+      "description": "listen mode, no callback_base_url: host name put in the callback URL.",
+      "required": false,
+      "default": "127.0.0.1"
+    },
+    "inbox_path": {
+      "type": "string",
+      "label": "Inbox Path",
+      "description": "inbox mode: the JSONL inbox webhook_inbox_receiver appends to.",
+      "required": false,
+      "default": null
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "inbox mode: seconds between inbox reads.",
+      "required": false,
+      "default": 2.0
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the request and skip it: nothing is sent and nothing listens.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this step runs after.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (default http, webhook).",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    }
+  }
+}

@@ -1,0 +1,16 @@
+type: dagster_community_components.WebhookCallbackAssetComponent
+attributes:
+  asset_name: refresh_scoring_model
+  url: https://example.com/api/jobs
+  body:
+    job: nightly_scoring
+  header_env_vars:
+    x-functions-key: JOBS_API_KEY
+  timeout: "00:30:00"
+  report_status_on_callback: true
+  callback_mode: listen
+  callback_base_url: https://hooks.example.com/dagster
+  listen_port: 8085
+  deps:
+    - scoring/features
+  group_name: webhooks

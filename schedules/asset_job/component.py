@@ -2,6 +2,8 @@
 
 Creates a job over the configured asset and/or asset check selection so it shows up as a discrete unit in the Dagster UI's Jobs tab. Useful when you want a one-button 'run this subset' experience without committing to a schedule.
 """
+import contextlib
+import os
 from typing import Dict, List, Optional
 
 import dagster as dg
@@ -56,6 +58,35 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+@contextlib.contextmanager
+def _in_dbt_project_dir(project):
+    """Evaluate dbt selections relative to the dbt project directory.
+
+    dbt resolves `path:` selectors (and bare path terms such as `models/staging`) against its
+    `project_root` context variable, falling back to the current working directory. The Dagster
+    process's cwd is the Dagster project, and older dagster-dbt (0.28.x) never sets that
+    variable, so such selections silently matched nothing. Set it here (no process-wide state);
+    with a dbt-core that has no such variable, chdir to the project dir and restore the cwd after."""
+    project_dir = getattr(project, "project_dir", None) if project is not None else None
+    if not project_dir or not os.path.isdir(str(project_dir)):
+        yield
+        return
+    try:
+        from dbt_common.events.contextvars import task_contextvars
+    except ImportError:
+        task_contextvars = None
+    if task_contextvars is not None:
+        with task_contextvars(project_root=str(project_dir)):
+            yield
+        return
+    previous = os.getcwd()
+    os.chdir(str(project_dir))
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
 def _dbt_lazy_selection(spec: Dict[str, Any], job_name: str):
     """An AssetSelection that runs a dbt selection when the job resolves (definitions load),
     against every @dbt_assets definition in the asset graph (optionally one dbt project)."""
@@ -92,15 +123,18 @@ def _dbt_lazy_selection(spec: Dict[str, Any], job_name: str):
                 if self.project_name and name != self.project_name:
                     continue
                 matched.append(name or ad.node_def.name)
-                sel = build_dbt_asset_selection(
-                    [ad], dbt_select=self.select or "fqn:*", dbt_exclude=self.exclude, dbt_selector=self.selector
-                )
-                keys |= set(sel.resolve(asset_graph, allow_missing=True))
-                ad_checks = set(sel.resolve_checks(asset_graph, allow_missing=True))
+                with _in_dbt_project_dir(project):
+                    sel = build_dbt_asset_selection(
+                        [ad], dbt_select=self.select or "fqn:*", dbt_exclude=self.exclude, dbt_selector=self.selector
+                    )
+                    keys |= set(sel.resolve(asset_graph, allow_missing=True))
+                    ad_checks = set(sel.resolve_checks(asset_graph, allow_missing=True))
+                    excluded = set()
+                    if self.exclude:
+                        excluded = set(select_unique_ids(select=self.exclude, exclude="", selector="",
+                                                         manifest_json=manifest, project=project))
                 if self.exclude:
                     # dbt's indirect exclusion: drop a test when any of its parents is excluded.
-                    excluded = set(select_unique_ids(select=self.exclude, exclude="", selector="",
-                                                     manifest_json=manifest, project=project))
                     for uid, node in (manifest.get("nodes") or {}).items():
                         if node.get("resource_type") != "test":
                             continue

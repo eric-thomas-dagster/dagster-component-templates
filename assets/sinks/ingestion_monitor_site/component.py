@@ -104,6 +104,31 @@ class ExpectedBand(dg.Model):
     min_points: int = Field(default=4, description="Values needed before a band is drawn.")
 
 
+class FreshnessConfig(dg.Model):
+    """The Freshness tab: each asset's expected cadence, whether it is late, its breaches over lookback_days and its share of
+    syncs on time. The cadence comes from the asset's freshness policy, else its running schedule, else its own history."""
+    tolerance: float = Field(default=1.5, description="How late a sync may be before it counts as a breach, as a multiple of "
+                             "the cadence from a schedule or from history (a freshness policy's window is used as is).")
+    min_history: int = Field(default=3, description="Gaps between syncs needed before history alone sets a cadence.")
+    events: int = Field(default=200, description="Most recent materializations read per asset (sync times, rows and cost per run).")
+
+
+class IncidentsConfig(dg.Model):
+    """The Incidents tab: failed runs grouped into incidents, with how long each lasted and what re-ran it."""
+    gap_minutes: int = Field(default=30, description="Failures of different assets within this many minutes of each other "
+                             "are one incident. Consecutive failures of one asset are always one incident, until it succeeds.")
+
+
+DEFAULT_COST_KEYS = ["cost", "cost_usd", "dagster/cost", "estimated_cost", "estimated_cost_usd", "credits", "credits_used"]
+
+
+class VolumeConfig(dg.Model):
+    """Rows and cost per run, from materialization metadata. Shown only where the metadata has them."""
+    cost_keys: List[str] = Field(default_factory=lambda: list(DEFAULT_COST_KEYS), description="Metadata labels that hold a cost "
+                                 "(case-insensitive). The first one a materialization has counts; a run adds up its materializations.")
+    cost_label: str = Field(default="Cost", description="What the cost is called on the page, e.g. 'Cost ($)' or 'Credits'.")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL, e.g. the check monitor site.")
@@ -132,6 +157,11 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     expected_band: Optional[ExpectedBand] = Field(default_factory=ExpectedBand, description="The expected row count band on the "
                                                   "charts, and the flag on counts outside it. null: no band.")
     new_pipeline: Optional[NewPipelineConfig] = Field(default=None, description="Enable the New pipeline tab (opens pull requests).")
+    freshness: Optional[FreshnessConfig] = Field(default_factory=FreshnessConfig, description="The Freshness tab (expected cadence, "
+                                                 "late assets, breach history, share on time). null: off.")
+    incidents: Optional[IncidentsConfig] = Field(default_factory=IncidentsConfig, description="The Incidents tab. null: off.")
+    volume: Optional[VolumeConfig] = Field(default_factory=VolumeConfig, description="Rows and cost per run, where metadata has "
+                                           "them. null: off.")
     site_title: str = Field(default="Ingestion", description="Page title.")
     tagline: Optional[str] = Field(default=None, description="Line under the title, e.g. the deployment name.")
     accent: str = Field(default="#4f46e5", description="Accent color.")
@@ -148,6 +178,11 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
         if not re.match(r"^https?://", self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
+        f = self.freshness
+        if f and not (1 <= f.tolerance <= 10 and 2 <= f.min_history <= 100 and 10 <= f.events <= 1000):
+            raise ValueError("freshness: tolerance is 1 to 10, min_history 2 to 100, events 10 to 1000")
+        if self.incidents and not 1 <= self.incidents.gap_minutes <= 1440:
+            raise ValueError("incidents.gap_minutes is 1 to 1440")
         for name, value in (("token_env_var", self.token_env_var),
                             ("new_pipeline.github_token_env_var", self.new_pipeline and self.new_pipeline.github_token_env_var),
                             ("new_pipeline.anthropic_api_key_env_var", self.new_pipeline and self.new_pipeline.anthropic_api_key_env_var)):
@@ -175,6 +210,10 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "graphql_url": self.graphql_url, "token_env_var": self.token_env_var, "ui_url": ui, "selection": sel,
             "run_now": self.run_now, "lookback_days": self.lookback_days, "max_runs": self.max_runs,
             "trend_points": self.trend_points, "band": self.expected_band.model_dump() if self.expected_band else None,
+            "freshness": self.freshness.model_dump() if self.freshness else None,
+            "freshness_events": self.freshness.events if self.freshness else 200,
+            "incidents": self.incidents.model_dump() if self.incidents else None,
+            "volume": self.volume.model_dump() if self.volume else None,
             "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path.strip("/"),
                               "github_token_env_var": np.github_token_env_var, "branch_prefix": np.branch_prefix,
                               "components": np.components, "registry_url": np.registry_url.rstrip("/"),
@@ -191,6 +230,9 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "links": [link.model_dump() for link in (self.links or [])],
                 "show_previews": self.show_preview_metadata,
                 "band": self.expected_band.model_dump() if self.expected_band else None,
+                "freshness": self.freshness.model_dump() if self.freshness else None,
+                "incidents": self.incidents.model_dump() if self.incidents else None,
+                "volume": {"cost_label": self.volume.cost_label} if self.volume else None,
                 "new_pipeline": ({"repo": np.repo, "base_branch": np.base_branch, "defs_path": np.defs_path, "agent": np.agent} if np else None)}
 
     def site_files(self) -> Dict[str, str]:
@@ -198,7 +240,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
             "api/_config.json": json.dumps(self.config(), indent=2) + "\n",
-            "api/_dagster.js": DAGSTER_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
+            "api/_dagster.js": DAGSTER_JS + FEATURES_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
             "api/state.js": STATE_JS,
             "api/asset.js": ASSET_JS,
             "api/run.js": RUN_JS,
@@ -291,7 +333,7 @@ const NODES = `query MonitorNodes { assetNodes {
   dependedByKeys { path } dependencyKeys { path }
   automationCondition { label }
   targetingInstigators { __typename
-    ... on Schedule { name cronSchedule executionTimezone scheduleState { status } futureTicks(limit: 1) { results { timestamp } } }
+    ... on Schedule { name cronSchedule executionTimezone scheduleState { status } futureTicks(limit: 2) { results { timestamp } } }
     ... on Sensor { name sensorType minIntervalSeconds sensorState { status nextTick { timestamp } } } }
   assetMaterializations(limit: ${Number(CFG.trend_points) || 20}) { runId timestamp metadataEntries { label __typename ... on IntMetadataEntry { intValue } } }
 } }`;
@@ -330,9 +372,10 @@ function matchesSelection(node, sel) {
 function instigators(node) {
   return (node.targetingInstigators || []).map((i) => {
     if (i.__typename === "Schedule") {
-      const t = i.futureTicks && i.futureTicks.results && i.futureTicks.results[0];
+      const ft = (i.futureTicks && i.futureTicks.results) || [], t = ft[0];
       return { type: "schedule", name: i.name, cron: i.cronSchedule, timezone: i.executionTimezone,
-               status: i.scheduleState && i.scheduleState.status, next_tick: t ? Number(t.timestamp) : null };
+               status: i.scheduleState && i.scheduleState.status, next_tick: t ? Number(t.timestamp) : null,
+               interval: ft.length > 1 ? Number(ft[1].timestamp) - Number(ft[0].timestamp) : null };
     }
     const t = i.sensorState && i.sensorState.nextTick;
     return { type: "sensor", name: i.name, sensor_type: i.sensorType, interval_seconds: i.minIntervalSeconds,
@@ -370,24 +413,63 @@ function launchSelector(node) {
            assetSelection: [{ path: node.assetKey.path }] };
 }
 
-// Load everything the overview and the asset list need, in three queries.
+// Freshness policies (newer Dagster: internalFreshnessPolicy; older: freshnessPolicy). Read on their own, so a Dagster
+// without these fields only loses the policy as a cadence source.
+const POLICIES = `query MonitorPolicies { assetNodes { assetKey { path }
+  freshnessPolicy { maximumLagMinutes }
+  internalFreshnessPolicy { __typename ... on TimeWindowFreshnessPolicy { failWindowSeconds warnWindowSeconds } } } }`;
+const MAT_FIELDS = `runId timestamp metadataEntries { label __typename ... on IntMetadataEntry { intValue } ... on FloatMetadataEntry { floatValue } }`;
+
+// The materializations of every picked asset (up to CFG.freshness_events each), 25 assets per request: sync times for
+// the freshness view, rows and cost per run.
+async function materializations(picked) {
+  const out = {};
+  const limit = Number(CFG.freshness_events) || 200;
+  for (let i = 0; i < picked.length; i += 25) {
+    const chunk = picked.slice(i, i + 25);
+    const fields = chunk.map((n, j) => `a${j}: assetOrError(assetKey: { path: ${JSON.stringify(n.assetKey.path)} }) { __typename ... on Asset { assetMaterializations(limit: ${limit}) { ${MAT_FIELDS} } } }`);
+    const data = await gql(`query MonitorMats { ${fields.join("\n")} }`);
+    chunk.forEach((n, j) => { const a = data[`a${j}`]; out[keyStr(n.assetKey.path)] = (a && a.assetMaterializations) || []; });
+  }
+  return out;
+}
+
+async function policies() {
+  const out = {};
+  for (const n of (await gql(POLICIES)).assetNodes || []) {
+    const ip = n.internalFreshnessPolicy, fp = n.freshnessPolicy;
+    if (ip && ip.failWindowSeconds) out[keyStr(n.assetKey.path)] = { fail_seconds: Number(ip.failWindowSeconds), warn_seconds: ip.warnWindowSeconds ? Number(ip.warnWindowSeconds) : null };
+    else if (fp && fp.maximumLagMinutes) out[keyStr(n.assetKey.path)] = { max_lag_minutes: Number(fp.maximumLagMinutes) };
+  }
+  return out;
+}
+
+// Load everything the overview and the asset list need: three queries, plus one or two for freshness and rows/cost
+// per run when those are on (a failure there only drops that view; the reason is in state.notes).
 async function loadState(now) {
   now = now || Date.now() / 1000;
   const nodes = (await gql(NODES)).assetNodes || [];
   const picked = nodes.filter((n) => matchesSelection(n, CFG.selection));
   const after = now - CFG.lookback_days * 86400;
-  const [latestData, runsData] = await Promise.all([
+  const wantMats = picked.length && (CFG.freshness || CFG.volume);
+  const notes = [];
+  const soft = (p, what) => p.catch((e) => { notes.push(`${what}: ${errMsg(e)}`); return null; });
+  const [latestData, runsData, mats, pols] = await Promise.all([
     picked.length ? gql(LATEST, { keys: picked.map((n) => ({ path: n.assetKey.path })) }) : { assetsLatestInfo: [] },
     gql(RUNS, { limit: CFG.max_runs, after }),
+    wantMats ? soft(materializations(picked), "materialization history") : null,
+    picked.length && CFG.freshness ? soft(policies(), "freshness policies") : null,
   ]);
   const latestBy = Object.fromEntries((latestData.assetsLatestInfo || []).map((l) => [keyStr(l.assetKey.path), l]));
   const runs = (runsData.runsOrError && runsData.runsOrError.results) || [];
-  const state = summarize(nodes, picked, latestBy, runs, now);
+  const state = summarize(nodes, picked, latestBy, runs, now, { mats, policies: pols || {} });
   state.summary.runs_truncated = runs.length >= CFG.max_runs;
+  if (notes.length) state.notes = notes;
   return state;
 }
 
-function summarize(nodes, picked, latestBy, runs, now) {
+function summarize(nodes, picked, latestBy, runs, now, extra) {
+  extra = extra || {};
   const pickedKeys = new Set(picked.map((n) => keyStr(n.assetKey.path)));
   const byJob = {};
   for (const n of picked) for (const j of n.jobNames || []) (byJob[j] = byJob[j] || []).push(keyStr(n.assetKey.path));
@@ -397,7 +479,7 @@ function summarize(nodes, picked, latestBy, runs, now) {
     const keys = runAssets(r, byJob).filter((k) => pickedKeys.has(k));
     if (!keys.length) continue;
     const run = { id: r.runId, status: r.status, start: r.startTime || r.creationTime, end: r.endTime, job: r.jobName,
-                  duration: r.startTime && r.endTime ? r.endTime - r.startTime : null, assets: keys };
+                  duration: r.startTime && r.endTime ? r.endTime - r.startTime : null, assets: keys, trigger: triggerOf(r.tags) };
     ingestionRuns.push(run);
     for (const k of keys) (runsBy[k] = runsBy[k] || []).push(run);
   }
@@ -416,7 +498,23 @@ function summarize(nodes, picked, latestBy, runs, now) {
     const trend = (n.assetMaterializations || []).slice().reverse().map((m) => ({ t: matTs(m), v: rowCount(m) })).filter((p) => p.v != null);
     const tv = trend.map((p) => p.v), latestRows = rowCount(mat);
     const band = latestRows != null && trend.length ? expectedBand(tv, tv.length - 1, CFG.band) : null;
+    const since = now - CFG.lookback_days * 86400;
+    const allMats = extra.mats ? (extra.mats[key] || []) : null;
+    let freshness = null, volume = null;
+    if (CFG.freshness && allMats) {
+      const times = allMats.map(matTs);
+      const lastT = (latest && latest.latestMaterialization && matTs(latest.latestMaterialization)) || null;
+      if (lastT != null) times.push(lastT);
+      const cad = cadenceOf((extra.policies || {})[key], ins, times, CFG.freshness);
+      freshness = freshnessOf(cad, times, now, since, CFG.lookback_days);
+    }
+    if (CFG.volume && allMats) {
+      const pr = perRun(allMats.map((m) => ({ run_id: m.runId, t: matTs(m), rows: rowCount(m), cost: costOf(m.metadataEntries, CFG.volume.cost_keys) })));
+      const durBy = Object.fromEntries(own.map((r) => [r.id, r]));
+      volume = pr.slice(0, 50).map((r) => Object.assign(r, { duration: durBy[r.run_id] ? durBy[r.run_id].duration : null }));
+    }
     return {
+      freshness, volume,
       key, path: n.assetKey.path, group: n.groupName, kinds: n.kinds || [], description: n.description,
       owners: (n.owners || []).map((o) => o.email || o.team).filter(Boolean),
       location: n.repository && n.repository.location.name, status: statusOf(latest, mat),
@@ -449,7 +547,40 @@ function summarize(nodes, picked, latestBy, runs, now) {
   }
   const rows = assets.filter((a) => a.rows != null);
   const durs = done.filter((r) => r.duration != null).map((r) => r.duration);
+  // Incidents: every finished run of an ingestion asset is a pass (SUCCESS) or a failure (FAILURE) of each asset it ran.
+  let incidents = null;
+  if (CFG.incidents) {
+    const evs = [];
+    for (const r of ingestionRuns) {
+      if (r.status !== "SUCCESS" && r.status !== "FAILURE") continue;
+      for (const k of r.assets) evs.push({ target: k, t: r.status === "SUCCESS" ? (r.end || r.start) : r.start, ok: r.status === "SUCCESS", run_id: r.id, trigger: r.trigger });
+    }
+    incidents = incidentsOf(evs, (CFG.incidents.gap_minutes || 30) * 60, now);
+  }
+  // Rows and cost per day across the ingestion assets, from each asset's materializations in the window.
+  let volume = null;
+  if (CFG.volume && extra.mats) {
+    const since = now - CFG.lookback_days * 86400, vd = {};
+    for (const k of Object.keys(days)) vd[k] = { day: k, rows: null, cost: null };
+    for (const a of assets) for (const m of (extra.mats[a.key] || [])) {
+      const t = matTs(m); if (t == null || t < since) continue;
+      const d = vd[new Date(t * 1000).toISOString().slice(0, 10)]; if (!d) continue;
+      const rc = rowCount(m), c = costOf(m.metadataEntries, CFG.volume.cost_keys);
+      if (rc != null) d.rows = (d.rows || 0) + rc;
+      if (c != null) d.cost = (d.cost || 0) + c;
+    }
+    const per = Object.values(vd), sum = (f) => per.reduce((s, d) => (d[f] == null ? s : (s || 0) + d[f]), null);
+    volume = { per_day: per, rows: sum("rows"), cost: sum("cost"), cost_label: CFG.volume.cost_label };
+  }
+  const fr = assets.filter((a) => a.freshness);
+  const syncs = fr.reduce((s, a) => s + a.freshness.syncs, 0), onTime = fr.reduce((s, a) => s + a.freshness.on_time, 0);
   return {
+    incidents, volume,
+    freshness: CFG.freshness && fr.length ? { late: fr.filter((a) => a.freshness.status === "late").length,
+      due: fr.filter((a) => a.freshness.status === "due").length, on_time: fr.filter((a) => a.freshness.status === "on_time").length,
+      no_cadence: fr.filter((a) => ["no_cadence", "never"].includes(a.freshness.status)).length,
+      breaches: fr.reduce((s, a) => s + a.freshness.breaches.length, 0), syncs, on_time_syncs: onTime,
+      on_time_share: syncs ? onTime / syncs : null, tolerance: CFG.freshness.tolerance } : null,
     generated_at: now, ui_url: CFG.ui_url, lookback_days: CFG.lookback_days, run_now: CFG.run_now,
     summary: {
       assets: assets.length, healthy: count("healthy"), failing: count("failing"), syncing: count("syncing"), never: count("never"),
@@ -488,7 +619,7 @@ function send(res, status, body) {
 const errMsg = (e) => String((e && e.message) || e).slice(0, 300);
 
 module.exports = { CFG, gql, keyStr, keyPath, META, NODES, LATEST, RUNS, matchesSelection, instigators, matTs, rowCount,
-                   runAssets, statusOf, launchSelector, loadState, summarize, readBody, sameOrigin, send, errMsg };
+                   runAssets, statusOf, launchSelector, loadState, summarize, readBody, sameOrigin, send, errMsg, materializations, policies };
 """
 
 STATE_JS = r"""// api/state.js -- written by the ingestion_monitor_site component. GET -> overview + every ingestion asset (live).
@@ -654,6 +785,159 @@ module.exports = async function handler(req, res) {
   }
 };
 module.exports.launch = launch;
+"""
+
+FEATURES_JS = r"""
+// ---- freshness & SLA, incidents, rows and cost per run ----------------------------------------------------------------
+// Pure functions over what loadState reads, so they can be tested without Dagster+.
+
+// Who or what started a run, from its tags: a retry, a schedule, a sensor, a backfill or a person (manual).
+function triggerOf(tags) {
+  const t = Object.fromEntries((tags || []).map((x) => [x.key, x.value]));
+  if (t["dagster/parent_run_id"] || t["dagster/is_resume_retry"] || t["dagster/retry_number"])
+    return { kind: "retry", label: t["dagster/retry_number"] ? `retry #${t["dagster/retry_number"]}` : "re-execution", by: t.user || null };
+  if (t["dagster/schedule_name"]) return { kind: "schedule", label: `schedule ${t["dagster/schedule_name"]}`, by: null };
+  if (t["dagster/sensor_name"]) return { kind: "sensor", label: `sensor ${t["dagster/sensor_name"]}`, by: null };
+  if (t["dagster/backfill"]) return { kind: "backfill", label: `backfill ${t["dagster/backfill"]}`, by: t.user || null };
+  if (t.user || t["dagster/from_ui"] || t["monitor/launched_by"])
+    return { kind: "manual", label: t["monitor/launched_by"] ? `Run now (${t["monitor/launched_by"]})` : "manual run", by: t.user || null };
+  return { kind: "other", label: "run", by: null };
+}
+
+// Failures grouped into incidents. events: [{target, t, ok, run_id, trigger}] (any order). A run of consecutive failures of
+// one target is a streak, closed by its next success. Streaks (of any targets) that overlap, or start within gapSeconds of
+// the previous one's last failure, are one incident. Returns newest first.
+function incidentsOf(events, gapSeconds, now) {
+  const by = {};
+  for (const e of events) if (e.t != null) (by[e.target] = by[e.target] || []).push(e);
+  const streaks = [];
+  for (const [target, evs] of Object.entries(by)) {
+    evs.sort((a, b) => a.t - b.t);
+    let cur = null;
+    for (const e of evs) {
+      if (!e.ok) {
+        if (!cur) cur = { targets: [target], start: e.t, last_failure: e.t, failures: [], end: null, resolved_by: null };
+        cur.last_failure = e.t;
+        cur.failures.push({ target, t: e.t, run_id: e.run_id, trigger: e.trigger || null });
+      } else if (cur) {
+        cur.end = e.t; cur.resolved_by = { target, run_id: e.run_id, t: e.t, trigger: e.trigger || null };
+        streaks.push(cur); cur = null;
+      }
+    }
+    if (cur) streaks.push(cur);
+  }
+  streaks.sort((a, b) => a.start - b.start);
+  const out = [];
+  for (const s of streaks) {
+    const p = out[out.length - 1];
+    if (p && (s.start <= p.last_failure + gapSeconds || (p.end && s.start <= p.end))) {
+      for (const t of s.targets) if (!p.targets.includes(t)) p.targets.push(t);
+      p.failures = p.failures.concat(s.failures);
+      p.last_failure = Math.max(p.last_failure, s.last_failure);
+      if (!s.end) { p.open = true; p.end = null; }
+      if (!p.open && s.end >= (p.end || 0)) { p.end = s.end; p.resolved_by = s.resolved_by; }
+      p.resolutions.push(s.resolved_by);
+    } else {
+      out.push(Object.assign({}, s, { open: !s.end, resolutions: [s.resolved_by] }));
+    }
+  }
+  return out.map((i) => {
+    i.failures.sort((a, b) => a.t - b.t);
+    const runs = [...new Set(i.failures.map((f) => f.run_id).filter(Boolean))];
+    const retries = i.failures.filter((f) => f.trigger && f.trigger.kind === "retry").length;
+    const resolutions = i.resolutions.filter(Boolean);
+    return { id: `${i.start}-${i.targets[0]}`, targets: i.targets, start: i.start, end: i.open ? null : i.end, open: !!i.open,
+             duration: (i.open ? now : i.end) - i.start, failures: i.failures.length, failed_runs: runs, retries,
+             resolved_by: i.open ? null : i.resolved_by, resolutions };
+  }).sort((a, b) => b.start - a.start);
+}
+
+const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+
+// The cadence an asset is expected to keep, in seconds, and where it comes from: its freshness policy, its running
+// schedule (the gap between its next two ticks), or its own history (the median gap between its last syncs).
+function cadenceOf(policy, instigatorsList, matTimes, opts) {
+  opts = opts || {};
+  const tol = opts.tolerance || 1.5;
+  if (policy && policy.fail_seconds) return { source: "freshness policy", expected: policy.fail_seconds, allowed: policy.fail_seconds, warn: policy.warn_seconds || null };
+  if (policy && policy.max_lag_minutes) return { source: "freshness policy", expected: policy.max_lag_minutes * 60, allowed: policy.max_lag_minutes * 60, warn: null };
+  const sched = (instigatorsList || []).filter((i) => i.type === "schedule" && i.status === "RUNNING" && i.interval);
+  if (sched.length) {
+    const iv = Math.min(...sched.map((i) => i.interval));
+    return { source: "schedule", expected: iv, allowed: iv * tol, warn: iv };
+  }
+  const ts = (matTimes || []).slice().sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > 60) gaps.push(ts[i] - ts[i - 1]);
+  if (gaps.length >= (opts.min_history || 3)) {
+    const m = median(gaps);
+    return { source: "history", expected: m, allowed: m * tol, warn: m };
+  }
+  return null;
+}
+
+// Freshness and SLA of one asset over the window: whether it's late now, each breach (a gap longer than allowed: it
+// starts when the asset fell due and ends at the next sync, or is still open), and the share of syncs that came on time.
+function freshnessOf(cad, matTimes, now, since, days) {
+  const ts = [...new Set((matTimes || []).filter((t) => t != null))].sort((a, b) => a - b);
+  const last = ts.length ? ts[ts.length - 1] : null;
+  const base = { last_success: last, cadence: cad ? { source: cad.source, expected: cad.expected, allowed: cad.allowed } : null };
+  if (!cad) return Object.assign(base, { status: last ? "no_cadence" : "never", breaches: [], syncs: 0, on_time: 0, on_time_share: null, due_at: null, late_by: 0, days: [] });
+  const breaches = [];
+  let syncs = 0, onTime = 0;
+  for (let i = 1; i < ts.length; i++) {
+    if (ts[i] < since) continue;
+    syncs += 1;
+    const gap = ts[i] - ts[i - 1];
+    if (gap <= cad.allowed + 1) onTime += 1;
+    else breaches.push({ start: ts[i - 1] + cad.allowed, end: ts[i], duration: gap - cad.allowed });
+  }
+  const dueAt = last != null ? last + cad.allowed : null;
+  const late = last == null || now > dueAt;
+  if (last != null && late) breaches.push({ start: Math.max(dueAt, since), end: null, duration: now - dueAt, open: true });
+  const lateBy = last != null && late ? now - dueAt : 0;
+  const warn = !late && last != null && cad.warn && now - last > cad.warn;
+  // One cell per day of the window: did a breach overlap it?
+  const strip = [];
+  for (let d = 0; d < days; d++) {
+    const a = since + d * 86400, b = a + 86400;
+    strip.push(breaches.some((x) => x.start < b && (x.end == null ? now : x.end) > a) ? 1 : 0);
+  }
+  return Object.assign(base, { status: last == null ? "never" : late ? "late" : warn ? "due" : "on_time", due_at: dueAt, late_by: lateBy,
+                               breaches: breaches.filter((x) => (x.end == null ? now : x.end) >= since).reverse(), syncs, on_time: onTime,
+                               on_time_share: syncs ? onTime / syncs : null, days: strip });
+}
+
+// Cost metadata: the first numeric entry whose label is one of costKeys (case-insensitive).
+function costOf(entries, costKeys) {
+  const want = (costKeys || []).map((k) => String(k).toLowerCase());
+  for (const e of entries || []) {
+    if (!want.includes(String(e.label || "").toLowerCase())) continue;
+    const v = e.floatValue != null ? Number(e.floatValue) : e.intValue != null ? Number(e.intValue) : null;
+    if (v != null && isFinite(v)) return v;
+  }
+  return null;
+}
+
+// Rows and cost per run, from materializations [{run_id, t, rows, cost}] (several per run when partitioned or multi-asset).
+function perRun(mats) {
+  const by = {};
+  for (const m of mats) {
+    if (!m.run_id) continue;
+    const r = (by[m.run_id] = by[m.run_id] || { run_id: m.run_id, t: m.t, rows: null, cost: null, materializations: 0 });
+    r.materializations += 1; r.t = Math.max(r.t || 0, m.t || 0);
+    if (m.rows != null) r.rows = (r.rows || 0) + m.rows;
+    if (m.cost != null) r.cost = (r.cost || 0) + m.cost;
+  }
+  return Object.values(by).sort((a, b) => b.t - a.t);
+}
+
+module.exports.triggerOf = triggerOf;
+module.exports.incidentsOf = incidentsOf;
+module.exports.cadenceOf = cadenceOf;
+module.exports.freshnessOf = freshnessOf;
+module.exports.costOf = costOf;
+module.exports.perRun = perRun;
 """
 
 BAND_JS = r"""
@@ -1273,6 +1557,9 @@ table.sum th{width:150px;text-transform:none;font-size:13px;letter-spacing:0;col
 .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
 svg text{fill:var(--muted);font-size:11px}
 .pv{max-height:420px;overflow:auto}
+.strip{display:inline-flex;gap:2px;vertical-align:middle}.strip i{display:block;width:9px;height:18px;border-radius:2px;background:var(--okbg);border:1px solid var(--ok)}.strip i.b{background:var(--bad);border-color:var(--bad)}
+.late,.open{background:var(--badbg);color:var(--bad)}.on_time,.resolved{background:var(--okbg);color:var(--ok)}.due{background:var(--warnbg);color:var(--warn)}.no_cadence{background:var(--soft);color:var(--none)}
+.tl{position:relative;height:26px;background:var(--soft);border-radius:6px;margin:4px 0}.tl i{position:absolute;top:3px;bottom:3px;border-radius:4px;background:var(--bad);min-width:3px}.tl i.open{background:repeating-linear-gradient(45deg,var(--bad),var(--bad) 4px,#f97066 4px,#f97066 8px)}
 .minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}.mini{border:1px solid var(--border);border-radius:10px;padding:8px 10px}.mini:hover{border-color:var(--accent)}
 </style></head>
 <body>
@@ -1523,12 +1810,14 @@ svg text{fill:var(--muted);font-size:11px}
   function route() {
     var h = location.hash.replace(/^#\/?/, "");
     if (h.indexOf("asset/") === 0) return { view: "asset", key: h.slice(6).split("/").map(decodeURIComponent).join("/") };
-    if (h === "assets" || h === "new") return { view: h };
+    if (h === "assets" || h === "new" || h === "freshness" || h === "incidents") return { view: h };
     return { view: "overview" };
   }
   window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
   function nav(view) {
     var tabs = [["overview", "#/", "Overview"], ["assets", "#/assets", "Connectors"]];
+    if (CFG.freshness) tabs.push(["freshness", "#/freshness", "Freshness"]);
+    if (CFG.incidents) tabs.push(["incidents", "#/incidents", "Incidents"]);
     if (CFG.new_pipeline) tabs.push(["new", "#/new", "New pipeline"]);
     $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "asset" && t[0] === "assets") ? "on" : "") + '">' + t[2] + "</a>"; }).join("") +
       (CFG.links || []).map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " &#8599;</a>"; }).join("");
@@ -1539,6 +1828,8 @@ svg text{fill:var(--muted);font-size:11px}
     if (S.error && !S.state) { $("main").innerHTML = '<div class="err">Could not load Dagster+ data: ' + esc(S.error) + "</div>"; return; }
     if (!S.state) return;
     if (r.view === "assets") return assets();
+    if (r.view === "freshness") return freshnessView();
+    if (r.view === "incidents") return incidentsView();
     if (r.view === "asset") return asset(r.key);
     overview();
   }
@@ -1573,11 +1864,17 @@ svg text{fill:var(--muted);font-size:11px}
       kpi("Rows (latest syncs)", num(s.rows), s.rows_assets ? "from " + s.rows_assets + " assets that report rows" : "no asset reports row counts") +
       (BAND ? kpi("Unusual row counts", s.rows_off || 0, "latest sync outside its expected band", s.rows_off ? "bad" : "") : "") +
       kpi("Run success rate", pct(s.success_rate), s.succeeded + " of " + s.finished + " finished runs" + (s.runs_truncated ? " (latest only)" : ""), s.success_rate != null && s.success_rate < 0.9 ? "bad" : "") +
-      kpi("Runs", s.runs, "avg " + dur(s.avg_duration)) + "</div>";
+      kpi("Runs", s.runs, "avg " + dur(s.avg_duration)) +
+      (st.freshness ? kpi("Late", st.freshness.late, "<a href='#/freshness'>" + pct(st.freshness.on_time_share) + " of syncs on time</a>", st.freshness.late ? "bad" : "ok") : "") +
+      (st.incidents ? kpi("Incidents", st.incidents.length, "<a href='#/incidents'>" + st.incidents.filter(function (i) { return i.open; }).length + " open</a>", st.incidents.some(function (i) { return i.open; }) ? "bad" : "") : "") +
+      (st.volume && st.volume.cost != null ? kpi(esc(st.volume.cost_label) + " (" + st.lookback_days + "d)", money(st.volume.cost), "from cost metadata") : "") + "</div>";
     h += '<div class="grid2"><div class="card"><h2>Runs per day</h2>' + bars(st.per_day) +
       '<div class="small muted"><span class="pill SUCCESS">success</span> <span class="pill FAILURE">failed</span> <span class="pill STARTED">other</span></div></div>';
     var odd = A.filter(function (a) { return a.status !== "failing" && (a.rows_flag === "low" || a.rows_flag === "high"); });
-    h += '<div class="card"><h2>Needs attention</h2>' + (failing.length || odd.length ? "<table>" + failing.map(function (a) {
+    var lateA = A.filter(function (a) { return a.status !== "failing" && a.freshness && a.freshness.status === "late"; });
+    h += '<div class="card"><h2>Needs attention</h2>' + (failing.length || odd.length || lateA.length ? "<table>" + lateA.map(function (a) {
+      return '<tr class="click"' + go(a.key) + '><td><b>' + esc(a.key) + '</b><div class="small" style="color:var(--bad)">late by ' + dur(a.freshness.late_by) + " (expected every " + dur(a.freshness.cadence.expected) + ")</div></td><td>" + runBtn(a) + "</td></tr>";
+    }).join("") + failing.map(function (a) {
       return '<tr class="click"' + go(a.key) + '><td><b>' + esc(a.key) + '</b><div class="small muted">failed ' + rel(a.last_run && (a.last_run.end || a.last_run.start)) + "</div></td><td>" + runBtn(a) + "</td></tr>";
     }).join("") + odd.map(function (a) {
       return '<tr class="click"' + go(a.key) + '><td><b>' + esc(a.key) + '</b><div class="small muted">' + num(a.rows) + " rows</div>" + offBand(a.rows_flag, a.rows_band) + "</td><td>" + spark(a.rows_trend, a.rows_band) + "</td></tr>";
@@ -1594,10 +1891,113 @@ svg text{fill:var(--muted);font-size:11px}
         return '<div class="mini click"' + go(a.key) + '><div class="small"><b>' + esc(a.key) + "</b> " + num(a.rows) + " rows</div>" + offBand(a.rows_flag, a.rows_band) +
           bandChart(a.rows_trend, { width: 320, height: 120, legend: false, label: a.key + " rows" }) + "</div>";
       }).join("") + "</div></div>";
+    if (st.volume && (st.volume.rows != null || st.volume.cost != null)) h += volumeCard(st.volume, st.lookback_days);
+    if (st.notes) h += '<div class="note small">Some views are partial: ' + esc(st.notes.join("; ")) + "</div>";
     if (st.recent_failures.length) h += '<div class="card"><h2>Recent failed runs</h2><table><tr><th>Run</th><th>Assets</th><th>Started</th><th>Duration</th></tr>' + st.recent_failures.map(function (r) {
       return "<tr><td><a class='mono' target='_blank' href='" + esc(uiRun(r.id)) + "'>" + esc(r.id.slice(0, 8)) + "</a></td><td>" + r.assets.map(function (k) { return "<a href='" + esc(assetHref(k)) + "'>" + esc(k) + "</a>"; }).join(", ") + "</td><td>" + rel(r.start) + "</td><td>" + dur(r.duration) + "</td></tr>";
     }).join("") + "</table></div>";
     $("main").innerHTML = h;
+  }
+
+  // ---- freshness & SLA ---------------------------------------------------------------------------------------------
+  var FLABEL = { on_time: "On time", late: "Late", due: "Due", no_cadence: "No cadence", never: "Never synced" };
+  function money(v) { return v == null ? "—" : Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : (Math.round(v * 100) / 100).toLocaleString(); }
+  function cadence(f) {
+    if (!f.cadence) return '<span class="muted small">' + (f.status === "never" ? "never synced" : "not enough history") + "</span>";
+    return "every " + dur(f.cadence.expected) + ' <span class="tag">' + esc(f.cadence.source) + "</span>";
+  }
+  function due(f) {
+    if (f.status === "late") return '<span style="color:var(--bad)">late by ' + dur(f.late_by) + "</span>";
+    if (f.due_at) return '<span title="' + esc(abs(f.due_at)) + '">due ' + rel(f.due_at) + "</span>";
+    return '<span class="muted">—</span>';
+  }
+  function strip(f, days) {
+    if (!f.days || !f.days.length) return '<span class="muted small">—</span>';
+    var since = S.state.generated_at - days * 86400;
+    return '<span class="strip">' + f.days.map(function (b, i) { return '<i class="' + (b ? "b" : "") + '" title="' + esc(new Date((since + i * 86400) * 1000).toLocaleDateString() + (b ? ": breached" : ": on time")) + '"></i>'; }).join("") + "</span>";
+  }
+  function freshnessView() {
+    var st = S.state, F = st.freshness, A = st.assets.filter(function (a) { return a.freshness; });
+    var h = "<h1>Freshness &amp; SLA</h1><p class='sub'>Each ingestion asset's expected cadence (from its freshness policy, else its running schedule, else its own history), when it last synced, and whether it is late. A breach is a gap between syncs longer than the cadence × " + (CFG.freshness ? CFG.freshness.tolerance : "") + " (a policy's window as is). Last " + st.lookback_days + " days.</p>";
+    if (!F) { $("main").innerHTML = h + '<div class="empty">No freshness data' + (st.notes ? ": " + esc(st.notes.join("; ")) : "") + ".</div>"; return; }
+    h += '<div class="kpis">' + kpi("On time", F.on_time, "of " + A.length + " assets", "ok") + kpi("Late", F.late, F.due + " due soon", F.late ? "bad" : "") +
+      kpi("Syncs on time", pct(F.on_time_share), F.on_time_syncs + " of " + F.syncs + " syncs in " + st.lookback_days + " days", F.on_time_share != null && F.on_time_share < 0.95 ? "bad" : "") +
+      kpi("Breaches", F.breaches, "in the window") + kpi("No cadence", F.no_cadence, "no policy, schedule or history yet") + "</div>";
+    var order = { late: 0, due: 1, on_time: 2, no_cadence: 3, never: 4 };
+    A = A.slice().sort(function (a, b) { return order[a.freshness.status] - order[b.freshness.status] || (b.freshness.late_by - a.freshness.late_by) || a.key.localeCompare(b.key); });
+    h += '<div class="card" style="padding:4px 6px;overflow:auto"><table><tr><th>Status</th><th>Asset</th><th>Expected</th><th>Last success</th><th>Due</th><th>Breaches by day</th><th>Breaches</th><th>On time</th><th></th></tr>' + A.map(function (a) {
+      var f = a.freshness;
+      return '<tr class="click"' + go(a.key) + "><td>" + pill(f.status, FLABEL[f.status]) + "</td><td><b>" + esc(a.key) + "</b></td><td class='nowrap'>" + cadence(f) + "</td><td class='nowrap' title='" + esc(abs(f.last_success)) + "'>" + rel(f.last_success) +
+        "</td><td class='nowrap'>" + due(f) + "</td><td>" + strip(f, st.lookback_days) + "</td><td>" + f.breaches.length + "</td><td>" + pct(f.on_time_share) + (f.syncs ? '<div class="small muted">' + f.on_time + " of " + f.syncs + "</div>" : "") + "</td><td>" + runBtn(a) + "</td></tr>";
+    }).join("") + "</table></div>";
+    $("main").innerHTML = h;
+  }
+  function freshnessCard(a) {
+    var f = a.freshness, days = S.state.lookback_days, since = S.state.generated_at - days * 86400, span = S.state.generated_at - since;
+    var h = '<div class="card"><h2>Freshness &amp; SLA ' + pill(f.status, FLABEL[f.status]) + "</h2>";
+    h += '<div class="kpis">' + kpi("Expected", f.cadence ? "every " + dur(f.cadence.expected) : "—", f.cadence ? "from its " + esc(f.cadence.source) + " · breach after " + dur(f.cadence.allowed) : "no policy, schedule or history yet") +
+      kpi("Last success", rel(f.last_success), abs(f.last_success)) + kpi(f.status === "late" ? "Late by" : "Due", f.status === "late" ? dur(f.late_by) : rel(f.due_at), f.due_at ? abs(f.due_at) : "", f.status === "late" ? "bad" : "") +
+      kpi("Syncs on time", pct(f.on_time_share), f.syncs ? f.on_time + " of " + f.syncs + " in " + days + " days" : "no syncs in the window") + "</div>";
+    if (f.cadence) {
+      h += '<div class="small muted">Breaches over the last ' + days + " days (red: the asset was overdue)</div><div class='tl'>" + f.breaches.map(function (b) {
+        var x0 = Math.max(0, (b.start - since) / span), x1 = Math.min(1, ((b.end == null ? S.state.generated_at : b.end) - since) / span);
+        return '<i class="' + (b.end == null ? "open" : "") + '" style="left:' + (x0 * 100).toFixed(2) + "%;width:" + Math.max(0.3, (x1 - x0) * 100).toFixed(2) + '%" title="' + esc(abs(b.start) + " → " + (b.end ? abs(b.end) : "now") + " · " + dur(b.duration)) + '"></i>';
+      }).join("") + '</div><div class="small muted" style="display:flex;justify-content:space-between"><span>' + esc(new Date(since * 1000).toLocaleDateString()) + "</span><span>now</span></div>";
+      if (f.breaches.length) h += '<table style="margin-top:8px"><tr><th>Overdue from</th><th>Until</th><th>Overdue for</th></tr>' + f.breaches.map(function (b) {
+        return "<tr><td>" + esc(abs(b.start)) + "</td><td>" + (b.end ? esc(abs(b.end)) : pill("open", "still late")) + "</td><td>" + dur(b.duration) + "</td></tr>";
+      }).join("") + "</table>";
+    }
+    return h + "</div>";
+  }
+
+  // ---- incidents -------------------------------------------------------------------------------------------------
+  function trig(t) {
+    if (!t) return '<span class="muted">—</span>';
+    return '<span class="tag">' + esc(t.kind) + "</span>" + esc(t.label) + (t.by ? ' <span class="small muted">by ' + esc(t.by) + "</span>" : "");
+  }
+  function incidentTable(list, compact) {
+    return "<table><tr><th>Status</th>" + (compact ? "" : "<th>Assets</th>") + "<th>Started</th><th>Ended</th><th>Duration</th><th>Failures</th><th>Resolved by</th><th>Runs</th></tr>" + list.map(function (i) {
+      var runs = i.failed_runs.slice(0, 6).map(function (id) { return "<a class='mono' target='_blank' href='" + esc(uiRun(id)) + "' title='failed run'>" + esc(id.slice(0, 8)) + "</a>"; });
+      if (i.resolved_by && i.resolved_by.run_id) runs.push("<a class='mono' style='color:var(--ok)' target='_blank' href='" + esc(uiRun(i.resolved_by.run_id)) + "' title='run that fixed it'>" + esc(i.resolved_by.run_id.slice(0, 8)) + " &#10003;</a>");
+      return "<tr><td>" + pill(i.open ? "open" : "resolved", i.open ? "Open" : "Resolved") + "</td>" + (compact ? "" : "<td>" + i.targets.map(function (k) { return "<a href='" + esc(assetHref(k)) + "'>" + esc(k) + "</a>"; }).join("<br>") + "</td>") +
+        "<td class='nowrap' title='" + esc(abs(i.start)) + "'>" + esc(abs(i.start)) + "</td><td class='nowrap'>" + (i.end ? esc(abs(i.end)) : '<span class="muted">ongoing</span>') + "</td><td class='nowrap'>" + dur(i.duration) +
+        "</td><td>" + i.failures + (i.retries ? ' <span class="small muted">(' + i.retries + " retries)</span>" : "") + "</td><td>" + (i.open ? '<span class="muted">not yet</span>' : trig(i.resolved_by && i.resolved_by.trigger)) + "</td><td class='small'>" + runs.join(" ") + "</td></tr>";
+    }).join("") + "</table>";
+  }
+  function incidentsView() {
+    var st = S.state, I = st.incidents || [];
+    var h = "<h1>Incidents</h1><p class='sub'>Failed runs of ingestion assets over the last " + st.lookback_days + " days, grouped: consecutive failures of an asset are one incident until it succeeds, and failures of different assets within " + (CFG.incidents ? CFG.incidents.gap_minutes : "") + " minutes of each other join the same incident.</p>";
+    var closed = I.filter(function (i) { return !i.open; }), mttr = closed.length ? closed.reduce(function (s, i) { return s + i.duration; }, 0) / closed.length : null;
+    var byKind = {}; closed.forEach(function (i) { var k = i.resolved_by && i.resolved_by.trigger ? i.resolved_by.trigger.kind : "other"; byKind[k] = (byKind[k] || 0) + 1; });
+    h += '<div class="kpis">' + kpi("Incidents", I.length, "in " + st.lookback_days + " days") + kpi("Open", I.length - closed.length, "still failing", I.length - closed.length ? "bad" : "ok") +
+      kpi("Mean time to recover", dur(mttr), closed.length + " resolved") + kpi("Downtime", dur(I.reduce(function (s, i) { return s + i.duration; }, 0)), "summed over incidents") +
+      kpi("Fixed by", Object.keys(byKind).length ? Object.keys(byKind).map(function (k) { return byKind[k] + " " + k; }).join(" · ") : "—", "what ran the passing run") + "</div>";
+    h += '<div class="card" style="overflow:auto">' + (I.length ? incidentTable(I, false) : '<div class="empty">No failed runs in the last ' + st.lookback_days + " days.</div>") + "</div>";
+    $("main").innerHTML = h;
+  }
+
+  // ---- rows and cost per run -------------------------------------------------------------------------------------
+  function volumeCard(v, days) {
+    var hasRows = v.rows != null, hasCost = v.cost != null, label = CFG.volume ? CFG.volume.cost_label : "Cost";
+    var w = 640, hh = 150, pad = 24, n = v.per_day.length, bw = Math.max(4, (w - pad * 2) / n - 6);
+    var chart = function (f, color) {
+      var max = Math.max(1e-9, Math.max.apply(null, v.per_day.map(function (d) { return d[f] || 0; })));
+      return '<svg viewBox="0 0 ' + w + " " + hh + '" width="100%">' + v.per_day.map(function (d, i) {
+        var x = pad + i * ((w - pad * 2) / n), bh = ((d[f] || 0) / max) * (hh - 40);
+        return '<rect x="' + x + '" y="' + (hh - 22 - bh) + '" width="' + bw + '" height="' + bh + '" rx="2" fill="' + color + '"><title>' + d.day + ": " + (f === "cost" ? money(d[f]) : num(d[f])) + "</title></rect>" +
+          (n <= 14 || i % Math.ceil(n / 10) === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (hh - 6) + '" text-anchor="middle">' + d.day.slice(5) + "</text>" : "");
+      }).join("") + "</svg>";
+    };
+    return '<div class="grid2" style="grid-template-columns:1fr 1fr">' + (hasRows ? '<div class="card"><h2>Rows per day <span class="small muted" style="font-weight:400">' + num(v.rows) + " in " + days + " days</span></h2>" + chart("rows", "var(--accent)") + "</div>" : "") +
+      (hasCost ? '<div class="card"><h2>' + esc(label) + ' per day <span class="small muted" style="font-weight:400">' + money(v.cost) + " in " + days + " days</span></h2>" + chart("cost", "var(--warn)") + "</div>" : "") + "</div>";
+  }
+  function perRunCard(rows) {
+    var hasCost = rows.some(function (r) { return r.cost != null; }), label = CFG.volume ? CFG.volume.cost_label : "Cost";
+    var withRows = rows.filter(function (r) { return r.rows != null; });
+    return '<div class="card"><h2>Rows' + (hasCost ? " and " + esc(label.toLowerCase()) : "") + ' per run</h2><table><tr><th>Run</th><th>When</th><th>Rows</th>' + (hasCost ? "<th>" + esc(label) + "</th>" : "") + "<th>Rows / min</th><th>Duration</th><th>Materializations</th></tr>" + rows.slice(0, 20).map(function (r) {
+      return "<tr><td><a class='mono' target='_blank' href='" + esc(uiRun(r.run_id)) + "'>" + esc(r.run_id.slice(0, 8)) + "</a></td><td title='" + esc(abs(r.t)) + "'>" + rel(r.t) + "</td><td>" + num(r.rows) + "</td>" + (hasCost ? "<td>" + money(r.cost) + "</td>" : "") +
+        "<td>" + (r.rows != null && r.duration ? num(Math.round(r.rows / (r.duration / 60))) : "—") + "</td><td>" + dur(r.duration) + "</td><td>" + r.materializations + "</td></tr>";
+    }).join("") + "</table>" + (withRows.length ? '<div class="small muted" style="margin-top:6px">Average ' + num(Math.round(withRows.reduce(function (s, r) { return s + r.rows; }, 0) / withRows.length)) + " rows per run over " + withRows.length + " runs.</div>" : "") + "</div>";
   }
 
   // ---- asset list ------------------------------------------------------------------------------------------------
@@ -1683,6 +2083,10 @@ svg text{fill:var(--muted);font-size:11px}
     h += '<div class="kpis">' + kpi("Last sync", rel(a.last_sync), abs(a.last_sync)) + kpi("Rows (last sync)", num(a.rows), a.rows_band ? "expected " + bnum(a.rows_band.lo) + " to " + bnum(a.rows_band.hi) : "", a.rows_flag === "low" || a.rows_flag === "high" ? "bad" : "") +
       kpi("Success rate", pct(a.success_rate), a.runs + " runs in " + d.lookback_days + " days", a.success_rate != null && a.success_rate < 0.9 ? "bad" : "") +
       kpi("Avg duration", dur(a.avg_duration)) + kpi("Next tick", rel(a.next_tick), abs(a.next_tick)) + "</div>";
+    if (a.freshness) h += freshnessCard(a);
+    var myInc = (S.state.incidents || []).filter(function (i) { return i.targets.indexOf(key) >= 0; });
+    if (S.state.incidents) h += '<div class="card"><h2>Incidents <span class="small muted" style="font-weight:400">last ' + d.lookback_days + " days</span></h2>" + (myInc.length ? incidentTable(myInc, true) : '<div class="empty">No failed runs in the window.</div>') + "</div>";
+    if (a.volume && a.volume.some(function (r) { return r.rows != null || r.cost != null; })) h += perRunCard(a.volume);
     var rc = bandChart(d.materializations.slice().reverse().map(function (m) { return { t: m.timestamp, v: m.rows, note: m.partition ? "partition " + m.partition : "" }; }), { label: "Row count" });
     h += '<div class="card"><h2>Row count per sync</h2>' + (rc || '<div class="empty">' + (d.materializations.some(function (m) { return m.rows != null; }) ? "Needs two syncs that report rows." : "This asset doesn't report a row count (dagster/row_count metadata).") + "</div>") + "</div>";
     h += '<div class="card"><h2>Schedule &amp; sensors</h2>' + schedule(a) + "</div>";

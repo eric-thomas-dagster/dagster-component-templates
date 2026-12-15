@@ -240,3 +240,50 @@ def test_parquet_transport_through_an_fsspec_url(mod, monkeypatch, tmp_path):
     assert cfg["batch_uri"].startswith("memory://cdc-batches/orders_cdc/")
     df, _ = _materialize(mod, rc["ops"])
     assert df["amount"].tolist()[0] == Decimal("12.3400")
+
+
+# ── Integer columns with nulls stay integers (nullable Int64), floats stay float ─────
+
+INT_NULL_EVENTS = {
+    "events": [
+        {"table": "orders", "_cdc_op": "insert", "before": None, "after": {"id": 1, "qty": 5, "price": 1.5, "whole": 1.0}, "log_pos": 1},
+        {"table": "orders", "_cdc_op": "update", "before": {"id": 1, "qty": 5, "price": 1.5, "whole": 1.0}, "after": {"id": 1, "qty": None, "price": None, "whole": None}, "log_pos": 2},
+        {"table": "orders", "_cdc_op": "delete", "before": {"id": 2, "qty": 7, "price": 2.0, "whole": 2.0}, "after": None, "log_pos": 3},
+        {"table": "returns", "_cdc_op": "insert", "before": None, "after": {"id": 3, "reason_code": 9}, "log_pos": 4},
+    ],
+}
+
+
+def test_run_config_int_column_with_null_is_nullable_int64(mod):
+    df, _ = _materialize(mod, {"orders_changes": {"config": INT_NULL_EVENTS}}, metadata_columns=["log_pos"])
+    assert str(df["qty"].dtype) == "Int64"
+    assert df["qty"].tolist()[0] == 5 and pd.isna(df["qty"].iloc[1]) and df["qty"].iloc[2] == 7
+    assert str(df["reason_code"].dtype) == "Int64"  # null where the other table has no such column
+    assert df["id"].dtype == "int64"  # integer column with no null left stays plain int64
+    assert df["log_pos"].dtype == "int64"
+    assert df["price"].dtype == "float64" and df["whole"].dtype == "float64"  # real floats untouched
+
+
+def test_parquet_int_column_with_null_is_nullable_int(mod, tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+
+    big = 2**62 + 1  # not representable as float64
+    table = pa.table({
+        "_seq": pa.array([0, 1, 2], pa.int64()),
+        "table": pa.array(["orders"] * 3),
+        "_cdc_op": pa.array(["insert", "update", "delete"]),
+        "after.id": pa.array([big, big, None], pa.int64()),
+        "after.qty": pa.array([5, None, None], pa.int32()),
+        "after.price": pa.array([1.5, None, None], pa.float64()),
+        "before.id": pa.array([None, big, big], pa.int64()),
+        "before.qty": pa.array([None, 5, 7], pa.int32()),
+        "before.price": pa.array([None, 1.5, 2.0], pa.float64()),
+    })
+    path = tmp_path / "orders.parquet"
+    pq.write_table(table, path)
+    df, _ = _materialize(mod, {"orders_changes": {"config": {"batch_transport": "parquet", "batch_files": [str(path)]}}})
+    assert df["id"].dtype == "int64" and df["id"].tolist() == [big, big, big]  # every digit kept
+    assert str(df["qty"].dtype) == "Int32"
+    assert df["qty"].iloc[0] == 5 and pd.isna(df["qty"].iloc[1]) and df["qty"].iloc[2] == 7
+    assert df["price"].dtype == "float64"

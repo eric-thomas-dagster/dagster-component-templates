@@ -54,7 +54,74 @@ def _read_parquet_batch(config: dict):
             import os
 
             files = sorted(glob.glob(os.path.join(batch_uri, "*.parquet")))
-    return [pd.read_parquet(f) for f in files]
+    return [_read_parquet_file(f) for f in files]
+
+
+def _nullable_int_dtype(arrow_type):
+    """pyarrow integer type -> the matching pandas nullable integer dtype (Int64 etc.)."""
+    name = str(arrow_type)  # 'int8' .. 'int64', 'uint8' .. 'uint64'
+    return "UInt" + name[4:] if name.startswith("uint") else "Int" + name[3:]
+
+
+def _read_parquet_file(path):
+    """pd.read_parquet, except an integer column holding a null comes back as a pandas
+    nullable integer (Int64, ...) instead of float64 -- re-read from the arrow table, so
+    big integers keep every digit. Float columns stay float."""
+    import pandas as pd
+
+    df = pd.read_parquet(path)
+    floated = [c for c in df.columns if df[c].dtype.kind == "f"]
+    if not floated:
+        return df
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    if "://" in path:
+        import fsspec
+
+        with fsspec.open(path, "rb") as fh:
+            table = pq.read_table(fh)
+    else:
+        table = pq.read_table(path)
+    names = table.column_names
+    for c in floated:
+        if c not in names:
+            continue
+        i = names.index(c)
+        arrow_type = table.schema.field(i).type
+        if pa.types.is_integer(arrow_type):
+            df[c] = pd.array(table.column(i).to_pylist(), dtype=_nullable_int_dtype(arrow_type))
+    return df
+
+
+def _frame_from_rows(rows: List[dict]):
+    """pd.DataFrame(rows), except a column whose values are all Python ints (bools
+    excluded) apart from nulls is a nullable Int64 -- pandas alone turns it into float64
+    as soon as one row is null. Columns holding any float stay float."""
+    import pandas as pd
+
+    df = pd.DataFrame(rows)
+    for col in df.columns:
+        values = [r.get(col) for r in rows]
+        present = [v for v in values if v is not None]
+        if present and all(isinstance(v, int) and not isinstance(v, bool) for v in present):
+            try:
+                df[col] = pd.array(values, dtype="Int64")
+            except (OverflowError, TypeError, ValueError):
+                pass  # beyond int64: leave pandas' own choice
+    return df
+
+
+def _restore_int_dtypes(df):
+    """Nullable integer columns with no nulls left go back to plain numpy ints (int64 etc.),
+    so only integer columns that really hold a null come out as Int64."""
+    import pandas as pd
+
+    for col in df.columns:
+        dtype = df[col].dtype
+        if isinstance(dtype, pd.api.extensions.ExtensionDtype) and dtype.kind in "iu" and not df[col].isna().any():
+            df[col] = df[col].astype(dtype.numpy_dtype)
+    return df
 
 
 def _image_frame(frame, keep_seq: bool = True):
@@ -220,7 +287,7 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
                 frames = _read_parquet_batch(config)
             else:
                 transport = "run_config"
-                frames = [pd.DataFrame(rows) for rows in _flatten_events(config.get("events") or []).values()]
+                frames = [_frame_from_rows(rows) for rows in _flatten_events(config.get("events") or []).values()]
                 if not config:
                     context.log.warning(
                         "No CDC batch in this run's config (run it from the CDC monitor sensor, "
@@ -260,6 +327,7 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
                 else:
                     out[name] = None
 
+            out = _restore_int_dtypes(out)
             ops = out[_OP_COLUMN].value_counts().to_dict() if len(out) else {}
             tables_seen = sorted({str(t) for t in df["__meta__table"]}) if "__meta__table" in df.columns else []
             context.add_output_metadata({

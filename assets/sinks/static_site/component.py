@@ -915,6 +915,11 @@ class WorkbookFormatRule(dg.Model):
     bar: Optional[str] = Field(default=None, description="A data bar in each cell, sized by the value: accent, good, bad, warn or a hex.")
 
 
+class WorkbookSql(dg.Model):
+    query: Optional[str] = Field(default=None, description="The query SQL mode starts with (DuckDB SQL over the table data). Unset: a starter.")
+    max_rows: int = Field(default=100_000, description="Most result rows kept for the grid.")
+
+
 class WorkbookConfig(dg.Model):
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
@@ -937,7 +942,9 @@ class WorkbookConfig(dg.Model):
                                                     "viewers can toggle it.")
     pivot: Optional[WorkbookPivot] = Field(default=None, description="Turn on Pivot mode (rows x columns x values, totals, expand/collapse), "
                                                                      "starting from this layout; pivot: {} starts empty.")
-    mode: Literal["grid", "pivot"] = Field(default="grid", description="What the page opens in: grid, or pivot (needs pivot).")
+    sql: Optional[WorkbookSql] = Field(default=None, description="Turn on SQL mode: a DuckDB SQL editor over the workbook's tables, run in the "
+                                                               "browser (read-only); the result fills the grid. sql: {} starts with a starter query.")
+    mode: Literal["grid", "pivot", "sql"] = Field(default="grid", description="What the page opens in: grid, pivot (needs pivot) or sql (needs sql).")
     formatting: Optional[Dict[str, List[WorkbookFormatRule]]] = Field(
         default=None, description="Conditional formatting, {column: [rules]}: a rule (op, value, color/background), a color scale or a data "
                                   "bar. Turns on Conditional formatting… in each column's menu; formatting: {} starts with none.")
@@ -1192,6 +1199,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"workbook.links.{lc} must be an http(s) URL template, or {{column}} for a column of URLs")
             if wb.mode == "pivot" and wb.pivot is None:
                 raise ValueError("workbook.mode pivot needs a workbook.pivot block (pivot: {} starts empty)")
+            if wb.mode == "sql" and wb.sql is None:
+                raise ValueError("workbook.mode sql needs a workbook.sql block (sql: {} starts with a starter query)")
+            if wb.sql and wb.sql.max_rows < 1:
+                raise ValueError("workbook.sql.max_rows must be at least 1")
             for fc, rules in (wb.formatting or {}).items():
                 for r in rules:
                     kinds = [k for k in ("op", "scale", "bar") if getattr(r, k) is not None]
@@ -7185,7 +7196,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var CHARTJS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
   var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
   var UNITS = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
-  var conn = null, BASE = [], TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
+  var conn = null, BASE = [], BASE0 = [], SRC = "base", TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
 
   // ------------------------------------------------------------------ state (all of it in the URL)
   function initial() {
@@ -7197,8 +7208,9 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       c: CFG.chart ? {k: CFG.chart.kind || "bar", x: CFG.chart.x, b: CFG.chart.bucket || "day", y: CFG.chart.value || "", a: CFG.chart.agg || "count", g: CFG.chart.group || ""} : null,
       x: {prof: CFG.profile !== false}
     };
-    if (CFG.pivot) { st.m = CFG.mode || "grid"; st.p = pivotInit(); }
-    if (CFG.formatting) st.cf = JSON.parse(JSON.stringify(CFG.formatting));  // only with the option: older views and links stay as they were
+    if (CFG.pivot) { st.m = CFG.mode === "sql" ? "grid" : CFG.mode || "grid"; st.p = pivotInit(); }
+    if (CFG.formatting) st.cf = JSON.parse(JSON.stringify(CFG.formatting));
+    if (CFG.sql) { st.m = CFG.mode || st.m || "grid"; st.sq = CFG.sql.query || ""; }  // only with the option: older views and links stay as they were
     return st;
   }
   function pivotInit() {
@@ -7307,6 +7319,17 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     if (hit) { bg = cfColor(hit.background, true) || bg; fg = cfColor(hit.color, false); }
     return (bg ? "background-color:" + bg + ";" : "") + (img ? "background-image:" + img + ";" : "") + (fg ? "color:" + fg + ";font-weight:600;" : "");
   }
+  // SQL mode runs one read-only statement: a query (SELECT, WITH, FROM, VALUES, PIVOT, SUMMARIZE, DESCRIBE, ...), nothing that writes,
+  // attaches, installs or sets. Returns an error message, or null. Comments and quoted text are ignored when looking.
+  function sqlCheck(text) {
+    var bare = String(text || "").replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""').trim().replace(/;\s*$/, "");
+    if (!bare) return "Write a query first.";
+    if (bare.indexOf(";") >= 0) return "One statement at a time.";
+    if (!/^\(*\s*(select|with|from|values|table|pivot|unpivot|summarize|describe|show)\b/i.test(bare)) return "Only queries run here (SELECT, WITH, FROM, PIVOT, SUMMARIZE, DESCRIBE…); the workbook is read-only.";
+    var bad = /\b(insert|update|delete|merge|create|drop|alter|truncate|copy|attach|detach|install|load|pragma|set|reset|export|import|call|checkpoint|vacuum|use|begin|commit|rollback|grant)\b/i.exec(bare);
+    return bad ? bad[1].toUpperCase() + " isn't allowed: the workbook is read-only." : null;
+  }
+  function sqlWrap(text, maxRows) { return "CREATE OR REPLACE TEMP TABLE wbsql AS SELECT * FROM (" + String(text).trim().replace(/;\s*$/, "") + "\n) LIMIT " + (maxRows | 0); }
   // ---- sqlgen:end
   function kindOf(t) {
     t = String(t || "").toUpperCase();
@@ -7461,12 +7484,14 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       });
       return (SQL[name] = src);
     }
-    S.f.forEach(function (f) { try { sqlOf(f.n, []); } catch (e) { ERR[f.n] = e.message; } });
+    S.f.forEach(function (f) {
+      try { sqlOf(f.n, []); } catch (e) { if (!(isSql() && /^no column|has an error$/.test(e.message))) ERR[f.n] = e.message; }  // a query result may not have a formula's columns
+    });
   }
   function okFormulas() { return S.f.filter(function (f) { return SQL[f.n] && !ERR[f.n]; }); }
   function src() {
     var sel = BASE.map(function (c) { return qi(c.name); }).concat(okFormulas().map(function (f) { return "(" + SQL[f.n] + ") AS " + qi(f.n); }));
-    return "WITH d AS (SELECT " + sel.join(", ") + " FROM base) ";
+    return "WITH d AS (SELECT " + sel.join(", ") + " FROM " + SRC + ") ";
   }
   // Column types, including formulas; a formula DuckDB rejects gets its error shown and is left out.
   function describe() {
@@ -7476,7 +7501,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
         return pr.then(function () {
           if (!SQL[f.n]) return;
           // SQL[f.n] already has other formulas inlined, so each one is checked against the base columns alone
-          return query("DESCRIBE SELECT (" + SQL[f.n] + ") AS x FROM base").catch(function (e) { ERR[f.n] = cleanErr(e); delete SQL[f.n]; });
+          return query("DESCRIBE SELECT (" + SQL[f.n] + ") AS x FROM " + SRC).catch(function (e) { ERR[f.n] = cleanErr(e); delete SQL[f.n]; });
         });
       }, Promise.resolve()).then(function () { return query("DESCRIBE " + src() + "SELECT * FROM d"); });
     }).then(function (rows) {
@@ -7531,6 +7556,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     return {c: c, b: time ? b : null, key: g, time: time, expr: time ? "DATE_TRUNC(" + ql(b) + ", CAST(" + qi(c) + " AS TIMESTAMP))" : qi(c)};
   }
   function isPivot() { return !!(CFG.pivot && S.p && S.m === "pivot"); }
+  function isSql() { return !!(CFG.sql && S.m === "sql"); }
   function aggSql(c, a) {
     var col = qi(c);
     return {count_distinct: "COUNT(DISTINCT " + col + ")", sum: "SUM(" + col + ")", avg: "AVG(" + col + ")", min: "MIN(" + col + ")", max: "MAX(" + col + ")"}[a];
@@ -7609,12 +7635,18 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbgrid table.pv th{text-align:center}.wbgrid table.pv th.rl{text-align:left}.wbgrid table.pv th .wbh{justify-content:center}.wbgrid table.pv th.rl .wbh{justify-content:flex-start}",
     ".wbgrid table.pv th.srt{cursor:pointer}.wbgrid table.pv th.srt:hover{color:var(--accent)}.wbgrid table.pv td.t,.wbgrid table.pv th.t{background:color-mix(in srgb,var(--accent) 5%,transparent)}",
     ".wbgrid table.pv tr.sub td{font-weight:600}.wbgrid table.pv tr.sub td.lab{cursor:pointer}.wbgrid table.pv tr.l0 td{background:color-mix(in srgb,var(--accent) 4%,transparent)}",
+    ".wbsql{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:10px;border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:10px;margin:0 0 10px}",
+    ".wbsql textarea{width:100%;box-sizing:border-box;min-height:150px;resize:vertical;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;tab-size:2}",
+    ".wbsql .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}.wbsql .st{font-size:12.5px;color:var(--muted)}.wbsql .st.bad{color:#c0392b}.wbsql .hint{font-size:11.5px;color:var(--muted);margin-left:auto}",
+    ".wbsql .sch{border-left:1px solid var(--border);padding-left:10px;max-height:220px;overflow:auto;font-size:12.5px}.wbsql .sub{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}",
+    ".wbsql summary{cursor:pointer;font:600 12.5px ui-monospace,Menlo,Consolas,monospace;padding:2px 0}.wbsql summary em,.wbsql .sch button em{font:normal 11px system-ui,sans-serif;color:var(--muted)}",
+    ".wbsql .sch button{display:flex;justify-content:space-between;gap:6px;width:100%;border:0;background:none;color:var(--text);font:12px ui-monospace,Menlo,Consolas,monospace;padding:2px 4px 2px 14px;border-radius:4px;cursor:pointer;text-align:left}.wbsql .sch button:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}",
     ".wbgrid table.pv thead tr+tr th{top:34px}.wbgrid table.pv thead tr+tr+tr th{top:68px}.wbgrid table.pv thead tr+tr+tr+tr th{top:102px}"
   ].join("\n"));
   document.head.appendChild(css);
-  var bar = el("div", "wbbar"), errBox = el("div", "wberr"), chartBox = el("div", "wbchart"), pivBox = el("div", "wbpiv"), grid = el("div", "wbgrid");
-  errBox.hidden = true; chartBox.hidden = true; pivBox.hidden = true;
-  root.appendChild(bar); root.appendChild(errBox); root.appendChild(chartBox); root.appendChild(pivBox); root.appendChild(grid);
+  var bar = el("div", "wbbar"), errBox = el("div", "wberr"), chartBox = el("div", "wbchart"), pivBox = el("div", "wbpiv"), sqlBox = el("div", "wbsql"), grid = el("div", "wbgrid");
+  errBox.hidden = true; chartBox.hidden = true; pivBox.hidden = true; sqlBox.hidden = true;
+  root.appendChild(bar); root.appendChild(sqlBox); root.appendChild(errBox); root.appendChild(chartBox); root.appendChild(pivBox); root.appendChild(grid);
   grid.innerHTML = '<div class="wbload">Loading the data…</div>';
   function showErr(msg) { errBox.hidden = !msg; errBox.textContent = msg || ""; }
 
@@ -8138,7 +8170,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   function drawBar(total, ms) {
     bar.innerHTML = "";
     function btn(text, fn, on) { var b = el("button", "wbbtn" + (on ? " on" : ""), text); b.type = "button"; b.onclick = function () { fn(b); }; bar.appendChild(b); return b; }
-    var modes = [["grid", "Grid"]].concat(CFG.pivot && S.p ? [["pivot", "Pivot"]] : []);
+    var modes = [["grid", "Grid"]].concat(CFG.pivot && S.p ? [["pivot", "Pivot"]] : []).concat(CFG.sql ? [["sql", "SQL"]] : []);
     if (modes.length > 1) {
       var seg = el("span", "wbseg"); bar.appendChild(seg);
       modes.forEach(function (m) {
@@ -8167,7 +8199,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       ch.querySelector("i").onclick = function (e) { e.stopPropagation(); delete S.q[c]; changed(); };
       bar.appendChild(ch);
     });
-    var meta = el("span", "wbmeta", total == null ? "" : Number(total).toLocaleString() + " of " + Number(CFG.rows || 0).toLocaleString() + " rows" + (ms != null ? " · " + ms + " ms" : ""));
+    var meta = el("span", "wbmeta", total == null ? "" : Number(total).toLocaleString() + (isSql() ? " result rows" : " of " + Number(CFG.rows || 0).toLocaleString() + " rows") + (ms != null ? " · " + ms + " ms" : ""));
     bar.appendChild(meta);
   }
 
@@ -8547,6 +8579,74 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     saveCsv(head, rows);
   }
 
+  // ------------------------------------------------------------------ SQL mode: a DuckDB query over the workbook's tables fills the grid
+  // The result is kept as the temp table wbsql and becomes the grid's source, so filters, formula columns, grouping, the chart and
+  // CSV work on it as on the rows. Only a successful run is saved into the view (S.sq).
+  var ranSql = null, sqlMsg = null;
+  function sqlMax() { return (CFG.sql && CFG.sql.max_rows) || 100000; }
+  function sqlTables() { return [{name: "data", cols: BASE0}]; }
+  function emptySource() {
+    return query('CREATE OR REPLACE TEMP TABLE wbsql AS SELECT NULL::VARCHAR AS "result" WHERE false').then(function () {
+      BASE = [{name: "result", type: "VARCHAR"}]; SRC = "wbsql"; ranSql = null;
+    });
+  }
+  function runSqlText(text) {  // materialize the query; resolves with ms, rejects with a message
+    var err = sqlCheck(text), t0 = performance.now();
+    if (err) return Promise.reject(new Error(err));
+    return query(sqlWrap(text, sqlMax())).then(function () { return query("DESCRIBE wbsql"); }).then(function (rows) {
+      BASE = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; }); SRC = "wbsql"; ranSql = text;
+      return Math.round(performance.now() - t0);
+    });
+  }
+  function source() {
+    if (!isSql()) { if (SRC !== "base") { SRC = "base"; BASE = BASE0; } return Promise.resolve(); }
+    if (SRC === "wbsql" && ranSql !== null && ranSql === S.sq) return Promise.resolve();
+    if (!String(S.sq || "").trim()) { sqlMsg = {t: "Write a query, then Run (Ctrl+Enter). Tables: " + sqlTables().map(function (t) { return t.name; }).join(", ") + "."}; drawSqlStatus(); return emptySource(); }
+    return runSqlText(S.sq).then(function (ms) { sqlMsg = {t: "Ran in " + ms + " ms"}; drawSqlStatus(); }, function (e) {
+      sqlMsg = {t: cleanErr(e), bad: true}; drawSqlStatus(); return emptySource();
+    });
+  }
+  function sqlStarter() {
+    var c = BASE0.filter(function (b) { return kindOf(b.type) === "text"; })[0] || BASE0[0];
+    return c ? "SELECT " + qi(c.name) + ", COUNT(*) AS rows\nFROM data\nGROUP BY 1\nORDER BY rows DESC" : "SELECT * FROM data LIMIT 100";
+  }
+  var sqlEd = null, sqlSt = null;
+  function drawSqlStatus() { if (sqlSt) { sqlSt.className = "st" + (sqlMsg && sqlMsg.bad ? " bad" : ""); sqlSt.textContent = sqlMsg ? sqlMsg.t : ""; } }
+  function drawSqlBox() {
+    if (!sqlEd) {
+      sqlBox.innerHTML = "";
+      var ed = el("div", "ed"), sch = el("div", "sch"); sqlBox.appendChild(ed); sqlBox.appendChild(sch);
+      sqlEd = el("textarea"); sqlEd.spellcheck = false; sqlEd.value = S.sq || sqlStarter(); ed.appendChild(sqlEd);
+      var row = el("div", "row"), run = el("button", "wbbtn on", "▶ Run"); run.type = "button"; run.title = "Ctrl+Enter";
+      sqlSt = el("span", "st"); row.appendChild(run); row.appendChild(sqlSt);
+      row.appendChild(el("span", "hint", "DuckDB SQL, read-only, in your browser · results fill the grid (" + sqlMax().toLocaleString() + " rows at most): group, chart or download them · Run saves the query into the view"));
+      ed.appendChild(row);
+      run.onclick = function () {
+        var text = sqlEd.value; sqlMsg = {t: "Running…"}; drawSqlStatus();
+        runSqlText(text).then(function (ms) { S.sq = text; sqlMsg = {t: "Ran in " + ms + " ms"}; changed(); },
+                              function (e) { sqlMsg = {t: cleanErr(e), bad: true}; drawSqlStatus(); });
+      };
+      sqlEd.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run.click(); }
+        else if (e.key === "Tab") { e.preventDefault(); var a = sqlEd.selectionStart; sqlEd.value = sqlEd.value.slice(0, a) + "  " + sqlEd.value.slice(sqlEd.selectionEnd); sqlEd.setSelectionRange(a + 2, a + 2); }
+      });
+      var html = '<div class="sub">Tables · click to insert</div>';
+      sqlTables().forEach(function (t) {
+        html += '<details open><summary data-ins="' + esc(t.name) + '">' + esc(t.name) + ' <em>' + t.cols.length + ' columns</em></summary>' +
+          t.cols.map(function (c) { return '<button type="button" data-ins="' + esc(/^[a-z_][a-z0-9_]*$/.test(c.name) ? c.name : qi(c.name)) + '"><span>' + esc(c.name) + "</span><em>" + kindLabel(kindOf(c.type)) + "</em></button>"; }).join("") + "</details>";
+      });
+      sch.innerHTML = html;
+      sch.querySelectorAll("[data-ins]").forEach(function (b) {
+        b.addEventListener("click", function (e) {
+          if (b.tagName === "SUMMARY" && e.offsetX > 120) return;
+          var t = b.getAttribute("data-ins"), a = sqlEd.selectionStart, z = sqlEd.selectionEnd;
+          sqlEd.value = sqlEd.value.slice(0, a) + t + sqlEd.value.slice(z); sqlEd.focus(); sqlEd.setSelectionRange(a + t.length, a + t.length);
+        });
+      });
+    }
+    drawSqlStatus();
+  }
+
   // ------------------------------------------------------------------ chart
   function chartLib() {
     if (window.Chart) return Promise.resolve(window.Chart);
@@ -8652,7 +8752,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   function changedSoft() {
     epoch++; closePop(); save(); showErr(null);
     var my = epoch, t0 = performance.now();
-    describe().then(function () {
+    sqlBox.hidden = !isSql(); if (isSql()) drawSqlBox();
+    source().then(describe).then(function () {
       if (my !== epoch) return;
       var bad = S.f.filter(function (f) { return ERR[f.n]; }).map(function (f) { return "[" + f.n + "]: " + ERR[f.n]; });
       if (bad.length) showErr("Formula error — " + bad.join("; "));
@@ -8689,9 +8790,11 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       });
     }).then(function (c) {
       conn = c;
-      return query("CREATE VIEW base AS SELECT * FROM read_parquet('data.parquet')").then(function () { return query("DESCRIBE base"); });
+      return query("CREATE VIEW base AS SELECT * FROM read_parquet('data.parquet')").then(function () {
+        return CFG.sql ? query("CREATE VIEW data AS SELECT * FROM base") : null;  // SQL mode's name for the rows
+      }).then(function () { return query("DESCRIBE base"); });
     }).then(function (rows) {
-      BASE = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; });
+      BASE = BASE0 = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; });
       changedSoft();
     }).catch(function (e) {
       grid.innerHTML = '<div class="wbload">Couldn\'t open the data: ' + esc(cleanErr(e)) + "</div>";

@@ -665,6 +665,15 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             "'{prefix}/approver', '{prefix}/reason', '{prefix}/partition_key'."
         ),
     )
+    run_request_on_reject: bool = Field(
+        default=True,
+        description=(
+            "target: run_request only. True (default): a rejection (reject quorum, or a timeout with "
+            "on_timeout: reject) also launches the run, tagged '{prefix}/approved: false', so the launched "
+            "step must check that tag. False: only an approval launches a run; a rejection is resolved "
+            "and logged on the sensor tick without launching anything."
+        ),
+    )
 
     # Catalog / governance
     group_name: Optional[str] = Field(default=None, description="Asset group.")
@@ -776,6 +785,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         run_request_asset_selection = self.run_request_asset_selection
         run_request_run_config = self.run_request_run_config
         run_request_tag_prefix = self.run_request_tag_prefix
+        run_request_on_reject = self.run_request_on_reject
         slack_channel = self.slack_channel
         bot_token_env_var = self.slack_bot_token_env_var
         approve_emoji = self.approve_emoji
@@ -1172,6 +1182,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         fs.mkdir()
                         fs.write_json(fs.path(f"{safe_key}.json"), token_body)
                         actions.append(f"{safe_key}: wrote token ({'approved' if approved else 'rejected'})")
+                    elif not approved and not run_request_on_reject:
+                        actions.append(f"{safe_key}: rejected ({reason}); run_request_on_reject is false, so no run was launched")
                     else:  # target == "run_request"
                         run_key = f"{sensor_name}:{slack_channel}:{message_ts}"
                         tags = {

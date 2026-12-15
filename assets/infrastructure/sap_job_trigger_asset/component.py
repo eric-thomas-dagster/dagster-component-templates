@@ -787,10 +787,115 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="copy_job only: name for the copied job (BAPI_XBP_JOB_COPY's TARGET_JOBNAME). Unset: the copy keeps job_name.",
     )
 
+    # --- background_job extensions (all opt-in; NOT verified against a live SAP system) ---
+    operation: Literal["run", "monitor", "raise_event", "watch_event"] = Field(
+        default="run",
+        description=(
+            "background_job mode only. 'run' (default): start a job as before. 'monitor': start "
+            "nothing -- poll the existing job job_name + job_count (or job_count_selector) until it "
+            "finishes. 'raise_event': raise the SAP background event event_id (+ event_param) with "
+            "BAPI_XBP_EVENT_RAISE and materialize. 'watch_event': wait until event_id (+ event_param) "
+            "is raised in SAP (polls event_history_function for an entry not there when the run started)."
+        ),
+    )
+    job_count_selector: Optional[Literal["first_scheduled", "last_scheduled", "first", "last"]] = Field(
+        default=None,
+        description=(
+            "Resolve the job count at run time by job name (Control-M R3 COPY/monitor 'JobCount' "
+            "other than SpecificJob) instead of a fixed job_count: BAPI_XBP_JOB_SELECT with "
+            "job_name, ordered by job count. '*_scheduled' selects among jobs in status scheduled "
+            "(P) only. Used with copy_job, a plain start, or operation 'monitor'."
+        ),
+    )
+    job_select_params: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="job_count_selector only: extra/overriding fields of BAPI_XBP_JOB_SELECT's JOB_SELECT_PARAM (e.g. USERNAME).",
+    )
+    steps: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Create a job with several steps (instead of program_name's one ABAP step). Each item: "
+            "{type: abap, program, variant?, variant_parameters?, sap_user?, language?} -> "
+            "BAPI_XBP_JOB_ADD_ABAP_STEP; {type: external_program, program, parameters?, target_host?, "
+            "wait_for_termination? (default true)} -> BAPI_XBP_JOB_ADD_EXT_STEP (EXT_PROGRAM_NAME); "
+            "{type: external_command, command, parameters?, operating_system?, target_host?} -> "
+            "BAPI_XBP_JOB_ADD_EXT_STEP (EXT_COMMAND_NAME, an SM69 command). Every step also takes "
+            "params: {RFC_PARAM: value} merged last, to fix a parameter name on your release."
+        ),
+    )
+    variant_parameters: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Set the variant's selection values at run time before the step is added "
+            "(Control-M VariantParameters): BAPI_XBP_VARIANT_CHANGE on program_name/variant_name. "
+            "A value is a parameter (scalar), a list (several EQ rows of a select-option) or a "
+            "dict {low, high?, sign? (I), option? (EQ/BT...), kind? (P/S)}. Needs variant_name. "
+            "Values take {partition_key} / {partition.<column>} in a partitioned run."
+        ),
+    )
+    variant_change_function: str = Field(
+        default="BAPI_XBP_VARIANT_CHANGE",
+        description="Function module used by variant_parameters (XBP 3.0).",
+    )
+    variant_change_table: str = Field(
+        default="SELINFO",
+        description="Name of the selection-table parameter variant_parameters' rows are passed in (rows: SELNAME, KIND, SIGN, OPTION, LOW, HIGH). Check it in SE37 on your release.",
+    )
+    start_condition: Literal["immediately", "after_event"] = Field(
+        default="immediately",
+        description=(
+            "'immediately' (default, as before): BAPI_XBP_JOB_START_IMMEDIATELY. 'after_event' "
+            "(Control-M StartCondition AfterEvent): the created/copied job is released to start when "
+            "SAP event start_event_id (+ start_event_param) is raised -- BAPI_XBP_JOB_HEADER_MODIFY "
+            "with the event in JOB_HEADER -- then polled until it finishes (timeout_seconds applies)."
+        ),
+    )
+    start_event_id: Optional[str] = Field(default=None, description="start_condition 'after_event': the SAP event ID (SM62).")
+    start_event_param: Optional[str] = Field(default=None, description="start_condition 'after_event': the event parameter (optional).")
+    start_condition_params: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="start_condition 'after_event': extra/overriding parameters of BAPI_XBP_JOB_HEADER_MODIFY (e.g. a different JOB_HEADER field name on your release).",
+    )
+    event_id: Optional[str] = Field(default=None, description="operation 'raise_event' / 'watch_event': the SAP event ID.")
+    event_param: Optional[str] = Field(default=None, description="operation 'raise_event' / 'watch_event': the event parameter (optional).")
+    event_history_function: str = Field(
+        default="BAPI_XBP_BTC_EVTHISTORY_GET",
+        description="operation 'watch_event': function module that lists raised events (XBP 3.0 event history). Rows are matched on EVENTID/EVTID and EVENTPARM/EVTPARM.",
+    )
+    wait_for_child_jobs: bool = Field(
+        default=False,
+        description=(
+            "Spawned-job detection (Control-M DetectSpawnedJob): after the job finishes, list the "
+            "jobs it spawned (BAPI_XBP_JOB_CHILDREN_GET, XBP 3.0 parent/child; the parent-child "
+            "function must be switched on in SAP) and wait for each; any child failing fails the run."
+        ),
+    )
+    job_log_to_run_log: bool = Field(
+        default=False,
+        description="Copy the SAP job log (BAPI_XBP_JOB_JOBLOG_READ) into the Dagster run log after the job ends (Control-M PostJobAction JobLog). Default False: read only on failure, as before.",
+    )
+    job_log_path: Optional[str] = Field(
+        default=None,
+        description="Also write the job log to this local file after the job ends. Tokens: {job_name}, {job_count}, {run_id}.",
+    )
+    spool_path: Optional[str] = Field(
+        default=None,
+        description="Write the spool list of step spool_step_number (BAPI_XBP_JOB_SPOOLLIST_READ) to this local file after a successful job (Control-M PostJobAction Spool). Tokens as job_log_path.",
+    )
+    spool_step_number: int = Field(default=1, description="spool_path only: the job step whose spool list is read.")
+
     # --- process_chain mode --------------------------------------------------
     process_chain_id: Optional[str] = Field(
         default=None,
         description="BW process chain technical ID (process_chain mode; required then).",
+    )
+    restart_failed_chain_attempts: int = Field(
+        default=0,
+        description=(
+            "process_chain only: when the chain fails, restart it from the failed process up to this "
+            "many times (RSPC_API_CHAIN_RESTART with the run's log id, Control-M RerunOption) and keep "
+            "polling the same run. Default 0: a failure fails the asset, as before."
+        ),
     )
 
     # --- XBP external-interface logon (background_job mode only) ------------
@@ -1096,17 +1201,43 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _validate_target(self):
         if self.target_type == "background_job":
+            name = "SapJobTriggerAssetComponent"
+            if self.operation in ("raise_event", "watch_event"):
+                if not self.event_id:
+                    raise ValueError(f"{name}: operation={self.operation!r} requires event_id.")
+                return self
             if not self.job_name:
-                raise ValueError("SapJobTriggerAssetComponent: target_type='background_job' requires job_name.")
-            if self.copy_job and not self.job_count:
-                raise ValueError(
-                    "SapJobTriggerAssetComponent: copy_job requires job_count (the template job to copy)."
-                )
-            if not self.job_count and not self.program_name:
-                raise ValueError(
-                    "SapJobTriggerAssetComponent: target_type='background_job' requires job_count "
-                    "(start an already-scheduled job) or program_name (create+start a new one-step job)."
-                )
+                raise ValueError(f"{name}: target_type='background_job' requires job_name.")
+            has_count = bool(self.job_count or self.job_count_selector)
+            if self.operation == "monitor":
+                if not has_count:
+                    raise ValueError(f"{name}: operation='monitor' requires job_count or job_count_selector.")
+            else:
+                if self.copy_job and not has_count:
+                    raise ValueError(
+                        f"{name}: copy_job requires job_count or job_count_selector (the template job to copy)."
+                    )
+                if not has_count and not self.program_name and not self.steps:
+                    raise ValueError(
+                        f"{name}: target_type='background_job' requires job_count "
+                        "(start an already-scheduled job), program_name (create+start a new one-step job) "
+                        "or steps (create+start a job with several steps)."
+                    )
+            if self.program_name and self.steps:
+                raise ValueError(f"{name}: set program_name or steps, not both.")
+            for i, step in enumerate(self.steps or []):
+                kind = step.get("type", "abap")
+                if kind not in ("abap", "external_program", "external_command"):
+                    raise ValueError(f"{name}: steps[{i}].type must be abap, external_program or external_command, got {kind!r}.")
+                need = "command" if kind == "external_command" else "program"
+                if not step.get(need):
+                    raise ValueError(f"{name}: steps[{i}] ({kind}) requires {need}.")
+                if step.get("variant_parameters") and not step.get("variant"):
+                    raise ValueError(f"{name}: steps[{i}].variant_parameters requires variant.")
+            if self.variant_parameters and not self.variant_name:
+                raise ValueError(f"{name}: variant_parameters requires variant_name (the variant to change).")
+            if self.start_condition == "after_event" and not self.start_event_id:
+                raise ValueError(f"{name}: start_condition='after_event' requires start_event_id.")
         else:
             if not self.process_chain_id:
                 raise ValueError("SapJobTriggerAssetComponent: target_type='process_chain' requires process_chain_id.")
@@ -1256,14 +1387,26 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return component.model_copy(update=update)
 
         def _dry_run_preview(context: dg.AssetExecutionContext, component) -> dg.MaterializeResult:
-            if component.target_type == "background_job":
+            if component.target_type == "background_job" and component.operation in ("raise_event", "watch_event"):
+                verb = "raise" if component.operation == "raise_event" else "wait for"
+                context.log.info(f"[dry_run] would XMI-logon then {verb} SAP event {component.event_id} ({component.event_param or ''})")
+            elif component.target_type == "background_job":
+                count = component.job_count or (f"<{component.job_count_selector}>" if component.job_count_selector else None)
                 action = (
-                    f"copy job_count={component.job_count} (BAPI_XBP_JOB_COPY) and start the copy immediately"
+                    f"monitor job_count={count} (start nothing)"
+                    if component.operation == "monitor"
+                    else f"copy job_count={count} (BAPI_XBP_JOB_COPY) and start the copy"
                     if component.copy_job
-                    else f"start job_count={component.job_count} immediately"
-                    if component.job_count
+                    else f"start job_count={count}"
+                    if count
+                    else f"create+start a job with {len(component.steps)} step(s)"
+                    if component.steps
                     else f"create+start program={component.program_name} variant={component.variant_name or '(default)'}"
                 )
+                if component.start_condition == "after_event" and component.operation != "monitor":
+                    action += f" after SAP event {component.start_event_id}"
+                if component.variant_parameters:
+                    action += f" with variant values {sorted(component.variant_parameters)}"
                 context.log.info(f"[dry_run] would XMI-logon then {action} for job_name={component.job_name}")
             else:
                 context.log.info(f"[dry_run] would start process_chain_id={component.process_chain_id}")
@@ -1279,122 +1422,324 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _execute(context: dg.AssetExecutionContext, component) -> dg.MaterializeResult:
             resource = getattr(context.resources, rk)
+            eu = component.external_user_name
             with resource.connection() as conn:
                 run_id = None
                 run_job_name = component.job_name  # the copy's name under copy_job
+                jobcount = component.job_count
+                restarts = 0
+
+                def _call(fn, **kwargs):
+                    result = conn.call(fn, **kwargs)
+                    _check_bapi_return(result, fn)
+                    return result
+
+                def _start(name, count, extra=None):
+                    """Start (or release on an event) an existing/created/copied job."""
+                    if component.start_condition == "after_event":
+                        header: Dict[str, Any] = {"EVENTID": component.start_event_id}
+                        if component.start_event_param:
+                            header["EVENTPARM"] = component.start_event_param
+                        params: Dict[str, Any] = {
+                            "JOBNAME": name, "JOBCOUNT": count, "EXTERNAL_USER_NAME": eu, "JOB_HEADER": header,
+                        }
+                        params.update(component.start_condition_params or {})
+                        _call("BAPI_XBP_JOB_HEADER_MODIFY", **params)
+                        context.log.info(
+                            f"Job {name}/{count} released to start after SAP event {component.start_event_id}"
+                            + (f" ({component.start_event_param})" if component.start_event_param else "")
+                        )
+                        return
+                    params = {"JOBNAME": name, "JOBCOUNT": count, "EXTERNAL_USER_NAME": eu}
+                    if component.target_server:
+                        params["TARGET_SERVER"] = component.target_server
+                    params.update(extra or {})
+                    _call("BAPI_XBP_JOB_START_IMMEDIATELY", **params)
+
+                def _change_variant(program, variant, values):
+                    rows = _variant_selection_rows(values)
+                    _call(
+                        component.variant_change_function,
+                        ABAP_PROGRAM_NAME=program, ABAP_VARIANT_NAME=variant, EXTERNAL_USER_NAME=eu,
+                        **{component.variant_change_table: rows},
+                    )
+                    context.log.info(f"Variant {program}/{variant}: set {', '.join(r['SELNAME'] for r in rows)}")
+
+                def _add_step(count, step):
+                    kind = step.get("type", "abap")
+                    params: Dict[str, Any] = {"JOBNAME": component.job_name, "JOBCOUNT": count, "EXTERNAL_USER_NAME": eu}
+                    if kind == "abap":
+                        if step.get("variant_parameters"):
+                            _change_variant(step["program"], step["variant"], step["variant_parameters"])
+                        params["ABAP_PROGRAM_NAME"] = step["program"]
+                        if step.get("variant"):
+                            params["ABAP_VARIANT_NAME"] = step["variant"]
+                        if step.get("sap_user"):
+                            params["SAP_USER_NAME"] = step["sap_user"]
+                        if step.get("language"):
+                            params["LANGUAGE"] = step["language"]
+                        fn = "BAPI_XBP_JOB_ADD_ABAP_STEP"
+                    elif kind == "external_program":
+                        params["EXT_PROGRAM_NAME"] = step["program"]
+                        if step.get("parameters"):
+                            params["EXT_PROGRAM_PARAMETERS"] = str(step["parameters"])
+                        if step.get("target_host"):
+                            params["TARGET_HOST"] = step["target_host"]
+                        params["WAIT_FOR_TERMINATION"] = "X" if step.get("wait_for_termination", True) else ""
+                        fn = "BAPI_XBP_JOB_ADD_EXT_STEP"
+                    else:  # external_command (an SM69 command)
+                        params["EXT_COMMAND_NAME"] = step["command"]
+                        if step.get("parameters"):
+                            params["EXT_COMMAND_PARAMETERS"] = str(step["parameters"])
+                        if step.get("operating_system"):
+                            params["OPERATING_SYSTEM"] = step["operating_system"]
+                        if step.get("target_host"):
+                            params["TARGET_HOST"] = step["target_host"]
+                        fn = "BAPI_XBP_JOB_ADD_EXT_STEP"
+                    params.update(step.get("params") or {})
+                    _call(fn, **params)
+
+                def _select_job_count(name):
+                    scheduled_only = component.job_count_selector.endswith("_scheduled")
+                    select: Dict[str, Any] = {"JOBNAME": name, "USERNAME": "*"}
+                    flags = ("PRELIM",) if scheduled_only else ("PRELIM", "SCHEDUL", "READY", "RUNNING", "FINISHED", "ABORTED")
+                    select.update({f: "X" for f in flags})
+                    select.update(component.job_select_params or {})
+                    result = _call("BAPI_XBP_JOB_SELECT", JOB_SELECT_PARAM=select, EXTERNAL_USER_NAME=eu)
+                    rows = [r for r in (result.get("SELECTED_JOBS") or []) if isinstance(r, dict) and r.get("JOBCOUNT")]
+                    rows = [r for r in rows if str(r.get("JOBNAME", name)).strip() == name]
+                    if scheduled_only:
+                        rows = [r for r in rows if str(r.get("STATUS", "P")).strip().upper() == "P"]
+                    if not rows:
+                        raise Exception(
+                            f"job_count_selector={component.job_count_selector!r}: BAPI_XBP_JOB_SELECT found no "
+                            f"{'scheduled ' if scheduled_only else ''}job named {name!r}."
+                        )
+                    rows.sort(key=lambda r: str(r["JOBCOUNT"]).strip())
+                    chosen = rows[0] if component.job_count_selector.startswith("first") else rows[-1]
+                    count = str(chosen["JOBCOUNT"]).strip()
+                    context.log.info(f"job_count_selector={component.job_count_selector!r}: {name} -> job count {count} (of {len(rows)})")
+                    return count
+
+                def _status_of(name, count):
+                    data = conn.call("BAPI_XBP_JOB_STATUS_GET", JOBNAME=name, JOBCOUNT=count, EXTERNAL_USER_NAME=eu)
+                    return str(data.get(component.status_field, "")).strip().upper()
+
+                def _read_joblog(name, count):
+                    log_result = conn.call("BAPI_XBP_JOB_JOBLOG_READ", JOBNAME=name, JOBCOUNT=count, EXTERNAL_USER_NAME=eu)
+                    lines = log_result.get("JOB_PROTOCOL") or log_result.get("JOB_PROTOCOL_NEW") or []
+                    return "\n".join(str(l.get("MESSAGE", l)) if isinstance(l, dict) else str(l) for l in lines)
+
+                def _token_path(path):
+                    return path.format(job_name=run_job_name or "", job_count=jobcount or "", run_id=run_id or "")
+
+                def _write(path, text):
+                    import os
+                    target = _token_path(path)
+                    parent = os.path.dirname(target)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    with open(target, "w", encoding="utf-8") as f:
+                        f.write(text)
+                    return target
+
+                def _after_success(metadata):
+                    """Spawned jobs, job log and spool copies after the job finished OK (background_job)."""
+                    succ = {s.upper() for s in component.success_statuses}
+                    fail = {s.upper() for s in component.failure_statuses}
+                    if component.wait_for_child_jobs:
+                        res = _call("BAPI_XBP_JOB_CHILDREN_GET", JOBNAME=run_job_name, JOBCOUNT=jobcount, EXTERNAL_USER_NAME=eu)
+                        children = [
+                            (str(c.get("JOBNAME", "")).strip(), str(c.get("JOBCOUNT", "")).strip())
+                            for c in (res.get("JOB_CHILDREN") or []) if isinstance(c, dict)
+                        ]
+                        pending = dict.fromkeys(children)
+                        waited = 0.0
+                        failed = []
+                        while pending and waited <= component.timeout_seconds:
+                            for child in list(pending):
+                                try:
+                                    status = _status_of(*child)
+                                except Exception as e:
+                                    context.log.warning(f"child {child}: poll error {e}")
+                                    continue
+                                if status in succ:
+                                    pending.pop(child)
+                                elif status in fail:
+                                    pending.pop(child)
+                                    failed.append((child, status))
+                            if pending:
+                                time.sleep(component.poll_interval_seconds)
+                                waited += component.poll_interval_seconds
+                        if failed:
+                            detail = "; ".join(f"{n}/{c} status={s}: {_read_joblog(n, c)}" for (n, c), s in failed)
+                            raise Exception(f"SAP job {run_job_name}/{jobcount}: spawned job(s) failed: {detail}")
+                        if pending:
+                            raise Exception(f"SAP job {run_job_name}/{jobcount}: spawned job(s) still running after {component.timeout_seconds}s: {list(pending)}")
+                        metadata["sap/child_jobs"] = dg.MetadataValue.json([f"{n}/{c}" for n, c in children])
+                    if component.job_log_to_run_log or component.job_log_path:
+                        text = _read_joblog(run_job_name, jobcount)
+                        if component.job_log_to_run_log:
+                            context.log.info(f"SAP job log {run_job_name}/{jobcount}:\n{text}")
+                        if component.job_log_path:
+                            metadata["sap/job_log_path"] = dg.MetadataValue.path(_write(component.job_log_path, text))
+                    if component.spool_path:
+                        res = _call(
+                            "BAPI_XBP_JOB_SPOOLLIST_READ", JOBNAME=run_job_name, JOBCOUNT=jobcount,
+                            EXTERNAL_USER_NAME=eu, STEP_NUMBER=component.spool_step_number,
+                        )
+                        rows = res.get("SPOOL_LIST") or res.get("SPOOL_LIST_PLAIN") or []
+
+                        def _line(r):
+                            if isinstance(r, dict):
+                                for key in ("LINE", "LINES", "TEXT"):
+                                    if key in r:
+                                        return str(r[key])
+                                return " ".join(str(v) for v in r.values())
+                            return str(r)
+
+                        metadata["sap/spool_path"] = dg.MetadataValue.path(_write(component.spool_path, "\n".join(_line(r) for r in rows)))
+                    return metadata
+
                 try:
                     if component.target_type == "background_job":
-                        logon = conn.call(
+                        _call(
                             "BAPI_XMI_LOGON",
                             EXTCOMPANY=component.xmi_ext_company,
                             EXTPRODUCT=component.xmi_ext_product,
                             INTERFACE=component.xmi_interface,
                             VERSION=component.xmi_version,
                         )
-                        _check_bapi_return(logon, "BAPI_XMI_LOGON")
 
-                        if component.copy_job:
+                        if component.operation == "raise_event":
+                            params: Dict[str, Any] = {"EVENTID": component.event_id, "EXTERNAL_USER_NAME": eu}
+                            if component.event_param:
+                                params["EVENTPARM"] = component.event_param
+                            params.update(component.trigger_params or {})
+                            _call("BAPI_XBP_EVENT_RAISE", **params)
+                            context.log.info(f"Raised SAP event {component.event_id} ({component.event_param or ''})")
+                            return dg.MaterializeResult(metadata={
+                                "sap/target_type": dg.MetadataValue.text("background_job"),
+                                "sap/operation": dg.MetadataValue.text("raise_event"),
+                                "sap/event_id": dg.MetadataValue.text(component.event_id),
+                                "sap/event_param": dg.MetadataValue.text(component.event_param or ""),
+                                "dry_run": dg.MetadataValue.bool(False),
+                            })
+
+                        if component.operation == "watch_event":
+                            def _event_rows():
+                                params = {"EXTERNAL_USER_NAME": eu}
+                                params.update(component.trigger_params or {})
+                                result = _call(component.event_history_function, **params)
+                                for value in result.values():
+                                    if isinstance(value, list):
+                                        return [r for r in value if isinstance(r, dict)]
+                                return []
+
+                            def _matches(r):
+                                rid = str(r.get("EVENTID", r.get("EVTID", ""))).strip()
+                                rparm = str(r.get("EVENTPARM", r.get("EVTPARM", ""))).strip()
+                                return rid == component.event_id and (component.event_param is None or rparm == component.event_param)
+
+                            def _ident(r):
+                                return tuple(sorted((k, str(v)) for k, v in r.items()))
+
+                            seen = {_ident(r) for r in _event_rows() if _matches(r)}
+                            waited = 0.0
+                            while waited < component.timeout_seconds:
+                                time.sleep(component.poll_interval_seconds)
+                                waited += component.poll_interval_seconds
+                                try:
+                                    new = [r for r in _event_rows() if _matches(r) and _ident(r) not in seen]
+                                except Exception as e:
+                                    context.log.warning(f"Poll error: {e}")
+                                    continue
+                                if new:
+                                    context.log.info(f"SAP event {component.event_id} raised: {new[0]}")
+                                    return dg.MaterializeResult(metadata={
+                                        "sap/target_type": dg.MetadataValue.text("background_job"),
+                                        "sap/operation": dg.MetadataValue.text("watch_event"),
+                                        "sap/event_id": dg.MetadataValue.text(component.event_id),
+                                        "sap/event_param": dg.MetadataValue.text(component.event_param or ""),
+                                        "sap/event": dg.MetadataValue.json({k: str(v) for k, v in new[0].items()}),
+                                        "dry_run": dg.MetadataValue.bool(False),
+                                    })
+                            raise Exception(
+                                f"SAP event {component.event_id} ({component.event_param or 'any parameter'}) was not "
+                                f"raised within {component.timeout_seconds}s."
+                            )
+
+                        if component.job_count_selector:
+                            jobcount = _select_job_count(component.job_name)
+
+                        if component.operation == "monitor":
+                            context.log.info(f"Monitoring existing SAP job {run_job_name}/{jobcount} (nothing started)")
+                        elif component.copy_job:
                             copy_params: Dict[str, Any] = {
                                 "SOURCE_JOBNAME": component.job_name,
-                                "SOURCE_JOBCOUNT": component.job_count,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
+                                "SOURCE_JOBCOUNT": jobcount,
+                                "EXTERNAL_USER_NAME": eu,
                             }
                             if component.copy_target_job_name:
                                 copy_params["TARGET_JOBNAME"] = component.copy_target_job_name
-                            copy_result = conn.call("BAPI_XBP_JOB_COPY", **copy_params)
-                            _check_bapi_return(copy_result, "BAPI_XBP_JOB_COPY")
-                            jobcount = copy_result.get("TARGET_JOBCOUNT")
-                            if not jobcount:
+                            copy_result = _call("BAPI_XBP_JOB_COPY", **copy_params)
+                            new_count = copy_result.get("TARGET_JOBCOUNT")
+                            if not new_count:
                                 raise Exception("BAPI_XBP_JOB_COPY returned no TARGET_JOBCOUNT")
                             copied_job_name = component.copy_target_job_name or component.job_name
-                            run_job_name = copied_job_name
                             context.log.info(
-                                f"Copied template job {component.job_name}/{component.job_count} -> {copied_job_name}/{jobcount}"
+                                f"Copied template job {component.job_name}/{jobcount} -> {copied_job_name}/{new_count}"
                             )
-                            start_params_copy: Dict[str, Any] = {
-                                "JOBNAME": copied_job_name,
-                                "JOBCOUNT": jobcount,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
-                            }
-                            if component.target_server:
-                                start_params_copy["TARGET_SERVER"] = component.target_server
-                            params_extra = dict(component.trigger_params or {})
-                            start_params_copy.update(params_extra)
-                            start_result = conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **start_params_copy)
-                            _check_bapi_return(start_result, "BAPI_XBP_JOB_START_IMMEDIATELY")
-                        elif component.job_count:
-                            jobcount = component.job_count
-                            params: Dict[str, Any] = {
-                                "JOBNAME": component.job_name,
-                                "JOBCOUNT": jobcount,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
-                            }
-                            if component.target_server:
-                                params["TARGET_SERVER"] = component.target_server
-                            params.update(component.trigger_params or {})
-                            start_result = conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **params)
-                            _check_bapi_return(start_result, "BAPI_XBP_JOB_START_IMMEDIATELY")
+                            run_job_name, jobcount = copied_job_name, new_count
+                            _start(run_job_name, jobcount, component.trigger_params)
+                        elif jobcount:
+                            _start(component.job_name, jobcount, component.trigger_params)
                         else:
-                            open_params: Dict[str, Any] = {
-                                "JOBNAME": component.job_name, "EXTERNAL_USER_NAME": component.external_user_name,
-                            }
+                            open_params: Dict[str, Any] = {"JOBNAME": component.job_name, "EXTERNAL_USER_NAME": eu}
                             if component.job_class:
                                 open_params["JOBCLASS"] = component.job_class
-                            open_result = conn.call("BAPI_XBP_JOB_OPEN", **open_params)
-                            _check_bapi_return(open_result, "BAPI_XBP_JOB_OPEN")
+                            open_result = _call("BAPI_XBP_JOB_OPEN", **open_params)
                             jobcount = open_result.get("JOBCOUNT")
-                            step_params: Dict[str, Any] = {
-                                "JOBNAME": component.job_name,
-                                "JOBCOUNT": jobcount,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
-                                "ABAP_PROGRAM_NAME": component.program_name,
-                            }
-                            if component.variant_name:
-                                step_params["ABAP_VARIANT_NAME"] = component.variant_name
-                            step_params.update(component.trigger_params or {})
-                            step_result = conn.call("BAPI_XBP_JOB_ADD_ABAP_STEP", **step_params)
-                            _check_bapi_return(step_result, "BAPI_XBP_JOB_ADD_ABAP_STEP")
+                            if component.steps:
+                                for step in component.steps:
+                                    _add_step(jobcount, step)
+                            else:
+                                if component.variant_parameters:
+                                    _change_variant(component.program_name, component.variant_name, component.variant_parameters)
+                                step_params: Dict[str, Any] = {
+                                    "JOBNAME": component.job_name,
+                                    "JOBCOUNT": jobcount,
+                                    "EXTERNAL_USER_NAME": eu,
+                                    "ABAP_PROGRAM_NAME": component.program_name,
+                                }
+                                if component.variant_name:
+                                    step_params["ABAP_VARIANT_NAME"] = component.variant_name
+                                step_params.update(component.trigger_params or {})
+                                _call("BAPI_XBP_JOB_ADD_ABAP_STEP", **step_params)
 
                             close_params: Dict[str, Any] = {
                                 "JOBNAME": component.job_name,
                                 "JOBCOUNT": jobcount,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
+                                "EXTERNAL_USER_NAME": eu,
                             }
                             if component.target_server:
                                 close_params["TARGET_SERVER"] = component.target_server
-                            close_result = conn.call("BAPI_XBP_JOB_CLOSE", **close_params)
-                            _check_bapi_return(close_result, "BAPI_XBP_JOB_CLOSE")
-
-                            start_params: Dict[str, Any] = {
-                                "JOBNAME": component.job_name,
-                                "JOBCOUNT": jobcount,
-                                "EXTERNAL_USER_NAME": component.external_user_name,
-                            }
-                            if component.target_server:
-                                start_params["TARGET_SERVER"] = component.target_server
-                            start_result = conn.call("BAPI_XBP_JOB_START_IMMEDIATELY", **start_params)
-                            _check_bapi_return(start_result, "BAPI_XBP_JOB_START_IMMEDIATELY")
+                            _call("BAPI_XBP_JOB_CLOSE", **close_params)
+                            _start(component.job_name, jobcount)
                         run_id = str(jobcount)
-                        context.log.info(f"SAP background job triggered. job_name={run_job_name} jobcount={run_id}")
+                        context.log.info(f"SAP background job {'monitored' if component.operation == 'monitor' else 'triggered'}. job_name={run_job_name} jobcount={run_id}")
 
                         def _poll():
                             return conn.call(
                                 "BAPI_XBP_JOB_STATUS_GET",
                                 JOBNAME=run_job_name,
                                 JOBCOUNT=jobcount,
-                                EXTERNAL_USER_NAME=component.external_user_name,
+                                EXTERNAL_USER_NAME=eu,
                             )
 
                         def _joblog():
                             try:
-                                log_result = conn.call(
-                                    "BAPI_XBP_JOB_JOBLOG_READ",
-                                    JOBNAME=run_job_name,
-                                    JOBCOUNT=jobcount,
-                                    EXTERNAL_USER_NAME=component.external_user_name,
-                                )
-                                lines = log_result.get("JOB_PROTOCOL") or log_result.get("JOB_PROTOCOL_NEW") or []
-                                return "\n".join(str(l.get("MESSAGE", l)) if isinstance(l, dict) else str(l) for l in lines)
+                                return _read_joblog(run_job_name, jobcount)
                             except Exception as e:
                                 return f"(could not read job log: {e})"
                     else:
@@ -1447,15 +1792,35 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 f"SAP process_chain {run_id} manually aborted (E_MANUAL_ABORT). {log_text}"
                             )
                         if raw_status in {s.upper() for s in component.success_statuses}:
-                            return dg.MaterializeResult(metadata={
+                            metadata = {
                                 "sap/target_type": dg.MetadataValue.text(component.target_type),
                                 "sap/run_id": dg.MetadataValue.text(run_id),
                                 "sap/status": dg.MetadataValue.text(raw_status),
                                 "sap/job_name": dg.MetadataValue.text(run_job_name or ""),
                                 "sap/process_chain_id": dg.MetadataValue.text(component.process_chain_id or ""),
                                 "dry_run": dg.MetadataValue.bool(False),
-                            })
+                            }
+                            if component.target_type == "background_job":
+                                if component.operation != "run":
+                                    metadata["sap/operation"] = dg.MetadataValue.text(component.operation)
+                                metadata = _after_success(metadata)
+                            elif restarts:
+                                metadata["sap/restarts"] = dg.MetadataValue.int(restarts)
+                            return dg.MaterializeResult(metadata=metadata)
                         if raw_status in {s.upper() for s in component.failure_statuses}:
+                            if component.target_type == "process_chain" and restarts < component.restart_failed_chain_attempts:
+                                restarts += 1
+                                context.log.warning(
+                                    f"SAP process_chain {run_id} status={raw_status}: restarting from the failed "
+                                    f"process (RSPC_API_CHAIN_RESTART, attempt {restarts}/{component.restart_failed_chain_attempts}). "
+                                    f"{_joblog()}"
+                                )
+                                restart_result = conn.call(
+                                    "RSPC_API_CHAIN_RESTART", I_CHAIN=component.process_chain_id, I_LOGID=run_id,
+                                )
+                                if isinstance(restart_result, dict) and restart_result.get("E_LOGID"):
+                                    run_id = str(restart_result["E_LOGID"])
+                                continue
                             log_text = _joblog()
                             raise Exception(
                                 f"SAP {component.target_type} {run_id} status={raw_status}. {log_text}"
@@ -1483,7 +1848,32 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 # the fields a partitioned run substitutes `{partition_key}` / `{partition.<column>}` into
 _PARTITION_RENDERED_FIELDS = (
     "job_name", "program_name", "variant_name", "copy_target_job_name", "process_chain_id", "trigger_params",
+    "variant_parameters", "steps", "event_param", "start_event_param", "job_log_path", "spool_path",
 )
+
+
+def _variant_selection_rows(values):
+    """variant_parameters -> selection-table rows (SELNAME, KIND, SIGN, OPTION, LOW, HIGH): a scalar is
+    a parameter (KIND P, I EQ value), a list several I EQ rows of a select-option (KIND S), a dict
+    {low, high?, sign?, option?, kind?} one row (option BT when high is set, else EQ)."""
+    rows = []
+    for name, value in (values or {}).items():
+        if isinstance(value, dict):
+            high = value.get("high")
+            rows.append({
+                "SELNAME": str(name),
+                "KIND": str(value.get("kind") or ("S" if high is not None or "option" in value else "P")),
+                "SIGN": str(value.get("sign") or "I"),
+                "OPTION": str(value.get("option") or ("BT" if high is not None else "EQ")),
+                "LOW": "" if value.get("low") is None else str(value.get("low")),
+                "HIGH": "" if high is None else str(high),
+            })
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                rows.append({"SELNAME": str(name), "KIND": "S", "SIGN": "I", "OPTION": "EQ", "LOW": str(item), "HIGH": ""})
+        else:
+            rows.append({"SELNAME": str(name), "KIND": "P", "SIGN": "I", "OPTION": "EQ", "LOW": "" if value is None else str(value), "HIGH": ""})
+    return rows
 
 
 def _replace_partition_key(value, key):

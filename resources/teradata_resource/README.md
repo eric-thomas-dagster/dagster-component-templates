@@ -27,6 +27,25 @@ assets. Built for BTEQ / TPT migrations.
   commits at the end, and returns `{rows, batches, errors, warnings}` from
   `teradata_get_errors` / `teradata_get_warnings`. FastLoad errors roll back and raise
   unless `raise_on_error=False`. FastLoad needs an empty table without secondary indexes.
+- `import_vartext(path, sql, columns, delimiter="|", skip=0, max_rows=None, batch_size=10000)`
+  is BTEQ's `.IMPORT VARTEXT`: each line of `path` is split on `delimiter`, an empty field is NULL,
+  and the fields bind in USING order (`columns`) to the `:name` placeholders of `sql` (one request,
+  e.g. `INSERT ... VALUES (:id, :amount)`), in batches, in one transaction (rolled back on an error
+  or a record with the wrong field count). Also on a session (`s.import_vartext`, which sets
+  `s.activity_count`), so a converted script can load a volatile table it made.
+- `parse_bteq_import(block)` (module function) maps a BTEQ import block to those arguments, or raises
+  `ValueError` saying what doesn't map, so a converter can check a script before it routes it:
+  `.IMPORT VARTEXT ['d'] FILE=path [, SKIP=n]`, optional `.QUIET`, `.REPEAT n | *` (no `.REPEAT`
+  means one record, as in BTEQ), then `USING (<name> VARCHAR(n), ...) <request>;` and an optional
+  `.IMPORT RESET`. Not mapped: `DATA` / `INDICDATA` (binary records), `REPORT`, non-VARCHAR USING
+  fields, `DDNAME=`, other dot commands, several requests. `import_bteq(block, base_dir=None)` does
+  both (on the resource or a session). `.EXPORT` has no mapping: its REPORT format is column-formatted
+  with titles and DATA / INDICDATA are binary, none of which `bulk_export`'s CSV reproduces.
+
+```python
+with td.session() as s:
+    s.import_bteq(open("load_orders.bteq").read(), base_dir="/data")   # .IMPORT VARTEXT ',' FILE=orders.csv ...
+```
 - `bulk_export(sql, path=None, fastexport=True, as_dataframe=True)` reads with FastExport
   (`{fn teradata_try_fastexport}`) into a DataFrame, a list of dicts, or a CSV file (local
   path or fsspec URL; returns the row count).

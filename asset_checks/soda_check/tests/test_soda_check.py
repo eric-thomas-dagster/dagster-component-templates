@@ -1151,3 +1151,30 @@ def test_resolve_severity_fail_on_warn():
     assert mod._resolve_severity(override="WARN", meta_severity=None, outcome="warn", fail_on_warn=True) == S.ERROR
     assert mod._resolve_severity(override="WARN", meta_severity=None, outcome="warn") == S.WARN
     assert mod._resolve_severity(override=None, meta_severity=None, outcome="pass", fail_on_warn=True) == S.ERROR
+
+
+def test_strict_outcomes_keeps_a_failing_check_with_attribute_severity_warn_an_error(tmp_path):
+    """AF2: `attributes: severity: warn` on a FAILING check is WARN by default (the run succeeds),
+    while `soda scan` exits 2; strict_outcomes makes the fail outcome ERROR (the run fails)."""
+    _make_db(tmp_path)  # row_count 3
+    config = _write_config(tmp_path)
+    checks = _write_checks(
+        tmp_path, "checks for orders:\n  - row_count > 100:\n      attributes:\n        severity: warn\n")
+    kw = dict(asset_key="warehouse/orders", data_source_name="wh", checks_yaml_paths=[str(checks)],
+              soda_configuration_path=str(config), blocking=True)
+    default = _materialize(SodaCheckComponent(**kw))
+    ev = next(iter(_real_evals(default).values()))
+    assert ev.passed is False and ev.severity == dg.AssetCheckSeverity.WARN and default.success is True
+    strict = _materialize(SodaCheckComponent(strict_outcomes=True, **kw))
+    ev = next(iter(_real_evals(strict).values()))
+    assert ev.passed is False and ev.severity == dg.AssetCheckSeverity.ERROR
+    assert strict.success is False
+
+
+def test_resolve_severity_strict_outcomes():
+    S = dg.AssetCheckSeverity
+    r = mod._resolve_severity
+    assert r(override=None, meta_severity="warn", outcome="fail", strict_outcomes=True) == S.ERROR
+    assert r(override=None, meta_severity="warn", outcome="fail") == S.WARN
+    assert r(override="WARN", meta_severity=None, outcome="fail", strict_outcomes=True) == S.WARN  # override wins
+    assert r(override=None, meta_severity="warn", outcome="warn", strict_outcomes=True) == S.WARN

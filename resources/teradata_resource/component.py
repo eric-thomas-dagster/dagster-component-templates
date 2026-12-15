@@ -36,6 +36,7 @@ Dagster resource system. Built for BTEQ / TPT migrations:
 
 ``teradatasql`` is imported on first use, so the code location loads without it.
 """
+import os
 import re
 import urllib.parse
 from contextlib import contextmanager
@@ -72,6 +73,186 @@ def _error_code(exc) -> int:
     codes = _ERROR_CODE.findall(str(exc))
     # The driver nests messages; the last code is the database's own.
     return int(codes[-1]) if codes else -1
+
+
+# ---------------------------------------------------------------------------
+# BTEQ .IMPORT VARTEXT -> a checked mapping (parse_bteq_import) and a loader
+# (import_vartext / import_bteq on the resource and on a session).
+# ---------------------------------------------------------------------------
+_DOT_CMD = re.compile(r"^\s*\.(\w+)\b(.*)$", re.S)
+_IMPORT_OPT = re.compile(r"(\w+)\s*=\s*('(?:[^']|'')*'|\"[^\"]*\"|[^\s,;]+)")
+_NAMED_PARAM = re.compile(r"'(?:[^']|'')*'|(?<![:\w]):([A-Za-z_]\w*)")
+
+
+def _split_top_level(text: str, sep: str = ",") -> List[str]:
+    out, depth, cur = [], 0, []
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == sep and depth == 0:
+            out.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    if "".join(cur).strip():
+        out.append("".join(cur).strip())
+    return out
+
+
+def _unquote(v: str) -> str:
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1].replace("''", "'") if v[0] == "'" else v[1:-1]
+    return v
+
+
+def parse_bteq_import(block: str) -> Dict[str, Any]:
+    """Map one BTEQ import block to import_vartext() arguments, or raise ValueError naming
+    what does not map. Accepted, in order:
+
+        .IMPORT VARTEXT ['<delimiter>'] FILE=<path> [, SKIP=<n>]   (delimiter default '|')
+        [.QUIET ON|OFF]
+        [.REPEAT <n> | * [PACK <n>]]     (no .REPEAT: BTEQ runs the request for ONE record)
+        USING (<name> VARCHAR(<n>), ...) <one request using :name>;
+        [.IMPORT RESET]
+
+    Returns {"path", "delimiter", "skip", "max_rows" (None = every record), "columns", "sql"}.
+    Not mapped (ValueError): DATA / INDICDATA / REPORT imports (binary or fixed layouts),
+    a USING field that is not VARCHAR (VARTEXT fields are character data), DDNAME=, several
+    requests, and any other dot command."""
+    text = block.strip()
+    lines = text.splitlines()
+    spec: Dict[str, Any] = {"delimiter": "|", "skip": 0, "max_rows": 1}
+    i = 0
+    seen_import = False
+    request_lines: List[str] = []
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if not line.strip() or line.strip().startswith("--"):
+            continue
+        m = _DOT_CMD.match(line)
+        if m and request_lines:
+            if m.group(1).upper() == "IMPORT" and m.group(2).strip().rstrip(";").strip().upper() == "RESET":
+                continue
+            raise ValueError(f"parse_bteq_import: .{m.group(1).upper()} after the request is not mapped.")
+        if m:
+            cmd, rest = m.group(1).upper(), m.group(2).strip().rstrip(";").strip()
+            if cmd == "IMPORT":
+                if rest.upper() == "RESET":
+                    continue
+                if seen_import:
+                    raise ValueError("parse_bteq_import: one .IMPORT per block.")
+                seen_import = True
+                parts = rest.split(None, 1)
+                fmt = parts[0].upper() if parts else ""
+                if fmt != "VARTEXT":
+                    raise ValueError(f"parse_bteq_import: .IMPORT {fmt or '?'} is not mapped (only VARTEXT: "
+                                     "DATA / INDICDATA are binary record layouts, REPORT a fixed layout).")
+                rest = parts[1] if len(parts) > 1 else ""
+                dm = re.match(r"\s*('(?:[^']|'')*')\s*(.*)$", rest, re.S)
+                if dm:
+                    spec["delimiter"] = _unquote(dm.group(1))
+                    rest = dm.group(2)
+                opts = {k.upper(): _unquote(v) for k, v in _IMPORT_OPT.findall(rest)}
+                unknown = set(opts) - {"FILE", "SKIP"}
+                if unknown:
+                    raise ValueError(f"parse_bteq_import: .IMPORT options {sorted(unknown)} are not mapped.")
+                if "FILE" not in opts:
+                    raise ValueError("parse_bteq_import: .IMPORT needs FILE=<path>.")
+                spec["path"] = opts["FILE"]
+                spec["skip"] = int(opts.get("SKIP", 0))
+                if len(spec["delimiter"]) != 1:
+                    raise ValueError(f"parse_bteq_import: delimiter {spec['delimiter']!r} must be one character.")
+            elif cmd == "QUIET":
+                continue
+            elif cmd == "REPEAT":
+                rm = re.match(r"(\*|\d+)(\s+PACK\s+\d+)?\s*$", rest, re.I)
+                if not rm:
+                    raise ValueError(f"parse_bteq_import: .REPEAT {rest!r} is not mapped.")
+                spec["max_rows"] = None if rm.group(1) == "*" else int(rm.group(1))
+            else:
+                raise ValueError(f"parse_bteq_import: .{cmd} is not mapped in an import block.")
+            continue
+        request_lines.append(line)
+    if not seen_import:
+        raise ValueError("parse_bteq_import: no .IMPORT command.")
+    request = "\n".join(request_lines).strip()
+    if request.count(";") > 1 or (request.count(";") == 1 and not request.endswith(";")):
+        raise ValueError("parse_bteq_import: exactly one request may follow .IMPORT.")
+    request = request.rstrip(";").strip()
+    um = re.match(r"USING\s*\(", request, re.I)
+    if not um:
+        raise ValueError("parse_bteq_import: the request must start with USING (...).")
+    depth, j = 0, um.end() - 1
+    for j in range(um.end() - 1, len(request)):
+        depth += {"(": 1, ")": -1}.get(request[j], 0)
+        if depth == 0:
+            break
+    fields = _split_top_level(request[um.end():j])
+    columns: List[str] = []
+    for f in fields:
+        fm = re.match(r"([A-Za-z_]\w*)\s+(.+)$", f, re.S)
+        if not fm:
+            raise ValueError(f"parse_bteq_import: USING field {f!r} is not '<name> <type>'.")
+        if not re.match(r"VARCHAR\s*\(", fm.group(2).strip(), re.I):
+            raise ValueError(f"parse_bteq_import: USING field {fm.group(1)} is {fm.group(2).strip()}; "
+                             "VARTEXT fields must be VARCHAR.")
+        columns.append(fm.group(1))
+    spec["columns"] = columns
+    spec["sql"] = request[j + 1:].strip()
+    _bind_named(spec["sql"], columns)  # every :name must be a USING field
+    return spec
+
+
+def _bind_named(sql: str, columns: Sequence[str]) -> Tuple[str, List[int]]:
+    """':name' placeholders -> '?' and the field index for each (string literals left alone)."""
+    lower = [c.lower() for c in columns]
+    order: List[int] = []
+
+    def repl(m):
+        if m.group(1) is None:
+            return m.group(0)
+        name = m.group(1).lower()
+        if name not in lower:
+            raise ValueError(f"placeholder :{m.group(1)} is not one of the USING fields {list(columns)}")
+        order.append(lower.index(name))
+        return "?"
+
+    return _NAMED_PARAM.sub(repl, sql), order
+
+
+def _read_vartext(path: str, delimiter: str, skip: int, max_rows: Optional[int], width: int) -> List[List[Optional[str]]]:
+    """VARTEXT records: one per line, split on the delimiter, an empty field is NULL; a record
+    with the wrong number of fields raises (as BTEQ rejects it)."""
+    rows: List[List[Optional[str]]] = []
+    with open(path, encoding="utf-8", newline="") as f:
+        for n, line in enumerate(f, start=1):
+            if n <= skip:
+                continue
+            if max_rows is not None and len(rows) >= max_rows:
+                break
+            line = line.rstrip("\r\n")
+            fields = line.split(delimiter)
+            if len(fields) != width:
+                raise ValueError(f"{path} line {n}: {len(fields)} fields, the USING clause has {width}.")
+            rows.append([v if v != "" else None for v in fields])
+    return rows
+
+
+def _run_import(cur, path, sql, columns, delimiter, skip, max_rows, batch_size) -> Dict[str, int]:
+    if batch_size < 1:
+        raise ValueError("batch_size must be >= 1")
+    bound_sql, order = _bind_named(sql, columns)
+    rows = _read_vartext(path, delimiter, skip, max_rows, len(columns))
+    data = [[r[k] for k in order] for r in rows]
+    batches = 0
+    for i in range(0, len(data), batch_size):
+        cur.execute(bound_sql, data[i:i + batch_size])
+        batches += 1
+    return {"rows": len(data), "batches": batches}
 
 
 class TeradataSession:
@@ -139,6 +320,26 @@ class TeradataSession:
             df = pd.DataFrame([list(r) for r in cur.fetchall()], columns=cols)
         self.error_code, self.error_message, self.activity_count = 0, None, len(df)
         return df
+
+    def import_vartext(self, path: str, sql: str, columns: Sequence[str], delimiter: str = "|", skip: int = 0,
+                       max_rows: Optional[int] = None, batch_size: int = 10000) -> Dict[str, int]:
+        """BTEQ .IMPORT VARTEXT on this session: each record of `path` binds its fields, in
+        USING order (`columns`), to the :name placeholders of `sql`. An empty field is NULL.
+        Sets activity_count to the records loaded; a database error raises."""
+        with _cursor(self.connection) as cur:
+            out = _run_import(cur, path, sql, columns, delimiter, skip, max_rows, batch_size)
+        self.error_code, self.error_message, self.activity_count = 0, None, out["rows"]
+        return out
+
+    def import_bteq(self, block: str, base_dir: Optional[str] = None, batch_size: int = 10000) -> Dict[str, int]:
+        """parse_bteq_import(block) then import_vartext on this session (a relative FILE= is
+        resolved against base_dir when given)."""
+        spec = parse_bteq_import(block)
+        path = spec["path"]
+        if base_dir and not os.path.isabs(path):
+            path = os.path.join(base_dir, path)
+        return self.import_vartext(path, spec["sql"], spec["columns"], spec["delimiter"], spec["skip"],
+                                   spec["max_rows"], batch_size)
 
     def commit(self) -> None:
         """Commit (for a session opened with autocommit=False)."""
@@ -345,6 +546,32 @@ class TeradataResource(dg.ConfigurableResource):
                     con.rollback()
                     raise
         return {"rows": len(data), "batches": batches, "errors": errors, "warnings": warnings}
+
+    def import_vartext(self, path: str, sql: str, columns: Sequence[str], delimiter: str = "|", skip: int = 0,
+                       max_rows: Optional[int] = None, batch_size: int = 10000) -> Dict[str, int]:
+        """BTEQ .IMPORT VARTEXT: load a delimited file through `sql` (USING-style :name
+        placeholders, fields bound in `columns` order; an empty field is NULL). One
+        transaction on a session of its own, committed at the end and rolled back on an
+        error. Returns {"rows", "batches"}. parse_bteq_import() maps a BTEQ block to these
+        arguments (or says why it can't)."""
+        with self.get_connection(autocommit=False) as con:
+            with _cursor(con) as cur:
+                try:
+                    out = _run_import(cur, path, sql, columns, delimiter, skip, max_rows, batch_size)
+                    con.commit()
+                except Exception:
+                    con.rollback()
+                    raise
+        return out
+
+    def import_bteq(self, block: str, base_dir: Optional[str] = None, batch_size: int = 10000) -> Dict[str, int]:
+        """parse_bteq_import(block) then import_vartext (a relative FILE= is resolved against base_dir)."""
+        spec = parse_bteq_import(block)
+        path = spec["path"]
+        if base_dir and not os.path.isabs(path):
+            path = os.path.join(base_dir, path)
+        return self.import_vartext(path, spec["sql"], spec["columns"], spec["delimiter"], spec["skip"],
+                                   spec["max_rows"], batch_size)
 
     def bulk_export(self, sql: str, path: Optional[str] = None, fastexport: bool = True, as_dataframe: bool = True):
         """Read a SELECT with FastExport (fastexport=False: a regular read).

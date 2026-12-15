@@ -104,6 +104,13 @@
       "required": false,
       "default": null
     },
+    "reference_files": {
+      "type": "object",
+      "label": "ADF Reference Files",
+      "description": "Opt-in: write ADF's Custom-activity reference files into the task working directory. {activity: true (activity.json: name, type Custom, typeProperties command / extendedProperties / referenceObjects / retentionTimeInDays), activity_name?: str (default the asset name), linked_services?: [linked service objects] (linkedServices.json), datasets?: [dataset objects] (datasets.json), upload_container_url_env_var?: env var with a blob container SAS URL (write + read) -> files uploaded and attached as Batch resource files; unset -> the command line is wrapped to write them first, os?: linux (default, /bin/sh) | windows (PowerShell)}. Declared values only: literal secrets (password, connectionString, accountKey, ...) are refused; pass secrets with environment_env_vars.",
+      "required": false,
+      "default": null
+    },
     "run_elevated": {
       "type": "boolean",
       "label": "Run Elevated",

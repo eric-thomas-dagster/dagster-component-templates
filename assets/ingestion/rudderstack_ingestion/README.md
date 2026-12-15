@@ -21,7 +21,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `service_access_token` | required | RudderStack workspace-level Service Access Token (Bearer). |
+| `service_access_token` | required (or `service_access_token_env_var`) | RudderStack workspace-level Service Access Token (Bearer). |
 | `region` | optional | 'us' or 'eu'. Default: `us` |
 | `resources` | optional | Comma-separated list: tracking_plans, audit_logs, usage. Default: `tracking_plans,audit_logs` |
 | `audit_log_created_after` | optional | ISO datetime lower-bound filter for audit_logs. |
@@ -39,6 +39,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `service_access_token` | `str` | RudderStack workspace-level Service Access Token (Bearer), created under Workspace Settings -> Access Tokens. |
+| `service_access_token_env_var` | `str` | Env var holding the RudderStack service access token; read at run time. Alternative to service_access_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
 
@@ -117,6 +118,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)
 

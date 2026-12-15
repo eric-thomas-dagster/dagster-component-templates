@@ -17,8 +17,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
 | `client_id` | required | QuickBooks app client ID (used for the OAuth2 refresh-token exchange). |
-| `client_secret` | required | QuickBooks app client secret. |
-| `refresh_token` | required | OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity. |
+| `client_secret` | required (or `client_secret_env_var`) | QuickBooks app client secret. |
+| `refresh_token` | required (or `refresh_token_env_var`) | OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity. |
 | `realm_id` | required | QuickBooks company (realm) ID. |
 | `resources` | optional | Comma-separated list of resources to extract: Customer, Invoice, Item, Account. Default: `Customer,Invoice` |
 | `asset_shape` | optional | `"single"` (default) = one asset covering every resource, unioned with a `_resource_type` column; `"multi_asset"` = one independently-materializable asset per resource |
@@ -35,7 +35,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `client_id` | `str` | QuickBooks app client ID (used for the OAuth2 refresh-token exchange). |
 | `client_secret` | `str` | QuickBooks app client secret. |
+| `client_secret_env_var` | `str` | Env var holding the QuickBooks OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `refresh_token` | `str` | OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity. |
+| `refresh_token_env_var` | `str` | Env var holding the QuickBooks OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 | `realm_id` | `str` | QuickBooks company (realm) ID. |
 
 ### Catalog metadata
@@ -108,6 +110,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
+| `partition_date_column` | `str` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
+| `partition_static_column` | `str` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
+| `partition_window_params` | `dict` | — | Push the partition's time window into the API requests so each partition fetches only its own slice, instead of the full extract: {start_param: <request param for the window start>, end_param: <request param for the window end>, format: iso \| date \| epoch \| epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type. |
+| `partition_window_resources` | `list[str]` | — | Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time. |
 
 [//]: # (FIELDS:END)
 

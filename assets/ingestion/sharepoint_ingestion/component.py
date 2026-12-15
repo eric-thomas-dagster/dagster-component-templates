@@ -711,6 +711,14 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved. Only applied in asset_shape='single' (a single asset has one unambiguous lineage target)."
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -928,7 +936,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
             return out
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -977,7 +985,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"SharePoint (Microsoft Graph) data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -1062,6 +1070,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1118,7 +1127,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting SharePoint (Microsoft Graph) data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"SharePoint (Microsoft Graph) data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

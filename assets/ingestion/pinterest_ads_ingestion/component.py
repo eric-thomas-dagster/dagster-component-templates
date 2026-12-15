@@ -131,6 +131,34 @@ def _apply_max_rows_per_resource(resources, max_rows_per_resource):
 # END dlt-advanced-options helper
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -141,6 +169,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -248,7 +277,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -292,6 +321,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class PinterestAdsIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Pinterest Ads data using dlt.
 
@@ -327,6 +373,11 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
     access_token: Optional[str] = Field(default=None,
         description="Pinterest OAuth 2.0 Access Token with ads:read scope. Use ${PINTEREST_ACCESS_TOKEN} for env vars."
     )
+    access_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Pinterest API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     ad_account_ids: str = Field(
         description="Comma-separated list of Pinterest Ad Account IDs (e.g., '123456789,987654321')"
@@ -334,12 +385,17 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
 
     app_id: Optional[str] = Field(
         default=None,
-        description="Pinterest App ID (optional, for token refresh)"
+        description="Pinterest App ID. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take), so refresh the token outside this component. When set, the run logs a warning that it is ignored.",
     )
 
     app_secret: Optional[str] = Field(
         default=None,
-        description="Pinterest App Secret (optional, for token refresh). Use ${PINTEREST_APP_SECRET} for env vars."
+        description="Pinterest App Secret. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take). When set, the run logs a warning that it is ignored.",
+    )
+    app_secret_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Pinterest app secret. Alternative to app_secret, so the secret never appears in YAML. Like app_secret it is not used to authenticate; when set, the run logs a warning that it is ignored.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     resources: str = Field(
@@ -755,6 +811,20 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
 
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+    )
+
     partition_values: Optional[Union[str, List[str]]] = Field(
         default=None,
         description="Comma-separated values for static or multi partitioning, e.g. 'acme,globex,initech'.",
@@ -762,12 +832,20 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
         default=None,
         description="Column used to filter the upstream DataFrame to the current static partition value.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @classmethod
@@ -778,7 +856,6 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
-        access_token = self.access_token
         ad_account_ids_str = self.ad_account_ids
         resources_str = self.resources
         hash_columns = self.hash_columns
@@ -1005,7 +1082,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
             self.partition_dimensions,
         
     cron_schedule=self.partition_cron_schedule,
-    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
 )
 
         backfill_policy = None
@@ -1039,7 +1116,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
 
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -1058,6 +1135,18 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                     f"Starting Pinterest Ads ingestion for accounts: {ad_account_ids_str}, "
                     f"destination={destination or 'duckdb (in-memory)'}"
                 )
+
+                access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token")
+
+                if component.app_id or component.app_secret or component.app_secret_env_var:
+
+                    context.log.warning(
+
+                        "app_id/app_secret are ignored: this component authenticates with access_token only and "
+
+                        "does not refresh it (that needs a refresh token too). Refresh the token outside this component."
+
+                    )
 
                 if access_token is None:
                     raise ValueError(
@@ -1099,6 +1188,10 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                 context.log.info("Creating Pinterest Ads REST API source...")
                 if on_schema_change != "allow_all":
                     config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+                if component.partition_window_params:
+                    _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+                elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                    context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
                 source = rest_api_source(config)
                 if exclude_columns:
                     _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -1109,7 +1202,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
 
                 # Run pipeline
                 context.log.info("Extracting Pinterest Ads data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Pinterest data loaded: {load_info}")
 
                 base_metadata = {
@@ -1176,6 +1269,8 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
 
                 combined_df = pd.concat(all_data, ignore_index=True)
 
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
+
                 context.log.info(
                     f"Extraction complete: {len(combined_df)} total rows, "
                     f"{len(combined_df.columns)} columns"
@@ -1214,6 +1309,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1238,6 +1334,18 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                 f"Starting Pinterest Ads ingestion for {selected_types!r}, accounts: "
                 f"{ad_account_ids_str}, destination={destination or 'duckdb (in-memory)'}"
             )
+
+            access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token")
+
+            if component.app_id or component.app_secret or component.app_secret_env_var:
+
+                context.log.warning(
+
+                    "app_id/app_secret are ignored: this component authenticates with access_token only and "
+
+                    "does not refresh it (that needs a refresh token too). Refresh the token outside this component."
+
+                )
 
             if access_token is None:
                 raise ValueError(
@@ -1271,6 +1379,10 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
             context.log.info("Creating Pinterest Ads REST API source...")
             if on_schema_change != "allow_all":
                 config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+            if component.partition_window_params:
+                _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+            elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
             source = rest_api_source(config)
             if exclude_columns:
                 _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -1280,7 +1392,7 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Pinterest Ads data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Pinterest data loaded: {load_info}")
 
             non_sql_destinations = {
@@ -1321,6 +1433,8 @@ class PinterestAdsIngestionComponent(Component, Model, Resolvable):
                         except Exception as e:
                             context.log.warning(f"Could not load {table_name}: {e}")
                     df = pd.concat(_per_account, ignore_index=True) if _per_account else pd.DataFrame()
+
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
@@ -1392,3 +1506,54 @@ def _column_lineage_metadata(component):
         deps[str(out_col)] = refs
     return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
 # END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

@@ -19,7 +19,10 @@
       "required": true
     },
     "access_token": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key",
+        "access_token_env_var"
+      ],
       "ui:widget": "password",
       "type": "string",
       "label": "Access Token",
@@ -27,8 +30,18 @@
       "required": false,
       "default": null
     },
+    "access_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Env var holding the Segment Public API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
     "resource_key": {
-      "x-dagster-required-unless": ["access_token"],
+      "x-dagster-required-unless": [
+        "access_token"
+      ],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a SegmentResourceComponent. When set, credentials are read from that resource's access_token_env_var at run time instead of access_token above, letting one registered Segment resource serve both this ingestion connector (Config API) and the segment_track reverse-ETL sink (Tracking API, via the same resource's separate write_key_env_var) without configuring Segment twice. Requires the target SegmentResourceComponent to have access_token_env_var set -- it's a different credential from write_key_env_var (Segment issues Config API workspace access tokens and Tracking API source write keys separately), so write_key_env_var alone is not enough.",
@@ -679,6 +692,26 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is instead its own independently-materializable asset, keyed `{asset_name}_{resource}` -- select just the resource(s) you want; materializing several together still batches them through one shared dlt pipeline call (one Dagster step), not parallel per-resource execution. Opt into 'multi_asset' when you want to select/retry/schedule individual resources separately.",
       "required": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false,
+      "default": null
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

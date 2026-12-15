@@ -318,6 +318,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class SegmentIngestionComponent(Component, Model, Resolvable):
     """Ingest Segment CDP workspace configuration data (sources, destinations, catalog) using dlt's generic REST API source.
 
@@ -336,6 +353,11 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
     access_token: Optional[str] = Field(
         default=None,
         description='Segment workspace access token (requires Workspace Owner scope) for the Config API. Required unless resource_key is set.',
+    )
+    access_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Segment Public API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     resource_key: Optional[str] = Field(
@@ -638,6 +660,14 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -795,7 +825,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -806,7 +836,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def segment_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.access_token:
+                if not component.resource_key and not _resolve_secret(component.access_token, component.access_token_env_var, "access_token"):
                     raise ValueError(
                         "SegmentIngestionComponent: supply resource_key (a registered "
                         "SegmentResourceComponent) OR access_token."
@@ -829,7 +859,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
                         )
                     access_token = os.environ.get(_res.access_token_env_var)
                 else:
-                    access_token = component.access_token
+                    access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token")
 
                 resources_list = [r.strip() for r in resources.split(",")]
                 config = {
@@ -872,7 +902,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Segment data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Segment data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -955,6 +985,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -965,7 +996,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def segment_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.access_token:
+            if not component.resource_key and not _resolve_secret(component.access_token, component.access_token_env_var, "access_token"):
                 raise ValueError(
                     "SegmentIngestionComponent: supply resource_key (a registered "
                     "SegmentResourceComponent) OR access_token."
@@ -998,7 +1029,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
                     )
                 access_token = os.environ.get(_res.access_token_env_var)
             else:
-                access_token = component.access_token
+                access_token = _resolve_secret(component.access_token, component.access_token_env_var, "access_token")
 
             config = {
                 "client": {
@@ -1031,7 +1062,7 @@ class SegmentIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Segment data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Segment data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

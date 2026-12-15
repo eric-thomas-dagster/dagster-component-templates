@@ -451,3 +451,90 @@ def test_kinds_still_honor_user_supplied_kinds(mod):
     component = _build(mod, destination="bigquery", kinds=["custom"])
     spec = list(component.build_defs(context=None).assets[0].specs)[0]
     assert spec.kinds == {"s3", "bigquery", "custom"}
+
+
+
+# --- shared dlt-ingestion contract fields (pool, write_disposition, row shaping, ...) ---
+
+def _md(result, node):
+    return {k: (v.value if hasattr(v, "value") else v) for k, v in result.asset_materializations_for_node(node)[0].metadata.items()}
+
+
+def test_contract_pool_tags_deps_and_freshness_reach_the_asset(mod):
+    asset_def = _build(mod, pool="file_pool", asset_tags={"tier": "gold"}, deps=["raw/upstream"],
+                       freshness_max_lag_minutes=60).build_defs(context=None).assets[0]
+    assert asset_def.op.pool == "file_pool"
+    key = asset_def.key
+    assert asset_def.tags_by_key[key]["tier"] == "gold"
+    assert dg.AssetKey(["raw", "upstream"]) in asset_def.asset_deps[key]
+    spec = asset_def.specs_by_key[key]
+    assert spec.freshness_policy is not None or getattr(spec, "legacy_freshness_policy", None) is not None
+    plain = _build(mod).build_defs(context=None).assets[0]
+    assert plain.op.pool is None
+
+
+def test_contract_persist_only_default_returns_no_dataframe_and_false_returns_this_runs_rows(mod):
+    client = _FakeS3Client(files={"a.csv": "id,amount,email\n1,10,1@x.com\n2,20,2@x.com\n"})
+    default = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(_build(mod), client)
+    assert default.success
+    import pandas as pd
+
+    assert not isinstance(default.output_for_node("s3_orders"), pd.DataFrame)
+    returned = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(_build(mod, asset_name="s3_orders_two", persist_only=False), client)
+    assert returned.success
+    df = returned.output_for_node("s3_orders_two")
+    assert sorted(df["id"].tolist()) == [1, 2]
+
+
+def test_contract_write_disposition_replace_makes_the_table_the_latest_file(mod):
+    # default: append -- a second file adds its rows
+    appended = _build(mod, persist_only=False, dedup_mode="none")
+    (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(appended, _FakeS3Client(files={"a.csv": "id,amount,email\n1,10,1@x.com\n2,20,2@x.com\n"}))
+    second = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "b.csv"))(appended, _FakeS3Client(files={"b.csv": "id,amount,email\n3,30,3@x.com\n4,40,4@x.com\n5,50,5@x.com\n"}))
+    assert second.success
+    # replace: the second file replaces the table (read back only returns this run's file either way,
+    # so count the destination table itself)
+    replaced = _build(mod, asset_name="s3_orders_two", write_disposition="replace", chunk_size=1, dedup_mode="none")
+    (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(replaced, _FakeS3Client(files={"a.csv": "id,amount,email\n1,10,1@x.com\n2,20,2@x.com\n"}))
+    (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "b.csv"))(replaced, _FakeS3Client(files={"b.csv": "id,amount,email\n3,30,3@x.com\n4,40,4@x.com\n5,50,5@x.com\n"}))
+    import duckdb
+
+    def count(pipeline_name):
+        con = duckdb.connect(f"{pipeline_name}_pipeline.duckdb")
+        try:
+            return con.execute(f"SELECT COUNT(*) FROM {pipeline_name}.orders").fetchone()[0]
+        finally:
+            con.close()
+
+    assert count("s3_orders") == 5  # 2 + 3 appended
+    assert count("s3_orders_two") == 3  # all 3 chunks of the latest file, none of the first
+
+
+def test_contract_exclude_hash_and_max_rows_shape_the_loaded_rows(mod):
+    import hashlib
+
+    component = _build(mod, persist_only=False, exclude_columns=["amount"], hash_columns=["email"],
+                       hash_salt="pepper", max_rows_per_resource=2, chunk_size=1)
+    result = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "b.csv"))(component, _FakeS3Client(files={"b.csv": "id,amount,email\n3,30,3@x.com\n4,40,4@x.com\n5,50,5@x.com\n"}))
+    assert result.success
+    df = result.output_for_node("s3_orders")
+    assert "amount" not in df.columns
+    assert len(df) == 2 and _md(result, "s3_orders")["num_rows"] == 2
+    assert set(df["email"]) <= {hashlib.sha256(("%s@x.com" % i + "pepper").encode()).hexdigest() for i in (3, 4, 5)}
+
+
+def test_contract_hash_columns_without_a_salt_fails_the_run(mod):
+    result = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "b.csv"))(_build(mod, hash_columns=["email"]), _FakeS3Client(files={"b.csv": "id,amount,email\n3,30,3@x.com\n4,40,4@x.com\n5,50,5@x.com\n"}))
+    assert not result.success
+
+
+def test_contract_preview_and_column_lineage_metadata(mod):
+    component = _build(mod, include_preview_metadata=True, preview_rows=1, deps=["raw/upstream"],
+                       column_lineage={"amount": ["amount_src"]})
+    result = (lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(component, _FakeS3Client(files={"a.csv": "id,amount,email\n1,10,1@x.com\n2,20,2@x.com\n"}))
+    assert result.success
+    md = _md(result, "s3_orders")
+    assert "preview" in md
+    assert "dagster/column_lineage" in md
+    plain = _md((lambda c, cl: _materialize_one(c, cl, "partner-bucket", "a.csv"))(_build(mod, asset_name="s3_orders_two"), _FakeS3Client(files={"a.csv": "id,amount,email\n1,10,1@x.com\n2,20,2@x.com\n"})), "s3_orders_two")
+    assert "preview" not in plain and "dagster/column_lineage" not in plain

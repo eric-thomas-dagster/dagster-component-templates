@@ -90,6 +90,7 @@ and a permanently-failing object is still re-runnable by hand via Dagster's
   it were a real, successful load. Fixed via a sanity check.
 """
 import json
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
@@ -148,11 +149,56 @@ def _require_env(name: str) -> str:
     return value
 
 
-# BEGIN schema-contract-only helper (NOT the shared "dlt-advanced-options helper" --
-# this component passes a DataFrame directly to pipeline.run(), not a dlt source
-# with per-resource hints, so exclude_columns/max_rows_per_resource's
-# resource.add_map()/add_limit() mechanism (see tests/test_dlt_advanced_options_ingestion.py)
-# doesn't apply here -- only the schema_contract piece is relevant)
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
 _SCHEMA_CONTRACT_MAP = {
     "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
     "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
@@ -167,7 +213,38 @@ def _resolve_schema_contract(on_schema_change):
             f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
         )
     return dict(contract)
-# END schema-contract-only helper
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
 
 
 _NON_SQL_DESTINATIONS = {
@@ -482,10 +559,90 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     owners: Optional[List[str]] = Field(default=None)
     kinds: Optional[List[str]] = Field(default=None)
 
+    # --- Row shaping (shared contract with the dlt API ingestion components) ---
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given file is "
+            "skipped, not an error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description="Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given file is skipped, not an error, matching hash_columns.",
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description="Caps how many rows each arrived file loads (CSV chunks of one file count together). Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
+    )
+    persist_only: bool = Field(
+        default=True,
+        description="Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every file's rows are added to table_name). 'replace': each arrived file replaces the table's contents (the CSV chunks of one file are appended after its first chunk). 'merge' needs a primary key on the resource.",
+    )
+    include_preview_metadata: bool = Field(
+        default=False,
+        description="Include a preview of the rows this run loaded in the materialization metadata, read back from the destination table (SQL destinations only). Default False, since the component loads files without returning them.",
+    )
+    preview_rows: int = Field(
+        default=25,
+        ge=1,
+        le=500,
+        description=(
+            "Rows to include in the preview metadata when `include_preview_metadata` is True. "
+            "For long DataFrames (>10x preview_rows), a random sample is used so the preview "
+            "reflects the data distribution; otherwise head() is used."
+        ),
+    )
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(
+        default=None,
+        description="Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'}",
+    )
+    deps: Optional[List[str]] = Field(
+        default=None,
+        description="Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset'])",
+    )
+    freshness_max_lag_minutes: Optional[int] = Field(
+        default=None,
+        description="Maximum acceptable lag in minutes before the asset is considered stale.",
+    )
+    freshness_cron: Optional[str] = Field(
+        default=None,
+        description="Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'.",
+    )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds'))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), tags=('asset_tags',))
 
     @model_validator(mode="after")
     def _check_fields(self):
@@ -551,6 +708,17 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        on_schema_change = self.on_schema_change
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
+        preview_rows = self.preview_rows
+        _column_lineage_md = _column_lineage_metadata(self)
+        _freshness_policy = None
+        if self.freshness_max_lag_minutes is not None:
+            _freshness_policy = _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
         op_name = self.asset_name
         resolved_sensor_name = self.sensor_name or f"{self.asset_name}_monitor"
         resource_key = self.resource_key
@@ -694,8 +862,14 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=kinds,
             retry_policy=_retry_policy,
             required_resource_keys={resource_key} if resource_key else set(),
+            pool=_self.pool,
+            tags=dict(_self.asset_tags or {}),
+            deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
+            freshness_policy=_freshness_policy,
         )
         def s3_ingestion_asset(context: AssetExecutionContext, config: S3IngestConfig):
+            if _column_lineage_md:
+                context.add_output_metadata(_column_lineage_md)
             import dlt
             import pandas as pd
             import botocore.exceptions
@@ -758,6 +932,30 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     staging=_self._resolve_staging(),
                     dataset_name=dataset_name,
                 )
+
+                def _load(frame, disposition, limit):
+                    """Load one parsed DataFrame (a whole file, or one CSV chunk) into table_name.
+
+                    Unless exclude_columns / hash_columns / max_rows_per_resource is set, the DataFrame goes to dlt as-is
+                    (unchanged default). With any of them set, it becomes a dlt resource of row dicts so the shared
+                    add_map / add_limit helpers apply exactly as they do in every other dlt ingestion component."""
+                    data = frame
+                    if exclude_columns or hash_columns or limit:
+                        data = dlt.resource(
+                            frame.astype(object).where(frame.notna(), None).to_dict("records"),
+                            name=_self.table_name,
+                        )
+                        if exclude_columns:
+                            _apply_exclude_columns([data], exclude_columns)
+                        if hash_columns:
+                            _apply_hash_columns([data], hash_columns, hash_salt, hash_salt_env_var)
+                        if limit:
+                            _apply_max_rows_per_resource([data], limit)
+                    pipeline.run(
+                        data, table_name=_self.table_name, write_disposition=disposition,
+                        schema_contract=_resolve_schema_contract(on_schema_change),
+                    )
+                    return min(len(frame), limit) if limit else len(frame)
 
                 total_rows = 0
                 total_cols = 0
@@ -836,14 +1034,18 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                             csv_kwargs["escapechar"] = _self.csv_escapechar
                         body = s3_client.get_object(Bucket=bucket, Key=key)["Body"].read()
                         buf = BytesIO(body)
+                        _file_rows = 0
+                        _disposition = _self.write_disposition or "append"
                         for chunk in pd.read_csv(buf, **csv_kwargs):
+                            if max_rows_per_resource and _file_rows >= max_rows_per_resource:
+                                break
                             _check_not_all_null(chunk, key)
                             chunk = _stamp(chunk)
-                            pipeline.run(
-                                chunk, table_name=_self.table_name, write_disposition="append",
-                                schema_contract=_resolve_schema_contract(_self.on_schema_change),
-                            )
-                            total_rows += len(chunk)
+                            _loaded = _load(chunk, _disposition, (max_rows_per_resource - _file_rows) if max_rows_per_resource else None)
+                            _file_rows += _loaded
+                            if _disposition == "replace":
+                                _disposition = "append"  # later chunks of the same file add to it
+                            total_rows += _loaded
                             total_cols = len(chunk.columns)
                     else:
                         content = s3_client.get_object(Bucket=bucket, Key=key)["Body"].read()
@@ -860,11 +1062,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                             df = pd.read_csv(BytesIO(content), **csv_kwargs)
                         _check_not_all_null(df, key)
                         df = _stamp(df)
-                        pipeline.run(
-                            df, table_name=_self.table_name, write_disposition="append",
-                            schema_contract=_resolve_schema_contract(_self.on_schema_change),
-                        )
-                        total_rows += len(df)
+                        total_rows += _load(df, _self.write_disposition or "append", max_rows_per_resource)
                         total_cols = len(df.columns)
 
                     if _self.on_success == "archive":
@@ -885,6 +1083,26 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 }
                 if self_resolving and new_watermark_state is not None:
                     metadata[_INGEST_WATERMARK_METADATA_KEY] = MetadataValue.json(new_watermark_state)
+                returned_df = None
+                if files_loaded and not is_non_sql and (not _self.persist_only or _self.include_preview_metadata):
+                    try:
+                        _placeholders = ", ".join(["%s"] * len(files_loaded))
+                        with pipeline.sql_client() as client:
+                            with client.execute_query(
+                                f"SELECT * FROM {dataset_name}.{_self.table_name} WHERE _source_file IN ({_placeholders})",
+                                *files_loaded,
+                            ) as cur:
+                                returned_df = cur.df()
+                    except Exception as e:
+                        context.log.warning(f"Could not read this run's rows back from {dataset_name}.{_self.table_name}: {e}")
+                if _self.include_preview_metadata and returned_df is not None and len(returned_df) > 0:
+                    try:
+                        _prev = returned_df.sample(min(preview_rows, len(returned_df))) if len(returned_df) > preview_rows * 10 else returned_df.head(preview_rows)
+                        metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
+                    except Exception as _e:
+                        context.log.warning(f"preview emission failed: {_e}")
+                if not _self.persist_only and not is_non_sql:
+                    return dg.Output(value=returned_df if returned_df is not None else pd.DataFrame(), metadata=metadata)
                 return dg.MaterializeResult(metadata=metadata)
 
             except _ENVIRONMENT_EXCEPTION_TYPES:
@@ -920,3 +1138,56 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             definitions_kwargs["sensors"] = [_build_sensor()]
 
         return dg.Definitions(**definitions_kwargs)
+
+
+# BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
+def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
+    """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
+    from datetime import timedelta
+
+    from dagster import FreshnessPolicy
+
+    lag = timedelta(minutes=max_lag_minutes)
+    if hasattr(FreshnessPolicy, "time_window"):
+        if cron_schedule:
+            return FreshnessPolicy.cron(deadline_cron=cron_schedule, lower_bound_delta=lag)
+        return FreshnessPolicy.time_window(fail_window=lag)
+    return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
+# END freshness-policy compat
+
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper

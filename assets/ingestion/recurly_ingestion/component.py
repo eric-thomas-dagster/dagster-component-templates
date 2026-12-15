@@ -134,6 +134,34 @@ def _apply_max_rows_per_resource(resources, max_rows_per_resource):
 # END dlt-advanced-options helper
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -293,6 +321,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class RecurlyIngestionComponent(Component, Model, Resolvable):
     """Ingest Recurly subscription billing data using dlt's generic REST API source.
 
@@ -309,6 +354,11 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='Recurly private API key, used as the HTTP Basic auth username (password is blank).')
+    api_key_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Recurly API key; read at run time. Alternative to api_key, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     resources: str = Field(
         default="accounts,subscriptions,invoices",
@@ -558,6 +608,29 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
 
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+
+    partition_window_params: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Push the partition's time window into the API requests so each partition fetches only its own slice, instead of "
+            "the full extract: {start_param: <request param for the window start>, end_param: <request param for the window "
+            "end>, format: iso | date | epoch | epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: "
+            "updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type."
+        ),
+    )
+    partition_window_resources: Optional[List[str]] = Field(
+        default=None,
+        description="Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time.",
+    )
+
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
         description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
@@ -578,6 +651,14 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @model_validator(mode="before")
@@ -727,7 +808,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -744,7 +825,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Recurly ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_key is None:
+                if _resolve_secret(self.api_key, self.api_key_env_var, "api_key") is None:
                     raise ValueError(
                         f"{self.asset_name}: api_key is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -755,7 +836,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://v3.recurly.com",
-                        "auth": {"type": "http_basic", "username": self.api_key, "password": ""},
+                        "auth": {"type": "http_basic", "username": _resolve_secret(self.api_key, self.api_key_env_var, "api_key"), "password": ""},
                         "headers": {"Accept": "application/vnd.recurly.v2021-02-25"},
                     },
                     "resources": [],
@@ -788,6 +869,10 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                 context.log.info("Creating Recurly REST API source...")
                 if on_schema_change != "allow_all":
                     config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+                if component.partition_window_params:
+                    _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+                elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                    context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
                 source = rest_api_source(config)
                 if exclude_columns:
                     _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -797,7 +882,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Recurly data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Recurly data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -846,6 +931,8 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -879,6 +966,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -904,7 +992,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if self.api_key is None:
+            if _resolve_secret(self.api_key, self.api_key_env_var, "api_key") is None:
                 raise ValueError(
                     f"{self.asset_name}: api_key is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -928,7 +1016,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://v3.recurly.com",
-                    "auth": {"type": "http_basic", "username": self.api_key, "password": ""},
+                    "auth": {"type": "http_basic", "username": _resolve_secret(self.api_key, self.api_key_env_var, "api_key"), "password": ""},
                     "headers": {"Accept": "application/vnd.recurly.v2021-02-25"},
                 },
                 "resources": [_map[r] for r in selected_names if r in _map],
@@ -944,6 +1032,10 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"Creating Recurly REST API source for resources {selected_names!r}...")
             if on_schema_change != "allow_all":
                 config["resource_defaults"] = {"schema_contract": _resolve_schema_contract(on_schema_change)}
+            if component.partition_window_params:
+                _apply_partition_window(config, context, component.partition_window_params, component.partition_window_resources)
+            elif component.partition_date_column and (context.has_partition_key or context.has_partition_key_range):
+                context.log.warning("partition_date_column filters the rows this asset returns, but the extract still fetches the full source on every partition; set partition_window_params to push the window to the API.")
             source = rest_api_source(config)
             if exclude_columns:
                 _apply_exclude_columns(source.resources.values(), exclude_columns)
@@ -953,7 +1045,7 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Recurly data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Recurly data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -985,6 +1077,8 @@ class RecurlyIngestionComponent(Component, Model, Resolvable):
                     except Exception as e:
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
+
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
@@ -1055,3 +1149,54 @@ def _column_lineage_metadata(component):
         deps[str(out_col)] = refs
     return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
 # END column-lineage helper
+
+
+# BEGIN partition window helper (inlined per component; keep copies identical, see tests/test_partition_window_ingestion.py)
+def _apply_partition_window(config, context, window_params, resources=None):
+    """Push the run's partition window into the API requests, so a partition fetches only its own slice.
+
+    `window_params` is {"start_param": ..., "end_param": ..., "format": "iso" | "date" | "epoch" | "epoch_ms"}; the window
+    of a time partition (the whole range for a backfill run) is written into each resource's `endpoint.params`
+    (all resources, or only those named in `resources`). Returns True when the window was applied."""
+    from datetime import timezone
+
+    if not window_params or not (context.has_partition_key or context.has_partition_key_range):
+        return False
+    try:
+        window = context.partition_time_window
+    except Exception:
+        return False  # static/dynamic partitions have no time window
+    start, end = (t.astimezone(timezone.utc) for t in (window.start, window.end))
+    fmt = window_params.get("format", "iso")
+    render = {
+        "iso": lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "date": lambda t: t.strftime("%Y-%m-%d"),
+        "epoch": lambda t: int(t.timestamp()),
+        "epoch_ms": lambda t: int(t.timestamp() * 1000),
+    }.get(fmt)
+    if render is None:
+        raise ValueError(f"partition_window_params.format must be one of iso/date/epoch/epoch_ms, got {fmt!r}")
+    values = {k: render(t) for k, t in (("start_param", start), ("end_param", end)) if window_params.get(k)}
+    if not values:
+        raise ValueError("partition_window_params needs start_param and/or end_param")
+    wanted = set(resources) if resources else None
+    applied = 0
+    for i, res in enumerate(config.get("resources", [])):
+        if isinstance(res, str):
+            if wanted is not None and res not in wanted:
+                continue
+            res = config["resources"][i] = {"name": res, "endpoint": {"path": res}}
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name") or (res.get("endpoint") or {}).get("path")
+        if wanted is not None and name not in wanted:
+            continue
+        endpoint = res.setdefault("endpoint", {})
+        if isinstance(endpoint, str):
+            endpoint = res["endpoint"] = {"path": endpoint}
+        params = endpoint.setdefault("params", {})
+        for key, value in ((window_params.get(k), v) for k, v in values.items()):
+            params[key] = value
+        applied += 1
+    return applied > 0
+# END partition window helper

@@ -174,6 +174,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -281,7 +282,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -325,6 +326,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class SlackIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Slack workspace data using dlt.
 
@@ -359,6 +377,11 @@ class SlackIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     api_token: Optional[str] = Field(default=None, description="Slack API token for authentication (Bot User OAuth Token). Required unless resource_key is set.")
+    api_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Slack API token; read at run time. Alternative to api_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -749,7 +772,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -778,6 +801,14 @@ class SlackIngestionComponent(Component, Model, Resolvable):
     backfill_policy_max_partitions_per_run: Optional[int] = Field(
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @classmethod
@@ -857,7 +888,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
             self.partition_dimensions,
         
     cron_schedule=self.partition_cron_schedule,
-    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
 )
 
 
@@ -896,7 +927,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
             if component.resource_key:
                 _res = getattr(context.resources, component.resource_key)
                 return _res.token
-            return component.api_token
+            return _resolve_secret(component.api_token, component.api_token_env_var, "api_token")
 
         def _apply_table_name_overrides(source, names):
             for r in names:
@@ -904,7 +935,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
                     getattr(source, r).apply_hints(table_name=dest_table_names[r])
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -915,7 +946,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def slack_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.api_token:
+                if not component.resource_key and not _resolve_secret(component.api_token, component.api_token_env_var, "api_token"):
                     raise ValueError(
                         "SlackIngestionComponent: supply resource_key (a registered "
                         "SlackResourceComponent) OR api_token."
@@ -964,7 +995,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Slack data loaded: {load_info}")
 
                 base_metadata = {
@@ -1051,6 +1082,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1061,7 +1093,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def slack_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.api_token:
+            if not component.resource_key and not _resolve_secret(component.api_token, component.api_token_env_var, "api_token"):
                 raise ValueError(
                     "SlackIngestionComponent: supply resource_key (a registered "
                     "SlackResourceComponent) OR api_token."
@@ -1107,7 +1139,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(subset_source.resources.values(), max_rows_per_resource)
 
-            load_info = pipeline.run(subset_source)
+            load_info = pipeline.run(subset_source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Slack data loaded: {load_info}")
 
             non_sql_destinations = {

@@ -198,6 +198,7 @@ def _build_partitions_def(
     cron_fmt="%Y-%m-%d",
     end_offset=0,
     timezone=None,
+    static_dim=None,
 ):
     """Construct a Dagster partitions_def from the canonical partition fields.
 
@@ -305,7 +306,7 @@ def _build_partitions_def(
             raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
         return MultiPartitionsDefinition({
             "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
-            "static_dim": StaticPartitionsDefinition(_values),
+            (static_dim or "static_dim"): StaticPartitionsDefinition(_values),
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
@@ -487,6 +488,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class SalesforceIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting Salesforce CRM data using dlt.
 
@@ -526,8 +544,18 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
     username: Optional[str] = Field(default=None, description="Salesforce username. Required unless resource_key is set.")
 
     password: Optional[str] = Field(default=None, description="Salesforce password. Required unless resource_key is set.")
+    password_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Salesforce password; read at run time. Alternative to password, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     security_token: Optional[str] = Field(default=None, description="Salesforce security token (from Settings > Personal Setup > Reset My Security Token). Required unless resource_key is set.")
+    security_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Salesforce security token; read at run time. Alternative to security_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -994,7 +1022,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi' (the other axis is 'date'), e.g. 'customer'. Default: 'static_dim'.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -1023,6 +1051,14 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
     backfill_policy_max_partitions_per_run: Optional[int] = Field(
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
     )
 
     @classmethod
@@ -1133,7 +1169,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
             self.partition_dimensions,
         
     cron_schedule=self.partition_cron_schedule,
-    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+    cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone, static_dim=self.partition_static_dim,
 )
 
 
@@ -1177,7 +1213,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
                 # secret values, not names to look up.
                 _res = getattr(context.resources, component.resource_key)
                 return _res.username, _res.password, _res.security_token
-            return component.username, component.password, component.security_token
+            return component.username, _resolve_secret(component.password, component.password_env_var, "password"), _resolve_secret(component.security_token, component.security_token_env_var, "security_token")
 
         def _apply_table_name_overrides_list(resources, keys):
             for resource, rk in zip(resources, keys):
@@ -1192,7 +1228,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
         original_name_by_key = {rk: obj for rk, obj in zip(resource_keys, sf_objects)}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -1203,7 +1239,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def salesforce_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not (component.username and component.password and component.security_token):
+                if not component.resource_key and not (component.username and _resolve_secret(component.password, component.password_env_var, "password") and _resolve_secret(component.security_token, component.security_token_env_var, "security_token")):
                     raise ValueError(
                         "SalesforceIngestionComponent: supply resource_key (a registered "
                         "SalesforceResourceComponent) OR all of username/password/security_token."
@@ -1254,7 +1290,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
                 _apply_hash_columns(selected_resources, hash_columns, hash_salt, hash_salt_env_var)
                 _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-                load_info = pipeline.run(selected_resources)
+                load_info = pipeline.run(selected_resources, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
                 context.log.info(f"Salesforce data loaded: {load_info}")
 
                 base_metadata = {
@@ -1343,6 +1379,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1353,7 +1390,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def salesforce_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not (component.username and component.password and component.security_token):
+            if not component.resource_key and not (component.username and _resolve_secret(component.password, component.password_env_var, "password") and _resolve_secret(component.security_token, component.security_token_env_var, "security_token")):
                 raise ValueError(
                     "SalesforceIngestionComponent: supply resource_key (a registered "
                     "SalesforceResourceComponent) OR all of username/password/security_token."
@@ -1412,7 +1449,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(selected_resources, max_rows_per_resource)
 
-            load_info = pipeline.run(selected_resources)
+            load_info = pipeline.run(selected_resources, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"Salesforce data loaded: {load_info}")
 
             non_sql_destinations = {

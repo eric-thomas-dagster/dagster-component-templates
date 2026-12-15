@@ -403,6 +403,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class RudderStackIngestionComponent(Component, Model, Resolvable):
     """Ingest RudderStack Data Catalog tracking-plan, audit-log, and usage data using dlt's generic REST API source.
 
@@ -420,6 +437,11 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
 
     service_access_token: Optional[str] = Field(default=None,
         description="RudderStack workspace-level Service Access Token (Bearer), created under Workspace Settings -> Access Tokens."
+    )
+    service_access_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the RudderStack service access token; read at run time. Alternative to service_access_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     region: str = Field(
@@ -733,6 +755,14 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -890,7 +920,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-         @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+         @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -906,7 +936,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting RudderStack ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-            if component.service_access_token is None:
+            if _resolve_secret(component.service_access_token, component.service_access_token_env_var, "service_access_token") is None:
                 raise ValueError(
                     f"{component.asset_name}: service_access_token is not set. If it's templated "
                     "from an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -921,7 +951,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": base_url,
-                    "auth": {"type": "bearer", "token": component.service_access_token},
+                    "auth": {"type": "bearer", "token": _resolve_secret(component.service_access_token, component.service_access_token_env_var, "service_access_token")},
                 },
                 "resources": config_resources,
             }
@@ -949,7 +979,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting RudderStack data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"RudderStack data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -1034,6 +1064,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1059,7 +1090,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if component.service_access_token is None:
+            if _resolve_secret(component.service_access_token, component.service_access_token_env_var, "service_access_token") is None:
                 raise ValueError(
                     f"{component.asset_name}: service_access_token is not set. If it's templated "
                     "from an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -1074,7 +1105,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": base_url,
-                    "auth": {"type": "bearer", "token": component.service_access_token},
+                    "auth": {"type": "bearer", "token": _resolve_secret(component.service_access_token, component.service_access_token_env_var, "service_access_token")},
                 },
                 "resources": config_resources,
             }
@@ -1102,7 +1133,7 @@ class RudderStackIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting RudderStack data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"RudderStack data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

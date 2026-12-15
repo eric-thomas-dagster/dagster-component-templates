@@ -145,6 +145,9 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'sites'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `partition_date_column` | `str` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
+| `partition_static_column` | `str` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
 
 [//]: # (FIELDS:END)
 

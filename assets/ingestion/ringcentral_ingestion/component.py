@@ -318,6 +318,23 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential's literal `value` if set, else the value of the env var its `<field>_env_var` sibling names.
+
+    Only ever called inside the asset body, so the env var is read at run time, never at load time."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty "
+                f"(set it, or set {field} directly)."
+            )
+        return resolved
+    return value
+
+
 class RingCentralIngestionComponent(Component, Model, Resolvable):
     """Ingest RingCentral call logs, messages, and extension data using dlt's generic REST API source.
 
@@ -338,8 +355,18 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(description='RingCentral app client ID.')
 
     client_secret: Optional[str] = Field(default=None, description='RingCentral app client secret.')
+    client_secret_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the RingCentral app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
-    jwt_token: str = Field(description='Pre-issued RingCentral JWT credential (from an admin-created Custom Rest API app with JWT flow enabled).')
+    jwt_token: Optional[str] = Field(default=None, description='Pre-issued RingCentral JWT credential (from an admin-created Custom Rest API app with JWT flow enabled). Set this or jwt_token_env_var.')
+    jwt_token_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the RingCentral JWT credential; read at run time. Alternative to jwt_token, so the secret never appears in YAML.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
 
     resources: str = Field(
         default="call_logs,extensions",
@@ -625,6 +652,14 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+    )
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(
+        default=None,
+        description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -777,7 +812,7 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-         @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+         @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -797,17 +832,20 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
 
             resources_list = [r.strip() for r in resources.split(",")]
 
-            if self.client_secret is None:
+            if _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret") is None:
                 raise ValueError(
                     f"{self.asset_name}: client_secret is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                     "variable has a value before this asset runs."
                 )
 
+            if _resolve_secret(self.jwt_token, self.jwt_token_env_var, "jwt_token") is None:
+                raise ValueError(f"{self.asset_name}: jwt_token is not set (set jwt_token or jwt_token_env_var).")
+
             _token_resp = _requests.post(
                 "https://platform.ringcentral.com/restapi/oauth/token",
-                data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": self.jwt_token},
-                auth=(self.client_id, self.client_secret),
+                data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": _resolve_secret(self.jwt_token, self.jwt_token_env_var, "jwt_token")},
+                auth=(self.client_id, _resolve_secret(self.client_secret, self.client_secret_env_var, "client_secret")),
             )
             _token_resp.raise_for_status()
             _access_token = _token_resp.json()["access_token"]
@@ -853,7 +891,7 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting RingCentral data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"RingCentral data loaded: {load_info}")
 
             resource_names = [r["name"] for r in config["resources"]]
@@ -938,6 +976,7 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
+            pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -964,17 +1003,20 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if component.client_secret is None:
+            if _resolve_secret(component.client_secret, component.client_secret_env_var, "client_secret") is None:
                 raise ValueError(
                     f"{component.asset_name}: client_secret is not set. If it's templated from "
                     "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
                     "variable has a value before this asset runs."
                 )
 
+            if _resolve_secret(component.jwt_token, component.jwt_token_env_var, "jwt_token") is None:
+                raise ValueError(f"{component.asset_name}: jwt_token is not set (set jwt_token or jwt_token_env_var).")
+
             _token_resp = _requests.post(
                 "https://platform.ringcentral.com/restapi/oauth/token",
-                data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": component.jwt_token},
-                auth=(component.client_id, component.client_secret),
+                data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": _resolve_secret(component.jwt_token, component.jwt_token_env_var, "jwt_token")},
+                auth=(component.client_id, _resolve_secret(component.client_secret, component.client_secret_env_var, "client_secret")),
             )
             _token_resp.raise_for_status()
             _access_token = _token_resp.json()["access_token"]
@@ -1019,7 +1061,7 @@ class RingCentralIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting RingCentral data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": component.write_disposition} if component.write_disposition else {}))
             context.log.info(f"RingCentral data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

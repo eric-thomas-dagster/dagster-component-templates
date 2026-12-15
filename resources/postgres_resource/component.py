@@ -11,9 +11,9 @@ from pydantic import Field
 _PLAIN_IDENT_RE = _re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
 
-def _quote_ident(name: str) -> str:
+def _quote_ident(name: str, force: bool = False) -> str:
     """`orders` -> orders; `Order Lines` -> "Order Lines" (embedded quotes doubled)."""
-    if _PLAIN_IDENT_RE.match(name):
+    if not force and _PLAIN_IDENT_RE.match(name):
         return name
     return '"' + name.replace('"', '""') + '"'
 
@@ -99,39 +99,50 @@ class PostgresResource(dg.ConfigurableResource):
         import psycopg2
         return psycopg2.connect(self.connection_string)
 
-    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True) -> list:
+    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True,
+                none_if_no_result_set: bool = False) -> Optional[list]:
         """Run one statement with driver binding (`%s` / `%(name)s` placeholders) and commit.
         Returns the rows as a list of {column: value} dicts (`fetch_dicts=False`: tuples), and `[]`
-        when the statement returns no rows (DDL, or DML with no RETURNING)."""
+        when the statement returns no rows (DDL, or DML with no RETURNING).
+        `none_if_no_result_set=True` returns `None` for a statement that produced no result set
+        (`cursor.description is None`: DDL, or DML with no RETURNING) and keeps `[]` for a query that
+        matched zero rows, so the two can be told apart. Default False, unchanged."""
         conn = self.get_connection()
         try:
             with conn.cursor() as cur:
                 cur.execute(sql, params)
-                rows = _cursor_rows(cur, fetch_dicts)
+                rows = None if (none_if_no_result_set and cur.description is None) else _cursor_rows(cur, fetch_dicts)
             conn.commit()
         finally:
             conn.close()
         return rows
 
-    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False) -> int:
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
+                    quote_identifiers: bool = False) -> int:
         """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding
         (`executemany`, one transaction). Columns are the rows' keys in first-seen order; a key missing
         from a row is NULL; dicts and lists are bound as JSON text. `create_table=True` runs
         `CREATE TABLE IF NOT EXISTS` first, with column types inferred from the first row's values
-        (a NULL looks further down). Returns the number of rows inserted (0 for no rows: nothing runs)."""
+        (a NULL looks further down). Returns the number of rows inserted (0 for no rows: nothing runs).
+
+        Plain names (`orders`, `CustomerId`) are left unquoted, so Postgres folds them to lower case;
+        other names are double-quoted. `quote_identifiers=True` double-quotes every schema, table and
+        column name (embedded `"` doubled), in the INSERT and the `create_table` DDL, so a mixed-case
+        name such as `CustomerId` keeps its case. Default False, unchanged."""
         records = _row_dicts(rows)
         if not records:
             return 0
         cols = _columns_of(records)
-        target = (_quote_ident(schema) + "." if schema else "") + _quote_ident(table)
-        col_list = ", ".join(_quote_ident(c) for c in cols)
+        q = quote_identifiers
+        target = (_quote_ident(schema, q) + "." if schema else "") + _quote_ident(table, q)
+        col_list = ", ".join(_quote_ident(c, q) for c in cols)
         insert_sql = f"INSERT INTO {target} ({col_list}) VALUES ({', '.join(['%s'] * len(cols))})"
         values = [tuple(_bind_value(r.get(c)) for c in cols) for r in records]
         conn = self.get_connection()
         try:
             with conn.cursor() as cur:
                 if create_table:
-                    col_defs = ", ".join(f"{_quote_ident(c)} {_column_type(_first_value(records, c))}" for c in cols)
+                    col_defs = ", ".join(f"{_quote_ident(c, q)} {_column_type(_first_value(records, c))}" for c in cols)
                     cur.execute(f"CREATE TABLE IF NOT EXISTS {target} ({col_defs})")
                 cur.executemany(insert_sql, values)
             conn.commit()

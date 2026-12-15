@@ -96,3 +96,30 @@ def test_insert_rows_accepts_dataframe(res):
     pd = pytest.importorskip("pandas")
     assert res.insert_rows(None, "df", pd.DataFrame({"a": [1, 2]}), create_table=True) == 2
     assert res.execute("SELECT a FROM df") == [{"a": 1}, {"a": 2}]
+
+
+def test_insert_rows_quote_identifiers_quotes_every_name_and_keeps_case(res):
+    rows = [{"CustomerId": 1, "name": "a", 'We"ird': "x"}]
+    assert res.insert_rows("main", "Orders", rows, create_table=True, quote_identifiers=True) == 1
+    create, insert = res._log[0], res._log[1]
+    assert create == ('CREATE TABLE IF NOT EXISTS "main"."Orders" '
+                      '("CustomerId" BIGINT, "name" TEXT, "We""ird" TEXT)')
+    assert insert == 'INSERT INTO "main"."Orders" ("CustomerId", "name", "We""ird") VALUES (%s, %s, %s)'
+    assert res.execute('SELECT * FROM "main"."Orders"') == [{"CustomerId": 1, "name": "a", 'We"ird': "x"}]
+
+
+def test_insert_rows_default_leaves_plain_names_unquoted(res):
+    res.insert_rows(None, "Orders", [{"CustomerId": 1}], create_table=True)
+    assert res._log[0] == "CREATE TABLE IF NOT EXISTS Orders (CustomerId BIGINT)"
+    assert res._log[1] == "INSERT INTO Orders (CustomerId) VALUES (%s)"
+
+
+def test_execute_none_if_no_result_set(res):
+    assert res.execute("CREATE TABLE t (id INTEGER)", none_if_no_result_set=True) is None
+    assert res.execute("INSERT INTO t VALUES (%s)", (1,), none_if_no_result_set=True) is None
+    assert res.execute("SELECT * FROM t WHERE id = 2", none_if_no_result_set=True) == []
+    assert res.execute("SELECT * FROM t", none_if_no_result_set=True) == [{"id": 1}]
+    assert res.execute("SELECT * FROM t", fetch_dicts=False, none_if_no_result_set=True) == [(1,)]
+    # default: [] for both
+    assert res.execute("INSERT INTO t VALUES (%s)", (2,)) == []
+    assert res.execute("SELECT * FROM t WHERE id = 9") == []

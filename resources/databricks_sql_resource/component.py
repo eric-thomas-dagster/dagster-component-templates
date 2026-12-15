@@ -115,7 +115,8 @@ class DatabricksSqlResource(dg.ConfigurableResource):
             kwargs["schema"] = self.schema_name
         return sql.connect(**kwargs)
 
-    def execute(self, statements, return_last: bool = True, params: Optional[Any] = None, fetch_dicts: bool = False):
+    def execute(self, statements, return_last: bool = True, params: Optional[Any] = None, fetch_dicts: bool = False,
+                none_if_no_result_set: bool = False):
         """Run one statement or a list of statements in order on one cursor (one SQL statement each: the warehouse
         runs a single statement per call). Returns the last statement's rows as a list of tuples (None when it returns no
         rows), or with return_last=False one such entry per statement -- the shape Airflow's DatabricksSqlOperator pushed
@@ -124,7 +125,11 @@ class DatabricksSqlResource(dg.ConfigurableResource):
         `params` (a dict for `:name` markers) is bound to every statement. `fetch_dicts=True` returns each row as a
         {column: value} dict and `[]` (not None) for a statement that returns no rows -- the shape
         `execute(sql, fetch_dicts=True)` has on the Postgres, Snowflake and SQL URL resources. Default False: tuples /
-        None, unchanged."""
+        None, unchanged.
+
+        `none_if_no_result_set=True` makes a statement with no result set (`cursor.description` empty: DDL, DML) come
+        back as `None` even with `fetch_dicts=True`, while a query that matched zero rows stays `[]` -- the same flag and
+        meaning as on the Postgres, Snowflake and SQL URL resources. Default False, unchanged."""
         stmts = [statements] if isinstance(statements, str) else list(statements)
         results = []
         with self.get_connection() as conn, conn.cursor() as cur:
@@ -134,7 +139,7 @@ class DatabricksSqlResource(dg.ConfigurableResource):
                 else:
                     cur.execute(stmt)
                 if not cur.description:
-                    results.append([] if fetch_dicts else None)
+                    results.append([] if fetch_dicts and not none_if_no_result_set else None)
                 elif fetch_dicts:
                     columns = [d[0] for d in cur.description]
                     results.append([dict(zip(columns, r)) for r in cur.fetchall()])

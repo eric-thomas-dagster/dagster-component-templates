@@ -59,6 +59,11 @@ bound to every statement; `fetch_dicts=True` returns `{column: value}` dicts and
 with no rows: the shape `execute(sql, fetch_dicts=True)` has on the Postgres, Snowflake and SQL URL resources. The
 default (`fetch_dicts=False`) is unchanged: tuples, and `None` for no rows.
 
+`none_if_no_result_set=True` (default False, unchanged) returns `None` for a statement with no result set even with
+`fetch_dicts=True`, and keeps `[]` for a query that matched zero rows (per statement with `return_last=False`): the
+same flag and meaning as on the Postgres, Snowflake and SQL URL resources. `insert_rows` has no `quote_identifiers`
+option here: Databricks identifiers are case-insensitive and keep the case they were written in, quoted or not.
+
 `insert_rows(schema, table, rows, create_table=False)` inserts a list of dicts (or a DataFrame) with driver
 binding, in one transaction. Columns are the dicts' keys in first-seen order (a missing key is NULL); dicts and lists
 are bound as JSON text; plain identifiers stay unquoted and others are quoted. `create_table=True` creates the table

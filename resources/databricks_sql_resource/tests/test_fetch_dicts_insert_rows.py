@@ -92,3 +92,15 @@ def test_insert_rows_quotes_odd_identifiers_and_skips_create(res):
     assert res.execute("SELECT * FROM `my table`", fetch_dicts=True) == [{"a b": 3}]
     assert not any(s.startswith("CREATE TABLE IF") for s, _ in res._log)
     assert res.insert_rows(None, "my table", []) == 0
+
+
+def test_none_if_no_result_set(res):
+    assert res.execute("CREATE TABLE t (id INTEGER)", fetch_dicts=True, none_if_no_result_set=True) is None
+    assert res.execute("INSERT INTO t VALUES (1)", fetch_dicts=True, none_if_no_result_set=True) is None
+    assert res.execute("SELECT * FROM t WHERE id = 9", fetch_dicts=True, none_if_no_result_set=True) == []
+    assert res.execute("SELECT * FROM t", fetch_dicts=True, none_if_no_result_set=True) == [{"id": 1}]
+    assert res.execute(["INSERT INTO t VALUES (2)", "SELECT * FROM t WHERE id = 9"], return_last=False,
+                       fetch_dicts=True, none_if_no_result_set=True) == [None, []]
+    # without the flag: [] for both
+    assert res.execute("INSERT INTO t VALUES (3)", fetch_dicts=True) == []
+    assert res.execute("SELECT * FROM t WHERE id = 9", fetch_dicts=True) == []

@@ -109,3 +109,26 @@ def test_insert_rows_create_table(res):
         {"ID": 1, "PAYLOAD": "[1, 2]", "AMOUNT": 1.5, "Odd Col": "x"},
         {"ID": 2, "PAYLOAD": None, "AMOUNT": None, "Odd Col": None}]
     assert res.insert_rows("main", "LOADS", []) == 0
+
+
+def test_insert_rows_quote_identifiers_quotes_every_name_and_keeps_case(res):
+    rows = [{"CustomerId": 1, 'We"ird': "x"}]
+    assert res.insert_rows("main", "Orders", rows, create_table=True, quote_identifiers=True) == 1
+    assert res.log[0] == ('CREATE TABLE IF NOT EXISTS "main"."Orders" '
+                          '("CustomerId" NUMBER(38, 0), "We""ird" VARCHAR)')
+    assert res.log[1] == 'INSERT INTO "main"."Orders" ("CustomerId", "We""ird") VALUES (%s, %s)'
+    assert res.execute('SELECT * FROM "main"."Orders"') == [{"CustomerId": 1, 'We"ird': "x"}]
+
+
+def test_insert_rows_default_leaves_plain_names_unquoted(res):
+    res.insert_rows(None, "Orders", [{"CustomerId": 1}], create_table=True)
+    assert res.log[0] == "CREATE TABLE IF NOT EXISTS Orders (CustomerId NUMBER(38, 0))"
+
+
+def test_execute_none_if_no_result_set(res):
+    assert res.execute("CREATE TABLE T (ID INTEGER)", none_if_no_result_set=True) is None
+    assert res.execute("INSERT INTO T VALUES (%s)", (1,), none_if_no_result_set=True) is None
+    assert res.execute("SELECT * FROM T WHERE ID = 2", none_if_no_result_set=True) == []
+    assert res.execute("SELECT * FROM T", none_if_no_result_set=True) == [{"ID": 1}]
+    assert res.execute("INSERT INTO T VALUES (%s)", (2,)) == []
+    assert res.execute("SELECT * FROM T WHERE ID = 9") == []

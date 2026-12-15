@@ -674,6 +674,24 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             "and logged on the sensor tick without launching anything."
         ),
     )
+    run_request_forward_tags: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "target: run_request only. Run tags copied from the run that posted the approval onto the run the "
+            "decision launches, e.g. ['jira/issue_key', 'jira/url'] so the step that acts knows which ticket was "
+            "approved ({tag.jira/issue_key} in an agent prompt). A tag the posting run doesn't have is skipped."
+        ),
+    )
+    approval_key_tag: Optional[str] = Field(
+        default=None,
+        description=(
+            "Unpartitioned gates only. A run tag whose value keys the approval (one Slack message per value) "
+            "instead of the partition key, e.g. 'jira/issue_key' when each run handles one ticket. Without it "
+            "an unpartitioned gate keys every approval 'default', and a re-materialization within "
+            "history_lookback_hours reuses the earlier message instead of posting. A run without the tag is "
+            "keyed by its run id."
+        ),
+    )
 
     # Catalog / governance
     group_name: Optional[str] = Field(default=None, description="Asset group.")
@@ -786,6 +804,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         run_request_run_config = self.run_request_run_config
         run_request_tag_prefix = self.run_request_tag_prefix
         run_request_on_reject = self.run_request_on_reject
+        run_request_forward_tags = list(self.run_request_forward_tags or [])
+        approval_key_tag = self.approval_key_tag
         slack_channel = self.slack_channel
         bot_token_env_var = self.slack_bot_token_env_var
         approve_emoji = self.approve_emoji
@@ -862,6 +882,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 raw_key = context.partition_key
             elif context.has_partition_key_range:
                 raw_key = ",".join(str(k) for k in context.partition_keys)
+            elif approval_key_tag:
+                raw_key = str(context.run.tags.get(approval_key_tag) or context.run_id)
             else:
                 raw_key = "default"
             safe_key = _safe_partition_key(raw_key)
@@ -960,6 +982,9 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "escalate_slack_user": escalate_slack_user,
                 "posted_at": _now_iso(),
             }
+            if run_request_forward_tags:
+                run_tags = context.run.tags
+                event_payload["forward_tags"] = {k: str(run_tags[k]) for k in run_request_forward_tags if k in run_tags}
             posted = _post_slack_message_with_metadata(
                 client, slack_channel, body, approve_emoji, reject_emoji, ping_users, event_payload,
             )
@@ -1192,6 +1217,9 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             f"{run_request_tag_prefix}/reason": reason,
                             f"{run_request_tag_prefix}/partition_key": payload.get("partition_key", safe_key),
                         }
+                        # Forwarded tags (e.g. jira/issue_key) never overwrite the decision tags.
+                        for k, v in (payload.get("forward_tags") or {}).items():
+                            tags.setdefault(str(k), str(v))
                         if run_request_mode == "job":
                             run_requests.append(dg.RunRequest(
                                 run_key=run_key, job_name=run_request_job_name,

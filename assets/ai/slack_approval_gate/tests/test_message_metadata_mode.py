@@ -291,3 +291,73 @@ def test_run_request_on_reject_false_still_fires_on_approve(mod, monkeypatch, tm
     client.vote(ts, "white_check_mark", "U1")
     [rr] = watcher(dg.build_sensor_context()).run_requests
     assert rr.tags["approval/approved"] == "true"
+
+
+def _post_in_run(mod, monkeypatch, client, tags, **overrides):
+    """Materialize the posting asset in a run carrying `tags`, the way a sensor-launched run would."""
+    kwargs = dict(
+        asset_name="gate", upstream_asset_key="upstream_x", slack_channel="C1",
+        approver_allowlist=["U1"], required_approvers=1, target="run_request",
+        run_request_mode="asset_selection", run_request_asset_selection=["act"],
+    )
+    kwargs.update(overrides)
+    defs = mod.SlackApprovalGateComponent(**kwargs).build_defs(None)
+    posted = next(a for a in defs.assets if "posted" in str(a.node_def.name))
+    result = dg.materialize([posted, _upstream()], resources={"io_manager": dg.InMemoryIOManager()}, tags=tags)
+    assert result.success
+    return defs
+
+
+def test_forward_tags_reach_the_launched_run(mod, monkeypatch):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    defs = _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-7", "jira/url": "https://x/browse/OPS-7"},
+                        run_request_forward_tags=["jira/issue_key", "jira/url", "jira/missing"])
+    [ts] = client.messages.keys()
+    assert client.messages[ts]["metadata"]["event_payload"]["forward_tags"] == {
+        "jira/issue_key": "OPS-7", "jira/url": "https://x/browse/OPS-7"}
+    client.vote(ts, "white_check_mark", "U1")
+    watcher = next(s for s in defs.sensors if s.name == "gate_watcher")
+    [rr] = watcher(dg.build_sensor_context()).run_requests
+    assert rr.tags["jira/issue_key"] == "OPS-7"
+    assert rr.tags["jira/url"] == "https://x/browse/OPS-7"
+    assert "jira/missing" not in rr.tags
+    assert rr.tags["approval/approved"] == "true"
+
+
+def test_forwarded_tags_never_overwrite_decision_tags(mod, monkeypatch):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    defs = _post_in_run(mod, monkeypatch, client, {"approval/approved": "true"},
+                        run_request_forward_tags=["approval/approved"])
+    [ts] = client.messages.keys()
+    client.vote(ts, "x", "U1")
+    watcher = next(s for s in defs.sensors if s.name == "gate_watcher")
+    [rr] = watcher(dg.build_sensor_context()).run_requests
+    assert rr.tags["approval/approved"] == "false"
+
+
+def test_without_approval_key_tag_a_second_unpartitioned_run_reuses_the_message(mod, monkeypatch):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-7"})
+    _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-8"})
+    assert len(client.messages) == 1, "default behaviour unchanged"
+
+
+def test_approval_key_tag_posts_one_message_per_ticket_and_stays_idempotent(mod, monkeypatch):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-7"}, approval_key_tag="jira/issue_key")
+    _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-8"}, approval_key_tag="jira/issue_key")
+    _post_in_run(mod, monkeypatch, client, {"jira/issue_key": "OPS-7"}, approval_key_tag="jira/issue_key")
+    keys = sorted(m["metadata"]["event_payload"]["partition_key"] for m in client.messages.values())
+    assert keys == ["OPS-7", "OPS-8"]
+
+
+def test_approval_key_tag_falls_back_to_the_run_id(mod, monkeypatch):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    _post_in_run(mod, monkeypatch, client, {}, approval_key_tag="jira/issue_key")
+    _post_in_run(mod, monkeypatch, client, {}, approval_key_tag="jira/issue_key")
+    assert len(client.messages) == 2

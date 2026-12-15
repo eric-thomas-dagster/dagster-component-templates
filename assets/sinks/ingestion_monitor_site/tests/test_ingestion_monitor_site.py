@@ -815,3 +815,141 @@ def test_new_tabs_and_options(mod, tmp_path):
     for bad in (dict(freshness={"tolerance": 0.5}), dict(incidents={"gap_minutes": 0})):
         with pytest.raises(Exception):
             _site(mod, tmp_path, **bad)
+
+
+# ---- Notify me (subscriptions) ------------------------------------------------------------------------------------------
+SUBS = {"repo": "acme/data", "defs_path": "src/acme/defs/", "channels": {
+    "data_alerts": {"label": "#data-alerts", "slack": {"webhook_url_env_var": "SLACK_ALERTS_WEBHOOK_URL", "mention": "<!here>"}},
+    "me": {"label": "Email me", "ask_email": True, "email": {"from_addr": "alerts@acme.com", "provider": "resend"}}},
+    "allowed_email_domains": ["acme.com"]}
+
+SUB_MOCK_JS = r"""
+const FILES = { "src/acme/defs/notify_raw_orders_data_alerts_taken/defs.yaml": "x" };
+const CALLS = [];
+const json = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data), json: async () => data });
+global.fetch = async (url, opts) => {
+  opts = opts || {};
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  CALLS.push({ url, method: opts.method || "GET", auth: (opts.headers || {}).Authorization, body });
+  const p = url.replace("https://api.github.com/repos/acme/data", "");
+  if (p.startsWith("/git/ref/heads/")) return json(200, { object: { sha: "base123" } });
+  if (p === "/git/refs") return json(201, {});
+  if (p === "/pulls" && global.PR_FORBIDDEN) return json(403, { message: "Resource not accessible by personal access token" });
+  if (p === "/pulls") return json(201, { html_url: "https://github.com/acme/data/pull/9", number: 9 });
+  if (p.startsWith("/contents/")) {
+    const path = decodeURIComponent(p.slice(10).split("?")[0]);
+    if ((opts.method || "GET") === "GET") return FILES[path] ? json(200, { sha: "s1" }) : json(404, { message: "Not Found" });
+    FILES[path] = Buffer.from(body.content, "base64").toString("utf8");
+    return json(201, {});
+  }
+  return json(400, { message: "unexpected " + url });
+};
+const out = (o) => console.log(JSON.stringify(o));
+const res = () => { const r = { headers: {}, setHeader(k, v) { r.headers[k] = v; }, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+const HDR = { origin: "https://mon.vercel.app", host: "mon.vercel.app" };
+const h = require("./subscribe.js");
+const call = async (method, body, headers) => { const r = res(); await h({ method, headers: headers || HDR, body }, r); return { code: r.code, body: r.body }; };
+"""
+
+
+def _sub_node(site, script):
+    import os
+    test = site / "api" / "_subtest.js"
+    test.write_text(SUB_MOCK_JS + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, "GITHUB_TOKEN": "ghp-test"})
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _alert_component():
+    import importlib.util
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[4] / "sensors" / "failure_alert_sensor" / "component.py"
+    spec = importlib.util.spec_from_file_location("failure_alert_sensor_for_site_tests", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.FailureAlertSensorComponent
+
+
+def test_notify_me_is_off_unless_configured_and_refuses_secrets(mod, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp-secret")
+    out = _site(mod, tmp_path).write()
+    assert "api/subscribe.js" not in out["files"]
+    assert '"subscriptions": null' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    out = _site(mod, tmp_path, output_dir=str(tmp_path / "s2"), subscriptions=SUBS).write()
+    assert "api/subscribe.js" in out["files"] and "api/subscribe.js" in json.loads((tmp_path / "s2" / "vercel.json").read_text())["functions"]
+    page = (tmp_path / "s2" / "index.html").read_text(encoding="utf-8")
+    assert "#data-alerts" in page and "SLACK_ALERTS_WEBHOOK_URL" not in page and "GITHUB_TOKEN" not in page
+    assert "ghp-secret" not in "".join((tmp_path / "s2" / f).read_text(encoding="utf-8") for f in out["files"])
+    for bad in [{**SUBS, "github_token_env_var": "ghp_abc-123"},
+                {**SUBS, "channels": {"x": {"label": "x", "slack": {"webhook_url": "https://hooks.slack.com/T/B/x"}}}},
+                {**SUBS, "channels": {"x": {"label": "x", "slack": {"webhook_url_env_var": "https://hooks.slack.com/x"}}}},
+                {**SUBS, "channels": {"x": {"label": "x"}}},
+                {**SUBS, "channels": {"x": {"label": "x", "ask_email": True}}},
+                {**SUBS, "channels": {}}, {**SUBS, "repo": "nope"}]:
+        with pytest.raises(Exception):
+            _site(mod, tmp_path, output_dir=str(tmp_path / "s3"), subscriptions=bad)
+
+
+@needs_node
+def test_notify_me_opens_a_pull_request_the_alert_sensor_loads(mod, tmp_path):
+    import yaml
+    _site(mod, tmp_path, subscriptions=SUBS).write()
+    got = _sub_node(tmp_path / "site", """(async () => {
+      const list = await call("GET");
+      const pre = await call("POST", { kind: "__KIND__", asset: "raw/orders", check: "orders_row_count", channel: "data_alerts", preview: true,
+                                       requested_by: { github: "pat" } });
+      const n = CALLS.length;
+      const open = await call("POST", { kind: "__KIND__", asset: "raw/orders", check: "orders_row_count", channel: "data_alerts", notify_on_recovery: false,
+                                        requested_by: { github: "pat", note: "on call this week" } });
+      const mail = await call("POST", { kind: "__KIND__", asset: "raw/orders", check: "orders_row_count", channel: "me", email: "pat@acme.com", preview: true });
+      out({ list, pre, previewCalls: n, open, mail, files: FILES, calls: CALLS.map((c) => [c.method, c.url.replace("https://api.github.com/repos/acme/data", ""), c.auth]) });
+    })();""".replace("__KIND__", "asset"))
+    assert got["list"]["code"] == 200 and [c["id"] for c in got["list"]["body"]["channels"]] == ["data_alerts", "me"]
+    assert got["list"]["body"]["channels"][1] == {"id": "me", "label": "Email me", "ask_email": True, "kinds": ["email"]}
+    assert got["previewCalls"] == 0                                   # preview never touches GitHub
+    pre = got["pre"]["body"]
+    assert pre["path"].startswith("src/acme/defs/notify_raw_orders") and pre["path"].endswith("_data_alerts_pat/defs.yaml")
+    doc = yaml.safe_load(pre["yaml"])
+    assert doc["type"] == "dagster_community_components.FailureAlertSensorComponent"
+    attrs = doc["attributes"]
+    assert attrs["slack"] == {"webhook_url_env_var": "SLACK_ALERTS_WEBHOOK_URL", "mention": "<!here>"} and attrs["notify_on_recovery"] is True
+    assert attrs["requested_by"] == "@pat" and attrs["ui_url"] == "https://acme.dagster.cloud/prod"
+    assert attrs["assets"] == ["raw/orders"]
+    _alert_component()(**attrs)                                        # the YAML it writes is what failure_alert_sensor accepts
+    op = got["open"]["body"]
+    assert got["open"]["code"] == 200 and op["pr_url"] == "https://github.com/acme/data/pull/9"
+    written = got["files"][op["path"]]
+    assert yaml.safe_load(written)["attributes"]["notify_on_recovery"] is False
+    assert all(a == "Bearer ghp-test" for _, _, a in got["calls"])
+    assert ["PUT", "/contents/" + op["path"], "Bearer ghp-test"] in got["calls"] and op["branch"].startswith("notify/")
+    mail = yaml.safe_load(got["mail"]["body"]["yaml"])["attributes"]
+    assert mail["email"] == {"from_addr": "alerts@acme.com", "provider": "resend", "to": ["pat@acme.com"]} and "requested_by" not in mail
+    _alert_component()(**mail)
+
+
+@needs_node
+def test_notify_me_validates_and_refuses_cross_origin(mod, tmp_path):
+    _site(mod, tmp_path, subscriptions=SUBS).write()
+    got = _sub_node(tmp_path / "site", """(async () => {
+      const base = { kind: "asset", asset: "raw/orders", check: "orders_row_count" };
+      out({
+        cross: await call("POST", { ...base, channel: "data_alerts" }, { origin: "https://evil.example", host: "mon.vercel.app" }),
+        badKey: await call("POST", { ...base, asset: "raw/orders\\ntype: evil", channel: "data_alerts", preview: true }),
+        noChannel: await call("POST", { ...base, channel: "nope", preview: true }),
+        noEmail: await call("POST", { ...base, channel: "me", preview: true }),
+        otherDomain: await call("POST", { ...base, channel: "me", email: "pat@gmail.com", preview: true }),
+        badUser: await call("POST", { ...base, channel: "data_alerts", requested_by: { github: "not a user!" }, preview: true }),
+        taken: await call("POST", { kind: "asset", asset: "raw/orders", channel: "data_alerts", requested_by: { github: "taken" } }),
+        put: await call("PUT", {}),
+        calls: CALLS.length,
+      });
+    })();""")
+    assert got["cross"]["code"] == 403
+    assert got["badKey"]["code"] == 400 and "asset key" in got["badKey"]["body"]["error"]
+    assert got["noChannel"]["code"] == 400 and "channel" in got["noChannel"]["body"]["error"]
+    assert got["noEmail"]["code"] == 400 and "email" in got["noEmail"]["body"]["error"]
+    assert got["otherDomain"]["code"] == 400 and "acme.com" in got["otherDomain"]["body"]["error"]
+    assert got["badUser"]["code"] == 400
+    assert got["taken"]["code"] == 409 and "Already subscribed" in got["taken"]["body"]["error"]
+    assert got["put"]["code"] == 405

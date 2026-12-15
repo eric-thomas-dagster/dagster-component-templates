@@ -104,6 +104,57 @@ class IncidentsConfig(dg.Model):
     include_warnings: bool = Field(default=False, description="Treat WARN outcomes as failures too.")
 
 
+class NotifyChannel(dg.Model):
+    """A place Notify me can send alerts: one or more of slack / teams / email, in failure_alert_sensor's shape (env var names only)."""
+    label: str = Field(description="What people pick, e.g. '#data-alerts' or 'Email me'.")
+    slack: Optional[Dict[str, Any]] = Field(default=None, description="failure_alert_sensor slack block, e.g. {webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL}.")
+    teams: Optional[Dict[str, Any]] = Field(default=None, description="failure_alert_sensor teams block, e.g. {webhook_url_env_var: TEAMS_WEBHOOK_URL}.")
+    email: Optional[Dict[str, Any]] = Field(default=None, description="failure_alert_sensor email block (from_addr, provider, ...). With ask_email, to is the address the person types.")
+    ask_email: bool = Field(default=False, description="Ask the person for their email address and send there (needs an email block).")
+
+
+class SubscriptionsConfig(dg.Model):
+    """Notify me: a button on each check page that opens a pull request adding a failure_alert_sensor for it. Off unless set."""
+    repo: str = Field(description="GitHub repository to open pull requests on, as owner/name.")
+    base_branch: str = Field(default="main", description="Branch the pull request targets.")
+    defs_path: str = Field(description="Repo path of the defs folder; each subscription goes in <defs_path>/<folder>/defs.yaml.")
+    github_token_env_var: str = Field(default="GITHUB_TOKEN", description="Env var on the host with a GitHub token (contents + pull requests write on repo). Read by the function only.")
+    branch_prefix: str = Field(default="notify/", description="Prefix of the branches it creates.")
+    folder_prefix: str = Field(default="notify_", description="Prefix of each subscription's folder (and sensor name).")
+    component_type: str = Field(default="dagster_community_components.FailureAlertSensorComponent", description="type: written in defs.yaml (e.g. your vendored copy, my_project.components.FailureAlertSensorComponent).")
+    channels: Dict[str, NotifyChannel] = Field(description="Where alerts can go, by id, e.g. {data_alerts: {label: '#data-alerts', slack: {webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL}}}.")
+    notify_on_recovery: bool = Field(default=True, description="Whether 'Also tell me when it recovers' starts checked.")
+    allowed_email_domains: Optional[List[str]] = Field(default=None, description="With ask_email: only addresses at these domains, e.g. [acme.com].")
+
+
+SECRET_KEYS = re.compile(r"(^|_)(url|token|password|secret|key|webhook)$", re.I)
+
+
+def check_subscriptions(sc: "SubscriptionsConfig") -> None:
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo):
+        raise ValueError(f"subscriptions.repo must be owner/name, got {sc.repo!r}")
+    if not ENV_NAME.match(sc.github_token_env_var):
+        raise ValueError("subscriptions.github_token_env_var must name an environment variable, not hold a token")
+    if not sc.channels:
+        raise ValueError("subscriptions.channels: add at least one channel")
+    for cid, ch in sc.channels.items():
+        if not re.match(r"^[A-Za-z0-9_-]+$", cid):
+            raise ValueError(f"subscriptions.channels: id {cid!r} may use letters, digits, _ and - only")
+        if not (ch.slack or ch.teams or ch.email):
+            raise ValueError(f"subscriptions.channels.{cid}: set slack, teams and / or email")
+        if ch.ask_email and not ch.email:
+            raise ValueError(f"subscriptions.channels.{cid}: ask_email needs an email block (from_addr, provider)")
+        if ch.email and not ch.ask_email and not ch.email.get("to"):
+            raise ValueError(f"subscriptions.channels.{cid}: email needs to (or ask_email: true)")
+        for kind in ("slack", "teams", "email"):
+            for k, v in (getattr(ch, kind) or {}).items():
+                if k.endswith("_env_var"):
+                    if not (isinstance(v, str) and ENV_NAME.match(v)):
+                        raise ValueError(f"subscriptions.channels.{cid}.{kind}.{k} must name an environment variable")
+                elif SECRET_KEYS.search(k):
+                    raise ValueError(f"subscriptions.channels.{cid}.{kind}.{k}: secrets go in env vars; use {k}_env_var")
+
+
 class NavLink(dg.Model):
     label: str = Field(description="Link text.")
     href: str = Field(description="URL, e.g. the ingestion monitor site.")
@@ -136,6 +187,8 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     new_check: Optional[NewCheckConfig] = Field(default=None, description="Turn on the New check wizard (opens pull requests).")
     flaky: Optional[FlakyConfig] = Field(default_factory=FlakyConfig, description="The Flaky tab. null: off.")
     incidents: Optional[IncidentsConfig] = Field(default_factory=IncidentsConfig, description="The Incidents tab. null: off.")
+    subscriptions: Optional[SubscriptionsConfig] = Field(default=None, description="Notify me: a button on each check page that opens a "
+                                                         "pull request subscribing a channel to its failures (failure_alert_sensor). Off unless set.")
     max_duration_seconds: int = Field(default=60, description="Vercel function time limit.")
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -174,6 +227,12 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"new_check.connections: {c!r} is not one of {list(CONNECTION_TYPES)}")
         return self
 
+    @model_validator(mode="after")
+    def _check_subscriptions(self):
+        if self.subscriptions:
+            check_subscriptions(self.subscriptions)
+        return self
+
     def config(self) -> Dict[str, Any]:
         """What the functions read (api/_config.json). Env var names only, never their values."""
         ui = (self.ui_url or re.sub(r"/graphql/?$", "", self.graphql_url)).rstrip("/")
@@ -182,7 +241,9 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "lookback_days": self.lookback_days, "band": self.expected_band.model_dump() if self.expected_band else None,
                 "new_check": self.new_check.model_dump() if self.new_check else None,
                 "flaky": self.flaky.model_dump() if self.flaky else None,
-                "incidents": self.incidents.model_dump() if self.incidents else None}
+                "incidents": self.incidents.model_dump() if self.incidents else None,
+                "subscriptions": ({**self.subscriptions.model_dump(), "defs_path": self.subscriptions.defs_path.strip("/"),
+                               "channels": {k: v.model_dump() for k, v in self.subscriptions.channels.items()}} if self.subscriptions else None)}
 
     def page_config(self) -> Dict[str, Any]:
         return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
@@ -192,6 +253,10 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "band": self.expected_band.model_dump() if self.expected_band else None,
                 "flaky": self.flaky.model_dump() if self.flaky else None,
                 "incidents": self.incidents.model_dump() if self.incidents else None,
+                "subscriptions": ({"repo": self.subscriptions.repo, "base_branch": self.subscriptions.base_branch,
+                               "notify_on_recovery": self.subscriptions.notify_on_recovery,
+                               "channels": [{"id": k, "label": v.label, "ask_email": v.ask_email, "kinds": [x for x in ("slack", "teams", "email") if getattr(v, x)]}
+                                            for k, v in self.subscriptions.channels.items()]} if self.subscriptions else None),
                 "new_check": ({"repo": self.new_check.repo, "base_branch": self.new_check.base_branch, "defs_path": self.new_check.defs_path,
                                "database_resource_key": self.new_check.database_resource_key} if self.new_check else None)}
 
@@ -201,6 +266,9 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.new_check:
             fns["api/new_check.js"] = self.max_duration_seconds
             extra = {"api/new_check.js": NEW_CHECK_JS}
+        if self.subscriptions:
+            fns["api/subscribe.js"] = 30
+            extra["api/subscribe.js"] = SUBSCRIBE_JS
         return {
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
@@ -1246,6 +1314,134 @@ module.exports.selector = selector;
 # The page: one index.html, hash routes, live data from the functions above.
 # =====================================================================================================================
 
+SUBSCRIBE_JS = r"""// api/subscribe.js -- written by the asset_check_monitor_site component. The Notify me button's server side: it writes a
+// failure_alert_sensor defs.yaml for one asset or check and one of the configured channels, and opens a pull request.
+// GET -> the channels people can pick. POST {kind, asset, check?, channel, email?, notify_on_recovery, requested_by, preview}.
+const D = require("./_dagster.js");
+const SC = D.CFG.subscriptions || {};
+const GH = "https://api.github.com";
+
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+const KEY = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/;
+const NAME = /^[A-Za-z0-9_.-]+$/;
+const EMAIL = /^[^\s@<>"',;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+function channelsForPage() {
+  return Object.entries(SC.channels || {}).map(([id, c]) => ({ id, label: c.label, ask_email: !!c.ask_email,
+    kinds: ["slack", "teams", "email"].filter((k) => c[k]) }));
+}
+
+// Who asked for it, as typed into the form (the PR is opened with the host's token, not the visitor's).
+function requester(body) {
+  const r = body.requested_by || {};
+  const handle = String(r.github || "").trim().replace(/^@/, ""), note = String(r.note || "").trim().slice(0, 500);
+  const errors = [];
+  if (handle && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(handle)) errors.push(`Requested by: "${handle.slice(0, 40)}" is not a GitHub username`);
+  return { handle, note, errors };
+}
+
+// YAML with JSON-quoted scalars and flow-style blocks: valid YAML, and nothing typed into the form can break out of a value.
+const q = (v) => JSON.stringify(v);
+function build(body) {
+  const errors = [];
+  const kind = body.kind === "check" ? "check" : body.kind === "asset" ? "asset" : null;
+  const asset = String(body.asset || "").trim(), check = String(body.check || "").trim();
+  if (!kind) errors.push("kind must be asset or check");
+  if (!KEY.test(asset)) errors.push("asset: not an asset key");
+  if (kind === "check" && !NAME.test(check)) errors.push("check: not a check name");
+  const chId = String(body.channel || ""), ch = (SC.channels || {})[chId];
+  if (!ch) errors.push("pick a channel");
+  let email = null;
+  if (ch && ch.ask_email) {
+    email = String(body.email || "").trim();
+    if (!EMAIL.test(email)) errors.push("email: enter your email address");
+    else if (SC.allowed_email_domains && SC.allowed_email_domains.length &&
+             !SC.allowed_email_domains.some((d) => email.toLowerCase().endsWith("@" + d.toLowerCase()))) errors.push(`email: use an address at ${SC.allowed_email_domains.join(" or ")}`);
+  }
+  const who = requester(body);
+  errors.push(...who.errors);
+  if (errors.length) return { errors };
+  const target = kind === "check" ? `${asset}:${check}` : asset;
+  const folder = (SC.folder_prefix || "") + slug(kind === "check" ? `${asset}_${check}` : asset) + "_" + slug(chId) + (who.handle ? "_" + slug(who.handle) : "");
+  const recover = body.notify_on_recovery == null ? !!SC.notify_on_recovery : !!body.notify_on_recovery;
+  const lines = [`# Failure alerts for ${kind} ${target} to ${ch.label}. Asked for with the monitor site's Notify me button` +
+                 (who.handle ? ` by @${who.handle}` : "") + ".", `type: ${SC.component_type}`, "attributes:",
+                 `  sensor_name: ${folder}`, kind === "check" ? `  checks: [${q(target)}]` : `  assets: [${q(target)}]`,
+                 `  notify_on_recovery: ${recover}`];
+  if (D.CFG.ui_url) lines.push(`  ui_url: ${q(D.CFG.ui_url)}`);
+  if (who.handle) lines.push(`  requested_by: ${q("@" + who.handle)}`);
+  for (const k of ["slack", "teams", "email"]) {
+    if (!ch[k]) continue;
+    const block = Object.assign({}, ch[k]);
+    if (k === "email" && email) block.to = [email];
+    lines.push(`  ${k}: ${q(block)}`);
+  }
+  return { errors: [], yaml: lines.join("\n") + "\n", folder, target, kind, channel: ch, who, path: `${SC.defs_path.replace(/\/$/, "")}/${folder}/defs.yaml` };
+}
+
+async function gh(method, path, body) {
+  const token = process.env[SC.github_token_env_var];
+  if (!token) throw Object.assign(new Error(`${SC.github_token_env_var} is not set on the host`), { status: 500 });
+  const r = await fetch(`${GH}${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "dagster-monitor-site", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = { message: text.slice(0, 200) }; }
+  return { status: r.status, data };
+}
+const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+
+async function openPr(b) {
+  const base = await gh("GET", `/repos/${SC.repo}/git/ref/heads/${enc(SC.base_branch)}`);
+  if (base.status >= 300) throw new Error(`GitHub: base branch ${SC.base_branch}: ${(base.data && base.data.message) || base.status}`);
+  const existing = await gh("GET", `/repos/${SC.repo}/contents/${enc(b.path)}?ref=${encodeURIComponent(SC.base_branch)}`);
+  if (existing.status === 200) throw Object.assign(new Error(`Already subscribed: ${b.path} exists on ${SC.base_branch}`), { status: 409 });
+  const branch = `${SC.branch_prefix}${b.folder}-${Date.now().toString(36)}`;
+  const made = await gh("POST", `/repos/${SC.repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: base.data.object.sha });
+  if (made.status >= 300) throw new Error(`GitHub: creating ${branch}: ${(made.data && made.data.message) || made.status}`);
+  const title = `Notify ${b.channel.label} when ${b.target} fails`;
+  const put = await gh("PUT", `/repos/${SC.repo}/contents/${enc(b.path)}`, { message: title, content: Buffer.from(b.yaml, "utf8").toString("base64"), branch });
+  if (put.status >= 300) throw new Error(`GitHub: writing ${b.path}: ${(put.data && put.data.message) || put.status}`);
+  const body = [`Adds a failure alert: **${b.channel.label}** is told when ${b.kind} \`${b.target}\` fails` +
+    (b.yaml.includes("notify_on_recovery: true") ? " and when it recovers" : "") + " (`failure_alert_sensor` from the community component registry).", "",
+    ...(b.who.handle || b.who.note ? ["**Requested by**: " + (b.who.handle ? `@${b.who.handle}` : "(no username given)") + " (typed into the form; not verified)" +
+      (b.who.note ? `\n> ${b.who.note.replace(/\n/g, "\n> ")}` : ""), ""] : []),
+    "**File**", `- \`${b.path}\``, "", "**defs.yaml**", "```yaml", b.yaml.trim(), "```", "",
+    "The sensor starts running when this is merged and deployed. To unsubscribe, delete the file.", "", "_Opened from the monitor site's Notify me button._"].join("\n");
+  const pr = await gh("POST", `/repos/${SC.repo}/pulls`, { title, head: branch, base: SC.base_branch, body });
+  if (pr.status >= 300) {
+    const qs = new URLSearchParams({ expand: "1", title });
+    if (body.length < 6000) qs.set("body", body);
+    return { pr_url: null, branch, pr_error: String((pr.data && pr.data.message) || pr.status),
+             compare_url: `https://github.com/${SC.repo}/compare/${enc(SC.base_branch)}...${enc(branch)}?${qs}` };
+  }
+  return { pr_url: pr.data.html_url, pr_number: pr.data.number, branch };
+}
+
+async function handle(body) {
+  const b = build(body);
+  if (b.errors.length) return [400, { error: b.errors.join("; "), errors: b.errors }];
+  if (body.preview) return [200, { yaml: b.yaml, path: b.path }];
+  return [200, Object.assign({ yaml: b.yaml, path: b.path }, await openPr(b))];
+}
+
+module.exports = async function handler(req, res) {
+  try {
+    if (!D.CFG.subscriptions) return D.send(res, 404, { error: "Notify me is not enabled." });
+    if (req.method === "GET") return D.send(res, 200, { channels: channelsForPage(), repo: SC.repo, base_branch: SC.base_branch });
+    if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return D.send(res, 405, { error: "method not allowed" }); }
+    if (!D.sameOrigin(req)) return D.send(res, 403, { error: "cross-origin request refused" });
+    const out = await handle(D.readBody(req));
+    D.send(res, out[0], out[1]);
+  } catch (e) {
+    D.send(res, e.status || 502, { error: D.errMsg(e) });
+  }
+};
+module.exports.build = build;
+module.exports.handle = handle;
+"""
+
 PAGE_HTML = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
@@ -1601,6 +1797,74 @@ svg text{fill:var(--muted);font-size:11px}
     runNow(b.getAttribute("data-run"), b);
   }, true);
 
+  // ---- Notify me: subscribe to failures of one asset or check (opens a pull request with a failure_alert_sensor) ----
+  function notifyBtn(t) {
+    if (!CFG.subscriptions) return "";
+    return '<button class="btn" data-notify="' + esc(JSON.stringify(t)) + '">&#128276; Notify me</button>';
+  }
+  function notifyId(t) { return t.kind + ":" + t.asset + (t.check ? ":" + t.check : ""); }
+  function notifyPanel(t) {
+    var N = S.notify, sc = CFG.subscriptions;
+    if (!sc || !N || N.id !== notifyId(t)) return "";
+    var chs = sc.channels, ch = chs.filter(function (c) { return c.id === N.channel; })[0] || chs[0];
+    var h = '<div class="card" id="notify"><h2>Notify me when ' + esc(t.check || t.asset) + " fails</h2>" +
+      '<p class="sub" style="margin-top:0">Opens a pull request on <span class="mono">' + esc(sc.repo) + "</span> (into " + esc(sc.base_branch) +
+      ") that adds a failure alert sensor. You're subscribed once it is merged and deployed.</p>";
+    h += '<div class="row"><div class="field"><label>Where</label><select id="n_channel">' + chs.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (c.id === ch.id ? " selected" : "") + ">" + esc(c.label) + " (" + esc(c.kinds.join(", ")) + ")</option>";
+    }).join("") + "</select></div>";
+    if (ch.ask_email) h += '<div class="field"><label>Your email</label><div class="d">Goes into the YAML in the pull request.</div><input type="text" id="n_email" placeholder="you@example.com" value="' + esc(N.email || "") + '"></div>';
+    h += '<div class="field"><label>Requested by</label><div class="d">Your GitHub username, for the pull request.</div><input type="text" id="who" placeholder="octocat" value="' + esc(S.who.github) + '"></div></div>';
+    h += '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="n_recover"' + (N.recover ? " checked" : "") + "> Also tell me when it recovers</label>";
+    h += '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-notify-act="preview"' + (N.busy ? " disabled" : "") + ">Preview YAML</button>" +
+      '<button class="btn primary" data-notify-act="open"' + (N.busy ? " disabled" : "") + ">" + (N.busy ? '<span class="spin"></span> ' : "") + "Open pull request</button>" +
+      '<button class="btn" data-notify-act="close">Cancel</button></div>';
+    if (N.error) h += '<div class="err" style="margin-top:12px">' + esc(N.error) + "</div>";
+    if (N.yaml) h += '<div class="small muted" style="margin-top:12px">' + esc(N.path) + '</div><pre class="code">' + esc(N.yaml) + "</pre>";
+    if (N.result && N.result.pr_url) h += '<div class="note" style="margin-top:12px">Pull request opened: <a target="_blank" href="' + esc(N.result.pr_url) + '">#' + esc(N.result.pr_number) + " &#8599;</a></div>";
+    else if (N.result) h += '<div class="note" style="margin-top:12px">Branch <span class="mono">' + esc(N.result.branch) + "</span> is ready, but GitHub didn't let the site open the pull request (" + esc(N.result.pr_error) + '). <a class="btn primary" target="_blank" href="' + esc(N.result.compare_url) + '">Create the pull request on GitHub &#8599;</a></div>';
+    return h + "</div>";
+  }
+  function notifyRead() {
+    var N = S.notify;
+    if ($("n_channel")) N.channel = $("n_channel").value;
+    if ($("n_email")) N.email = $("n_email").value.trim();
+    if ($("n_recover")) N.recover = $("n_recover").checked;
+    if ($("who")) { S.who.github = $("who").value.trim(); try { localStorage.setItem("who", S.who.github); } catch (e) {} }
+  }
+  function notifyBody(preview) {
+    var N = S.notify;
+    return { kind: N.target.kind, asset: N.target.asset, check: N.target.check, channel: N.channel, email: N.email,
+             notify_on_recovery: N.recover, requested_by: { github: S.who.github, note: "" }, preview: preview };
+  }
+  document.addEventListener("change", function (ev) {
+    if (S.notify && ev.target && ev.target.id === "n_channel") { notifyRead(); S.notify.yaml = null; render(); }
+  });
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-notify],[data-notify-act]");
+    if (!b) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var sc = CFG.subscriptions;
+    if (b.hasAttribute("data-notify")) {
+      var t = JSON.parse(b.getAttribute("data-notify"));
+      S.notify = (S.notify && S.notify.id === notifyId(t)) ? null : { id: notifyId(t), target: t, channel: sc.channels[0] && sc.channels[0].id, recover: !!sc.notify_on_recovery };
+      render();
+      var el = $("notify"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    var act = b.getAttribute("data-notify-act"), N = S.notify;
+    if (!N) return;
+    if (act === "close") { S.notify = null; return render(); }
+    notifyRead();
+    if (act === "open" && !confirm("Open a pull request on " + sc.repo + " (into " + sc.base_branch + ") that subscribes this channel to failures of " + (N.target.check || N.target.asset) + "?")) return;
+    N.busy = true; N.error = null; render();
+    post("api/subscribe", notifyBody(act === "preview")).then(function (r) { N.yaml = r.yaml; N.path = r.path; if (act === "open") N.result = r; })
+      .catch(function (e) { N.error = e.message; }).then(function () { N.busy = false; render(); });
+  }, true);
+  document.addEventListener("input", function (ev) {
+    if (S.notify && ev.target && (ev.target.id === "n_email" || ev.target.id === "who")) notifyRead();
+  });
+
   // ---- routes ----------------------------------------------------------------------------------------------------
   function route() {
     var h = location.hash.replace(/^#\/?/, "");
@@ -1807,9 +2071,9 @@ svg text{fill:var(--muted);font-size:11px}
     if (d.error) { $("main").innerHTML = crumbs + '<div class="err">' + esc(d.error) + "</div>"; return; }
     var c = S.state.checks.filter(function (x) { return x.id === id; })[0] || d.check, E = d.evaluations, last = E[0];
     var h = crumbs + '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><h1 style="margin:0">' + esc(name) + "</h1>" + pill(c.status) + " " + flags(c) +
-      '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(c, true) + (CFG.new_check ? '<a class="btn" href="#/new/' + esc(encodeURIComponent(asset)) + '">+ Another check</a>' : "") + '<a class="btn" target="_blank" href="' + esc(uiChecks(asset)) + '">Open in Dagster+ &#8599;</a></span></div>';
+      '<span style="margin-left:auto;display:flex;gap:8px;align-items:center">' + runBtn(c, true) + notifyBtn({ kind: "check", asset: asset, check: name }) + (CFG.new_check ? '<a class="btn" href="#/new/' + esc(encodeURIComponent(asset)) + '">+ Another check</a>' : "") + '<a class="btn" target="_blank" href="' + esc(uiChecks(asset)) + '">Open in Dagster+ &#8599;</a></span></div>';
     h += '<p class="sub">' + esc(c.description || "") + ' <span class="tag">' + esc(c.type.replace(/_/g, " ")) + '</span> on <a target="_blank" href="' + esc(uiAsset(asset)) + '">' + esc(asset) + "</a>" +
-      (c.blocking ? " · <b>blocking</b>: when it fails with severity ERROR, assets downstream of " + esc(asset) + " in the same run don't materialize" : " · non-blocking: a failure is reported, the run continues") + "</p>" + logPanel(id);
+      (c.blocking ? " · <b>blocking</b>: when it fails with severity ERROR, assets downstream of " + esc(asset) + " in the same run don't materialize" : " · non-blocking: a failure is reported, the run continues") + "</p>" + logPanel(id) + notifyPanel({ kind: "check", asset: asset, check: name });
     h += '<div class="kpis">' + kpi("Observed", c.value != null ? num(c.value) : "—", (c.value_key || "") + (c.value_band ? " · expected " + bnum(c.value_band.lo) + " to " + bnum(c.value_band.hi) : ""), c.status === "failing" || c.value_flag === "low" || c.value_flag === "high" ? "bad" : c.status === "passing" ? "ok" : "") +
       kpi("Pass rate", pct(c.pass_rate), c.evaluations + " evaluations read") + kpi("Last evaluation", rel(last && last.timestamp), abs(last && last.timestamp)) +
       kpi("Severity", (last && last.severity) || "—", c.blocking ? "blocking" : "warning only") + (c.failed_groups != null ? kpi("Failed groups", c.failed_groups) : "") + "</div>";

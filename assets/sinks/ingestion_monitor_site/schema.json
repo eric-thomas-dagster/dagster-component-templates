@@ -321,6 +321,100 @@
       "default": null,
       "ui:widget": "object"
     },
+    "subscriptions": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "GitHub repo the pull request is opened on, as owner/name."
+        },
+        "base_branch": {
+          "type": "string",
+          "default": "main",
+          "description": "Branch the pull request targets."
+        },
+        "defs_path": {
+          "type": "string",
+          "description": "Repo path of the defs folder; each subscription goes in <defs_path>/<folder>/defs.yaml."
+        },
+        "github_token_env_var": {
+          "type": "string",
+          "default": "GITHUB_TOKEN",
+          "description": "Env var on the host with a GitHub token (contents + pull requests: write on repo)."
+        },
+        "branch_prefix": {
+          "type": "string",
+          "default": "notify/",
+          "description": "Prefix of the branches it creates."
+        },
+        "folder_prefix": {
+          "type": "string",
+          "default": "notify_",
+          "description": "Prefix of each subscription's folder and sensor name."
+        },
+        "component_type": {
+          "type": "string",
+          "default": "dagster_community_components.FailureAlertSensorComponent",
+          "description": "type: written in defs.yaml (e.g. a vendored copy)."
+        },
+        "channels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "What people pick, e.g. '#data-alerts' or 'Email me'."
+              },
+              "slack": {
+                "type": "object",
+                "description": "failure_alert_sensor slack block, e.g. {webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL, mention: '<!here>'}."
+              },
+              "teams": {
+                "type": "object",
+                "description": "failure_alert_sensor teams block, e.g. {webhook_url_env_var: TEAMS_WEBHOOK_URL}."
+              },
+              "email": {
+                "type": "object",
+                "description": "failure_alert_sensor email block (to, from_addr, provider, ...). With ask_email, to is the address the person types."
+              },
+              "ask_email": {
+                "type": "boolean",
+                "default": false,
+                "description": "Ask the person for their email address and send there (needs an email block)."
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "description": "Where alerts can go, by id. Env var names only: a key that looks like a secret (url, token, password, key, webhook) without _env_var fails."
+        },
+        "notify_on_recovery": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether 'Also tell me when it recovers' starts checked."
+        },
+        "allowed_email_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "With ask_email: only addresses at these domains."
+        }
+      },
+      "required": [
+        "repo",
+        "defs_path",
+        "channels"
+      ],
+      "label": "Subscriptions",
+      "default": null,
+      "description": "Notify me: a button on each asset page that opens a pull request adding a failure_alert_sensor that tells the picked channel when it fails. null (the default): off."
+    },
     "site_title": {
       "type": "string",
       "label": "Site Title",

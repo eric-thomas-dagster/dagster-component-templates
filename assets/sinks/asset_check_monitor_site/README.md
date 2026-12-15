@@ -106,6 +106,37 @@ schedule, a sensor, a backfill, or a manual launch). `include_warnings: true` co
 
 Check histories are read 10 checks per query: Dagster+ refuses a field that appears more than 10 times in one query.
 
+## Notify me
+
+`subscriptions` adds a **Notify me** button to each check page. A person picks one of the configured channels (and types their
+email address, for a channel with `ask_email`), and the site opens a pull request that adds one
+[`failure_alert_sensor`](../../../sensors/failure_alert_sensor) defs.yaml: that channel is told when the check fails, and,
+if they ticked it, when it recovers. Nothing is stored by the site: the subscription is the file in the repo, reviewed like any
+change, and deleting the file unsubscribes. Preview YAML shows the file without touching GitHub.
+
+```yaml
+  subscriptions:
+    repo: acme/data
+    base_branch: main
+    defs_path: projects/acme/src/acme/defs        # each one goes in <defs_path>/notify_<check>_<channel>_<github user>/defs.yaml
+    github_token_env_var: GITHUB_TOKEN            # contents + pull requests: write on repo; read by the function only
+    channels:
+      data_alerts:
+        label: "#data-alerts"
+        slack: {webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL, mention: "<!here>"}
+      me:
+        label: Email me
+        ask_email: true                           # the person types their address; it goes into the YAML
+        email: {from_addr: "Dagster alerts <alerts@acme.com>", provider: resend, api_key_env_var: RESEND_API_KEY}
+    allowed_email_domains: [acme.com]
+```
+
+Channel blocks are failure_alert_sensor's `slack` / `teams` / `email` blocks, so env var **names** only: a key that looks like a
+secret (`webhook_url`, `token`, `password`, ...) without `_env_var` fails when the definitions load, and the env var names never
+reach the page. The function only accepts POSTs from the page's own origin. A subscription that already exists on the base branch
+is refused. `component_type` changes the `type:` written (for a vendored copy). The env vars the channels name must be set in the
+deployment that runs the sensor, not on the site.
+
 ## Options
 
 | Field | Default | Notes |
@@ -122,6 +153,7 @@ Check histories are read 10 checks per query: Dagster+ refuses a field that appe
 | `flaky` | on | `min_flips` (2), `warnings_pass` (false); `null` = off |
 | `incidents` | on | `gap_minutes` (30), `include_warnings` (false); `null` = off |
 | `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key`, `checks` (allow-list of check types), `connections` (allow-list of new-connection types) |
+| `subscriptions` | off | Notify me (above): `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `folder_prefix`, `component_type`, `channels`, `notify_on_recovery`, `allowed_email_domains` |
 | `max_duration_seconds` | `60` | Vercel function time limit |
 
 ## New check

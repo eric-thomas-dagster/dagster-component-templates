@@ -183,6 +183,37 @@ is in `cost_keys`. Nothing is shown when no asset reports them.
 If Dagster+ refuses a query these views need (an older version without the field), the views say so in a note and the rest of the
 page still loads.
 
+## Notify me
+
+`subscriptions` adds a **Notify me** button to each asset page. A person picks one of the configured channels (and types their
+email address, for a channel with `ask_email`), and the site opens a pull request that adds one
+[`failure_alert_sensor`](../../../sensors/failure_alert_sensor) defs.yaml: that channel is told when the asset fails, and,
+if they ticked it, when it recovers. Nothing is stored by the site: the subscription is the file in the repo, reviewed like any
+change, and deleting the file unsubscribes. Preview YAML shows the file without touching GitHub.
+
+```yaml
+  subscriptions:
+    repo: acme/data
+    base_branch: main
+    defs_path: projects/acme/src/acme/defs        # each one goes in <defs_path>/notify_<asset>_<channel>_<github user>/defs.yaml
+    github_token_env_var: GITHUB_TOKEN            # contents + pull requests: write on repo; read by the function only
+    channels:
+      data_alerts:
+        label: "#data-alerts"
+        slack: {webhook_url_env_var: SLACK_ALERTS_WEBHOOK_URL, mention: "<!here>"}
+      me:
+        label: Email me
+        ask_email: true                           # the person types their address; it goes into the YAML
+        email: {from_addr: "Dagster alerts <alerts@acme.com>", provider: resend, api_key_env_var: RESEND_API_KEY}
+    allowed_email_domains: [acme.com]
+```
+
+Channel blocks are failure_alert_sensor's `slack` / `teams` / `email` blocks, so env var **names** only: a key that looks like a
+secret (`webhook_url`, `token`, `password`, ...) without `_env_var` fails when the definitions load, and the env var names never
+reach the page. The function only accepts POSTs from the page's own origin. A subscription that already exists on the base branch
+is refused. `component_type` changes the `type:` written (for a vendored copy). The env vars the channels name must be set in the
+deployment that runs the sensor, not on the site.
+
 ## Options
 
 | Field | Default | Notes |
@@ -198,6 +229,7 @@ page still loads.
 | `incidents` | on | `gap_minutes` (30); `null` = off |
 | `volume` | on | `cost_keys`, `cost_label`; `null` = off. Hidden when nothing reports rows or cost |
 | `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `destinations` (allow-list), `defaults`, `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |
+| `subscriptions` | off | Notify me (above): `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `folder_prefix`, `component_type`, `channels`, `notify_on_recovery`, `allowed_email_domains` |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the asset check monitor |
 | `max_duration_seconds` | `60` | Vercel function time limit |
 

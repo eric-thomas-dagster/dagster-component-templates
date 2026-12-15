@@ -1,0 +1,12 @@
+type: dagster_community_components.SalesforceToFileAssetComponent
+attributes:
+  asset_key: landing/salesforce_contacts
+  resource_key: salesforce
+  soql_query: SELECT Id, Name, Account.Name, LastModifiedDate FROM Contact
+  include_deleted: false
+  sink_path: abfss://landing@mystorage.dfs.core.windows.net/salesforce/contacts.csv
+  sink_format: csv
+  csv_delimiter: ","
+  csv_line_terminator: crlf
+  azure_account_name_env_var: LANDING_STORAGE_ACCOUNT
+  azure_account_key_env_var: LANDING_STORAGE_KEY

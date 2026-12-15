@@ -407,6 +407,10 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                             "(skills/dagster-community-components) or owner/repo:path[@ref] from another repo, e.g. dagster-io/skills:plugins/dagster/skills/dagster-expert (no ref: its default branch). Fetched into the run's folder; one that is missing is skipped.")
     agent_toggle_field: Optional[str] = Field(default=None, description="A form field that turns the agent step on for one request (a checkbox: "
                                                                         "true/1/yes/on). Unset: the agent step runs on every request when mode includes it.")
+    agent_secrets: Optional[List[str]] = Field(default=None, description="The form's secret fields (by name) the agent's shell may see. Unset: "
+                                                                          "all of them. [] keeps every secret from the agent: use it when the "
+                                                                          "secrets are only for the commands (an API token a fetch step uses), "
+                                                                          "since uploaded files reach the agent too and could ask it for them.")
     agent_tools: List[Literal["bash", "editor"]] = Field(default_factory=lambda: ["bash", "editor"], description="The agent's tools. Drop bash for "
                                                                                                                 "a skill that only reads and writes files.")
     agent_max_turns: int = Field(default=80, description="Most model calls in one agent step.")
@@ -823,7 +827,10 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                                     "result_file": str(rs) if rs and rs.exists() else None}
                     try:
                         extra = comp._fetch_extra_skills(root, repo, log)
-                        agent_rec = comp._agent(root, values, env, fields, sorted(f"SKILL_SECRET_{_field_env(k)}" for k in secrets),
+                        keep = set(secrets) if comp.agent_secrets is None else set(comp.agent_secrets) & set(secrets)
+                        hidden = {f"SKILL_SECRET_{_field_env(k)}" for k in secrets if k not in keep}
+                        agent_env = {k: v for k, v in env.items() if k not in hidden}
+                        agent_rec = comp._agent(root, values, agent_env, fields, sorted(f"SKILL_SECRET_{_field_env(k)}" for k in keep),
                                                 scripted, extra, status, log)
                     except Exception as e:  # noqa: BLE001  keep what the scripts produced; record why the agent stopped
                         log.warning(f"agent step failed: {type(e).__name__}: {e}")

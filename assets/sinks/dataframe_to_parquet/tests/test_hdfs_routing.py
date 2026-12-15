@@ -115,3 +115,27 @@ def test_missing_routing_column_or_env_var_fails(mod, monkeypatch):
     monkeypatch.delenv("NOPE_TOKEN", raising=False)
     with pytest.raises(Exception, match="NOPE_TOKEN"):
         _run(mod, file_path="fakewebhdfs://nn/w/p.parquet", storage_options_env_vars={"token": "NOPE_TOKEN"})
+
+
+def test_run_id_is_filled_in_the_path_so_each_run_writes_its_own_file(mod, tmp_path):
+    md1 = _run(mod, file_path=str(tmp_path / "sdc-{run_id}.parquet"))
+    md2 = _run(mod, file_path=str(tmp_path / "sdc-{run_id}.parquet"))
+    files = sorted(p.name for p in tmp_path.glob("*.parquet"))
+    assert len(files) == 2 and "sdc-{run_id}.parquet" not in files
+    assert md1["file_path"].value != md2["file_path"].value
+
+
+def test_run_id_with_a_partition_key_and_row_routing(mod, tmp_path):
+    @dg.asset(name="orders", partitions_def=dg.DailyPartitionsDefinition(start_date="2026-12-01"))
+    def orders():
+        return FRAME
+
+    sink = mod.DataframeToParquetComponent(
+        asset_name="orders_hdfs", upstream_asset_key="orders",
+        file_path=str(tmp_path / "{partition_key}" / "dt={row.dt}" / "sdc-{run_id}.parquet"),
+        partition_type="daily", partition_start="2026-12-01",
+    ).build_defs(None).assets[0]
+    result = dg.materialize([orders, sink], partition_key="2026-12-10")
+    assert result.success
+    names = {p.name for p in (tmp_path / "2026-12-10").glob("*/*.parquet")}
+    assert names == {f"sdc-{result.run_id}.parquet"}

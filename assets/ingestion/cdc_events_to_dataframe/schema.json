@@ -56,6 +56,23 @@
       "label": "Deps",
       "required": false,
       "description": "Lineage-only upstream asset keys (e.g. the monitor's source_asset_key)."
+    },
+    "metadata_prefix": {
+      "type": "string",
+      "label": "Metadata Prefix",
+      "description": "Prefix for the metadata column names (e.g. '_cdc_' gives `_cdc_table`, `_cdc_log_pos`), so they cannot clash with the source table's own columns. Default '': the bare names, as before.",
+      "required": false
+    },
+    "on_metadata_collision": {
+      "type": "string",
+      "enum": [
+        "warn",
+        "fail",
+        "keep_source"
+      ],
+      "label": "On Metadata Collision",
+      "description": "What to do when a metadata column's name (after metadata_prefix) is also a column of the changed rows -- e.g. a source table with a `table` column. 'warn' (default, the old behaviour plus a warning): the metadata value replaces the source column. 'fail': raise, naming the columns. 'keep_source': keep the source column and leave that metadata column out.",
+      "required": false
     }
   },
   "tags": [

@@ -39,7 +39,31 @@ from dagster import (
     SensorResult,
     SkipReason,
 )
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
+
+
+# BEGIN Salesforce api_version normalization
+def _normalize_sf_api_version(value):
+    """Accept any Salesforce API version string ('43.0', '62.0', also 'v43.0'); a bare
+    number (43.0 / 43) passed from Python is turned into its 'NN.0' string form."""
+    import re as _re
+
+    if value is None:
+        return None
+    original = value
+    if isinstance(value, bool):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    if isinstance(value, int):
+        value = f"{value}.0"
+    elif isinstance(value, float):
+        value = repr(value)
+    value = str(value).strip()
+    if value[:1] in ("v", "V"):
+        value = value[1:]
+    if not _re.fullmatch(r"\d+\.\d+", value):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    return value
+# END Salesforce api_version normalization
 
 
 class SalesforceRecordSensorComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -78,7 +102,12 @@ class SalesforceRecordSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     username: Optional[str] = Field(default=None, description="Salesforce username. Required unless resource_key is set.")
     password: Optional[str] = Field(default=None, description="Salesforce password. Required unless resource_key is set.")
     security_token: Optional[str] = Field(default=None, description="Salesforce security token (Settings > Personal Setup > Reset My Security Token). Required unless resource_key is set.")
-    api_version: str = Field(default="58.0", description="Salesforce REST API version. Ignored when resource_key is set.")
+    api_version: str = Field(default="58.0", description="Salesforce REST API version, e.g. '58.0' (a number such as 43.0 -- what Dagster's YAML rendering makes of a quoted '43.0' -- is accepted and kept as '43.0'). Ignored when resource_key is set.")
+
+    @field_validator("api_version", mode="before")
+    @classmethod
+    def _api_version_as_text(cls, value):
+        return _normalize_sf_api_version(value)
 
     @model_validator(mode="after")
     def _check_credentials(self):

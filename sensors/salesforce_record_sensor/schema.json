@@ -118,7 +118,7 @@
       "x-dagster-required-unless": "resource_key"
     },
     "api_version": {
-      "description": "Salesforce REST API version. Ignored when resource_key is set.",
+      "description": "Salesforce REST API version, e.g. '58.0' (a number such as 43.0 -- what Dagster's YAML rendering makes of a quoted '43.0' -- is accepted and kept as '43.0'). Ignored when resource_key is set.",
       "type": "string",
       "label": "Api Version",
       "default": "58.0",

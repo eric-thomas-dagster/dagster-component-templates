@@ -287,3 +287,36 @@ def test_parquet_int_column_with_null_is_nullable_int(mod, tmp_path):
     assert str(df["qty"].dtype) == "Int32"
     assert df["qty"].iloc[0] == 5 and pd.isna(df["qty"].iloc[1]) and df["qty"].iloc[2] == 7
     assert df["price"].dtype == "float64"
+
+
+CLASH = {
+    "database": "sales",
+    "events": [
+        {"table": "seating", "_cdc_op": "insert", "before": None, "after": {"id": 1, "table": "T7"}, "log_pos": 100},
+    ],
+}
+
+
+def test_metadata_column_clash_warns_and_replaces_by_default(mod):
+    df, _ = _materialize(mod, {"orders_changes": {"config": CLASH}}, metadata_columns=["table"])
+    assert list(df.columns) == ["id", "table", "_cdc_op"]
+    assert df["table"].tolist() == ["seating"]  # the old behaviour, now with a warning
+
+
+def test_metadata_prefix_keeps_both(mod):
+    df, _ = _materialize(mod, {"orders_changes": {"config": CLASH}}, metadata_columns=["table", "log_pos"], metadata_prefix="_cdc_")
+    assert list(df.columns) == ["id", "table", "_cdc_op", "_cdc_table", "_cdc_log_pos"]
+    assert df["table"].tolist() == ["T7"] and df["_cdc_table"].tolist() == ["seating"]
+
+
+def test_metadata_column_clash_keep_source(mod):
+    df, _ = _materialize(mod, {"orders_changes": {"config": CLASH}}, metadata_columns=["table", "log_pos"], on_metadata_collision="keep_source")
+    assert list(df.columns) == ["id", "table", "_cdc_op", "log_pos"]
+    assert df["table"].tolist() == ["T7"]
+
+
+def test_metadata_column_clash_fail(mod):
+    comp = mod.CdcEventsToDataframeComponent(asset_name="orders_changes", metadata_columns=["table"], on_metadata_collision="fail")
+    asset = list(comp.build_defs(None).assets)[0]
+    with pytest.raises(Exception, match="same name as column"):
+        dg.materialize([asset], run_config={"ops": {"orders_changes": {"config": CLASH}}})

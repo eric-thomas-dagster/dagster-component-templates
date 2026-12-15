@@ -6,7 +6,7 @@ Turns the change batch a CDC monitor sensor hands its run into a DataFrame a CDC
 
 The registry's CDC monitors (`mysql_cdc_monitor`, `postgres_cdc_monitor`, `oracle_cdc_monitor`, `sqlserver_cdc_monitor`) start a run with the tick's changes in `run_config` under `ops.<op_name>.config`. This is the asset that reads them, so a CDC pipeline is components end to end:
 
-**sensor → job selecting this asset and a sink → CDC-apply sink** (`dataframe_to_table` with `operation_column: _cdc_op` accepts `insert` / `update` / `delete` as they are).
+**sensor â†’ job selecting this asset and a sink â†’ CDC-apply sink** (`dataframe_to_table` with `operation_column: _cdc_op` accepts `insert` / `update` / `delete` as they are).
 
 Typical use: replacing a StreamSets MySQL Binary Log, PostgreSQL CDC, Oracle CDC or SQL Server CDC origin feeding a JDBC Producer / database destination.
 
@@ -24,27 +24,29 @@ Typical use: replacing a StreamSets MySQL Binary Log, PostgreSQL CDC, Oracle CDC
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `group_name` | `str` | � | Dagster asset group. |
-| `description` | `str` | � | Asset description shown in the UI. |
-| `deps` | `List[str]` | � | Lineage-only upstream asset keys (e.g. the monitor's source_asset_key). |
+| `group_name` | `str` | — | Dagster asset group. |
+| `description` | `str` | — | Asset description shown in the UI. |
+| `deps` | `List[str]` | — | Lineage-only upstream asset keys (e.g. the monitor's source_asset_key). |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `tables` | `List[str]` | � | Keep only changes to these tables: fnmatch patterns ('*', and SQL '%') matched against each event's `table` exactly as the sensor emits it (bare 'orders', or 'sales.orders' when the sensor tracks several schemas/database� _(full docs in schema.json + component README)_ |
+| `tables` | `List[str]` | — | Keep only changes to these tables: fnmatch patterns ('*', and SQL '%') matched against each event's `table` exactly as the sensor emits it (bare 'orders', or 'sales.orders' when the sensor tracks several schemas/database… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `metadata_columns` | `List[str]` | `list()` | Event fields to add as columns after `_cdc_op`, in this order. Any key the monitor puts on its events works: 'table', 'schema', 'log_file', 'log_pos' (MySQL), 'lsn' (Postgres), 'scn' (Oracle). 'database' is the event's o� _(full docs in schema.json + component README)_ |
+| `metadata_columns` | `List[str]` | `list()` | Event fields to add as columns after `_cdc_op`, in this order. Any key the monitor puts on its events works: 'table', 'schema', 'log_file', 'log_pos' (MySQL), 'lsn' (Postgres), 'scn' (Oracle). 'database' is the event's o… _(full docs in schema.json + component README)_ |
+| `metadata_prefix` | `str` | — | Prefix for the metadata column names (e.g. '_cdc_' gives `_cdc_table`, `_cdc_log_pos`), so they cannot clash with the source table's own columns. Default '': the bare names, as before. |
+| `on_metadata_collision` | `Literal['warn', 'fail', 'keep_source']` | `"warn"` | What to do when a metadata column's name (after metadata_prefix) is also a column of the changed rows -- e.g. a source table with a `table` column. 'warn' (default, the old behaviour plus a warning): the metadata value r… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
 ## Wiring
 
-1. Give this asset a name, e.g. `asset_name: orders_changes`. Its op name is the key with `/` replaced by `__` (`cdc/orders_changes` → `cdc__orders_changes`).
+1. Give this asset a name, e.g. `asset_name: orders_changes`. Its op name is the key with `/` replaced by `__` (`cdc/orders_changes` â†’ `cdc__orders_changes`).
 2. Set the monitor's `op_name` to that op name and its `job_name` to a job selecting this asset and the sink (e.g. `asset_job` with `asset_keys: [orders_changes, orders_replica]`).
 3. Point the sink's `upstream_asset_key` at this asset, with `operation_column: _cdc_op` and `key_columns`.
 

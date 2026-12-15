@@ -10,3 +10,5 @@ attributes:
   sort_field: created_at
   sort_direction: -1
   group_name: sources
+  # flatten: true          # Alteryx dotted names: Revisions.0.Applications.0.FileName
+  # flatten_max_depth: 3

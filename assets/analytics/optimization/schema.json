@@ -73,7 +73,7 @@
     "method": {
       "type": "string",
       "label": "Method",
-      "description": "Solver method: 'linprog' (linear), 'milp' (mixed integer)",
+      "description": "Solver method: 'linprog' (scipy.optimize.linprog, HiGHS; integer variables from variable_type_column are honored through its integrality option) or 'milp' (scipy.optimize.milp, mixed-integer).",
       "required": false,
       "default": "linprog",
       "enum": [
@@ -81,6 +81,78 @@
         "milp"
       ],
       "ui:widget": "select"
+    },
+    "variable_name_column": {
+      "type": "string",
+      "label": "Variable Name Column",
+      "description": "Column naming each decision variable (one row per variable). Needed with constraints_asset_key: matrix constraint columns and long-form variable values refer to these names.",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "variable_type_column": {
+      "type": "string",
+      "label": "Variable Type Column",
+      "description": "Column with each variable's type: continuous (C), integer (I) or binary (B). Passed to the solver as integrality; binary variables are also bounded to 0..1. Unset: all continuous.",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "constraints_asset_key": {
+      "type": "string",
+      "label": "Constraints Asset Key",
+      "description": "Optional second upstream asset holding the constraints, one row per constraint (matrix form) or per constraint-variable pair (long form), each with a direction (<=, >=, =) and right-hand side, so the number of constraints is independent of the number of variables. Requires variable_name_column. Not filtered by partition. When set, constraint_columns / constraint_rhs_column are ignored.",
+      "required": false
+    },
+    "constraints_format": {
+      "type": "string",
+      "label": "Constraints Format",
+      "description": "Shape of the constraints frame: matrix (one row per constraint, one coefficient column per variable named like the variable_name_column values; missing coefficients are 0) or long (one row per constraint/variable pair with constraints_variable_column and constraints_coefficient_column).",
+      "required": false,
+      "enum": [
+        "matrix",
+        "long"
+      ],
+      "default": "matrix"
+    },
+    "constraints_name_column": {
+      "type": "string",
+      "label": "Constraints Name Column",
+      "description": "Constraints frame column naming each constraint (optional in matrix form).",
+      "required": false,
+      "default": "constraint"
+    },
+    "constraints_direction_column": {
+      "type": "string",
+      "label": "Constraints Direction Column",
+      "description": "Constraints frame column with the direction: <=, >= or = (also le / ge / eq).",
+      "required": false,
+      "default": "dir"
+    },
+    "constraints_rhs_column": {
+      "type": "string",
+      "label": "Constraints RHS Column",
+      "description": "Constraints frame column with the right-hand side value.",
+      "required": false,
+      "default": "rhs"
+    },
+    "constraints_variable_column": {
+      "type": "string",
+      "label": "Constraints Variable Column",
+      "description": "Long-form constraints: column with the variable name.",
+      "required": false,
+      "default": "variable"
+    },
+    "constraints_coefficient_column": {
+      "type": "string",
+      "label": "Constraints Coefficient Column",
+      "description": "Long-form constraints: column with the coefficient.",
+      "required": false,
+      "default": "coefficient"
+    },
+    "objective_value_column": {
+      "type": "string",
+      "label": "Objective Value Column",
+      "description": "Name of a column to receive the optimal objective value (same on every row; null when not solved). The value is also always emitted as the objective_value metadata entry. Unset: no column.",
+      "required": false
     },
     "maximize": {
       "type": "boolean",

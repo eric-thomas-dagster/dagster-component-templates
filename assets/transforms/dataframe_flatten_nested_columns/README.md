@@ -98,6 +98,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `separator` | `str` | `"."` | Separator used between parent/child keys when expand=True (e.g. '.', '_'). |
 | `strip_prefix` | `bool` | `false` | When expand=True, drop the parent column name from expanded columns. E.g. `properties.mag` becomes `mag`. Useful when you only care about the innermost fields. |
 | `expand_arrays` | `bool` | `false` | When expand=True, ALSO split lists-of-primitives into indexed columns. E.g. `coordinates: [lon, lat, depth]` becomes columns `coordinates.0`, `coordinates.1`, `coordinates.2` (or without prefix if strip_prefix=True). Han… _(full docs in schema.json + component README)_ |
+| `expand_document_arrays` | `bool` | `false` | With expand + expand_arrays, also index lists of documents at any depth, Alteryx style: `Revisions.0.Applications.0.FileName`. Columns replace the source column in place. |
 | `array_label_map` | `Dict[str, List[str]]` | — | Optional per-column labels for the indexed array columns. E.g. `{coordinates: [lon, lat, depth]}` names them `coordinates.lon`, `coordinates.lat`, `coordinates.depth` (or just `lon`/`lat`/`depth` with strip_prefix=True)… _(full docs in schema.json + component README)_ |
 | `columns` | `List[str]` | — | Explicit columns to flatten. Default: every column with at least one dict/list value. |
 | `exclude_columns` | `List[str]` | — | Skip these columns even if they contain dicts/lists. |

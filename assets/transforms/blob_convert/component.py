@@ -7,6 +7,7 @@ Convert a column of binary blobs (bytes) between common encodings:
   - `from_hex` — hex string → bytes
   - `to_text` — bytes → decoded string (utf-8 by default)
   - `to_bytes` — text → bytes (utf-8 by default)
+  - `from_bson` — BSON document bytes → JSON text (relaxed Extended JSON; needs pymongo's `bson`)
 """
 import base64
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -27,7 +28,7 @@ from dagster import (
 from pydantic import Field
 
 
-_OPS = {"to_base64", "from_base64", "to_hex", "from_hex", "to_text", "to_bytes"}
+_OPS = {"to_base64", "from_base64", "to_hex", "from_hex", "to_text", "to_bytes", "from_bson"}
 
 
 
@@ -129,7 +130,12 @@ class BlobConvertComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     input_column: Union[str, int] = Field(description="Column containing the input bytes / text")
     operation: str = Field(
-        description="One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes",
+        description=(
+            "One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes, from_bson. "
+            "from_bson decodes a BSON document (bytes; a str is read as base64) into JSON "
+            "text, relaxed Extended JSON (ObjectId -> {\"$oid\": ...}, dates -> "
+            "{\"$date\": ...}); it needs pymongo installed (bson module, imported lazily)."
+        ),
     )
     output_column: Optional[Union[str, int]] = Field(
         default=None,
@@ -360,6 +366,12 @@ class BlobConvertComponent(Component, Model, Resolvable):
                         if isinstance(v, str):
                             return v
                         return v.decode(_self.encoding, errors="strict")
+                    if _self.operation == "from_bson":
+                        from bson import decode as _bson_decode
+                        from bson.json_util import RELAXED_JSON_OPTIONS, dumps as _bson_dumps
+                        if isinstance(v, str):
+                            v = base64.b64decode(v)
+                        return _bson_dumps(_bson_decode(bytes(v)), json_options=RELAXED_JSON_OPTIONS)
                     if _self.operation == "to_bytes":
                         if isinstance(v, (bytes, bytearray)):
                             return bytes(v)

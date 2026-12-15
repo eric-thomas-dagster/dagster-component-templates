@@ -32,6 +32,8 @@ The `MongodbReaderComponent` connects to a MongoDB instance and reads documents 
 |---|---|---|---|
 | `limit` | `int` | `0` | Maximum number of documents to return (0 = no limit) |
 | `page_size` | `int` | `1000` | Documents fetched per page when offset_field is set. Ignored when offset_field is unset. |
+| `flatten` | `bool` | `false` | Alteryx MongoDB Input field names: nested documents become dotted names, array elements 0-based positions (lists of documents included: `Revisions.0.Applications.0.FileName`). Default keeps dicts/lists. |
+| `flatten_max_depth` | `int` | — | With flatten, how many nesting levels to expand; deeper values stay whole. Unset = all levels. |
 
 ### Catalog metadata
 

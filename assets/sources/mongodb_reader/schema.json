@@ -313,6 +313,19 @@
       "description": "Documents fetched per page when offset_field is set. Ignored when offset_field is unset.",
       "required": false
     },
+    "flatten": {
+      "type": "boolean",
+      "label": "Flatten",
+      "description": "Flatten nested documents into dotted-path field names: a nested document becomes dotted names (Address.City) and array elements take 0-based positions, lists of documents included (Revisions.0.Applications.0.FileName). ObjectId / Decimal128 values inside documents become text. Columns appear in first-seen order across documents; a document missing a path gets null. Default false: nested documents stay dicts and arrays stay lists.",
+      "default": false,
+      "required": false
+    },
+    "flatten_max_depth": {
+      "type": "integer",
+      "label": "Flatten Max Depth",
+      "description": "With flatten, the number of nesting levels to expand (1 = only top-level documents/arrays are expanded one level). Deeper values stay whole (dict/list) under their dotted prefix. Unset = expand every level.",
+      "required": false
+    },
     "backfill_policy": {
       "type": "string",
       "enum": [

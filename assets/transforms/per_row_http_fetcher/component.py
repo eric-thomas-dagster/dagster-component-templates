@@ -245,6 +245,57 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
         default=None,
         description="Static headers sent with every request (e.g. {'Authorization': 'Bearer …'}).",
     )
+    header_fields: Optional[Dict[str, Union[str, int]]] = Field(
+        default=None,
+        description=(
+            "Per-row request headers taken from columns: {HeaderName: column}, e.g. {X-Api-Key: api_key, If-None-Match: "
+            "etag}. A null value leaves that header out for the row. Added on top of the "
+            "static `headers` (a per-row value wins)."
+        ),
+    )
+    body_fields: Optional[List[Union[str, int]]] = Field(
+        default=None,
+        description=(
+            "Build the POST/PUT/PATCH body from several columns: each listed column becomes one "
+            "name=value pair (null values skipped). Encoding chosen by body_fields_format. "
+            "Not combinable with body_template. Ignored for GET/HEAD."
+        ),
+    )
+    body_fields_format: Literal["form", "json"] = Field(
+        default="form",
+        description=(
+            "Encoding of the body built from body_fields: form (default; "
+            "application/x-www-form-urlencoded) or json (a JSON object, "
+            "Content-Type application/json)."
+        ),
+    )
+    response_headers_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of a column to receive each response's headers: "
+            "the status line then one 'Name: value' line per header, CRLF-separated, e.g. "
+            "'HTTP/1.1 200 OK\\r\\nContent-Type: text/csv\\r\\n'. Null when the request failed. "
+            "Unset (default): no headers column."
+        ),
+    )
+    output_file_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description=(
+            "Write each response body to a file instead of keeping it in the body columns"
+            ": the column holds the target path per "
+            "row. The raw bytes are written whatever the status (parent folders created); "
+            "the body columns then hold the written path, and a failed request writes "
+            "nothing (body 'ERROR: ...'). Rows with a null path keep the body in memory. "
+            "Set this or output_file_template, not both."
+        ),
+    )
+    output_file_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Like output_file_column, but the path is a str.format template over the row, "
+            "e.g. 'downloads/{id}.csv'."
+        ),
+    )
     auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials"] = Field(
         default="none",
         description="'none' | 'basic' | 'bearer' | 'oauth2_client_credentials'.",
@@ -433,6 +484,18 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
         method = self.method.upper()
         body_template = self.body_template
         headers = dict(self.headers or {})
+        header_fields = dict(self.header_fields or {})
+        body_fields = list(self.body_fields or [])
+        body_fields_format = self.body_fields_format
+        response_headers_column = self.response_headers_column
+        output_file_column = self.output_file_column
+        output_file_template = self.output_file_template
+        if body_fields and body_template:
+            raise ValueError("per_row_http_fetcher: set body_template or body_fields, not both.")
+        if output_file_column is not None and output_file_template:
+            raise ValueError(
+                "per_row_http_fetcher: set output_file_column or output_file_template, not both."
+            )
         timeout = self.timeout_seconds
         max_workers = self.max_workers
         retries = self.retries
@@ -539,6 +602,30 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
             elif auth_type != "none":
                 raise ValueError(f"unknown auth_type: {auth_type!r}")
 
+            def _present(v):
+                try:
+                    return v is not None and not bool(pd.isna(v))
+                except (TypeError, ValueError):
+                    return True
+
+            def _plain(v):
+                return v.item() if hasattr(v, "item") else v
+
+            def _headers_text(r):
+                reason = getattr(r, "reason", None) or ""
+                lines = [f"HTTP/1.1 {r.status_code} {reason}".rstrip()]
+                for k, v in dict(r.headers or {}).items():
+                    lines.append(f"{k}: {v}")
+                return "\r\n".join(lines) + "\r\n"
+
+            def _target_path(row):
+                if output_file_column is not None:
+                    v = row.get(output_file_column)
+                    return str(v) if _present(v) and str(v) != "" else None
+                if output_file_template:
+                    return output_file_template.format(**row)
+                return None
+
             def _one(url: str, row: Dict[str, Any]):
                 request_kwargs: Dict[str, Any] = {}
                 if body_template and method not in ("GET", "HEAD"):
@@ -546,6 +633,20 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
                     request_kwargs["data"] = rendered.encode("utf-8")
                     if rendered.lstrip()[:1] in ("{", "["):
                         request_kwargs.setdefault("headers", {})["Content-Type"] = "application/json"
+                if body_fields and method not in ("GET", "HEAD"):
+                    pairs = {str(c): _plain(row.get(c)) for c in body_fields if _present(row.get(c))}
+                    if body_fields_format == "json":
+                        request_kwargs["data"] = _json.dumps(pairs, default=str).encode("utf-8")
+                        request_kwargs.setdefault("headers", {})["Content-Type"] = "application/json"
+                    else:
+                        from urllib.parse import urlencode
+                        request_kwargs["data"] = urlencode({k: str(v) for k, v in pairs.items()})
+                        request_kwargs.setdefault("headers", {})["Content-Type"] = "application/x-www-form-urlencoded"
+                for h, c in header_fields.items():
+                    v = row.get(c)
+                    if _present(v):
+                        request_kwargs.setdefault("headers", {})[str(h)] = str(_plain(v))
+                target = _target_path(row)
                 last_exc = None
                 for attempt in range(retries + 1):
                     try:
@@ -553,22 +654,33 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
                         if r.status_code in retry_on_status_codes and attempt < retries:
                             _time.sleep(retry_backoff_seconds * (2 ** attempt))
                             continue
-                        body = r.text
                         status = r.status_code
+                        hdr_text = _headers_text(r) if response_headers_column else None
+                        if target:
+                            import os as _os
+                            content = getattr(r, "content", None)
+                            if content is None:
+                                content = (r.text or "").encode("utf-8")
+                            _parent = _os.path.dirname(_os.path.abspath(target))
+                            _os.makedirs(_parent, exist_ok=True)
+                            with open(target, "wb") as _fh:
+                                _fh.write(content)
+                            return target, status, None, hdr_text
+                        body = r.text
                         js = None
                         if parse_json and "json" in (r.headers.get("content-type", "") or "").lower():
                             try:
                                 js = r.json()
                             except _json.JSONDecodeError:
                                 js = None
-                        return body, status, js
+                        return body, status, js, hdr_text
                     except requests.RequestException as e:
                         last_exc = e
                         if attempt < retries:
                             _time.sleep(retry_backoff_seconds * (2 ** attempt))
                             continue
                         break
-                return f"ERROR: {last_exc}", -1, None
+                return f"ERROR: {last_exc}", -1, None, None
 
             if url_column not in upstream.columns:
                 context.log.warning(
@@ -584,6 +696,8 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
                     _df[f"{prefix}_json"] = None
                     if response_json_path:
                         _df[f"{prefix}_value"] = None
+                if response_headers_column:
+                    _df[response_headers_column] = None
                 return _df
             urls = upstream[url_column].astype(str).tolist()
             row_dicts = upstream.to_dict(orient="records")
@@ -603,6 +717,8 @@ class PerRowHttpFetcherComponent(Component, Model, Resolvable):
                 df[f"{prefix}_json"] = [r[2] for r in results]
                 if response_json_path:
                     df[f"{prefix}_value"] = [_extract_json_path(r[2], response_json_path) for r in results]
+            if response_headers_column:
+                df[response_headers_column] = [r[3] for r in results]
 
             ok = int(sum(1 for r in results if 200 <= r[1] < 300))
             context.add_output_metadata({

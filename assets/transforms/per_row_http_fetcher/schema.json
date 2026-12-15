@@ -55,6 +55,55 @@
       "label": "Headers",
       "description": "Static headers sent with every request (e.g. Authorization)"
     },
+    "header_fields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "label": "Header Fields",
+      "description": "Per-row request headers taken from columns: {HeaderName: column}, e.g. {X-Api-Key: api_key, If-None-Match: etag}. A null value leaves that header out for the row. Added on top of the static `headers` (a per-row value wins).",
+      "required": false
+    },
+    "body_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Body Fields",
+      "description": "Build the POST/PUT/PATCH body from several columns: each listed column becomes one name=value pair (null values skipped). Encoding chosen by body_fields_format. Not combinable with body_template. Ignored for GET/HEAD.",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "body_fields_format": {
+      "type": "string",
+      "enum": [
+        "form",
+        "json"
+      ],
+      "default": "form",
+      "label": "Body Fields Format",
+      "description": "Encoding of the body built from body_fields: form (default; application/x-www-form-urlencoded) or json (a JSON object, Content-Type application/json).",
+      "required": false
+    },
+    "response_headers_column": {
+      "type": "string",
+      "label": "Response Headers Column",
+      "description": "Name of a column to receive each response's headers: the status line then one 'Name: value' line per header, CRLF-separated, e.g. 'HTTP/1.1 200 OK\\r\\nContent-Type: text/csv\\r\\n'. Null when the request failed. Unset (default): no headers column.",
+      "required": false
+    },
+    "output_file_column": {
+      "type": "string",
+      "label": "Output File Column",
+      "description": "Write each response body to a file instead of keeping it in the body columns: the column holds the target path per row. The raw bytes are written whatever the status (parent folders created); the body columns then hold the written path, and a failed request writes nothing (body 'ERROR: ...'). Rows with a null path keep the body in memory. Set this or output_file_template, not both.",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "output_file_template": {
+      "type": "string",
+      "label": "Output File Template",
+      "description": "Like output_file_column, but the path is a str.format template over the row, e.g. 'downloads/{id}.csv'.",
+      "required": false
+    },
     "timeout_seconds": {
       "type": "integer",
       "default": 30,

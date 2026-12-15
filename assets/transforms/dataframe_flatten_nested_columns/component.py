@@ -250,6 +250,19 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
             "the elements are primitives (not dicts)."
         ),
     )
+    expand_document_arrays: bool = Field(
+        default=False,
+        description=(
+            "With expand=True and expand_arrays=True, ALSO index lists of documents "
+            "(and lists of lists) as dotted paths: every "
+            "nested dict key and 0-based list position at any depth becomes one column, "
+            "e.g. `Revisions: [{Applications: [{FileName: a}]}]` -> "
+            "`Revisions.0.Applications.0.FileName`. The new columns take the source "
+            "column's place, in first-seen order across rows; rows without a path get "
+            "null. Honors separator and strip_prefix; array_label_map does not apply "
+            "to these columns. Default false: lists of documents are JSON-serialized."
+        ),
+    )
     array_label_map: Optional[Dict[str, List[str]]] = Field(
         default=None,
         description=(
@@ -524,6 +537,40 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                 sep = self.separator or "."
                 _label_map = self.array_label_map or {}
                 _streamsets_naming = self.streamsets_list_index_naming
+                if self.expand_arrays and self.expand_document_arrays:
+                    # Full dotted-path flatten: dicts AND lists (of documents too)
+                    # at every depth, columns inserted where the source column was.
+                    def _walk(prefix, value, out):
+                        if isinstance(value, (dict, list)) and value:
+                            items = value.items() if isinstance(value, dict) else enumerate(value)
+                            for _k, _v in items:
+                                _walk(f"{prefix}{sep}{_k}" if prefix else str(_k), _v, out)
+                        else:
+                            out[prefix] = value
+
+                    for col in list(target_cols):
+                        if col in exclude:
+                            continue
+                        _rows = []
+                        for _v in df[col].tolist():
+                            _o = {}
+                            if isinstance(_v, (dict, list)):
+                                _walk("" if self.strip_prefix else str(col), _v, _o)
+                            elif not self.strip_prefix and not pd.isna(_v):
+                                _o[str(col)] = _v
+                            _rows.append(_o)
+                        _flat = pd.DataFrame(_rows, index=df.index)
+                        _flat = _flat.astype(object).where(_flat.notna(), None)
+                        _pos = list(df.columns).index(col)
+                        _rest = df.drop(columns=[col])
+                        _rest = _rest.drop(columns=[_c for _c in _flat.columns if _c in _rest.columns])
+                        _pos = min(_pos, len(_rest.columns))
+                        df = pd.concat(
+                            [_rest.iloc[:, :_pos], _flat, _rest.iloc[:, _pos:]], axis=1
+                        )
+                        flattened.append(col)
+                        new_columns.extend([_c for _c in _flat.columns if _c != col])
+                    target_cols = []
                 for col in target_cols:
                     if col in exclude:
                         continue
@@ -539,14 +586,14 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                         #  2. otherwise → JSON-serialize (legacy behavior).
                         _is_primitives = (
                             self.expand_arrays and bool(_list_mask.any())
-                            and _series.where(_list_mask, [])
+                            and _series.apply(lambda v: v if isinstance(v, list) else [])
                                 .apply(lambda lst: all(
                                     not isinstance(x, (dict, list)) for x in (lst or [])
                                 ))
                                 .all()
                         )
                         if _is_primitives:
-                            _lists = _series.where(_list_mask, []).tolist()
+                            _lists = _series.apply(lambda v: v if isinstance(v, list) else []).tolist()
                             _max_len = max((len(x) for x in _lists), default=0)
                             _labels = _label_map.get(col) or []
                             _cols_to_add = {}
@@ -574,7 +621,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                         continue
 
                     _normalized = pd.json_normalize(
-                        _series.where(_dict_mask, {}).tolist(), sep=sep
+                        _series.apply(lambda v: v if isinstance(v, dict) else {}).tolist(), sep=sep
                     )
                     _normalized.index = df.index
                     # Column name policy: `<col><sep><subkey>` OR strip parent.
@@ -607,7 +654,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                         _series = df[col]
                         _list_mask = _series.apply(lambda v: isinstance(v, list))
                         _is_primitives = (
-                            _series.where(_list_mask, [])
+                            _series.apply(lambda v: v if isinstance(v, list) else [])
                             .apply(lambda lst: all(
                                 not isinstance(x, (dict, list)) for x in (lst or [])
                             ))
@@ -615,7 +662,7 @@ class DataframeFlattenNestedColumnsComponent(Component, Model, Resolvable):
                         )
                         if not _is_primitives:
                             continue
-                        _lists = _series.where(_list_mask, []).tolist()
+                        _lists = _series.apply(lambda v: v if isinstance(v, list) else []).tolist()
                         _max_len = max((len(x) for x in _lists), default=0)
                         if _max_len == 0:
                             continue

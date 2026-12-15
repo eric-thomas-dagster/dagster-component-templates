@@ -123,6 +123,33 @@ def _offset_text(value):
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
+def _flatten_scalar(value):
+    """BSON scalar types without a pandas equivalent (ObjectId, Decimal128, ...) become text."""
+    if type(value).__name__ in ("ObjectId", "Decimal128", "Int64", "Regex", "Code", "DBRef"):
+        return str(value)
+    return value
+
+
+def _flatten_document(doc, max_depth=None):
+    """Dotted-path field names: nested documents become dotted names and array
+    elements 0-based positions, lists of documents included
+    (``Revisions.0.Applications.0.FileName``). With max_depth, values nested deeper than
+    max_depth levels are kept whole (dict/list) under their prefix."""
+    out = {}
+
+    def _walk(prefix, value, depth):
+        if isinstance(value, (dict, list)) and value and (max_depth is None or depth < max_depth):
+            items = value.items() if isinstance(value, dict) else enumerate(value)
+            for k, v in items:
+                _walk(f"{prefix}.{k}" if prefix else str(k), v, depth + 1)
+        else:
+            out[prefix] = _flatten_scalar(value)
+
+    for key, value in doc.items():
+        _walk(str(key), value, 0)
+    return out
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -465,6 +492,25 @@ class MongodbReaderComponent(Component, Model, Resolvable):
             "offset_field is unset."
         ),
     )
+    flatten: bool = Field(
+        default=False,
+        description=(
+            "Flatten nested documents into dotted-path field names: a nested "
+            "document becomes dotted names (Address.City) and array elements take 0-based "
+            "positions, lists of documents included (Revisions.0.Applications.0.FileName). "
+            "ObjectId / Decimal128 values inside documents become text. Columns appear in "
+            "first-seen order across documents; a document missing a path gets null. "
+            "Default false: nested documents stay dicts and arrays stay lists."
+        ),
+    )
+    flatten_max_depth: Optional[int] = Field(
+        default=None,
+        description=(
+            "With flatten, the number of nesting levels to expand (1 = only top-level "
+            "documents/arrays are expanded one level). Deeper values stay whole (dict/list) "
+            "under their dotted prefix. Unset = expand every level."
+        ),
+    )
     deps: Optional[List[str]] = Field(
         default=None,
         description="Upstream asset keys for lineage",
@@ -666,6 +712,8 @@ class MongodbReaderComponent(Component, Model, Resolvable):
         initial_offset = self.initial_offset
         offset_type = self.offset_type
         page_size = self.page_size
+        flatten = self.flatten
+        flatten_max_depth = self.flatten_max_depth
         deps = self.deps
         group_name = self.group_name
 
@@ -862,6 +910,8 @@ group_name=group_name,
             for doc in docs:
                 doc["_id"] = str(doc.get("_id", ""))
 
+            if flatten:
+                docs = [_flatten_document(d, flatten_max_depth) for d in docs]
             df = pd.DataFrame(docs)
             context.log.info(f"Retrieved {len(df)} documents from {database}.{collection}")
 

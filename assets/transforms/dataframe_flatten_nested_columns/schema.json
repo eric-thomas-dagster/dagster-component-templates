@@ -104,6 +104,13 @@
       "description": "When expand=True, ALSO split lists-of-primitives into indexed columns. E.g. `coordinates: [lon, lat, depth]` becomes columns `coordinates.0`, `coordinates.1`, `coordinates.2` (or without prefix if strip_prefix=True). Handy for GeoJSON coordinate arrays. Only splits when every non-null value in the column is a list AND the elements are primitives (not dicts).",
       "required": false
     },
+    "expand_document_arrays": {
+      "type": "boolean",
+      "label": "Expand Document Arrays",
+      "description": "With expand=True and expand_arrays=True, ALSO index lists of documents (and lists of lists) as dotted paths: every nested dict key and 0-based list position at any depth becomes one column, e.g. `Revisions: [{Applications: [{FileName: a}]}]` -> `Revisions.0.Applications.0.FileName`. The new columns take the source column place, in first-seen order across rows; rows without a path get null. Honors separator and strip_prefix; array_label_map does not apply to these columns. Default false: lists of documents are JSON-serialized.",
+      "default": false,
+      "required": false
+    },
     "array_label_map": {
       "type": "object",
       "label": "Array Label Map",

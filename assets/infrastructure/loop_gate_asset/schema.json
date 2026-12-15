@@ -34,6 +34,44 @@
       "description": "'module.path:function_name'. Called as until_fn(loop=LoopState(...)) after every iteration. Must return bool or (stop: bool, reason). Omit for a fixed-count loop (runs max_iterations times, always succeeds).",
       "required": false
     },
+    "feedback_mode": {
+      "type": "boolean",
+      "label": "Feedback Mode",
+      "description": "Iterative-macro mode (feedback loop). The starting DataFrame is the `feedback_input` upstream; each iteration the body callable receives the current frame (bound to the parameter named like that input; `iteration_number`, 0-based, is passed too if declared) and returns either (iteration_df, output_df) or a dict of named DataFrames, one of them named `feedback_iteration_output`. The iteration frame is fed back as the next input until it is empty (or None) or max_iterations is hit; every other output is unioned across iterations. Not combinable with until_callable_path. Default false: the body is repeated with the same inputs (Airflow task-loop).",
+      "required": false,
+      "default": false
+    },
+    "feedback_input": {
+      "type": "string",
+      "label": "Feedback Input",
+      "description": "feedback_mode: name of the `inputs` entry that holds the starting frame and receives the fed-back iteration frame. May be omitted when `inputs` has one entry.",
+      "required": false
+    },
+    "feedback_iteration_output": {
+      "type": "string",
+      "label": "Feedback Iteration Output",
+      "description": "feedback_mode with dict returns: the key of the output fed back as the next input.",
+      "required": false,
+      "default": "iteration"
+    },
+    "feedback_output": {
+      "type": "string",
+      "label": "Feedback Output",
+      "description": "feedback_mode with dict returns: the unioned output the asset returns. Unset: the only non-iteration output as a DataFrame, or a dict {name: unioned DataFrame} when there are several. Ignored for tuple returns.",
+      "required": false
+    },
+    "feedback_on_max_iterations": {
+      "type": "string",
+      "label": "Feedback On Max Iterations",
+      "description": "feedback_mode: what happens when max_iterations is reached with rows still in the iteration frame: warn (log a warning, drop them), fail (fail the run), append_remaining (union them into the returned output).",
+      "required": false,
+      "enum": [
+        "warn",
+        "fail",
+        "append_remaining"
+      ],
+      "default": "warn"
+    },
     "args": {
       "type": "array",
       "label": "Args",

@@ -327,6 +327,78 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+_DIR_ALIASES = {
+    "<=": "<=", "=<": "<=", "<": "<=", "le": "<=", "lte": "<=",
+    ">=": ">=", "=>": ">=", ">": ">=", "ge": ">=", "gte": ">=",
+    "=": "=", "==": "=", "eq": "=",
+}
+
+
+def _var_kind(value):
+    """Variable type text -> 'C' / 'I' / 'B' (C / I / B shorthand accepted)."""
+    t = str(value).strip().lower() if value is not None else ""
+    if t in ("", "nan", "none", "c", "continuous", "real", "float"):
+        return "C"
+    if t in ("i", "int", "integer"):
+        return "I"
+    if t in ("b", "bin", "binary", "bool", "boolean"):
+        return "B"
+    raise ValueError(f"optimization: unknown variable type {value!r} (use continuous, integer or binary)")
+
+
+def _constraint_matrix(cons, var_names, fmt, name_col, dir_col, rhs_col, var_col, coef_col):
+    """Constraints frame -> (A, directions, rhs, names); one row of A per constraint, one
+    column per variable, so the constraint count is independent of the variable count."""
+    import numpy as np
+
+    index = {str(v): i for i, v in enumerate(var_names)}
+    for col in (dir_col, rhs_col):
+        if col not in cons.columns:
+            raise ValueError(f"optimization: constraints frame needs a {col!r} column (have {list(cons.columns)})")
+    if fmt == "long":
+        for col in (name_col, var_col, coef_col):
+            if col not in cons.columns:
+                raise ValueError(f"optimization: long constraints need a {col!r} column (have {list(cons.columns)})")
+        names = list(dict.fromkeys(cons[name_col].tolist()))
+        pos = {n: i for i, n in enumerate(names)}
+        A = np.zeros((len(names), len(var_names)))
+        dirs = [None] * len(names)
+        rhs = [None] * len(names)
+        for _, r in cons.iterrows():
+            v = str(r[var_col])
+            if v not in index:
+                raise ValueError(f"optimization: constraint {r[name_col]!r} names unknown variable {v!r}")
+            i = pos[r[name_col]]
+            A[i, index[v]] += float(r[coef_col])
+            d = _DIR_ALIASES.get(str(r[dir_col]).strip().lower())
+            if d is None:
+                raise ValueError(f"optimization: unknown constraint direction {r[dir_col]!r}")
+            if dirs[i] not in (None, d) or (rhs[i] is not None and float(r[rhs_col]) != rhs[i]):
+                raise ValueError(f"optimization: constraint {r[name_col]!r} has conflicting dir/rhs rows")
+            dirs[i], rhs[i] = d, float(r[rhs_col])
+        return A, dirs, np.array(rhs, dtype=float), [str(n) for n in names]
+    coef_cols = [c for c in cons.columns if str(c) in index]
+    if not coef_cols:
+        raise ValueError(
+            "optimization: matrix constraints need one column per variable named like the "
+            f"variable_name_column values {list(index)[:10]} (have {list(cons.columns)})"
+        )
+    A = np.zeros((len(cons), len(var_names)))
+    for c in coef_cols:
+        A[:, index[str(c)]] = cons[c].fillna(0).astype(float).to_numpy()
+    dirs = []
+    for d in cons[dir_col].tolist():
+        dd = _DIR_ALIASES.get(str(d).strip().lower())
+        if dd is None:
+            raise ValueError(f"optimization: unknown constraint direction {d!r}")
+        dirs.append(dd)
+    names = (
+        [str(n) for n in cons[name_col].tolist()] if name_col in cons.columns
+        else [f"c{i}" for i in range(len(cons))]
+    )
+    return A, dirs, cons[rhs_col].astype(float).to_numpy(), names
+
+
 class OptimizationComponent(Component, Model, Resolvable):
     """Component for solving linear programming optimization problems.
 
@@ -379,7 +451,85 @@ class OptimizationComponent(Component, Model, Resolvable):
 
     method: str = Field(
         default="linprog",
-        description="Solver method: 'linprog' (linear), 'milp' (mixed integer)"
+        description=(
+            "Solver method: 'linprog' (scipy.optimize.linprog, HiGHS; integer variables "
+            "from variable_type_column are honored through its integrality option) or "
+            "'milp' (scipy.optimize.milp, mixed-integer)."
+        )
+    )
+
+    variable_name_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description=(
+            "Column naming each decision variable (one row per variable). Needed with "
+            "constraints_asset_key: matrix constraint columns and long-form variable "
+            "values refer to these names."
+        ),
+    )
+
+    variable_type_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description=(
+            "Column with each variable's type: continuous (C), integer (I) or binary (B). "
+            "Passed to the solver as integrality; binary "
+            "variables are also bounded to 0..1. Unset: all continuous."
+        ),
+    )
+
+    constraints_asset_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional second upstream asset holding the constraints, one row per "
+            "constraint (matrix form) or per constraint-variable pair (long form), each "
+            "with a direction (<=, >=, =) and right-hand side, so the number of "
+            "constraints is independent of the number of variables. Requires "
+            "variable_name_column. Not filtered by partition. When set, "
+            "constraint_columns / constraint_rhs_column are ignored."
+        ),
+    )
+
+    constraints_format: Literal["matrix", "long"] = Field(
+        default="matrix",
+        description=(
+            "Shape of the constraints frame: matrix (one row per constraint, one "
+            "coefficient column per variable named like the variable_name_column values; "
+            "missing coefficients are 0) or long (one row per constraint/variable pair "
+            "with constraints_variable_column and constraints_coefficient_column)."
+        ),
+    )
+
+    constraints_name_column: str = Field(
+        default="constraint",
+        description="Constraints frame column naming each constraint (optional in matrix form).",
+    )
+
+    constraints_direction_column: str = Field(
+        default="dir",
+        description="Constraints frame column with the direction: <=, >= or = (also le / ge / eq).",
+    )
+
+    constraints_rhs_column: str = Field(
+        default="rhs",
+        description="Constraints frame column with the right-hand side value.",
+    )
+
+    constraints_variable_column: str = Field(
+        default="variable",
+        description="Long-form constraints: column with the variable name.",
+    )
+
+    constraints_coefficient_column: str = Field(
+        default="coefficient",
+        description="Long-form constraints: column with the coefficient.",
+    )
+
+    objective_value_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of a column to receive the optimal objective value (same on every row; "
+            "null when not solved). The value is also always emitted as the "
+            "objective_value metadata entry. Unset: no column."
+        ),
     )
 
     maximize: bool = Field(
@@ -574,6 +724,18 @@ class OptimizationComponent(Component, Model, Resolvable):
         method = self.method
         maximize = self.maximize
         group_name = self.group_name
+        variable_name_column = self.variable_name_column
+        variable_type_column = self.variable_type_column
+        constraints_asset_key = self.constraints_asset_key
+        constraints_format = self.constraints_format
+        constraints_name_column = self.constraints_name_column
+        constraints_direction_column = self.constraints_direction_column
+        constraints_rhs_column = self.constraints_rhs_column
+        constraints_variable_column = self.constraints_variable_column
+        constraints_coefficient_column = self.constraints_coefficient_column
+        objective_value_column = self.objective_value_column
+        if constraints_asset_key and variable_name_column is None:
+            raise ValueError("optimization: constraints_asset_key requires variable_name_column.")
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -668,6 +830,9 @@ class OptimizationComponent(Component, Model, Resolvable):
             _backfill_policy_obj = BackfillPolicy.multi_run(
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
+        _ins = {"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}
+        if constraints_asset_key:
+            _ins["constraints"] = AssetIn(key=AssetKey.from_user_string(constraints_asset_key))
         _deco_optimization_asset = asset(retry_policy=_retry_policy, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"Optimization results ({method})"),
@@ -677,10 +842,10 @@ class OptimizationComponent(Component, Model, Resolvable):
             tags=_all_tags,
             freshness_policy=_freshness_policy,
 group_name=group_name,
-            ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
+            ins=_ins,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
-        def optimization_asset_compute(context: AssetExecutionContext, upstream: pd.DataFrame) -> pd.DataFrame:
+        def optimization_asset_compute(context: AssetExecutionContext, upstream: pd.DataFrame, constraints_df=None) -> pd.DataFrame:
             # Filter to current partition if partitioned
             if context.has_partition_key:
                 _pk = context.partition_key
@@ -707,6 +872,7 @@ group_name=group_name,
             c = df[objective_column].values.astype(float)
             if maximize:
                 c = -c
+            n = len(c)
 
             bounds = None
             if bounds_lower_column and bounds_upper_column:
@@ -715,22 +881,77 @@ group_name=group_name,
                     df[bounds_upper_column].values.astype(float)
                 ))
 
-            A_ub = None
-            b_ub = None
-            if constraint_columns and constraint_rhs_column:
+            integrality = None
+            if variable_type_column is not None:
+                kinds = [_var_kind(v) for v in df[variable_type_column].tolist()]
+                integrality = np.array([0 if k == "C" else 1 for k in kinds])
+                if "B" in kinds:
+                    base = bounds or [(0.0, np.inf)] * n
+                    bounds = [
+                        (max(lo, 0.0), min(hi, 1.0)) if k == "B" else (lo, hi)
+                        for (lo, hi), k in zip(base, kinds)
+                    ]
+
+            A_ub = b_ub = A_eq = b_eq = None
+            if constraints_df is not None:
+                if hasattr(constraints_df, "value") and hasattr(constraints_df, "metadata"):
+                    constraints_df = constraints_df.value
+                A, dirs, rhs, _names = _constraint_matrix(
+                    constraints_df, df[variable_name_column].tolist(), constraints_format,
+                    constraints_name_column, constraints_direction_column,
+                    constraints_rhs_column, constraints_variable_column,
+                    constraints_coefficient_column,
+                )
+                ub_rows = [i for i, d in enumerate(dirs) if d != "="]
+                eq_rows = [i for i, d in enumerate(dirs) if d == "="]
+                if ub_rows:
+                    sign = np.array([1.0 if dirs[i] == "<=" else -1.0 for i in ub_rows])
+                    A_ub = A[ub_rows] * sign[:, None]
+                    b_ub = rhs[ub_rows] * sign
+                if eq_rows:
+                    A_eq, b_eq = A[eq_rows], rhs[eq_rows]
+                context.log.info(f"{len(dirs)} constraint(s) from {constraints_asset_key}")
+            elif constraint_columns and constraint_rhs_column:
+                # Legacy per-variable shape (kept for backward compatibility).
                 A_ub = df[constraint_columns].values.astype(float).T
                 b_ub = df[constraint_rhs_column].values.astype(float)
 
-            result = linprog(c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method="highs")
+            if method == "milp":
+                from scipy.optimize import Bounds, LinearConstraint, milp
+
+                lin = []
+                if A_ub is not None:
+                    lin.append(LinearConstraint(A_ub, -np.inf, b_ub))
+                if A_eq is not None:
+                    lin.append(LinearConstraint(A_eq, b_eq, b_eq))
+                if bounds is None:
+                    lo, hi = np.zeros(n), np.full(n, np.inf)
+                else:
+                    lo = np.array([(-np.inf if b[0] is None else b[0]) for b in bounds], dtype=float)
+                    hi = np.array([(np.inf if b[1] is None else b[1]) for b in bounds], dtype=float)
+                result = milp(
+                    c, constraints=lin or None,
+                    integrality=integrality if integrality is not None else np.zeros(n),
+                    bounds=Bounds(lo, hi),
+                )
+            else:
+                _kw = {}
+                if integrality is not None and integrality.any():
+                    _kw["integrality"] = integrality
+                result = linprog(
+                    c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bounds,
+                    method="highs", **_kw,
+                )
 
             result_df = df.copy()
             result_df["optimal_value"] = result.x if result.success else None
             result_df["status"] = result.message
 
             obj_val = float(-result.fun if maximize else result.fun) if result.success else 0.0
+            if objective_value_column:
+                result_df[objective_value_column] = obj_val if result.success else None
             context.log.info(f"Optimization status: {result.message}")
             context.log.info(f"Objective value: {obj_val}")
-
 
             # Build column schema metadata
             from dagster import TableSchema, TableColumn, TableColumnLineage, TableColumnDep
@@ -741,6 +962,9 @@ group_name=group_name,
             _metadata = {
                 "dagster/row_count": MetadataValue.int(len(result_df)),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
+                "objective_value": MetadataValue.float(obj_val) if result.success else MetadataValue.text("not solved"),
+                "solver_success": MetadataValue.bool(bool(result.success)),
+                "solver_status": MetadataValue.text(str(result.message)),
             }
             # Use explicit lineage, or auto-infer passthrough columns at runtime
             _effective_lineage = column_lineage
@@ -774,8 +998,8 @@ group_name=group_name,
             context.add_output_metadata(_metadata)
             return result_df
         @_deco_optimization_asset
-        def optimization_asset(context: AssetExecutionContext, upstream: pd.DataFrame) -> pd.DataFrame:
-            return _run_per_partition(context, optimization_asset_compute, partitions_def, bool(partition_date_column or partition_static_column), [upstream], {})
+        def optimization_asset(context: AssetExecutionContext, upstream: pd.DataFrame, **kwargs) -> pd.DataFrame:
+            return _run_per_partition(context, optimization_asset_compute, partitions_def, bool(partition_date_column or partition_static_column), [upstream], {"constraints_df": kwargs.get("constraints")})
 
 
         from dagster import build_column_schema_change_checks

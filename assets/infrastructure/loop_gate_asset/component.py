@@ -30,7 +30,7 @@ What this does NOT do:
   on `retry_policy_max_retries`.
 """
 import inspect
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -152,6 +152,105 @@ def _normalize_until_decision(decision):
     )
 
 
+
+def _is_empty_frame(value) -> bool:
+    if value is None:
+        return True
+    return hasattr(value, "__len__") and len(value) == 0
+
+
+def _run_feedback(context, component, body_fn, upstream_kwargs):
+    """Iterative-macro feedback loop: feed the iteration output back until it is empty, union the
+    other outputs across iterations."""
+    import pandas as pd
+
+    def _unwrap(v):
+        return v.value if hasattr(v, "value") and hasattr(v, "metadata") else v
+
+    upstream_kwargs = {k: _unwrap(v) for k, v in upstream_kwargs.items()}
+    feed_name = component.feedback_input or next(iter(component.inputs or {}))
+    current = upstream_kwargs[feed_name]
+    iter_key = component.feedback_iteration_output
+    collected: Dict[str, List[Any]] = {}
+    order: List[str] = []
+    tuple_form = None
+    iterations = 0
+    for i in range(component.max_iterations):
+        if _is_empty_frame(current):
+            break
+        call_kwargs = dict(upstream_kwargs)
+        call_kwargs[feed_name] = current
+        call_kwargs["iteration_number"] = i
+        ret = _bind_call(body_fn, component.args, component.kwargs, call_kwargs)
+        iterations += 1
+        if isinstance(ret, tuple) and len(ret) == 2:
+            tuple_form = True
+            nxt, outs = ret[0], {"output": ret[1]}
+        elif isinstance(ret, dict):
+            tuple_form = False
+            if iter_key not in ret:
+                raise dg.Failure(
+                    description=f"loop_gate feedback: body returned keys {list(ret)}; none is feedback_iteration_output={iter_key!r}."
+                )
+            nxt = ret[iter_key]
+            outs = {k: v for k, v in ret.items() if k != iter_key}
+        else:
+            raise dg.Failure(
+                description=(
+                    "loop_gate feedback: the body callable must return (iteration_df, output_df) "
+                    f"or a dict of named DataFrames, got {type(ret).__name__}."
+                )
+            )
+        for k, v in outs.items():
+            if k not in collected:
+                collected[k] = []
+                order.append(k)
+            if not _is_empty_frame(v):
+                collected[k].append(v)
+        context.log.info(
+            f"loop_gate feedback: iteration {i} fed back {0 if nxt is None else len(nxt)} row(s)"
+        )
+        current = nxt
+
+    leftover = 0 if _is_empty_frame(current) else len(current)
+    if leftover:
+        how = component.feedback_on_max_iterations
+        msg = f"loop_gate feedback: max_iterations={component.max_iterations} reached with {leftover} row(s) still iterating"
+        if how == "fail":
+            raise dg.Failure(description=msg + ".")
+        if how == "warn":
+            context.log.warning(msg + "; they are dropped.")
+
+    if tuple_form is not False:
+        target = "output"
+    else:
+        target = component.feedback_output or (order[0] if len(order) == 1 else None)
+        if component.feedback_output and component.feedback_output not in collected:
+            raise dg.Failure(description=f"loop_gate feedback: feedback_output {component.feedback_output!r} not among outputs {order}.")
+    if leftover and component.feedback_on_max_iterations == "append_remaining":
+        key = target or (order[0] if order else "output")
+        if key not in collected:
+            collected[key] = []
+            order.append(key)
+        collected[key].append(current)
+
+    def _union(frames):
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    metadata: Dict[str, Any] = {
+        "iterations_run": dg.MetadataValue.int(iterations),
+        "converged": dg.MetadataValue.bool(not leftover),
+        "rows_left_over": dg.MetadataValue.int(leftover),
+    }
+    if target is not None:
+        value = _union(collected.get(target, []))
+        metadata["dagster/row_count"] = dg.MetadataValue.int(len(value))
+    else:
+        value = {k: _union(collected[k]) for k in order}
+        metadata["output_rows"] = dg.MetadataValue.json({k: len(v) for k, v in value.items()})
+    return dg.Output(value, metadata=metadata)
+
+
 class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Repeat a step's work until a condition is met -- Airflow 3.4's task-loop
     (`@task_group.loop(max_iterations=, until=)`). `callable_path` is the body, run once per
@@ -176,6 +275,49 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="{name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (TaskFlow-style) -- same shape as python_callable_asset's `inputs`.",
     )
     deps: Optional[List[str]] = Field(default=None, description="Lineage-only upstream asset keys -- no value loaded (use `inputs` to load a value).")
+
+    feedback_mode: bool = Field(
+        default=False,
+        description=(
+            "Iterative-macro mode (feedback loop). The starting DataFrame is the `feedback_input` "
+            "upstream; each iteration the body callable receives the current frame (bound to "
+            "the parameter named like that input; `iteration_number`, 0-based, "
+            "is passed too if declared) and returns either "
+            "(iteration_df, output_df) or a dict of named DataFrames, one of them named "
+            "`feedback_iteration_output`. The iteration frame is fed back as the next input "
+            "until it is empty (or None) or max_iterations is hit; every other output is "
+            "unioned across iterations. Not combinable with until_callable_path. Default "
+            "false: the body is repeated with the same inputs (Airflow task-loop)."
+        ),
+    )
+    feedback_input: Optional[str] = Field(
+        default=None,
+        description=(
+            "feedback_mode: name of the `inputs` entry that holds the starting frame and "
+            "receives the fed-back iteration frame. May be omitted when `inputs` has one entry."
+        ),
+    )
+    feedback_iteration_output: str = Field(
+        default="iteration",
+        description="feedback_mode with dict returns: the key of the output fed back as the next input.",
+    )
+    feedback_output: Optional[str] = Field(
+        default=None,
+        description=(
+            "feedback_mode with dict returns: the unioned output the asset returns. Unset: "
+            "the only non-iteration output as a DataFrame, or a dict {name: unioned "
+            "DataFrame} when there are several. Ignored for tuple returns."
+        ),
+    )
+    feedback_on_max_iterations: Literal["warn", "fail", "append_remaining"] = Field(
+        default="warn",
+        description=(
+            "feedback_mode: what happens when max_iterations is reached with rows still in "
+            "the iteration frame: warn (log a warning, "
+            "drop them), fail (fail the run), append_remaining (union them into the "
+            "returned output)."
+        ),
+    )
 
     group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -219,6 +361,15 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         for name in (self.inputs or {}):
             if not name.isidentifier():
                 raise ValueError(f"LoopGateAssetComponent: inputs key {name!r} must be a valid Python identifier.")
+        if self.feedback_mode:
+            if self.until_callable_path:
+                raise ValueError("LoopGateAssetComponent: feedback_mode stops on an empty iteration frame; drop until_callable_path.")
+            names = list(self.inputs or {})
+            if self.feedback_input is None:
+                if len(names) != 1:
+                    raise ValueError("LoopGateAssetComponent: feedback_mode needs feedback_input naming one of `inputs` (the starting frame).")
+            elif self.feedback_input not in names:
+                raise ValueError(f"LoopGateAssetComponent: feedback_input {self.feedback_input!r} is not a key of `inputs` {names}.")
         return self
 
     @classmethod
@@ -286,6 +437,12 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         ),
                     )
                 return final, component.max_iterations, None
+
+            if component.feedback_mode:
+                return _run_with_timeout(
+                    lambda: _run_feedback(context, component, body_fn, dict(upstream_kwargs)),
+                    component.timeout_seconds,
+                )
 
             final, iterations_run, converged = _run_with_timeout(_run_loop, component.timeout_seconds)
             metadata: Dict[str, Any] = {"iterations_run": dg.MetadataValue.int(iterations_run)}

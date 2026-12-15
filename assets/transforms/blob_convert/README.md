@@ -13,6 +13,7 @@ Drop-in for Alteryx's **Blob Convert** tool.
 | `from_hex` | hex string → bytes |
 | `to_text` | bytes → decoded string (default UTF-8) |
 | `to_bytes` | text → bytes (default UTF-8) |
+| `from_bson` | BSON document bytes (or base64 text) → JSON text, relaxed Extended JSON. Needs `pymongo` (e.g. for MongoDB / Alteryx BSON blobs). |
 
 ## Use Cases
 
@@ -32,7 +33,7 @@ Drop-in for Alteryx's **Blob Convert** tool.
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `input_column` | `Union[str, int]` | Column containing the input bytes / text |
-| `operation` | `str` | One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes |
+| `operation` | `str` | One of: to_base64, from_base64, to_hex, from_hex, to_text, to_bytes, from_bson |
 
 ### Catalog metadata
 

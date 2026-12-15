@@ -47,3 +47,27 @@ def slow_increment():
     import time
     time.sleep(0.05)
     return increment()
+
+
+# --- feedback_mode (Alteryx iterative macro) bodies ---------------------------------------
+
+def halve_until_small(frame, iteration_number):
+    """Rows with n > 1 iterate (n halved); rows with n <= 1 leave via the output."""
+    import pandas as pd
+    CALLS.setdefault("iterations", []).append(iteration_number)
+    done = frame[frame["n"] <= 1].assign(iter=iteration_number)
+    again = frame[frame["n"] > 1].assign(n=lambda d: d["n"] // 2)
+    return again, done
+
+
+def named_outputs(frame):
+    big = frame[frame["n"] >= 4]
+    return {
+        "iteration": frame[frame["n"] > 1].assign(n=lambda d: d["n"] - 1),
+        "small": frame[frame["n"] == 1],
+        "big": big,
+    }
+
+
+def never_empties(frame):
+    return frame, frame.iloc[0:0]

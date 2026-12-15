@@ -81,6 +81,12 @@ Concurrent fetches via `concurrent.futures.ThreadPoolExecutor`
 |---|---|---|---|
 | `method` | `str` | `"GET"` | HTTP method: GET / POST / PUT / DELETE / HEAD. |
 | `headers` | `Dict[str, str]` | — | Static headers sent with every request (e.g. {'Authorization': 'Bearer …'}). |
+| `header_fields` | `Dict[str, str]` | — | Per-row headers from columns, `{HeaderName: column}` (Alteryx Download headers from fields). |
+| `body_fields` | `List[str]` | — | Build the POST/PUT/PATCH body from these columns (name=value pairs). Not with body_template. |
+| `body_fields_format` | `str` | `"form"` | `form` (x-www-form-urlencoded) or `json` for the body_fields body. |
+| `response_headers_column` | `str` | — | Column receiving the response status line + headers (Alteryx DownloadHeaders). |
+| `output_file_column` | `str` | — | Column with a per-row file path; the response bytes are written there and the body columns hold the path (Alteryx Output: To a File). |
+| `output_file_template` | `str` | — | Same, with the path as a `{col}` template, e.g. `downloads/{id}.csv`. |
 | `retries` | `int` | `0` | Retry count per request on 5xx / connection errors (with exponential backoff). |
 | `parse_json` | `bool` | `true` | Parse the response body as JSON when content-type looks like JSON (saves a downstream step). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -117,8 +123,8 @@ attributes:
 
 ## Notes
 
-- For POST / PUT, request bodies aren't yet per-row — open an issue if you
-  need this. v1 supports method + static headers per-call only.
+- Per-row POST / PUT bodies: `body_template` (several `{col}` placeholders) or
+  `body_fields` (form or JSON). Per-row headers: `header_fields`.
 - `retries` uses exponential backoff (1s, 2s, 4s, ...) and only retries on
   5xx + connection errors.
 - `max_workers` is the size of the ThreadPoolExecutor — tune for the

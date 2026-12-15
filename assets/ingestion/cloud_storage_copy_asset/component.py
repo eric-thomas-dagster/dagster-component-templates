@@ -787,6 +787,7 @@ def _copy_matching_files(
     modified_after: Optional[str] = None, modified_before: Optional[str] = None,
     delete_source: bool = False, merge_skip_header_rows: bool = False,
     flatten_name_conflict: str = "fail", question_mark: str = "exactly_one",
+    if_exists: str = "overwrite",
 ) -> Dict[str, Any]:
     """copy_mode='binary' + wildcard only: binary-copies every file under `source_dir` matching `wildcard`
     (inside folders matching `wildcard_folder`, if set; recursively, if `recursive`) to `sink_dir` -- same-
@@ -797,13 +798,28 @@ def _copy_matching_files(
     modified_after (inclusive) / modified_before (exclusive) filter on each file's last-modified time.
     delete_source removes each source file once ALL files were copied. merge_skip_header_rows (merge only):
     keep the first file's first line (the header), drop the first line of every later file, and put a newline
-    between files when one doesn't end with one."""
+    between files when one doesn't end with one.
+    if_exists (checked for EVERY destination before anything is copied): overwrite (default) replaces existing
+    files; fail raises FileExistsError naming them and copies / deletes nothing; skip leaves each existing
+    destination (and, for a move, its source file) alone and copies the rest."""
     import fsspec
-    fs, selected, skipped_by_modified = _select_matching_files(
-        source_dir, wildcard, recursive, opts_fn, wildcard_folder=wildcard_folder,
-        modified_after=modified_after, modified_before=modified_before, question_mark=question_mark,
+    fs, selected, skipped_by_modified, dst_uris = _plan_matching_copy(
+        source_dir, wildcard, recursive, sink_dir, opts_fn, wildcard_folder=wildcard_folder,
+        copy_behavior=copy_behavior, modified_after=modified_after, modified_before=modified_before,
+        flatten_name_conflict=flatten_name_conflict, question_mark=question_mark,
     )
     sink_dir = sink_dir.rstrip("/")
+
+    skipped_existing: List[str] = []
+    if if_exists != "overwrite" and selected:
+        existing = _existing_destinations(sorted(set(dst_uris)), opts_fn)
+        if existing and if_exists == "fail":
+            raise FileExistsError(_exists_message(existing))
+        if existing:  # skip
+            skipped_existing = existing
+            keep = [i for i, d in enumerate(dst_uris) if d not in set(existing)]
+            selected = [selected[i] for i in keep]
+            dst_uris = [dst_uris[i] for i in keep]
 
     copied: List[Dict[str, Any]] = []
     if copy_behavior == "merge":
@@ -826,10 +842,7 @@ def _copy_matching_files(
                                 last_byte = chunk[-1:]
                     copied.append({"source": src_uri, "sink": sink_dir})
     else:
-        rels = [rel for _m, rel, _s in selected]
-        dst_rels = _flatten_names(rels, flatten_name_conflict, sink_dir) if copy_behavior == "flatten" else rels
-        for (_match, _rel, src_uri), dst_rel in zip(selected, dst_rels):
-            dst_uri = f"{sink_dir}/{dst_rel}"
+        for (_match, _rel, src_uri), dst_uri in zip(selected, dst_uris):
             with fsspec.open(src_uri, "rb", **(opts_fn(src_uri) or {})) as s, fsspec.open(dst_uri, "wb", **(opts_fn(dst_uri) or {})) as d:
                 shutil.copyfileobj(s, d)
             copied.append({"source": src_uri, "sink": dst_uri})
@@ -839,7 +852,47 @@ def _copy_matching_files(
         for match, _rel, _src_uri in selected:
             fs.rm(match)
             deleted += 1
-    return {"copied": copied, "skipped_by_modified": skipped_by_modified, "deleted": deleted}
+    return {"copied": copied, "skipped_by_modified": skipped_by_modified, "deleted": deleted, "skipped_existing": skipped_existing}
+
+
+def _plan_matching_copy(
+    source_dir: str, wildcard: str, recursive: bool, sink_dir: str, opts_fn, *,
+    wildcard_folder: Optional[str] = None, copy_behavior: str = "preserve",
+    modified_after: Optional[str] = None, modified_before: Optional[str] = None,
+    flatten_name_conflict: str = "fail", question_mark: str = "exactly_one",
+):
+    """The matched files and the destination URI each is written to (merge: every file -> sink_dir itself).
+    Returns (fs, selected, skipped_by_modified, dst_uris), dst_uris parallel to selected."""
+    fs, selected, skipped_by_modified = _select_matching_files(
+        source_dir, wildcard, recursive, opts_fn, wildcard_folder=wildcard_folder,
+        modified_after=modified_after, modified_before=modified_before, question_mark=question_mark,
+    )
+    sink_dir = sink_dir.rstrip("/")
+    if copy_behavior == "merge":
+        return fs, selected, skipped_by_modified, [sink_dir] * len(selected)
+    rels = [rel for _m, rel, _s in selected]
+    dst_rels = _flatten_names(rels, flatten_name_conflict, sink_dir) if copy_behavior == "flatten" else rels
+    return fs, selected, skipped_by_modified, [f"{sink_dir}/{r}" for r in dst_rels]
+
+
+def _existing_destinations(uris: List[str], opts_fn) -> List[str]:
+    """The URIs in `uris` that already exist (fsspec .exists(), any filesystem)."""
+    import fsspec
+    out: List[str] = []
+    for uri in uris:
+        fs, path = fsspec.core.url_to_fs(uri, **(opts_fn(uri) or {}))
+        if fs.exists(path):
+            out.append(uri)
+    return out
+
+
+def _exists_message(existing: List[str]) -> str:
+    shown = existing[:20]
+    more = f" (and {len(existing) - len(shown)} more)" if len(existing) > len(shown) else ""
+    return (
+        f"CloudStorageCopyAssetComponent: if_exists='fail' and the destination already exists: "
+        f"{', '.join(shown)}{more}. Nothing was copied, moved or deleted."
+    )
 
 
 def _ensure_local_parent(uri: str) -> None:
@@ -1214,6 +1267,18 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive), ADF's modifiedDatetimeEnd.",
     )
+    if_exists: Literal["overwrite", "fail", "skip"] = Field(
+        default="overwrite",
+        description=(
+            "What a file copy / move does when a destination file already exists (SSIS File System Task "
+            "OverwriteDestination). 'overwrite' (default, as before): replace it. 'fail': raise an error naming "
+            "the existing destination(s) before writing anything -- in wildcard mode every destination is checked "
+            "first, so nothing is copied, and a move deletes no source. 'skip': leave an existing destination (and, "
+            "for a move, its source) alone, copy the rest, and list the skipped destinations in metadata. dry_run "
+            "reports what would fail / be skipped without failing. Binary copies and moves (single file or "
+            "wildcard) and single-file copy_mode='dataframe' to sink_path."
+        ),
+    )
     delete_source_after_copy: bool = Field(
         default=False,
         description=(
@@ -1437,9 +1502,16 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"CloudStorageCopyAssetComponent: file_operation={self.file_operation!r} acts on the directory "
                     "source_path alone; leave sink_path, sink_table, wildcard and wildcard_folder unset."
                 )
+            if self.if_exists != "overwrite":
+                raise ValueError("CloudStorageCopyAssetComponent: if_exists needs file_operation='copy' (use fail_if_directory_exists for create_directory).")
             return self
         if self.fail_if_directory_exists:
             raise ValueError("CloudStorageCopyAssetComponent: fail_if_directory_exists needs file_operation='create_directory'.")
+        if self.if_exists != "overwrite":
+            if not self.sink_path:
+                raise ValueError("CloudStorageCopyAssetComponent: if_exists 'fail' / 'skip' needs sink_path (a file destination, not sink_table).")
+            if self.copy_mode == "dataframe" and (self.wildcard or self.wildcard_folder):
+                raise ValueError("CloudStorageCopyAssetComponent: if_exists 'fail' / 'skip' is for binary copies / moves and single-file dataframe copies, not copy_mode='dataframe' with wildcard.")
         if self.json_path_mappings and self.copy_mode != "dataframe":
             raise ValueError("CloudStorageCopyAssetComponent: json_path_mappings needs copy_mode='dataframe'.")
         if self.collection_reference and not self.json_path_mappings:
@@ -1563,7 +1635,44 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.info(f"[dry_run] would copy files matching {component.wildcard or '*'!r} under {source_path} -> {target}")
                 else:
                     context.log.info(f"[dry_run] would copy {source_path} -> {target}")
-                return dg.MaterializeResult(metadata={"dry_run": dg.MetadataValue.bool(True), "source_path": dg.MetadataValue.text(source_path)})
+                dry_metadata: Dict[str, Any] = {"dry_run": dg.MetadataValue.bool(True), "source_path": dg.MetadataValue.text(source_path)}
+                if component.if_exists != "overwrite":
+                    # read-only: list the destinations that already exist, without failing
+                    opts_fn = lambda uri: _storage_options(component, uri)  # noqa: E731
+                    if component.wildcard or component.wildcard_folder:
+                        _fs, _sel, _skipped, dsts = _plan_matching_copy(
+                            source_path, component.wildcard or "*", component.recursive, sink_path, opts_fn,
+                            wildcard_folder=component.wildcard_folder, copy_behavior=component.copy_behavior,
+                            modified_after=component.modified_after, modified_before=component.modified_before,
+                            flatten_name_conflict=component.flatten_name_conflict, question_mark=component.wildcard_question_mark,
+                        )
+                    else:
+                        dsts = [sink_path]
+                    existing = _existing_destinations(sorted(set(dsts)), opts_fn)
+                    label = "would_fail_existing" if component.if_exists == "fail" else "would_skip_existing"
+                    if existing:
+                        context.log.warning(f"[dry_run] if_exists={component.if_exists!r}: {len(existing)} destination(s) already exist: {existing[:20]}")
+                    dry_metadata["if_exists"] = dg.MetadataValue.text(component.if_exists)
+                    dry_metadata[label] = dg.MetadataValue.json(existing[:500])
+                    if component.if_exists == "fail":
+                        dry_metadata["would_fail"] = dg.MetadataValue.bool(bool(existing))
+                return dg.MaterializeResult(metadata=dry_metadata)
+
+            if component.if_exists != "overwrite" and not (component.wildcard or component.wildcard_folder):
+                # single-file copy / move: check the one destination before reading or writing anything
+                if _existing_destinations([sink_path], lambda uri: _storage_options(component, uri)):
+                    if component.if_exists == "fail":
+                        raise FileExistsError(_exists_message([sink_path]))
+                    context.log.info(f"if_exists='skip': {sink_path} already exists; left it (and the source) alone")
+                    return dg.MaterializeResult(metadata={
+                        "source_path": dg.MetadataValue.text(source_path),
+                        "sink_path": dg.MetadataValue.text(sink_path),
+                        "copy_mode": dg.MetadataValue.text(component.copy_mode),
+                        "if_exists": dg.MetadataValue.text("skip"),
+                        "skipped_existing": dg.MetadataValue.json([sink_path]),
+                        "files_copied": dg.MetadataValue.int(0),
+                        "dry_run": dg.MetadataValue.bool(False),
+                    })
 
             if (component.wildcard or component.wildcard_folder) and component.copy_mode == "dataframe":
                 wildcard = component.wildcard or "*"
@@ -1606,6 +1715,7 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     delete_source=component.delete_source_after_copy,
                     flatten_name_conflict=component.flatten_name_conflict,
                     question_mark=component.wildcard_question_mark,
+                    if_exists=component.if_exists,
                 )
                 copied = outcome["copied"]
                 context.log.info(f"Copied {len(copied)} file(s) matching {wildcard!r} under {source_path} -> {sink_path} ({component.copy_behavior})")
@@ -1625,6 +1735,10 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     wc_metadata["files_skipped_by_modified"] = dg.MetadataValue.int(outcome["skipped_by_modified"])
                 if component.delete_source_after_copy:
                     wc_metadata["files_deleted"] = dg.MetadataValue.int(outcome["deleted"])
+                if component.if_exists != "overwrite":
+                    wc_metadata["if_exists"] = dg.MetadataValue.text(component.if_exists)
+                    wc_metadata["skipped_existing"] = dg.MetadataValue.json(outcome["skipped_existing"][:500])
+                    wc_metadata["files_skipped_existing"] = dg.MetadataValue.int(len(outcome["skipped_existing"]))
                 return dg.MaterializeResult(metadata=wc_metadata)
 
             if component.copy_mode == "binary":

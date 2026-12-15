@@ -335,57 +335,6 @@ def _qualify_reply_table(name: str, schema: str, prefix: str, dialect: str) -> s
     return ".".join(parts)  # snowflake: unquoted, case-insensitive
 
 
-_LONG_TEXT = {"mysql": "LONGTEXT"}  # every other dialect's string type above already holds long text
-
-
-def record_answer(
-    *, question: Optional[str], answer: str, asked_by: Optional[str], receipt_ids, channel_ref: str, run_id: str,
-    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
-    sql_schema: str = "", sql_table_prefix: str = "",
-) -> str:
-    """One row per posted answer in <prefix>answer_log -- the same table static_site's web chat writes with
-    receipts.log_answers -- so answers from every channel can be read back, graded and joined to their receipts."""
-    import sqlalchemy as sa
-
-    engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
-    S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
-    L = _LONG_TEXT.get(dialect, S)
-    table = _qualify_reply_table("answer_log", sql_schema, sql_table_prefix, dialect)
-    answer_id = f"slack-{run_id}"
-    with engine.begin() as conn:
-        try:
-            conn.execute(sa.text(
-                f"CREATE TABLE IF NOT EXISTS {table} (answer_id {S} NOT NULL, created_at {T} NOT NULL, channel {S} NOT NULL, "
-                f"asked_by {S}, question {L}, answer {L}, receipt_ids {L}, model {S}, error {L}, latency_ms INTEGER, source_ref {S})"
-            ))
-        except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
-            msg = _missing_schema_message(sql_schema, exc)
-            if msg:
-                raise ValueError(msg) from exc
-            raise
-        conn.execute(sa.text(f"DELETE FROM {table} WHERE answer_id = :id"), {"id": answer_id})  # a re-executed run replaces its row
-        conn.execute(sa.text(
-            f"INSERT INTO {table} (answer_id, created_at, channel, asked_by, question, answer, receipt_ids, source_ref) "
-            "VALUES (:id, :created_at, 'slack', :asked_by, :question, :answer, :receipt_ids, :source_ref)"
-        ), {"id": answer_id, "created_at": datetime.now(timezone.utc).isoformat(), "asked_by": asked_by,
-            "question": question, "answer": answer, "receipt_ids": json.dumps(list(receipt_ids or [])), "source_ref": channel_ref})
-    return answer_id
-
-
-def _slack_message_text(client, channel: str, thread_ts: str, message_ts: Optional[str]) -> Optional[str]:
-    """The text of the message that asked (the sensor never puts it in a tag), read back from Slack."""
-    if not message_ts:
-        return None
-    if message_ts == thread_ts:
-        resp = client.conversations_history(channel=channel, latest=message_ts, oldest=message_ts, inclusive=True, limit=1)
-    else:
-        resp = client.conversations_replies(channel=channel, ts=thread_ts, latest=message_ts, oldest=message_ts, inclusive=True, limit=2)
-    for m in (resp.get("messages") or []):
-        if m.get("ts") == message_ts:
-            return m.get("text")
-    return None
-
-
 def record_message_links(
     db_path: Optional[str], receipt_ids, *, platform: str, channel: str, message_ts: str,
     sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
@@ -610,6 +559,58 @@ def record_outcome(
     finally:
         conn.close()
 # END receipt-message-links
+
+
+_LONG_TEXT = {"mysql": "LONGTEXT"}  # every other dialect's string type above already holds long text
+
+
+def record_answer(
+    *, question: Optional[str], answer: str, asked_by: Optional[str], receipt_ids, channel_ref: str, run_id: str,
+    sql_url_env_var: Optional[str] = None, sql_connection: Optional[Dict[str, Any]] = None,
+    sql_schema: str = "", sql_table_prefix: str = "",
+) -> str:
+    """One row per posted answer in <prefix>answer_log -- the same table static_site's web chat writes with
+    receipts.log_answers -- so answers from every channel can be read back, graded and joined to their receipts."""
+    import sqlalchemy as sa
+
+    engine, dialect = _sql_engine_and_dialect(sql_url_env_var, sql_connection)
+    S, T = _REPLY_SQL_TYPES.get(dialect, ("TEXT", "TEXT"))
+    L = _LONG_TEXT.get(dialect, S)
+    table = _qualify_reply_table("answer_log", sql_schema, sql_table_prefix, dialect)
+    answer_id = f"slack-{run_id}"
+    with engine.begin() as conn:
+        try:
+            conn.execute(sa.text(
+                f"CREATE TABLE IF NOT EXISTS {table} (answer_id {S} NOT NULL, created_at {T} NOT NULL, channel {S} NOT NULL, "
+                f"asked_by {S}, question {L}, answer {L}, receipt_ids {L}, model {S}, error {L}, latency_ms INTEGER, source_ref {S})"
+            ))
+        except Exception as exc:  # noqa: BLE001 -- only to add missing-schema clarity; re-raised either way
+            msg = _missing_schema_message(sql_schema, exc)
+            if msg:
+                raise ValueError(msg) from exc
+            raise
+        conn.execute(sa.text(f"DELETE FROM {table} WHERE answer_id = :id"), {"id": answer_id})  # a re-executed run replaces its row
+        conn.execute(sa.text(
+            f"INSERT INTO {table} (answer_id, created_at, channel, asked_by, question, answer, receipt_ids, source_ref) "
+            "VALUES (:id, :created_at, 'slack', :asked_by, :question, :answer, :receipt_ids, :source_ref)"
+        ), {"id": answer_id, "created_at": datetime.now(timezone.utc).isoformat(), "asked_by": asked_by,
+            "question": question, "answer": answer, "receipt_ids": json.dumps(list(receipt_ids or [])), "source_ref": channel_ref})
+    return answer_id
+
+
+def _slack_message_text(client, channel: str, thread_ts: str, message_ts: Optional[str]) -> Optional[str]:
+    """The text of the message that asked (the sensor never puts it in a tag), read back from Slack."""
+    if not message_ts:
+        return None
+    if message_ts == thread_ts:
+        resp = client.conversations_history(channel=channel, latest=message_ts, oldest=message_ts, inclusive=True, limit=1)
+    else:
+        resp = client.conversations_replies(channel=channel, ts=thread_ts, latest=message_ts, oldest=message_ts, inclusive=True, limit=2)
+    for m in (resp.get("messages") or []):
+        if m.get("ts") == message_ts:
+            return m.get("text")
+    return None
+
 
 # BEGIN report-manifest (read-only; inlined per component, kept byte-identical to the shared
 # reader functions in report_tools_server's own writer copy -- see tests/test_report_manifest_drift.py)

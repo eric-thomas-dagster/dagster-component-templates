@@ -450,6 +450,10 @@ class DataframeTransformChainComponent(dg.Component, dg.Model, dg.Resolvable):
     preview_rows: int = Field(default=10, description="Rows in the preview when include_preview_metadata is true.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description="Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null is treated as 'fixed'.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -489,7 +493,12 @@ class DataframeTransformChainComponent(dg.Component, dg.Model, dg.Resolvable):
         _self = self
         retry_policy = None
         if self.retry_policy_max_retries is not None:
-            retry_policy = dg.RetryPolicy(max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds or 1)
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            retry_policy = dg.RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=None if _backoff_name == "fixed" else dg.Backoff[_backoff_name.upper()],
+            )
         refs = dict(self.reference_asset_keys or {})
         ins = {"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))}
         ref_inputs = {}

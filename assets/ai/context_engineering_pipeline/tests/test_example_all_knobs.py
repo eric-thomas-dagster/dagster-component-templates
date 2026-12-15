@@ -52,7 +52,7 @@ destinations. Tracking numbers are emailed as soon as the parcel leaves the ware
 """
 
 
-def _embed(model, input, api_key=None):
+def _embed(model, input, api_key=None, **kwargs):
     """Bag-of-hashed-words: similar texts land near each other, deterministically."""
     resp = MagicMock()
     vectors = []

@@ -43,31 +43,6 @@ from typing import List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
-
-def _web_api_value(v):
-    """A value as the Dataverse Web API takes it in JSON: datetimes, dates and times as ISO 8601
-    (pandas Timestamp included), Decimal as a number, UUID as text, bytes as base64. Anything else
-    is returned unchanged. Applied recursively to dicts and lists."""
-    import base64
-    import datetime as _dt
-    import decimal
-    import uuid
-
-    if isinstance(v, dict):
-        return {k: _web_api_value(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
-        return [_web_api_value(x) for x in v]
-    if isinstance(v, (_dt.datetime, _dt.date, _dt.time)):
-        return v.isoformat()
-    if isinstance(v, decimal.Decimal):
-        return float(v)
-    if isinstance(v, uuid.UUID):
-        return str(v)
-    if isinstance(v, (bytes, bytearray, memoryview)):
-        return base64.b64encode(bytes(v)).decode("ascii")
-    return v
-
-
 def normalize_upstream_keys(single, plural=None) -> List[str]:
     """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
 
@@ -113,6 +88,31 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
         out["upstream_asset_keys"] = keys or (None if optional else [])
     return out
 # END upstream-asset-key normalization
+
+
+def _web_api_value(v):
+    """A value as the Dataverse Web API takes it in JSON: datetimes, dates and times as ISO 8601
+    (pandas Timestamp included), Decimal as a number, UUID as text, bytes as base64. Anything else
+    is returned unchanged. Applied recursively to dicts and lists."""
+    import base64
+    import datetime as _dt
+    import decimal
+    import uuid
+
+    if isinstance(v, dict):
+        return {k: _web_api_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_web_api_value(x) for x in v]
+    if isinstance(v, (_dt.datetime, _dt.date, _dt.time)):
+        return v.isoformat()
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    if isinstance(v, uuid.UUID):
+        return str(v)
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(v)).decode("ascii")
+    return v
+
 
 
 
@@ -861,34 +861,6 @@ from dagster import (  # noqa: E402,F401
 )
 
 
-def _source_azure_storage_options(path: str, src: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """fsspec storage_options for a csv source on abfs://.../abfss://.../az://..., built from the
-    azure_*_env_var keys of the `source:` dict. None when the path isn't Azure or no key is set
-    (fsspec's ambient credential discovery applies then)."""
-    import os
-    if not str(path).lower().startswith(("abfs://", "abfss://", "az://")):
-        return None
-    mapping = {
-        "azure_account_name_env_var": "account_name",
-        "azure_account_key_env_var": "account_key",
-        "azure_connection_string_env_var": "connection_string",
-        "azure_sas_token_env_var": "sas_token",
-        "azure_tenant_id_env_var": "tenant_id",
-        "azure_client_id_env_var": "client_id",
-        "azure_client_secret_env_var": "client_secret",
-    }
-    opts: Dict[str, str] = {}
-    for key, opt in mapping.items():
-        env = src.get(key)
-        if not env:
-            continue
-        value = os.environ.get(env)
-        if value is None:
-            raise KeyError(f"source.{key}: environment variable {env!r} is not set")
-        opts[opt] = value.lstrip("?") if opt == "sas_token" else value
-    return opts or None
-
-
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -1032,3 +1004,31 @@ def _filter_df_to_partition(df, context, partition_date_column, partition_static
         return df[df[partition_static_column].astype(str).isin(keys)]
     return df
 # END reverse-etl partition helpers
+
+
+def _source_azure_storage_options(path: str, src: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """fsspec storage_options for a csv source on abfs://.../abfss://.../az://..., built from the
+    azure_*_env_var keys of the `source:` dict. None when the path isn't Azure or no key is set
+    (fsspec's ambient credential discovery applies then)."""
+    import os
+    if not str(path).lower().startswith(("abfs://", "abfss://", "az://")):
+        return None
+    mapping = {
+        "azure_account_name_env_var": "account_name",
+        "azure_account_key_env_var": "account_key",
+        "azure_connection_string_env_var": "connection_string",
+        "azure_sas_token_env_var": "sas_token",
+        "azure_tenant_id_env_var": "tenant_id",
+        "azure_client_id_env_var": "client_id",
+        "azure_client_secret_env_var": "client_secret",
+    }
+    opts: Dict[str, str] = {}
+    for key, opt in mapping.items():
+        env = src.get(key)
+        if not env:
+            continue
+        value = os.environ.get(env)
+        if value is None:
+            raise KeyError(f"source.{key}: environment variable {env!r} is not set")
+        opts[opt] = value.lstrip("?") if opt == "sas_token" else value
+    return opts or None

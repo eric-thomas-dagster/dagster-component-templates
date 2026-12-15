@@ -8,6 +8,7 @@
 """
 import ast
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,8 @@ def test_components_that_declare_retry_settings_apply_them_to_every_asset():
     unapplied = []
     for p in _component_files():
         text = p.read_text()
-        if "retry_policy_max_retries" not in text:
+        # a declared field, not a mention (ingestion_monitor_site embeds the name in its form-builder JS)
+        if not re.search(r"^\s+retry_policy_max_retries\s*:", text, re.M):
             continue
         for call in _build_defs_asset_decorators(ast.parse(text)):
             if not any(k.arg in ("retry_policy", None) for k in call.keywords):

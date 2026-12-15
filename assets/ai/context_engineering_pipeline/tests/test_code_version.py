@@ -17,7 +17,7 @@ def mod():
     return load_component_module()
 
 
-def _fake_embedding(model, input, api_key=None):
+def _fake_embedding(model, input, api_key=None, **kwargs):
     resp = MagicMock()
     resp.data = [{"embedding": [float(len(t)), float(int(hashlib.md5(t.encode()).hexdigest(), 16) % 97), 1.0]} for t in input]
     return resp

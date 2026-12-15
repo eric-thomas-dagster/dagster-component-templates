@@ -97,7 +97,7 @@ def test_code_strategy_is_valid_and_prefix_is_applied(mod):
 
 # ── several assets, one shared index ────────────────────────────────────────
 
-def _fake_embedding(model, input, api_key=None):
+def _fake_embedding(model, input, api_key=None, **kwargs):
     resp = MagicMock()
     resp.data = [{"embedding": [float(len(t)), float(int(hashlib.md5(t.encode()).hexdigest(), 16) % 97), 1.0]} for t in input]
     return resp

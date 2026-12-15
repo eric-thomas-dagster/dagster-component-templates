@@ -24,7 +24,7 @@ class Ctx:
 
 
 def fake_embedding(calls):
-    def _embed(model, input, api_key=None):
+    def _embed(model, input, api_key=None, **kwargs):
         calls.extend(input)
         resp = MagicMock()
         resp.data = [{"embedding": [float(len(t)), float(int(hashlib.md5(t.encode()).hexdigest(), 16) % 97), 1.0]} for t in input]

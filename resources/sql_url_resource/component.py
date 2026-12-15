@@ -63,6 +63,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         autocommit: bool = True,
         max_rows: Optional[int] = None,
         fetch_dicts: bool = False,
+        none_if_no_result_set: bool = False,
     ) -> Optional[List[Dict[str, Any]]]:
         """Run a query and return rows as a list of dicts. A SELECT (or any statement
         that produces a result set) returns its rows -- `[]` if it matched zero rows.
@@ -114,6 +115,10 @@ class SQLUrlResource(dg.ConfigurableResource):
         result set, so the result is always a list of dicts -- the shape
         `execute(sql, fetch_dicts=True)` has on the Postgres, Snowflake, Databricks SQL
         and Redshift resources. Default False: the `None`-vs-`[]` distinction above.
+
+        `none_if_no_result_set=True` keeps the `None`-vs-`[]` distinction even with
+        `fetch_dicts=True` (`None` for no result set, `[]` for zero rows) -- the same flag
+        and meaning as on the Postgres, Snowflake and Databricks SQL resources.
         """
         from sqlalchemy import text
 
@@ -135,7 +140,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                 rows = None
             if autocommit:
                 conn.commit()
-        if rows is None and fetch_dicts:
+        if rows is None and fetch_dicts and not none_if_no_result_set:
             return []
         return rows
 
@@ -256,6 +261,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         *,
         schema: Optional[str] = None,
         create_table: bool = False,
+        quote_identifiers: bool = False,
     ) -> int:
         """Bulk-insert `rows` (an iterable of tuples/lists, column values in
         positional order) into `table` -- matching Airflow's `DbApiHook.insert_rows()`.
@@ -285,6 +291,14 @@ class SQLUrlResource(dg.ConfigurableResource):
         tuple rows need `target_fields` to name the columns for that. Calling with keywords,
         `insert_rows(schema=..., table=..., rows=..., create_table=...)`, works the same on
         the Postgres, Snowflake, Databricks SQL and Oracle resources.
+
+        Identifier quoting is the dialect's own (SQLAlchemy quotes mixed-case and unusual
+        names, and leaves lower-case plain names bare); tuple rows put `table` and
+        `target_fields` into the SQL as written. Keyword-only `quote_identifiers=True` quotes
+        every schema, table and column name with the dialect's quoting (`"..."`, or back
+        quotes on MySQL), in the INSERT and the `create_table` DDL, for both row shapes -- so
+        a name keeps its exact case on a database that folds unquoted names. Default False,
+        unchanged.
         """
         from sqlalchemy import text
 
@@ -298,15 +312,19 @@ class SQLUrlResource(dg.ConfigurableResource):
                 if not target_fields:
                     raise ValueError("insert_rows(create_table=True) with tuple rows needs target_fields to name the columns.")
                 rows = [dict(zip(target_fields, r)) for r in rows]
-            return self._insert_dict_rows(schema, table, rows, create_table, replace, commit_every)
+            return self._insert_dict_rows(schema, table, rows, create_table, replace, commit_every, quote_identifiers)
+        engine = self.get_engine()
+        names = list(target_fields or [])
+        if quote_identifiers:
+            qi = engine.dialect.identifier_preparer.quote_identifier
+            table, schema, names = qi(table), (qi(schema) if schema else schema), [qi(c) for c in names]
         if schema:
             table = f"{schema}.{table}"
         n = len(rows[0])
         param_names = [f"c{i}" for i in range(n)]
-        cols = f" ({', '.join(target_fields)})" if target_fields else ""
+        cols = f" ({', '.join(names)})" if names else ""
         placeholders = ", ".join(f":{p}" for p in param_names)
         verb = "INSERT"
-        engine = self.get_engine()
         if replace:
             if engine.dialect.name == "sqlite":
                 verb = "INSERT OR REPLACE"
@@ -324,7 +342,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                 inserted += len(chunk)
         return inserted
 
-    def _insert_dict_rows(self, schema, table, rows, create_table, replace, commit_every) -> int:
+    def _insert_dict_rows(self, schema, table, rows, create_table, replace, commit_every, quote_identifiers=False) -> int:
         """insert_rows() for dict rows: a SQLAlchemy Core Table built from the rows' keys."""
         import datetime as dt
         import decimal
@@ -361,7 +379,9 @@ class SQLUrlResource(dg.ConfigurableResource):
         def bind(v):
             return json.dumps(v, default=str) if isinstance(v, (dict, list)) else v
 
-        tbl = sa.Table(table, sa.MetaData(), *[sa.Column(c, col_type(first_value(c))) for c in cols], schema=schema)
+        q = {"quote": True} if quote_identifiers else {}
+        tq = {"quote": True, "quote_schema": True} if quote_identifiers else {}
+        tbl = sa.Table(table, sa.MetaData(), *[sa.Column(c, col_type(first_value(c)), **q) for c in cols], schema=schema, **tq)
         values = [{c: bind(r.get(c)) for c in cols} for r in rows]
         engine = self.get_engine()
         stmt = tbl.insert()

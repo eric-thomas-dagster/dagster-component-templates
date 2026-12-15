@@ -23,8 +23,9 @@ from pydantic import Field
 _PLAIN_IDENT_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_$#]*$")
 
 
-def _quote_ident(name: str) -> str:
-    if _PLAIN_IDENT_RE.match(name):
+def _quote_ident(name: str, force: bool = False) -> str:
+    """Plain names stay bare; others (and every name with force=True) are double-quoted, embedded quotes doubled."""
+    if not force and _PLAIN_IDENT_RE.match(name):
         return name
     return '"' + name.replace('"', '""') + '"'
 
@@ -128,20 +129,26 @@ class OracleResource(dg.ConfigurableResource):
             dsn = oracledb.makedsn(self.host, self.port, sid=self.sid)
         return oracledb.connect(user=self.username, password=self.password, dsn=dsn)
 
-    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False) -> int:
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
+                    quote_identifiers: bool = False) -> int:
         """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding
         (`executemany` with `:1, :2, ...` markers, one transaction). Columns are the rows' keys in
         first-seen order; a key missing from a row is NULL; booleans are bound as 1 / 0 and dicts and
         lists as JSON text. Plain identifiers stay unquoted (Oracle folds them to upper case); others
         are double-quoted. `create_table=True` runs `CREATE TABLE` first, with column types inferred
         from the first row's values (a NULL looks further down), and carries on when the table already
-        exists (ORA-00955). Returns the number of rows inserted (0 for no rows: nothing runs)."""
+        exists (ORA-00955). Returns the number of rows inserted (0 for no rows: nothing runs).
+
+        `quote_identifiers=True` double-quotes every schema, table and column name (embedded `"` doubled),
+        in the INSERT and the `create_table` DDL, so names keep their exact case (`CustomerId` stays
+        `CustomerId` instead of folding to `CUSTOMERID`). Default False, unchanged."""
         records = _row_dicts(rows)
         if not records:
             return 0
         cols = _columns_of(records)
-        target = (_quote_ident(schema) + "." if schema else "") + _quote_ident(table)
-        col_list = ", ".join(_quote_ident(c) for c in cols)
+        q = quote_identifiers
+        target = (_quote_ident(schema, q) + "." if schema else "") + _quote_ident(table, q)
+        col_list = ", ".join(_quote_ident(c, q) for c in cols)
         markers = ", ".join(f":{i + 1}" for i in range(len(cols)))
         values = [tuple(_bind_value(r.get(c)) for c in cols) for r in records]
         conn = self.get_connection()
@@ -149,7 +156,7 @@ class OracleResource(dg.ConfigurableResource):
             cur = conn.cursor()
             try:
                 if create_table:
-                    col_defs = ", ".join(f"{_quote_ident(c)} {_column_type(_first_value(records, c))}" for c in cols)
+                    col_defs = ", ".join(f"{_quote_ident(c, q)} {_column_type(_first_value(records, c))}" for c in cols)
                     try:
                         cur.execute(f"CREATE TABLE {target} ({col_defs})")
                     except Exception as e:  # oracledb.DatabaseError

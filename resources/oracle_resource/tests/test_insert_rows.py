@@ -90,3 +90,22 @@ def test_odd_identifiers_are_quoted_and_empty_is_noop(res):
     res.insert_rows(None, "Order Lines", [{"Line No": 1}], create_table=True)
     assert res._log[0] == 'CREATE TABLE "Order Lines" ("Line No" NUMBER(19))'
     assert res.insert_rows(None, "t", []) == 0
+
+
+def test_insert_rows_quote_identifiers_quotes_every_name_and_keeps_case(res):
+    rows = [{"CustomerId": 1, 'We"ird': "x"}]
+    assert res.insert_rows("main", "Orders", rows, create_table=True, quote_identifiers=True) == 1
+    assert res._log[0] == 'CREATE TABLE "main"."Orders" ("CustomerId" NUMBER(19), "We""ird" VARCHAR2(4000))'
+    assert res._log[1] == 'INSERT INTO "main"."Orders" ("CustomerId", "We""ird") VALUES (:1, :2)'
+    conn = sqlite3.connect(res._db)
+    try:
+        cur = conn.execute('SELECT * FROM "Orders"')
+        assert [d[0] for d in cur.description] == ["CustomerId", 'We"ird']
+        assert cur.fetchall() == [(1, "x")]
+    finally:
+        conn.close()
+
+
+def test_insert_rows_default_leaves_plain_names_unquoted(res):
+    res.insert_rows(None, "Orders", [{"CustomerId": 1}], create_table=True)
+    assert res._log[0] == "CREATE TABLE Orders (CustomerId NUMBER(19))"

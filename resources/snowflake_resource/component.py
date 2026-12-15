@@ -15,8 +15,9 @@ _MISSING_DAGSTER_SNOWFLAKE = "SnowflakeResourceComponent needs the 'dagster-snow
 _PLAIN_IDENT_RE = _re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
 
-def _quote_ident(name: str) -> str:
-    if _PLAIN_IDENT_RE.match(name):
+def _quote_ident(name: str, force: bool = False) -> str:
+    """Plain names stay bare; others (and every name with force=True) are double-quoted, embedded quotes doubled."""
+    if not force and _PLAIN_IDENT_RE.match(name):
         return name
     return '"' + name.replace('"', '""') + '"'
 
@@ -75,17 +76,21 @@ class _SnowflakeSqlMethods:
     snowflake-connector connection). Mixed into dagster-snowflake's SnowflakeResource and into the
     deferred stand-in."""
 
-    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True) -> list:
+    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True,
+                none_if_no_result_set: bool = False) -> Optional[list]:
         """Run one statement with driver binding (`%s` / `%(name)s` placeholders, the connector's default
         paramstyle). Returns the rows as a list of {column: value} dicts (`fetch_dicts=False`: tuples), and
         `[]` when the statement returns no rows. Column names are as Snowflake reports them (upper case for
-        unquoted identifiers)."""
+        unquoted identifiers).
+        `none_if_no_result_set=True` returns `None` for a statement that produced no result set
+        (`cursor.description is None`: DDL, or DML with no RETURNING) and keeps `[]` for a query that
+        matched zero rows, so the two can be told apart. Default False, unchanged."""
         with self.get_connection() as conn:
             cur = conn.cursor()
             try:
                 cur.execute(sql, params)
                 if cur.description is None:
-                    return []
+                    return None if none_if_no_result_set else []
                 columns = [d[0] for d in cur.description]
                 rows = cur.fetchall()
             finally:
@@ -94,26 +99,32 @@ class _SnowflakeSqlMethods:
             return [dict(zip(columns, r)) for r in rows]
         return [tuple(r) for r in rows]
 
-    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False) -> int:
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
+                    quote_identifiers: bool = False) -> int:
         """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding
         (`executemany`, which the connector sends as multi-row INSERTs). Columns are the rows' keys in
         first-seen order; a key missing from a row is NULL; dicts and lists are bound as JSON text.
         Plain identifiers stay unquoted (Snowflake folds them to upper case); others are double-quoted.
         `create_table=True` runs `CREATE TABLE IF NOT EXISTS` first, with column types inferred from the
-        first row's values (a NULL looks further down). Returns the number of rows inserted."""
+        first row's values (a NULL looks further down). Returns the number of rows inserted.
+
+        `quote_identifiers=True` double-quotes every schema, table and column name (embedded `"` doubled),
+        in the INSERT and the `create_table` DDL, so names keep their exact case (`CustomerId` stays
+        `CustomerId` instead of folding to `CUSTOMERID`). Default False, unchanged."""
         records = _row_dicts(rows)
         if not records:
             return 0
         cols = _columns_of(records)
-        target = (_quote_ident(schema) + "." if schema else "") + _quote_ident(table)
-        col_list = ", ".join(_quote_ident(c) for c in cols)
+        q = quote_identifiers
+        target = (_quote_ident(schema, q) + "." if schema else "") + _quote_ident(table, q)
+        col_list = ", ".join(_quote_ident(c, q) for c in cols)
         insert_sql = f"INSERT INTO {target} ({col_list}) VALUES ({', '.join(['%s'] * len(cols))})"
         values = [tuple(_bind_value(r.get(c)) for c in cols) for r in records]
         with self.get_connection() as conn:
             cur = conn.cursor()
             try:
                 if create_table:
-                    col_defs = ", ".join(f"{_quote_ident(c)} {_column_type(_first_value(records, c))}" for c in cols)
+                    col_defs = ", ".join(f"{_quote_ident(c, q)} {_column_type(_first_value(records, c))}" for c in cols)
                     cur.execute(f"CREATE TABLE IF NOT EXISTS {target} ({col_defs})")
                 cur.executemany(insert_sql, values)
             finally:

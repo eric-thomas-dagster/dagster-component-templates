@@ -171,21 +171,37 @@ def build_field_index(component_dirs: list[Path]) -> dict:
             "components": dict(sorted(fields.items()))}
 
 
-def build_derivable_fields(component_dir: Path) -> dict:
+def _schema_display_name(schema_name, component_id: str) -> str | None:
+    """schema.json's "name" when it is a real display name; None when it is missing or just the
+    snake_case id (e.g. "agent_review_queue"), which is not a display name."""
+    if not isinstance(schema_name, str) or not schema_name.strip():
+        return None
+    if schema_name.strip() == component_id or re.fullmatch(r"[a-z0-9_]+", schema_name.strip()):
+        return None
+    return schema_name
+
+
+def build_derivable_fields(component_dir: Path, existing: dict | None = None,
+                           check_availability: bool = False) -> dict:
+    """Fields re-derived from the component's own files. `existing` is the component's current
+    manifest entry: hand-curated values there win over generated fallbacks (a display name when
+    schema.json has none, tags when schema.json lists none)."""
+    existing = existing or {}
     rel = component_dir.relative_to(REPO_ROOT)
     component_id = component_dir.name
     rel_str = str(rel).replace("\\", "/")
 
-    with open(component_dir / "schema.json") as f:
+    with open(component_dir / "schema.json", encoding="utf-8") as f:
         schema = json.load(f)
 
     entry = {
         "id": component_id,
-        "name": schema.get("name") or _display_name(component_id),
+        "name": (_schema_display_name(schema.get("name"), component_id)
+                 or existing.get("name") or _display_name(component_id)),
         "category": schema.get("category", "other"),
         "description": schema.get("description", ""),
         "path": rel_str,
-        "tags": schema.get("tags", []),
+        "tags": schema.get("tags") or existing.get("tags") or [],
         "readme_url": f"{BASE_URL}/{rel_str}/README.md",
         "component_url": f"{BASE_URL}/{rel_str}/component.py",
         "schema_url": f"{BASE_URL}/{rel_str}/schema.json",
@@ -196,7 +212,7 @@ def build_derivable_fields(component_dir: Path) -> dict:
     pip_deps: list[str] = []
     if requirements_file.exists():
         entry["requirements_url"] = f"{BASE_URL}/{rel_str}/requirements.txt"
-        with open(requirements_file) as f:
+        with open(requirements_file, encoding="utf-8") as f:
             for raw_line in f:
                 # Strip a trailing inline comment too (e.g. "mcp>=1.30,<3   # verified
                 # with..."), not just whole-line comments -- a UI reading this to say
@@ -204,15 +220,17 @@ def build_derivable_fields(component_dir: Path) -> dict:
                 line = raw_line.split("#", 1)[0].strip()
                 if line:
                     pip_deps.append(line)
-    reason = _unavailable_reason(pip_deps)
-    if reason is not None:
-        entry["unavailable_reason"] = reason
+    if check_availability:
+        # Environment-dependent (what the machine running this script has installed), so only on
+        # request: a plain refresh on a dev box must not flag hundreds of components unavailable.
+        reason = _unavailable_reason(pip_deps)
+        entry["unavailable_reason"] = reason  # None = clear it; caller drops None
     entry["_pip_deps"] = pip_deps  # consumed by caller, not written as-is
     return entry
 
 
-def sync(check_only: bool) -> int:
-    with open(MANIFEST_PATH) as f:
+def sync(check_only: bool, check_availability: bool = False) -> int:
+    with open(MANIFEST_PATH, encoding="utf-8") as f:
         manifest = json.load(f)
 
     existing_by_id = {c["id"]: c for c in manifest["components"]}
@@ -224,15 +242,20 @@ def sync(check_only: bool) -> int:
     merged_components = []
 
     for component_dir in on_disk_dirs:
-        derived = build_derivable_fields(component_dir)
+        derived = build_derivable_fields(component_dir, existing_by_id.get(component_dir.name),
+                                         check_availability)
         pip_deps = derived.pop("_pip_deps")
+        # Only with --check-availability: a reason sets it, None clears it. Otherwise it is untouched.
+        clear_reason = check_availability and derived.get("unavailable_reason") is None
+        if derived.get("unavailable_reason") is None:
+            derived.pop("unavailable_reason", None)
         component_id = derived["id"]
 
         if component_id in existing_by_id:
             entry = dict(existing_by_id[component_id])  # preserve all extra keys
             changed = any(entry.get(k) != v for k, v in derived.items())
             entry.update(derived)
-            if "unavailable_reason" not in derived and entry.pop("unavailable_reason", None) is not None:
+            if clear_reason and entry.pop("unavailable_reason", None) is not None:
                 # Re-derived clean this run (the previously-missing package is now importable, or
                 # requirements.txt no longer lists it) -- dict.update() alone never clears a key
                 # that's simply absent from `derived`, so this has to be done explicitly.
@@ -283,11 +306,12 @@ def sync(check_only: bool) -> int:
         return 1
 
     manifest["last_updated"] = date.today().isoformat()
-    with open(MANIFEST_PATH, "w") as f:
-        json.dump(manifest, f, indent=2, ensure_ascii=False)
+    # ASCII-escaped with LF endings, matching the committed file, so a refresh only diffs real changes.
+    with open(MANIFEST_PATH, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=True)
         f.write("\n")
 
-    with open(FIELD_INDEX_PATH, "w", encoding="utf-8") as f:
+    with open(FIELD_INDEX_PATH, "w", encoding="utf-8", newline="\n") as f:
         json.dump(field_index, f, separators=(",", ":"), ensure_ascii=False)
         f.write("\n")
 
@@ -313,8 +337,12 @@ def _display_name(component_id: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Report only, exit 1 if out of sync.")
+    parser.add_argument("--check-availability", action="store_true",
+                        help="Also re-derive unavailable_reason from the packages importable in THIS "
+                             "environment (run it where every component's requirements are installed). "
+                             "Without it, existing unavailable_reason values are kept as they are.")
     args = parser.parse_args()
-    return sync(check_only=args.check)
+    return sync(check_only=args.check, check_availability=args.check_availability)
 
 
 if __name__ == "__main__":

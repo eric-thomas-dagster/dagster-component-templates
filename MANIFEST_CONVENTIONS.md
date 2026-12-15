@@ -149,15 +149,15 @@ they hit a `ModuleNotFoundError`":
   enrich a component's manifest entry — see `knowledge_graph_builder`'s entry for a worked example
   covering llm/spacy extract methods, every `resolve` embed provider, and both `write_graph`
   non-default providers.
-- `unavailable_reason`: a string, **auto-derived** by `generate_manifest.py` from `dependencies.pip`
-  -- set when one of a component's HARD (always-required) pip deps isn't importable in whatever
-  environment last ran the script. This reflects that environment's install state at generation
-  time, not necessarily any given user's own Dagster deployment -- a best-effort heads-up for the
-  UI ("this type may need `pip install X`"), not a live per-deployment guarantee. Never run
-  `generate_manifest.py` (write mode) from an ad hoc/incomplete dev environment and commit the
-  result wholesale -- it would stamp `unavailable_reason` onto every component missing an optional
-  package on that one machine, most of which are perfectly installable and simply not installed
-  there. Run it for real from whatever environment is meant to represent "what's actually
-  available," or hand-edit just the entry you're working on (as this convention note's own
-  `knowledge_graph_builder` worked example did).
+- `unavailable_reason`: a string, derived by `generate_manifest.py --check-availability` from
+  `dependencies.pip` -- set when one of a component's HARD (always-required) pip deps isn't
+  importable in the environment that ran the script. It reflects that environment's install state,
+  not any given user's Dagster deployment -- a best-effort heads-up for the UI ("this type may need
+  `pip install X`"), not a live guarantee. A plain `generate_manifest.py` run leaves existing
+  `unavailable_reason` values untouched, so refreshing from an ordinary dev box is safe; pass
+  `--check-availability` only from an environment meant to represent "what's actually available"
+  (with it, a reason is set or cleared for every component). Hand-editing a single entry is fine too.
+- `name` and `tags`: taken from `schema.json` when it has them. When `schema.json` has no display
+  name (or only the snake_case id) or no tags, the generator keeps the manifest's existing,
+  hand-curated value instead of overwriting it with a generated fallback.
 

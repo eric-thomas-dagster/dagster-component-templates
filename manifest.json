@@ -48600,7 +48600,7 @@
     },
     {
       "id": "llamaparse_document_extractor",
-      "name": "Llamaparse Document Extractor",
+      "name": "LlamaParse Document Extractor",
       "category": "ai",
       "description": "Parse documents via LlamaParse (LlamaIndex's hosted document-parsing API) into a DataFrame batch -- a drop-in alternative to document_text_extractor/structured_document_extractor specifically for scanned/complex documents those pdfplumber-based extractors return nothing useful on.",
       "path": "assets/ai/llamaparse_document_extractor",

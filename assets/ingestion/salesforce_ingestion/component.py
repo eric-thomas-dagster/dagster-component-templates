@@ -28,7 +28,31 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import Field
+from pydantic import Field, field_validator
+
+
+# BEGIN Salesforce api_version normalization
+def _normalize_sf_api_version(value):
+    """Accept any Salesforce API version string ('43.0', '62.0', also 'v43.0'); a bare
+    number (43.0 / 43) passed from Python is turned into its 'NN.0' string form."""
+    import re as _re
+
+    if value is None:
+        return None
+    original = value
+    if isinstance(value, bool):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    if isinstance(value, int):
+        value = f"{value}.0"
+    elif isinstance(value, float):
+        value = repr(value)
+    value = str(value).strip()
+    if value[:1] in ("v", "V"):
+        value = value[1:]
+    if not _re.fullmatch(r"\d+\.\d+", value):
+        raise ValueError(f"api_version must be a Salesforce API version like '43.0' or '62.0', got {original!r}")
+    return value
+# END Salesforce api_version normalization
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -518,6 +542,16 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
         ),
     )
 
+    api_version: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salesforce API version to call, as a quoted string like '43.0' or '62.0' (a "
+            "leading 'v' is accepted) -- set it when a migrated pipeline (e.g. a StreamSets "
+            "Salesforce origin) pinned a specific version. Unset (default): "
+            "simple_salesforce's own default version, as before."
+        ),
+    )
+
     sf_objects: List[str] = Field(default=["Account", "Opportunity", "Contact", "Lead"], description="Salesforce objects to extract -- any standard object (Account, Opportunity, Contact, Lead, Campaign, Task, Event, etc.) or custom object (append __c, e.g. MyObject__c). Fields are discovered per-object via Salesforce's describe() API, so any object name Salesforce itself recognizes works here.")
 
     where_clause: Optional[str] = Field(
@@ -780,6 +814,11 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+
+    @field_validator("api_version", mode="before")
+    @classmethod
+    def _normalize_api_version(cls, v):
+        return _normalize_sf_api_version(v)
 
     # --------------------------------------------------------------------------
 
@@ -1189,6 +1228,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
 
                 sf_client = Salesforce(
                     username=username, password=password, security_token=security_token,
+                    **({'version': component.api_version} if component.api_version else {}),
                 )
                 if soql_query:
                     selected_resources = [
@@ -1346,6 +1386,7 @@ class SalesforceIngestionComponent(Component, Model, Resolvable):
 
             sf_client = Salesforce(
                 username=username, password=password, security_token=security_token,
+                **({'version': component.api_version} if component.api_version else {}),
             )
             if soql_query:
                 selected_resources = [

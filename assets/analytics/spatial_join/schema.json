@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SpatialJoinComponent",
-  "description": "Spatially join a points DataFrame against a regions DataFrame.",
+  "description": "Spatially join a target DataFrame (points, lines or polygons) against a regions DataFrame with a chosen predicate; optional second asset with the unmatched rows.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {
@@ -311,6 +311,40 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "unmatched_asset_name": {
+      "type": "string",
+      "label": "Unmatched Asset Name",
+      "description": "When set, a second asset with this key gets the left rows that matched no region, with their original columns (Alteryx Spatial Match's Unmatched output). Use with how='inner' to split matched and unmatched rows like Alteryx does.",
+      "required": false
+    },
+    "right_prefix": {
+      "type": "string",
+      "label": "Right Prefix",
+      "description": "Prefix for region columns whose name clashes with a left column, e.g. 'Universe_' as in Alteryx. Unset keeps the default '<name>_right' suffix.",
+      "required": false
+    },
+    "points_geometry_column": {
+      "type": "string",
+      "label": "Points Geometry Column",
+      "description": "If set, use this column from the points DataFrame as already-built Shapely geometries (Point/LineString/Polygon) instead of building from lat_column + lng_column. Useful when the upstream emits geometries directly (e.g. CreatePoints, PolyBuild, geocoder).",
+      "required": false
+    },
+    "predicate": {
+      "type": "string",
+      "label": "Predicate",
+      "description": "Spatial relationship a left (target) geometry must have with a region (universe) geometry to match: within (default), intersects, contains, touches, overlaps or crosses (Alteryx Spatial Match's method). Both sides may hold any geometry type (points, lines, polygons) as shapely objects or WKT / GeoJSON text; set points_geometry_column for non-point left geometries.",
+      "required": false,
+      "default": "within",
+      "enum": [
+        "within",
+        "intersects",
+        "contains",
+        "touches",
+        "overlaps",
+        "crosses"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

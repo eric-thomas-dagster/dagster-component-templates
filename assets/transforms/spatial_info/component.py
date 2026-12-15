@@ -122,6 +122,128 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN spatial geometry helpers (inlined per component; shapely + pyproj only, imported lazily)
+def _geom_from_value(value, fmt="auto"):
+    """A shapely geometry from a shapely object, WKT or GeoJSON text, a GeoJSON dict or WKB bytes.
+
+    None / NaN / blank / "NULL" give None. ``fmt`` is "auto" (GeoJSON when the text starts with "{",
+    otherwise WKT), "wkt" or "geojson"."""
+    import json as _json
+
+    from shapely import wkb as _wkb
+    from shapely import wkt as _wkt
+    from shapely.geometry import shape as _shape
+    from shapely.geometry.base import BaseGeometry
+
+    if value is None:
+        return None
+    if isinstance(value, BaseGeometry):
+        return value
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return _wkb.loads(bytes(value))
+    if isinstance(value, dict):
+        if value.get("type") == "Feature":
+            value = value.get("geometry")
+        return _shape(value) if value else None
+    text = str(value).strip()
+    if not text or text.upper() in ("NONE", "NAN", "NULL"):
+        return None
+    if fmt == "geojson" or (fmt != "wkt" and text.startswith("{")):
+        data = _json.loads(text)
+        if data.get("type") == "Feature":
+            data = data.get("geometry")
+        return _shape(data) if data else None
+    return _wkt.loads(text)
+
+
+def _detect_geom_format(values):
+    """'wkt', 'geojson' or 'shapely' from the first non-null value of a column (default 'shapely')."""
+    from shapely.geometry.base import BaseGeometry
+
+    for value in values:
+        if value is None or (isinstance(value, float) and value != value):
+            continue
+        if isinstance(value, BaseGeometry):
+            return "shapely"
+        if isinstance(value, dict):
+            return "geojson"
+        text = str(value).strip()
+        if not text or text.upper() in ("NONE", "NAN", "NULL"):
+            continue
+        return "geojson" if text.startswith("{") else "wkt"
+    return "shapely"
+
+
+def _geom_to_value(geom, fmt):
+    """Write a shapely geometry as 'wkt' text, 'geojson' text, or leave it as a shapely object."""
+    import json as _json
+
+    from shapely.geometry import mapping as _mapping
+
+    if geom is None:
+        return None
+    if fmt == "wkt":
+        return geom.wkt
+    if fmt == "geojson":
+        return _json.dumps(_mapping(geom))
+    return geom
+
+
+def _geod():
+    from pyproj import Geod
+
+    return Geod(ellps="WGS84")
+
+
+def _geodesic_area_m2(geom, geod=None):
+    """Area on the WGS84 ellipsoid in square metres (0 for points and lines, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return abs((geod or _geod()).geometry_area_perimeter(geom)[0])
+
+
+def _geodesic_length_m(geom, geod=None):
+    """Length on the WGS84 ellipsoid in metres (the perimeter for polygons, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return (geod or _geod()).geometry_length(geom)
+
+
+def _geodesic_buffer(geom, meters, resolution=16):
+    """Buffer a lon/lat geometry by a true ground distance in metres.
+
+    The buffer is built in an azimuthal-equidistant projection centred on the geometry, where distances
+    from the centre are exact, and projected back to lon/lat."""
+    from pyproj import CRS, Transformer
+
+    if geom is None or geom.is_empty:
+        return geom
+    centre = geom.centroid
+    local = CRS.from_proj4(
+        f"+proj=aeqd +lat_0={centre.y} +lon_0={centre.x} +datum=WGS84 +units=m +no_defs"
+    )
+    fwd = Transformer.from_crs("EPSG:4326", local, always_xy=True)
+    inv = Transformer.from_crs(local, "EPSG:4326", always_xy=True)
+    return _reproject(_reproject(geom, fwd).buffer(meters, quad_segs=resolution), inv)
+
+
+def _reproject(geom, transformer):
+    """Apply a pyproj Transformer (always_xy) to a shapely geometry; None passes through."""
+    import numpy as np
+    import shapely
+
+    if geom is None or geom.is_empty:
+        return geom
+    return shapely.transform(geom, lambda c: np.column_stack(transformer.transform(c[:, 0], c[:, 1])))
+# END spatial geometry helpers
+
+
 class SpatialInfoComponent(Component, Model, Resolvable):
     """Compute geometry metadata columns (area, length, centroid, bounds, etc.)."""
 
@@ -142,6 +264,22 @@ class SpatialInfoComponent(Component, Model, Resolvable):
             "Projected CRS used for area / length math (gives real-world units). "
             "Default is Web Mercator. For survey-grade results pick the right "
             "UTM zone (e.g. EPSG:32610 for the US West Coast)."
+        ),
+    )
+    measurement: Literal["projected", "geodesic"] = Field(
+        default="projected",
+        description=(
+            "How area and length are measured. 'projected' (default): planar math in projected_crs. "
+            "'geodesic': on the WGS84 ellipsoid with pyproj.Geod (what Alteryx Spatial Info does); "
+            "accurate anywhere, whereas Web Mercator inflates areas about 1.7x at 40 degrees latitude. "
+            "projected_crs is ignored with 'geodesic'."
+        ),
+    )
+    geometry_format: Literal["auto", "wkt", "geojson"] = Field(
+        default="auto",
+        description=(
+            "How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', "
+            "otherwise WKT), 'wkt' or 'geojson'. Shapely objects are used as they are."
         ),
     )
     area_unit: str = Field(
@@ -333,10 +471,11 @@ class SpatialInfoComponent(Component, Model, Resolvable):
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             try:
-                import geopandas as gpd
+                import shapely  # noqa: F401
+                from pyproj import Transformer
             except ImportError as exc:
                 raise ImportError(
-                    "geopandas is required for spatial_info: pip install geopandas"
+                    "shapely and pyproj are required for spatial_info: pip install shapely pyproj"
                 ) from exc
 
             df = upstream.copy()
@@ -388,8 +527,22 @@ class SpatialInfoComponent(Component, Model, Resolvable):
                 "miles": 1.0 / 1609.344, "feet": 1.0 / 0.3048,
             }.get(_self.length_unit, 1.0)
 
-            gdf = gpd.GeoDataFrame(df, geometry=_geom_col, crs="EPSG:4326")
-            gdf_proj = gdf.to_crs(_self.projected_crs)
+            # Geometries may arrive as shapely objects or as WKT / GeoJSON text (lon/lat, EPSG:4326).
+            _geoms = pd.Series(
+                [_geom_from_value(v, _self.geometry_format) for v in df[_geom_col]],
+                index=df.index, dtype=object,
+            )
+            _nan = float("nan")
+            if _self.measurement == "geodesic":
+                # On the WGS84 ellipsoid (what Alteryx Spatial Info measures): no projection distortion.
+                _g = _geod()
+                _area_m = _geoms.apply(lambda g: _geodesic_area_m2(g, _g))
+                _len_m = _geoms.apply(lambda g: _geodesic_length_m(g, _g))
+            else:
+                _tr = Transformer.from_crs("EPSG:4326", _self.projected_crs, always_xy=True)
+                _proj = _geoms.apply(lambda g: _reproject(g, _tr))
+                _area_m = _proj.apply(lambda g: _nan if g is None else g.area)
+                _len_m = _proj.apply(lambda g: _nan if g is None else g.length)
 
             # Short-form aliases match the common ETL convention:
             #   sq_miles → AreaSqMi, miles → LengthMi
@@ -401,35 +554,33 @@ class SpatialInfoComponent(Component, Model, Resolvable):
             _LEN_ALIAS = {"miles": "LengthMi", "km": "LengthKm",
                           "meters": "LengthM", "feet": "LengthFt"}
             if "geom_type" in _self.metrics:
-                df["geom_type"] = gdf.geometry.geom_type
+                df["geom_type"] = _geoms.apply(lambda g: None if g is None else g.geom_type)
             if "area" in _self.metrics:
-                _vals = gdf_proj.geometry.area * area_factor
+                _vals = _area_m.astype(float) * area_factor
                 df[f"area_{_self.area_unit}"] = _vals
                 _alias = _AREA_ALIAS.get(_self.area_unit)
                 if _alias:
                     df[_alias] = _vals
             if "length" in _self.metrics:
-                _vals = gdf_proj.geometry.length * length_factor
+                _vals = _len_m.astype(float) * length_factor
                 df[f"length_{_self.length_unit}"] = _vals
                 _alias = _LEN_ALIAS.get(_self.length_unit)
                 if _alias:
                     df[_alias] = _vals
             if "centroid" in _self.metrics:
-                cent = gdf.geometry.centroid
-                df["centroid_x"] = cent.x
-                df["centroid_y"] = cent.y
+                _cent = _geoms.apply(lambda g: None if g is None or g.is_empty else g.centroid)
+                df["centroid_x"] = _cent.apply(lambda c: _nan if c is None else c.x).astype(float)
+                df["centroid_y"] = _cent.apply(lambda c: _nan if c is None else c.y).astype(float)
             if "bounds" in _self.metrics:
-                bounds = gdf.geometry.bounds  # minx/miny/maxx/maxy
-                df["minx"] = bounds["minx"]
-                df["miny"] = bounds["miny"]
-                df["maxx"] = bounds["maxx"]
-                df["maxy"] = bounds["maxy"]
+                _b = _geoms.apply(lambda g: (_nan,) * 4 if g is None or g.is_empty else g.bounds)
+                for _i, _name in enumerate(("minx", "miny", "maxx", "maxy")):
+                    df[_name] = _b.apply(lambda t, _i=_i: t[_i]).astype(float)
             if "num_points" in _self.metrics:
-                df["num_points"] = gdf.geometry.apply(
+                df["num_points"] = _geoms.apply(
                     lambda g: 0 if g is None else getattr(g, "geoms", [g]).__iter__().__next__().exterior.coords.__len__() if g.geom_type == "Polygon" else (len(g.coords) if hasattr(g, "coords") else 0)
                 )
             if "is_valid" in _self.metrics:
-                df["is_valid"] = gdf.geometry.is_valid
+                df["is_valid"] = _geoms.apply(lambda g: bool(g is not None and g.is_valid))
 
             context.log.info(
                 f"spatial_info: computed {len(_self.metrics)} metric(s) on "
@@ -439,6 +590,7 @@ class SpatialInfoComponent(Component, Model, Resolvable):
                 "dagster/row_count": MetadataValue.int(len(df)),
                 "metrics_computed": MetadataValue.text(", ".join(_self.metrics)),
                 "projected_crs": MetadataValue.text(_self.projected_crs),
+                "measurement": MetadataValue.text(_self.measurement),
             })
             return df
 

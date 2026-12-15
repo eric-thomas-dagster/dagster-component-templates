@@ -256,6 +256,22 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "geometry_format": {
+      "type": "string",
+      "enum": [
+        "wkt",
+        "geojson"
+      ],
+      "label": "Geometry Format",
+      "description": "Text format of the output geometry column: 'wkt' (default, e.g. 'POINT (-73.98 40.75)') or 'geojson' (e.g. '{\"type\": \"Point\", \"coordinates\": [-73.98, 40.75]}', the shape of an Alteryx Create Points Centroid).",
+      "required": false
+    },
+    "null_invalid": {
+      "type": "boolean",
+      "label": "Null Invalid",
+      "description": "Keep rows whose lat/lng is missing or not numeric and give them a null geometry, instead of dropping them (Alteryx Create Points writes a Null object). Takes precedence over drop_invalid.",
+      "required": false
     }
   },
   "tags": [

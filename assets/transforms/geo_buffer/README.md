@@ -29,7 +29,6 @@ state plane for your region.
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a (Geo)DataFrame with a geometry column |
-| `distance` | `float` | Buffer distance, in `units`. |
 
 ### Catalog metadata
 
@@ -50,6 +49,8 @@ state plane for your region.
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -61,6 +62,12 @@ state plane for your region.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `distance` | `float` | — | Buffer distance, in `units`. Required unless `distances` is set. |
+| `distances` | `List[float]` | — | Several buffer radii, in `units` (Alteryx Trade Area with multiple radii). Each input row becomes one row per radius, smallest first, with the radius in distance_column. Overrides `distance`. |
+| `rings` | `bool` | `false` | With `distances`: make each row a ring, buffer(r_i) minus buffer(r_i-1), instead of a full disc (Alteryx's 'eliminate overlap'). The smallest radius stays a full buffer. |
+| `distance_column` | `str` | `"buffer_distance"` | Output column holding each row's radius (in `units`) when `distances` is set. |
+| `measurement` | `Literal['projected', 'geodesic']` | `"projected"` | 'projected' (default): buffer in projected_crs and project back. 'geodesic': a true ground distance, built in an azimuthal-equidistant projection centred on each geometry (what Alteryx Trade Area does); Web Mercator buff… _(full docs in schema.json + component README)_ |
+| `geometry_format` | `Literal['auto', 'wkt', 'geojson']` | `"auto"` | How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', otherwise WKT), 'wkt' or 'geojson'. Text input is written back as text in the same format; shapely input stays shapely. |
 | `units` | `str` | `"meters"` | Unit for `distance`: meters / km / miles / feet / yards. |
 | `geometry_column` | `Union[str, int]` | `"geometry"` | Input + output geometry column name. |
 | `projected_crs` | `str` | `"EPSG:3857"` | Projected CRS used for the buffer math. Default is Web Mercator (EPSG:3857) — accurate enough for analytics use. For survey-grade results, pick the appropriate UTM zone (e.g. EPSG:32610 for California / Oregon). |
@@ -105,3 +112,13 @@ attributes:
 ## Partitioning
 
 Set `partition_type` (with `partition_start` for time partitions) to partition this asset. Each run then processes only the upstream rows in its partition: `partition_date_column` selects the rows whose date falls in a time partition's window (a backfill run covers its whole range), and `partition_static_column` (with `partition_static_dim` for multi-partitions) selects the rows for a static/dynamic partition key. Unpartitioned runs process every row.
+
+## Geodesic buffers, several radii and rings
+
+- `measurement: geodesic` buffers by a true ground distance (built in an azimuthal-equidistant projection
+  centred on each geometry); the default Web Mercator buffer is about 0.77x the asked radius on the
+  ground at 40 degrees latitude.
+- `distances: [1, 3, 5]` gives one row per radius (smallest first) with the radius in `distance_column`;
+  `rings: true` makes each row buffer(r_i) minus buffer(r_i-1) (Alteryx Trade Area with eliminate overlap).
+- WKT / GeoJSON text geometries are accepted (`geometry_format`) and written back in the same format.
+These paths use shapely + pyproj only; geopandas is used for the default path when installed.

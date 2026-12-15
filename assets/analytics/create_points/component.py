@@ -1,6 +1,6 @@
 """CreatePointsComponent.
 
-Takes a DataFrame with lat/lng columns and returns a GeoDataFrame with a `geometry` column of shapely Points (in EPSG:4326 by default). The starting block of any spatial pipeline — once you have geometry, buffer / spatial_join / make_grid all work.
+Takes a DataFrame with lat/lng columns and adds a `geometry` column of points as WKT or GeoJSON text (lon/lat, EPSG:4326 by default). The starting block of any spatial pipeline: once you have geometry, buffer / spatial_join / make_grid all work.
 """
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -112,6 +112,128 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN spatial geometry helpers (inlined per component; shapely + pyproj only, imported lazily)
+def _geom_from_value(value, fmt="auto"):
+    """A shapely geometry from a shapely object, WKT or GeoJSON text, a GeoJSON dict or WKB bytes.
+
+    None / NaN / blank / "NULL" give None. ``fmt`` is "auto" (GeoJSON when the text starts with "{",
+    otherwise WKT), "wkt" or "geojson"."""
+    import json as _json
+
+    from shapely import wkb as _wkb
+    from shapely import wkt as _wkt
+    from shapely.geometry import shape as _shape
+    from shapely.geometry.base import BaseGeometry
+
+    if value is None:
+        return None
+    if isinstance(value, BaseGeometry):
+        return value
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return _wkb.loads(bytes(value))
+    if isinstance(value, dict):
+        if value.get("type") == "Feature":
+            value = value.get("geometry")
+        return _shape(value) if value else None
+    text = str(value).strip()
+    if not text or text.upper() in ("NONE", "NAN", "NULL"):
+        return None
+    if fmt == "geojson" or (fmt != "wkt" and text.startswith("{")):
+        data = _json.loads(text)
+        if data.get("type") == "Feature":
+            data = data.get("geometry")
+        return _shape(data) if data else None
+    return _wkt.loads(text)
+
+
+def _detect_geom_format(values):
+    """'wkt', 'geojson' or 'shapely' from the first non-null value of a column (default 'shapely')."""
+    from shapely.geometry.base import BaseGeometry
+
+    for value in values:
+        if value is None or (isinstance(value, float) and value != value):
+            continue
+        if isinstance(value, BaseGeometry):
+            return "shapely"
+        if isinstance(value, dict):
+            return "geojson"
+        text = str(value).strip()
+        if not text or text.upper() in ("NONE", "NAN", "NULL"):
+            continue
+        return "geojson" if text.startswith("{") else "wkt"
+    return "shapely"
+
+
+def _geom_to_value(geom, fmt):
+    """Write a shapely geometry as 'wkt' text, 'geojson' text, or leave it as a shapely object."""
+    import json as _json
+
+    from shapely.geometry import mapping as _mapping
+
+    if geom is None:
+        return None
+    if fmt == "wkt":
+        return geom.wkt
+    if fmt == "geojson":
+        return _json.dumps(_mapping(geom))
+    return geom
+
+
+def _geod():
+    from pyproj import Geod
+
+    return Geod(ellps="WGS84")
+
+
+def _geodesic_area_m2(geom, geod=None):
+    """Area on the WGS84 ellipsoid in square metres (0 for points and lines, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return abs((geod or _geod()).geometry_area_perimeter(geom)[0])
+
+
+def _geodesic_length_m(geom, geod=None):
+    """Length on the WGS84 ellipsoid in metres (the perimeter for polygons, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return (geod or _geod()).geometry_length(geom)
+
+
+def _geodesic_buffer(geom, meters, resolution=16):
+    """Buffer a lon/lat geometry by a true ground distance in metres.
+
+    The buffer is built in an azimuthal-equidistant projection centred on the geometry, where distances
+    from the centre are exact, and projected back to lon/lat."""
+    from pyproj import CRS, Transformer
+
+    if geom is None or geom.is_empty:
+        return geom
+    centre = geom.centroid
+    local = CRS.from_proj4(
+        f"+proj=aeqd +lat_0={centre.y} +lon_0={centre.x} +datum=WGS84 +units=m +no_defs"
+    )
+    fwd = Transformer.from_crs("EPSG:4326", local, always_xy=True)
+    inv = Transformer.from_crs(local, "EPSG:4326", always_xy=True)
+    return _reproject(_reproject(geom, fwd).buffer(meters, quad_segs=resolution), inv)
+
+
+def _reproject(geom, transformer):
+    """Apply a pyproj Transformer (always_xy) to a shapely geometry; None passes through."""
+    import numpy as np
+    import shapely
+
+    if geom is None or geom.is_empty:
+        return geom
+    return shapely.transform(geom, lambda c: np.column_stack(transformer.transform(c[:, 0], c[:, 1])))
+# END spatial geometry helpers
+
+
 class CreatePointsComponent(Component, Model, Resolvable):
     """Build a `geometry` column of shapely Points from lat/lng columns."""
 
@@ -122,6 +244,21 @@ class CreatePointsComponent(Component, Model, Resolvable):
     crs: str = Field(default="EPSG:4326", description="Coordinate reference system.")
     output_column: Union[str, int] = Field(default="geometry", description="Output geometry column name.")
     drop_invalid: bool = Field(default=True, description="Drop rows where lat/lng is NaN/invalid.")
+    geometry_format: Literal["wkt", "geojson"] = Field(
+        default="wkt",
+        description=(
+            "Text format of the output geometry column: 'wkt' (default, e.g. 'POINT (-73.98 40.75)') or "
+            "'geojson' (e.g. '{\"type\": \"Point\", \"coordinates\": [-73.98, 40.75]}', the shape of an "
+            "Alteryx Create Points Centroid)."
+        ),
+    )
+    null_invalid: bool = Field(
+        default=False,
+        description=(
+            "Keep rows whose lat/lng is missing or not numeric and give them a null geometry, instead of "
+            "dropping them (Alteryx Create Points writes a Null object). Takes precedence over drop_invalid."
+        ),
+    )
 
     include_preview_metadata: bool = Field(
         default=False,
@@ -381,7 +518,6 @@ class CreatePointsComponent(Component, Model, Resolvable):
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             df = upstream
-            import geopandas as gpd
             from shapely.geometry import Point
             df = df.copy()
             if _self.lat_column not in df.columns or _self.lng_column not in df.columns:
@@ -391,18 +527,22 @@ class CreatePointsComponent(Component, Model, Resolvable):
                     f"(have {list(df.columns)[:10]}). Returning upstream unchanged."
                 )
                 return df
-            if _self.drop_invalid:
-                df = df.dropna(subset=[_self.lat_column, _self.lng_column]).copy()
-            # Drop pre-existing geometry column to avoid GeoDataFrame init
-            # crashing with "Column named X already exists" — upstream geo tools
-            # often already has a column named Centroid / geometry.
+            _lat = pd.to_numeric(df[_self.lat_column], errors="coerce")
+            _lng = pd.to_numeric(df[_self.lng_column], errors="coerce")
+            _ok = _lat.notna() & _lng.notna()
+            if _self.null_invalid:
+                pass  # keep every row; the bad ones get a null geometry below
+            elif _self.drop_invalid:
+                df, _lat, _lng, _ok = df[_ok].copy(), _lat[_ok], _lng[_ok], _ok[_ok]
+            # Replace a pre-existing geometry column (upstream geo tools often
+            # already have a column named Centroid / geometry).
             if _self.output_column in df.columns:
                 df = df.drop(columns=[_self.output_column])
-            df[_self.output_column] = [Point(lng, lat) for lat, lng in zip(df[_self.lat_column], df[_self.lng_column])]
-            gdf = gpd.GeoDataFrame(df, geometry=_self.output_column, crs=_self.crs)
-            # Convert back to a DataFrame with WKT for downstream pandas-only consumers.
-            df = pd.DataFrame(gdf.drop(columns=_self.output_column))
-            df[_self.output_column] = gdf[_self.output_column].apply(lambda g: g.wkt)
+            _fmt = _self.geometry_format
+            df[_self.output_column] = [
+                None if (_self.null_invalid and not ok) else _geom_to_value(Point(lng, lat), _fmt)
+                for lat, lng, ok in zip(_lat, _lng, _ok)
+            ]
             out_df = df
 
             if include_preview and len(out_df) > 0:

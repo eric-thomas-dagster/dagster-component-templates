@@ -42,6 +42,8 @@ column. Drop-in for Alteryx's **Spatial Info** tool.
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -56,6 +58,8 @@ column. Drop-in for Alteryx's **Spatial Info** tool.
 | `geometry_column` | `Union[str, int]` | `"geometry"` | Geometry column to inspect |
 | `metrics` | `List[str]` | `lambda: ['area', 'length', 'centroid', 'bounds', 'geom_type']()` | Which metrics to compute. Subset of: area, length, centroid, bounds, geom_type, num_points, is_valid. Centroid adds centroid_x + centroid_y; bounds adds minx/miny/maxx/maxy. |
 | `projected_crs` | `str` | `"EPSG:3857"` | Projected CRS used for area / length math (gives real-world units). Default is Web Mercator. For survey-grade results pick the right UTM zone (e.g. EPSG:32610 for the US West Coast). |
+| `measurement` | `Literal['projected', 'geodesic']` | `"projected"` | How area and length are measured. 'projected' (default): planar math in projected_crs. 'geodesic': on the WGS84 ellipsoid with pyproj.Geod (what Alteryx Spatial Info does); accurate anywhere, whereas Web Mercator inflate… _(full docs in schema.json + component README)_ |
+| `geometry_format` | `Literal['auto', 'wkt', 'geojson']` | `"auto"` | How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', otherwise WKT), 'wkt' or 'geojson'. Shapely objects are used as they are. |
 | `area_unit` | `str` | `"sq_meters"` | Unit for area: 'sq_meters' (default), 'sq_km', 'sq_miles', 'sq_feet'. |
 | `length_unit` | `str` | `"meters"` | Unit for length: 'meters' (default), 'km', 'miles', 'feet'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -99,3 +103,10 @@ attributes:
 ## Partitioning
 
 Set `partition_type` (with `partition_start` for time partitions) to partition this asset. Each run then processes only the upstream rows in its partition: `partition_date_column` selects the rows whose date falls in a time partition's window (a backfill run covers its whole range), and `partition_static_column` (with `partition_static_dim` for multi-partitions) selects the rows for a static/dynamic partition key. Unpartitioned runs process every row.
+
+## Geodesic measurement and text input
+
+`measurement: geodesic` measures area and length on the WGS84 ellipsoid (pyproj.Geod), as Alteryx Spatial
+Info does; the default `projected` math in Web Mercator inflates areas about 1.7x at 40 degrees latitude.
+The geometry column may hold shapely objects or WKT / GeoJSON text (`geometry_format`). Needs shapely and
+pyproj only (no geopandas).

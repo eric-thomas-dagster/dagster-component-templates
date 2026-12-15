@@ -6,3 +6,5 @@ attributes:
   lng_column: lng
   crs: "EPSG:4326"
   group_name: spatial
+  geometry_format: wkt        # or geojson: {"type": "Point", "coordinates": [lng, lat]}
+  null_invalid: false         # true keeps rows without coordinates, geometry null

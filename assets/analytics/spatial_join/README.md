@@ -69,11 +69,14 @@ This component takes two upstream assets: one for points and one for regions.
 | `points_geometry_column` | `Union[str, int]` | — | If set, use this column from the points DataFrame as already-built Shapely geometries (Point/LineString/Polygon) instead of building from lat_column + lng_column. Useful when the upstream emits geometries directly (e.g… _(full docs in schema.json + component README)_ |
 | `geometry_column` | `Union[str, int]` | `"geometry"` | Column in the regions DataFrame containing GeoJSON geometry dicts or strings |
 | `how` | `str` | `"left"` | Join type: 'left' (keep all points) or 'inner' (keep only matched points) |
+| `predicate` | `Literal['within', 'intersects', 'contains', 'touches', 'ove…` | `"within"` | Spatial relationship a left (target) geometry must have with a region (universe) geometry to match: within (default), intersects, contains, touches, overlaps or crosses (Alteryx Spatial Match's method). Both sides may ho… _(full docs in schema.json + component README)_ |
+| `unmatched_asset_name` | `str` | — | When set, a second asset with this key gets the left rows that matched no region, with their original columns (Alteryx Spatial Match's Unmatched output). Use with how='inner' to split matched and unmatched rows like Alteryx does. |
+| `right_prefix` | `str` | — | Prefix for region columns whose name clashes with a left column, e.g. 'Universe_' as in Alteryx. Unset keeps the default '<name>_right' suffix. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `rename` | `Dict[str, Union[str, int]]` | — | Post-join column renames applied to the joined DataFrame. Maps current column name → new column name. Use this when an upstream ETL tool's embedded select-and-rename block produced colliding left/right columns that need… _(full docs in schema.json + component README)_ |
-| `drop_columns` | `List[str]` | — | Post-join column drops applied to the joined DataFrame. Lists column names to remove. Use this when an upstream ETL tool's embedded select block opted columns OUT. |
+| `drop_columns` | `_StrList` | — | Post-join column drops applied to the joined DataFrame. Lists column names to remove. Use this when an upstream ETL tool's embedded select block opted columns OUT. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
@@ -111,3 +114,15 @@ This component uses Dagster's IO manager to pass DataFrames between assets. No I
 - `pandas`
 - `geopandas`
 - `shapely`
+
+## Predicates, any geometry types, unmatched rows
+
+- `predicate`: within (default), intersects, contains, touches, overlaps or crosses, tested as
+  left PREDICATE region. Both sides may hold points, lines or polygons (shapely objects or WKT / GeoJSON
+  text; use `points_geometry_column` for a left geometry column).
+- `unmatched_asset_name`: a second asset with the left rows that matched no region (Alteryx Spatial
+  Match's Unmatched output); combine with `how: inner` to split matched and unmatched rows.
+- `right_prefix`: prefix for region columns whose name clashes with a left column (e.g. `Universe_`);
+  the default stays the `<name>_right` suffix.
+These options (and any run without geopandas installed) use a shapely STRtree join with the same output
+columns as the GeoPandas path.

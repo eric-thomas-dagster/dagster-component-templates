@@ -346,6 +346,128 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+# BEGIN spatial geometry helpers (inlined per component; shapely + pyproj only, imported lazily)
+def _geom_from_value(value, fmt="auto"):
+    """A shapely geometry from a shapely object, WKT or GeoJSON text, a GeoJSON dict or WKB bytes.
+
+    None / NaN / blank / "NULL" give None. ``fmt`` is "auto" (GeoJSON when the text starts with "{",
+    otherwise WKT), "wkt" or "geojson"."""
+    import json as _json
+
+    from shapely import wkb as _wkb
+    from shapely import wkt as _wkt
+    from shapely.geometry import shape as _shape
+    from shapely.geometry.base import BaseGeometry
+
+    if value is None:
+        return None
+    if isinstance(value, BaseGeometry):
+        return value
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return _wkb.loads(bytes(value))
+    if isinstance(value, dict):
+        if value.get("type") == "Feature":
+            value = value.get("geometry")
+        return _shape(value) if value else None
+    text = str(value).strip()
+    if not text or text.upper() in ("NONE", "NAN", "NULL"):
+        return None
+    if fmt == "geojson" or (fmt != "wkt" and text.startswith("{")):
+        data = _json.loads(text)
+        if data.get("type") == "Feature":
+            data = data.get("geometry")
+        return _shape(data) if data else None
+    return _wkt.loads(text)
+
+
+def _detect_geom_format(values):
+    """'wkt', 'geojson' or 'shapely' from the first non-null value of a column (default 'shapely')."""
+    from shapely.geometry.base import BaseGeometry
+
+    for value in values:
+        if value is None or (isinstance(value, float) and value != value):
+            continue
+        if isinstance(value, BaseGeometry):
+            return "shapely"
+        if isinstance(value, dict):
+            return "geojson"
+        text = str(value).strip()
+        if not text or text.upper() in ("NONE", "NAN", "NULL"):
+            continue
+        return "geojson" if text.startswith("{") else "wkt"
+    return "shapely"
+
+
+def _geom_to_value(geom, fmt):
+    """Write a shapely geometry as 'wkt' text, 'geojson' text, or leave it as a shapely object."""
+    import json as _json
+
+    from shapely.geometry import mapping as _mapping
+
+    if geom is None:
+        return None
+    if fmt == "wkt":
+        return geom.wkt
+    if fmt == "geojson":
+        return _json.dumps(_mapping(geom))
+    return geom
+
+
+def _geod():
+    from pyproj import Geod
+
+    return Geod(ellps="WGS84")
+
+
+def _geodesic_area_m2(geom, geod=None):
+    """Area on the WGS84 ellipsoid in square metres (0 for points and lines, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return abs((geod or _geod()).geometry_area_perimeter(geom)[0])
+
+
+def _geodesic_length_m(geom, geod=None):
+    """Length on the WGS84 ellipsoid in metres (the perimeter for polygons, NaN for None)."""
+    if geom is None:
+        return float("nan")
+    if geom.is_empty:
+        return 0.0
+    return (geod or _geod()).geometry_length(geom)
+
+
+def _geodesic_buffer(geom, meters, resolution=16):
+    """Buffer a lon/lat geometry by a true ground distance in metres.
+
+    The buffer is built in an azimuthal-equidistant projection centred on the geometry, where distances
+    from the centre are exact, and projected back to lon/lat."""
+    from pyproj import CRS, Transformer
+
+    if geom is None or geom.is_empty:
+        return geom
+    centre = geom.centroid
+    local = CRS.from_proj4(
+        f"+proj=aeqd +lat_0={centre.y} +lon_0={centre.x} +datum=WGS84 +units=m +no_defs"
+    )
+    fwd = Transformer.from_crs("EPSG:4326", local, always_xy=True)
+    inv = Transformer.from_crs(local, "EPSG:4326", always_xy=True)
+    return _reproject(_reproject(geom, fwd).buffer(meters, quad_segs=resolution), inv)
+
+
+def _reproject(geom, transformer):
+    """Apply a pyproj Transformer (always_xy) to a shapely geometry; None passes through."""
+    import numpy as np
+    import shapely
+
+    if geom is None or geom.is_empty:
+        return geom
+    return shapely.transform(geom, lambda c: np.column_stack(transformer.transform(c[:, 0], c[:, 1])))
+# END spatial geometry helpers
+
+
 class SpatialJoinComponent(Component, Model, Resolvable):
     """Spatially join a points DataFrame against a regions DataFrame.
 
@@ -389,6 +511,30 @@ class SpatialJoinComponent(Component, Model, Resolvable):
     how: str = Field(
         default="left",
         description="Join type: 'left' (keep all points) or 'inner' (keep only matched points)"
+    )
+    predicate: Literal["within", "intersects", "contains", "touches", "overlaps", "crosses"] = Field(
+        default="within",
+        description=(
+            "Spatial relationship a left (target) geometry must have with a region (universe) geometry to "
+            "match: within (default), intersects, contains, touches, overlaps or crosses (Alteryx Spatial "
+            "Match's method). Both sides may hold any geometry type (points, lines, polygons) as shapely "
+            "objects or WKT / GeoJSON text; set points_geometry_column for non-point left geometries."
+        ),
+    )
+    unmatched_asset_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "When set, a second asset with this key gets the left rows that matched no region, with their "
+            "original columns (Alteryx Spatial Match's Unmatched output). Use with how='inner' to split "
+            "matched and unmatched rows like Alteryx does."
+        ),
+    )
+    right_prefix: Optional[str] = Field(
+        default=None,
+        description=(
+            "Prefix for region columns whose name clashes with a left column, e.g. 'Universe_' as in "
+            "Alteryx. Unset keeps the default '<name>_right' suffix."
+        ),
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -596,6 +742,9 @@ class SpatialJoinComponent(Component, Model, Resolvable):
         geometry_column = self.geometry_column
         how = self.how
         group_name = self.group_name
+        predicate = self.predicate
+        unmatched_asset_name = self.unmatched_asset_name
+        right_prefix = self.right_prefix
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -708,6 +857,7 @@ group_name=group_name,
             context: AssetExecutionContext,
             upstream: Any,
             regions_df: pd.DataFrame,
+            _unmatched_sink: Optional[list] = None,
         ) -> pd.DataFrame:
             # partition bridge dict-concat: when an unpartitioned
             # asset consumes a partitioned upstream, Dagster's IO
@@ -730,10 +880,16 @@ group_name=group_name,
                 elif partition_static_column and partition_static_column in upstream.columns and not _is_multi:
                     upstream = upstream[upstream[partition_static_column].astype(str) == str(_pk)]
             try:
-                import geopandas as gpd
                 from shapely.geometry import Point, shape
             except ImportError:
-                raise ImportError("geopandas and shapely are required: pip install geopandas shapely")
+                raise ImportError("shapely is required: pip install shapely")
+            try:
+                import geopandas as gpd
+            except ImportError:
+                gpd = None
+            # shapely-only join: any predicate, any geometry types, unmatched rows, right_prefix;
+            # also used whenever geopandas is not installed.
+            _pure = gpd is None or predicate != "within" or bool(unmatched_asset_name) or bool(right_prefix)
 
             context.log.info(
                 f"Spatial join: {len(upstream)} points against {len(regions_df)} regions (how={how})"
@@ -763,7 +919,26 @@ group_name=group_name,
                 except Exception:
                     return None
 
-            if points_geometry_column and points_geometry_column in upstream.columns:
+            if _pure and points_geometry_column and points_geometry_column in upstream.columns:
+                _left_geoms = [_parse_points_geom(g) for g in upstream[points_geometry_column]]
+            elif _pure and lng_column in upstream.columns and lat_column in upstream.columns:
+                _lat = pd.to_numeric(upstream[lat_column], errors="coerce")
+                _lng = pd.to_numeric(upstream[lng_column], errors="coerce")
+                _left_geoms = [
+                    None if (pd.isna(_y) or pd.isna(_x)) else Point(float(_x), float(_y))
+                    for _y, _x in zip(_lat, _lng)
+                ]
+            elif _pure:
+                _left_geoms = None
+            if _pure:
+                if _left_geoms is None:
+                    context.log.warning(
+                        f"spatial_join: neither points_geometry_column={points_geometry_column!r} nor "
+                        f"lat/lng columns ({lat_column!r}/{lng_column!r}) present in upstream "
+                        f"(have {list(upstream.columns)[:10]}). Returning upstream unchanged."
+                    )
+                    return upstream.copy()
+            elif points_geometry_column and points_geometry_column in upstream.columns:
                 gdf_points = gpd.GeoDataFrame(
                     upstream,
                     geometry=upstream[points_geometry_column].apply(_parse_points_geom),
@@ -823,60 +998,24 @@ group_name=group_name,
                 )
                 return upstream.copy()
             regions["geometry"] = regions[_geom_col].apply(_parse_geom)
-            gdf_regions = gpd.GeoDataFrame(regions, geometry="geometry", crs="EPSG:4326")
-
-            # lsuffix="" keeps left-side column names unchanged; only the right's
-            # colliding columns get suffixed. Aligns with how SQL / pandas merges
-            # preserve the left frame's column identity for downstream
-            # group_by / filter references.
-            result = gpd.sjoin(
-                gdf_points, gdf_regions, how=how, predicate="within",
-                lsuffix="", rsuffix="right",
-            )
-            # Compute IntersectPoly + Country Geo aliases BEFORE dropping
-            # geometry: the intersection of each matched (point, region) pair
-            # is the common subset of the two geometries. Useful for
-            # area-of-overlap analyses and matches the ETL convention some
-            # spatial-match tools emit.
-            try:
-                # Recover the right-side geometry from gdf_regions via index_right.
-                _index_right_col = "index_right" if "index_right" in result.columns else None
-                if _index_right_col is not None:
-                    _right_geom = gdf_regions.geometry.reindex(result[_index_right_col]).reset_index(drop=True)
-                    _left_geom = result.geometry.reset_index(drop=True)
-                    _intersect = [
-                        (lg.intersection(rg) if lg is not None and rg is not None else None)
-                        for lg, rg in zip(_left_geom, _right_geom)
-                    ]
-                    result["IntersectPoly"] = _intersect
-                    # `Country Geo` (or the canonical right-side geom alias)
-                    # is a common ref for "the matched region's full polygon".
-                    result["Country Geo"] = _right_geom.values
-            except Exception:
-                pass
-            result_df = pd.DataFrame(result.drop(columns=["geometry"]))
-            # gpd.sjoin with lsuffix="" emits left-collision columns as
-            # "<name>_" (trailing underscore from the suffix join). Strip it
-            # so callers see the original column name.
-            result_df.columns = [
-                (c[:-1] if c.endswith("_") and c[:-1] in upstream.columns else c)
-                for c in result_df.columns
-            ]
+            if _pure:
+                result_df, _right_names, _unmatched = _shapely_sjoin(
+                    upstream, _left_geoms, regions, how=how, predicate=predicate, right_prefix=right_prefix,
+                )
+                if _unmatched_sink is not None:
+                    _unmatched_sink.append(_unmatched)
+            else:
+                result_df, _right_names = _geopandas_sjoin(gpd, gdf_points, regions, upstream, how)
             # Add `Universe_<col>` aliases for the right-side (matched) columns.
             # This is the convention some ETL spatial-match tools use to make
             # "the target row's attributes that matched" addressable downstream.
-            _right_cols = list(regions.columns)
-            for _rc in _right_cols:
-                if _rc in ("geometry",):
-                    continue
-                _suffixed = f"{_rc}_right"
+            for _rc, _named in _right_names.items():
                 _alias = f"Universe_{_rc}"
                 if _alias in result_df.columns:
                     continue
-                if _suffixed in result_df.columns:
-                    result_df[_alias] = result_df[_suffixed]
-                elif _rc in result_df.columns:
-                    result_df[_alias] = result_df[_rc]
+                if _named in result_df.columns:
+                    result_df[_alias] = result_df[_named]
+
 
             # Apply post-join renames + drops (from upstream ETL tool's
             # embedded select-and-rename block). Permissive: if a rename
@@ -943,9 +1082,61 @@ group_name=group_name,
                     context.log.warning(f"preview emission failed: {_e}")
             context.add_output_metadata(_metadata)
             return result_df
-        @_deco_asset
-        def _asset(context: AssetExecutionContext, upstream: Any, regions_df: pd.DataFrame) -> pd.DataFrame:
-            return _run_per_partition(context, _asset_compute, partitions_def, bool(partition_date_column or partition_static_column), [upstream, regions_df], {})
+        if not unmatched_asset_name:
+            @_deco_asset
+            def _asset(context: AssetExecutionContext, upstream: Any, regions_df: pd.DataFrame) -> pd.DataFrame:
+                return _run_per_partition(context, _asset_compute, partitions_def, bool(partition_date_column or partition_static_column), [upstream, regions_df], {})
+        else:
+            from dagster import AssetOut, Output, multi_asset
+
+            class _OutputContext:
+                """Routes add_output_metadata to the main output of the multi_asset."""
+
+                def __init__(self, ctx):
+                    self._ctx = ctx
+
+                def __getattr__(self, name):
+                    return getattr(self._ctx, name)
+
+                def add_output_metadata(self, metadata, output_name=None, **kw):
+                    self._ctx.add_output_metadata(metadata, output_name=output_name or "result", **kw)
+
+            _out_common = dict(group_name=group_name, owners=owners or None, tags=_all_tags or None)
+
+            @multi_asset(
+                outs={
+                    "result": AssetOut(
+                        key=AssetKey.from_user_string(asset_name),
+                        description=self.description or self.get_description(),
+                        **_out_common,
+                    ),
+                    "unmatched": AssetOut(
+                        key=AssetKey.from_user_string(unmatched_asset_name),
+                        description=f"Rows of {upstream_asset_key} that matched no region in {regions_asset_key}.",
+                        **_out_common,
+                    ),
+                },
+                ins={
+                    "upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key)),
+                    "regions_df": AssetIn(key=AssetKey.from_user_string(regions_asset_key)),
+                },
+                partitions_def=partitions_def,
+                backfill_policy=_backfill_policy_obj,
+                retry_policy=_retry_policy,
+                deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+                name=asset_name.replace("/", "__").replace("-", "_"),
+            )
+            def _asset(context: AssetExecutionContext, upstream: Any, regions_df: pd.DataFrame):
+                _sink: list = []
+                result = _run_per_partition(
+                    _OutputContext(context), _asset_compute, partitions_def,
+                    bool(partition_date_column or partition_static_column),
+                    [upstream, regions_df], {"_unmatched_sink": _sink},
+                )
+                _frames = [f for f in _sink if f is not None]
+                unmatched = pd.concat(_frames) if _frames else upstream.iloc[0:0].copy()
+                yield Output(result, output_name="result")
+                yield Output(unmatched, output_name="unmatched", metadata={"dagster/row_count": MetadataValue.int(len(unmatched))})
 
 
         from dagster import build_column_schema_change_checks
@@ -955,6 +1146,107 @@ group_name=group_name,
 
 
         return Definitions(assets=[_asset], asset_checks=list(_schema_checks))
+
+
+def _geopandas_sjoin(gpd, gdf_points, regions, upstream, how):
+    """The original GeoPandas join (predicate 'within'). Returns (result_df, {right column: its name in result_df})."""
+    gdf_regions = gpd.GeoDataFrame(regions, geometry="geometry", crs="EPSG:4326")
+    # lsuffix="" keeps left-side column names unchanged; only the right's
+    # colliding columns get suffixed. Aligns with how SQL / pandas merges
+    # preserve the left frame's column identity for downstream
+    # group_by / filter references.
+    result = gpd.sjoin(
+        gdf_points, gdf_regions, how=how, predicate="within",
+        lsuffix="", rsuffix="right",
+    )
+    # Compute IntersectPoly + Country Geo aliases BEFORE dropping
+    # geometry: the intersection of each matched (point, region) pair
+    # is the common subset of the two geometries. Useful for
+    # area-of-overlap analyses and matches the ETL convention some
+    # spatial-match tools emit.
+    try:
+        # Recover the right-side geometry from gdf_regions via index_right.
+        _index_right_col = "index_right" if "index_right" in result.columns else None
+        if _index_right_col is not None:
+            _right_geom = gdf_regions.geometry.reindex(result[_index_right_col]).reset_index(drop=True)
+            _left_geom = result.geometry.reset_index(drop=True)
+            _intersect = [
+                (lg.intersection(rg) if lg is not None and rg is not None else None)
+                for lg, rg in zip(_left_geom, _right_geom)
+            ]
+            result["IntersectPoly"] = _intersect
+            # `Country Geo` (or the canonical right-side geom alias)
+            # is a common ref for "the matched region's full polygon".
+            result["Country Geo"] = _right_geom.values
+    except Exception:
+        pass
+    result_df = pd.DataFrame(result.drop(columns=["geometry"]))
+    # gpd.sjoin with lsuffix="" emits left-collision columns as
+    # "<name>_" (trailing underscore from the suffix join). Strip it
+    # so callers see the original column name.
+    result_df.columns = [
+        (c[:-1] if c.endswith("_") and c[:-1] in upstream.columns else c)
+        for c in result_df.columns
+    ]
+    _names = {}
+    for _rc in regions.columns:
+        if _rc == "geometry":
+            continue
+        _names[_rc] = f"{_rc}_right" if f"{_rc}_right" in result_df.columns else _rc
+    return result_df, _names
+
+
+def _shapely_sjoin(upstream, left_geoms, regions, *, how, predicate, right_prefix):
+    """Spatial join with shapely's STRtree: left geometry PREDICATE region geometry.
+
+    Mirrors the GeoPandas output: left columns (minus a 'geometry' column), index_right, the region
+    columns (clashing names get right_prefix or '_right'), IntersectPoly and Country Geo. Returns
+    (result_df, {right column: its name in result_df}, unmatched left rows)."""
+    import numpy as np
+    from shapely import STRtree
+
+    if how not in ("left", "inner"):
+        raise ValueError(f"spatial_join: how must be 'left' or 'inner' here, got {how!r}")
+    right_geoms = list(regions["geometry"])
+    valid = [i for i, g in enumerate(right_geoms) if g is not None and not g.is_empty]
+    tree = STRtree([right_geoms[i] for i in valid]) if valid else None
+    left_pos, right_pos, unmatched = [], [], []
+    for li, g in enumerate(left_geoms):
+        hits = []
+        if tree is not None and g is not None and not g.is_empty:
+            hits = sorted(valid[j] for j in tree.query(g, predicate=predicate))
+        if not hits:
+            unmatched.append(li)
+            if how == "left":
+                left_pos.append(li)
+                right_pos.append(-1)
+            continue
+        for ri in hits:
+            left_pos.append(li)
+            right_pos.append(ri)
+
+    left = upstream.drop(columns=["geometry"], errors="ignore")
+    out = left.iloc[left_pos].copy()
+    rp = np.asarray(right_pos, dtype=int)
+    matched = rp >= 0
+    out["index_right"] = [regions.index[r] if r >= 0 else np.nan for r in rp]
+    names = {}
+    for rc in regions.columns:
+        if rc == "geometry":
+            continue
+        name = rc
+        if rc in left.columns:
+            name = f"{right_prefix}{rc}" if right_prefix else f"{rc}_right"
+        names[rc] = name
+        col = regions[rc].reset_index(drop=True)
+        vals = col.reindex(np.where(matched, rp, 0)).to_numpy(dtype=object)
+        vals[~matched] = None
+        out[name] = vals
+    rg = [right_geoms[r] if r >= 0 else None for r in rp]
+    lg = [left_geoms[l] for l in left_pos]
+    out["IntersectPoly"] = [a.intersection(b) if a is not None and b is not None else None for a, b in zip(lg, rg)]
+    out["Country Geo"] = rg
+    return out, names, upstream.iloc[unmatched].copy()
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

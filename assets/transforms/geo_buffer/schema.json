@@ -30,8 +30,8 @@
     "distance": {
       "type": "number",
       "label": "Distance",
-      "description": "Buffer distance, in `units`",
-      "required": true
+      "description": "Buffer distance, in `units`. Required unless `distances` is set.",
+      "required": false
     },
     "units": {
       "type": "string",
@@ -227,6 +227,45 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "rings": {
+      "type": "boolean",
+      "label": "Rings",
+      "description": "With `distances`: make each row a ring, buffer(r_i) minus buffer(r_i-1), instead of a full disc (Alteryx's 'eliminate overlap'). The smallest radius stays a full buffer.",
+      "required": false
+    },
+    "distance_column": {
+      "type": "string",
+      "label": "Distance Column",
+      "description": "Output column holding each row's radius (in `units`) when `distances` is set.",
+      "required": false
+    },
+    "measurement": {
+      "type": "string",
+      "enum": [
+        "projected",
+        "geodesic"
+      ],
+      "label": "Measurement",
+      "description": "'projected' (default): buffer in projected_crs and project back. 'geodesic': a true ground distance, built in an azimuthal-equidistant projection centred on each geometry (what Alteryx Trade Area does); Web Mercator buffers shrink on the ground away from the equator, about 0.77x at 40 degrees latitude. projected_crs is ignored with 'geodesic'.",
+      "required": false
+    },
+    "geometry_format": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "wkt",
+        "geojson"
+      ],
+      "label": "Geometry Format",
+      "description": "How text in geometry_column is parsed: 'auto' (default; GeoJSON when it starts with '{', otherwise WKT), 'wkt' or 'geojson'. Text input is written back as text in the same format; shapely input stays shapely.",
+      "required": false
+    },
+    "distances": {
+      "type": "array",
+      "label": "Distances",
+      "description": "Several buffer radii, in `units` (Alteryx Trade Area with multiple radii). Each input row becomes one row per radius, smallest first, with the radius in distance_column. Overrides `distance`.",
+      "required": false
     }
   }
 }

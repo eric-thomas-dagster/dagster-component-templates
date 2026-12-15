@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SpatialProcessComponent",
-  "description": "Apply a single geometry op (centroid, boundary, convex_hull, envelope, simplify, buffer, polygon\u2194points/lines, set_precision) to a column of Shapely geometries.",
+  "description": "Apply a single geometry op (centroid, boundary, convex_hull, envelope, simplify, buffer, polygon↔points/lines, set_precision) to a column of Shapely geometries.",
   "category": "transformation",
   "icon": "Compass",
   "x-dagster-io": {
@@ -28,7 +28,7 @@
       "required": true
     },
     "method": {
-      "description": "`f'Operation to apply per row. One of: {sorted(_VALID_METHODS)}.'`",
+      "description": "Operation to apply. Per row: centroid, boundary, polygon_to_lines, polygon_to_points, line_to_polygon, convex_hull, envelope, simplify, buffer, set_precision; two geometry columns of the same row (needs second_geometry_column): intersection, difference, symmetric_difference, union; across rows: dissolve (union of all rows, or per group_by group).",
       "type": "string",
       "enum": [
         "centroid",
@@ -40,7 +40,12 @@
         "envelope",
         "simplify",
         "buffer",
-        "set_precision"
+        "set_precision",
+        "intersection",
+        "difference",
+        "symmetric_difference",
+        "union",
+        "dissolve"
       ],
       "default": "centroid",
       "label": "Method",
@@ -238,6 +243,21 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "group_by": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Group By",
+      "description": "With method=dissolve: columns to group by. Each group's geometries are unioned into one row holding the group columns and the output geometry; unset unions every row into one.",
+      "required": false
+    },
+    "second_geometry_column": {
+      "type": "string",
+      "label": "Second Geometry Column",
+      "description": "Second geometry column of the same row for the two-field methods intersection, difference (geometry_column minus this one), symmetric_difference and union (Alteryx Spatial Process Intersect / Cut / Combine on two objects). Shapely objects or WKT / GeoJSON text.",
+      "required": false
     }
   }
 }

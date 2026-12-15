@@ -1,0 +1,13 @@
+type: dagster_community_components.FindNearestComponent
+attributes:
+  asset_name: customers_nearest_store
+  upstream_asset_key: customers
+  universe_asset_key: stores
+  target_lat_column: latitude
+  target_lng_column: longitude
+  universe_geometry_column: geometry   # WKT / GeoJSON text or shapely objects
+  num_nearest: 3
+  max_distance: 25
+  distance_units: miles
+  direction_format: compass
+  group_name: spatial

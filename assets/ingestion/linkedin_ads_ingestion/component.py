@@ -32,6 +32,34 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -293,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
     """Component for ingesting LinkedIn Ads data using dlt.
 
@@ -329,6 +372,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="LinkedIn OAuth 2.0 Access Token with r_ads and r_ads_reporting permissions. Use ${LINKEDIN_ACCESS_TOKEN} for env vars. Required unless resource_key is set."
     )
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the LinkedIn Marketing API OAuth access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -723,6 +767,8 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
 
 
@@ -754,7 +800,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
 
     partition_static_dim: Optional[str] = Field(
         default=None,
-        description="Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+        description="Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
     )
 
     partition_static_column: Optional[Union[str, int]] = Field(
@@ -836,6 +882,15 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
     cron_schedule=self.partition_cron_schedule,
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
+        if self.partition_static_dim and type(partitions_def).__name__ == "MultiPartitionsDefinition":
+            # partition_static_dim names the static axis of partition_type='multi' (the builder calls it 'static_dim').
+            from dagster import MultiPartitionsDefinition as _MultiPartitionsDefinition
+            if self.partition_static_dim == "date":
+                raise ValueError("partition_static_dim cannot be 'date': that is the name of the multi partitions date axis.")
+            partitions_def = _MultiPartitionsDefinition({
+                (self.partition_static_dim if _dim.name == "static_dim" else _dim.name): _dim.partitions_def
+                for _dim in partitions_def.partitions_defs
+            })
 
         backfill_policy = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -1030,7 +1085,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in _resources_list_outer}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -1042,7 +1097,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def linkedin_ads_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.access_token:
+                if not component.resource_key and not _resolve_secret(component.access_token, component.access_token_env_var, 'access_token'):
                     raise ValueError(
                         "LinkedInAdsIngestionComponent: supply resource_key (a registered "
                         "LinkedInAdsResourceComponent) OR access_token."
@@ -1055,7 +1110,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                     _res = getattr(context.resources, component.resource_key)
                     access_token = os.environ.get(_res.access_token_env_var)
                 else:
-                    access_token = component.access_token
+                    access_token = _resolve_secret(component.access_token, component.access_token_env_var, 'access_token')
 
                 context.log.info(
                     f"Starting LinkedIn Ads ingestion for accounts: {account_ids_str}, "
@@ -1107,7 +1162,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"LinkedIn data loaded: {load_info}")
 
                 base_metadata = {
@@ -1171,6 +1226,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
 
                 context.log.info(
                     f"Extraction complete: {len(combined_df)} total rows, "
@@ -1209,7 +1265,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
             for r in _resources_list_outer
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1220,7 +1276,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def linkedin_ads_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.access_token:
+            if not component.resource_key and not _resolve_secret(component.access_token, component.access_token_env_var, 'access_token'):
                 raise ValueError(
                     "LinkedInAdsIngestionComponent: supply resource_key (a registered "
                     "LinkedInAdsResourceComponent) OR access_token."
@@ -1231,7 +1287,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 access_token = os.environ.get(_res.access_token_env_var)
             else:
-                access_token = component.access_token
+                access_token = _resolve_secret(component.access_token, component.access_token_env_var, 'access_token')
 
             try:
                 selected_output_names = set(context.op_execution_context.selected_output_names)
@@ -1285,7 +1341,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting LinkedIn Ads data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"LinkedIn data loaded: {load_info}")
 
             non_sql_destinations = {
@@ -1330,6 +1386,7 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
                             context.log.warning(f"Could not load {table_name}: {e}")
 
                     df = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
 
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),

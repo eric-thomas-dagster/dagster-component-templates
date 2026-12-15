@@ -616,6 +616,171 @@ def _crawl_notion_pages(
     return rows, skipped, new_state
 
 
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+def _resolve_hash_salt(hash_salt, hash_salt_env_var):
+    if hash_salt:
+        return hash_salt
+    if hash_salt_env_var:
+        val = os.environ.get(hash_salt_env_var)
+        if val is None:
+            raise ValueError(
+                f"hash_salt_env_var={hash_salt_env_var!r} references an environment "
+                "variable that is not set."
+            )
+        return val
+    return None
+
+
+def _make_hash_columns_map(columns, salt):
+    import hashlib
+
+    def _hash_map(doc):
+        for col in columns:
+            value = doc.get(col)
+            if value is not None:
+                doc[col] = hashlib.sha256((str(value) + salt).encode()).hexdigest()
+        return doc
+
+    return _hash_map
+
+
+def _apply_hash_columns(resources, hash_columns, hash_salt, hash_salt_env_var):
+    """Pseudonymizes `hash_columns` (salted SHA-256, hex-encoded) on every resource in
+    `resources` (an iterable of DltResource objects -- e.g. source.resources.values()
+    or a selected_resources list) before the data reaches the destination -- dlt's own
+    documented deterministic-hashing pattern for PII (https://dlthub.com/docs/
+    general-usage/customising-pipelines/pseudonymizing_columns), via
+    DltResource.add_map(), wired up as a config option instead of requiring a custom
+    Python module."""
+    if not hash_columns:
+        return
+    salt = _resolve_hash_salt(hash_salt, hash_salt_env_var)
+    if not salt:
+        raise ValueError(
+            "hash_columns is set but neither hash_salt nor hash_salt_env_var is -- a "
+            "salt is required (a hardcoded/shared salt would let the hash be reversed "
+            "by dictionary attack on common values, e.g. emails)."
+        )
+    hash_map = _make_hash_columns_map(hash_columns, salt)
+    for resource in resources:
+        resource.add_map(hash_map)
+# END column-hashing helper
+
+
+# BEGIN dlt-advanced-options helper (inlined per component; keep copies identical, see tests/test_dlt_advanced_options_ingestion.py)
+_SCHEMA_CONTRACT_MAP = {
+    "allow_all": {"tables": "evolve", "columns": "evolve", "data_type": "evolve"},
+    "allow_new_columns": {"tables": "evolve", "columns": "evolve", "data_type": "freeze"},
+    "block_all": {"tables": "evolve", "columns": "freeze", "data_type": "freeze"},
+}
+
+
+def _resolve_schema_contract(on_schema_change):
+    contract = _SCHEMA_CONTRACT_MAP.get(on_schema_change)
+    if contract is None:
+        raise ValueError(
+            f"on_schema_change={on_schema_change!r} must be one of {sorted(_SCHEMA_CONTRACT_MAP)}."
+        )
+    return dict(contract)
+
+
+def _make_exclude_columns_map(columns):
+    def _exclude_map(doc):
+        for col in columns:
+            doc.pop(col, None)
+        return doc
+
+    return _exclude_map
+
+
+def _apply_exclude_columns(resources, exclude_columns):
+    """Drops `exclude_columns` from every row in every resource before the data
+    reaches the destination -- same per-resource add_map mechanism as
+    _apply_hash_columns, applied first (see call sites) so a column in both ends up
+    excluded, not hashed-then-excluded."""
+    if not exclude_columns:
+        return
+    exclude_map = _make_exclude_columns_map(exclude_columns)
+    for resource in resources:
+        resource.add_map(exclude_map)
+
+
+def _apply_max_rows_per_resource(resources, max_rows_per_resource):
+    """Caps how many rows each resource loads -- a real cap on real rows landed in the
+    real destination, never a dry run. DltResource.add_limit(count_rows=True) counts
+    actual rows, not pages/yields (verified against dlt 1.30.0)."""
+    if not max_rows_per_resource:
+        return
+    for resource in resources:
+        resource.add_limit(max_items=max_rows_per_resource, count_rows=True)
+# END dlt-advanced-options helper
+
+
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
+# BEGIN column-lineage helper (inlined per component; keep copies identical, see tests/test_column_lineage.py)
+def _column_lineage_metadata(component):
+    """`dagster/column_lineage` metadata from the component's `column_lineage` mapping ({output column: [upstream columns]}).
+
+    The upstream asset is `upstream_asset_key`, or the only entry of `deps`. With several upstream assets, name each
+    column as "<asset_key>:<column>". Returns {} when the mapping is unset, or (with a warning) when no upstream asset
+    can be resolved, since lineage needs an upstream asset to point at."""
+    import warnings
+
+    import dagster as _dg
+
+    mapping = getattr(component, "column_lineage", None)
+    if not mapping:
+        return {}
+    ups = getattr(component, "upstream_asset_key", None) or getattr(component, "deps", None) or []
+    ups = [ups] if isinstance(ups, (str, _dg.AssetKey)) else list(ups)
+    ups = [u.to_user_string() if isinstance(u, _dg.AssetKey) else str(u) for u in ups]
+    deps = {}
+    for out_col, in_cols in mapping.items():
+        refs = []
+        for ic in [in_cols] if isinstance(in_cols, str) else in_cols:
+            key, _, col = str(ic).rpartition(":")
+            if key in ups and col:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(key), column_name=col))
+            elif len(ups) == 1:
+                refs.append(_dg.TableColumnDep(asset_key=_dg.AssetKey.from_user_string(ups[0]), column_name=str(ic)))
+            else:
+                warnings.warn(
+                    f"column_lineage ignored: cannot tell which upstream asset {ic!r} belongs to "
+                    f"(upstream assets: {ups or 'none'}; use '<asset_key>:<column>' with several upstream assets)"
+                )
+                return {}
+        deps[str(out_col)] = refs
+    return {"dagster/column_lineage": _dg.MetadataValue.column_lineage(_dg.TableColumnLineage(deps))}
+# END column-lineage helper
+
+
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)
 def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
     """Build a FreshnessPolicy on the current Dagster API (time_window / cron) and on the older constructor."""
@@ -751,12 +916,76 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
         default="replace",
         description="dlt write disposition. 'replace' (default): each run fully replaces the table (matches notion_documents's own default and reasoning -- a stale page tree would otherwise just keep accumulating). 'merge': upserts keyed on doc_id. 'append': a historical log of every extraction.",
     )
+    on_schema_change: Literal["allow_all", "allow_new_columns", "block_all"] = Field(
+        default="allow_all",
+        description=(
+            "What to do when incoming data's shape differs from the destination table's "
+            "established schema (new columns, or a column's data type changing). "
+            "'allow_all' (default, today's behavior): accept any change. "
+            "'allow_new_columns': accept new columns, but reject (fail the run) a column "
+            "whose data type would change. 'block_all': reject both new columns and data "
+            "type changes. The first materialization can always create its initial schema "
+            "in every mode -- 'block_all' only locks down an ALREADY-established table's "
+            "columns/types. A rejected change fails the run with a clear error naming the "
+            "table and column -- it is never silently dropped."
+        ),
+    )
+    hash_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to pseudonymize (salted SHA-256, hex-encoded) before the data "
+            "reaches the destination -- same deterministic-hashing pattern dlt's own docs "
+            "recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/"
+            "pseudonymizing_columns). A column missing from a given row is skipped, not an "
+            "error. Requires hash_salt or hash_salt_env_var."
+        ),
+    )
+    hash_salt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns "
+            "is set -- a hardcoded/shared salt would let the hash be reversed by dictionary "
+            "attack on common values. Use \"{{ env.VAR_NAME }}\" for the inline form. Keep it "
+            "stable across runs: changing it changes every hash."
+        ),
+    )
+    hash_salt_env_var: Optional[str] = Field(
+        default=None,
+        description="Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    exclude_columns: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Column names to drop from every row before it reaches the destination. "
+            "Applied before hash_columns (so a column in both ends up excluded, not "
+            "hashed-then-excluded). A column missing from a given row is skipped, not an "
+            "error, matching hash_columns."
+        ),
+    )
+    max_rows_per_resource: Optional[int] = Field(
+        default=None,
+        description=(
+            "Caps how many page-body rows load into the destination. Unset (default): "
+            "no cap. This still loads real rows into the real destination -- it is not a "
+            "dry run or a preview -- meant for a first run to check a connection and the "
+            "shape of the data cheaply, not for routine use. Never applied unless you set it."
+        ),
+    )
     destination: Optional[str] = Field(default=None, description="dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'filesystem', 'duckdb'). Leave empty for in-memory DuckDB -> DataFrame mode.")
     dataset_name: Optional[str] = Field(default=None, description="Target dataset/schema in the destination. Defaults to the asset name.")
     persist_only: bool = Field(default=False, description="If True with destination set: emit a MaterializeResult and skip the DataFrame return.")
     destination_credentials_url: Optional[str] = Field(default=None, description="Inline destination connection string. If unset, dlt resolves credentials from env vars.")
     destination_credentials_env_var: Optional[str] = Field(default=None, description="Alternative to destination_credentials_url: env var holding the connection string.", json_schema_extra={"ui:widget": "env_var"})
     bucket_url: Optional[str] = Field(default=None, description="Bucket/path URL for filesystem-shaped storage, or the staging area for destination='databricks'/'athena'.")
+    athena_query_result_bucket: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional S3 path where Athena writes query results (e.g. "
+            "'s3://my-bucket/results/'). Only used when destination='athena'. May be "
+            "omitted to use Athena-managed query results instead."
+        ),
+    )
 
     group_name: Optional[str] = Field(default="notion_mcp_documents", description="Asset group for organization")
     description: Optional[str] = Field(default=None, description="Asset description")
@@ -776,6 +1005,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
     include_preview_metadata: bool = Field(default=True, description="Include a sample data preview in metadata. Every cell is truncated to 200 chars (see _safe_preview_markdown) so a large page's full content can't blow past a materialization event's size limit.")
     preview_rows: int = Field(default=25, ge=1, le=500, description="Rows to include in the preview metadata.")
 
@@ -790,6 +1020,18 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partition spec. Overrides flat fields when set.")
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None, description="Backfill execution strategy for a partitioned asset.")
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None, description="For backfill_policy='multi_run' only.")
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
+    column_lineage: Optional[Dict[str, List[str]]] = Field(
+        default=None,
+        description="Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'chunk_text': ['content']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -818,6 +1060,16 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
     def _resolve_destination_with_bucket(self):
         if self.destination == "filesystem" and self.bucket_url:
             return dlt.destinations.filesystem(bucket_url=self.bucket_url)
+        if self.destination == "athena" and self.athena_query_result_bucket:
+            creds = None
+            if self.destination_credentials_url:
+                creds = self.destination_credentials_url
+            elif self.destination_credentials_env_var:
+                creds = dg.EnvVar(self.destination_credentials_env_var).get_value()
+            athena_kwargs = {"query_result_bucket": self.athena_query_result_bucket}
+            if creds:
+                athena_kwargs["credentials"] = creds
+            return dlt.destinations.athena(**athena_kwargs)
         return self._resolve_destination()
 
     def _resolve_staging(self):
@@ -843,6 +1095,13 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
         state_path = self.state_path
         allow_empty_crawl = self.allow_empty_crawl
         write_disposition = self.write_disposition
+        hash_columns = self.hash_columns
+        hash_salt = self.hash_salt
+        hash_salt_env_var = self.hash_salt_env_var
+        on_schema_change = self.on_schema_change
+        exclude_columns = self.exclude_columns
+        max_rows_per_resource = self.max_rows_per_resource
+        _column_lineage_md = _column_lineage_metadata(self)
         destination = self.destination
         dataset_name = self.dataset_name or asset_name
         persist_only = self.persist_only
@@ -889,7 +1148,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
         elif partitions_def is not None and self.backfill_policy == "multi_run":
             backfill_policy = dg.BackfillPolicy.multi_run(max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1)
 
-        @dg.asset(
+        @dg.asset(pool=self.pool,
             key=dg.AssetKey.from_user_string(asset_name),
             description=self.description or "Extract Notion page body text via Notion's hosted MCP server (OAuth as the signed-in person).",
             group_name=self.group_name,
@@ -902,6 +1161,8 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
             freshness_policy=_freshness_policy,
         )
         def notion_mcp_documents_asset(context: dg.AssetExecutionContext):
+            if _column_lineage_md:
+                context.add_output_metadata(_column_lineage_md)
             prior_state: Dict[str, Dict[str, Any]] = {}
             if state_path and os.path.isfile(state_path):
                 try:
@@ -972,6 +1233,16 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
             if write_disposition == "merge":
                 hint_kwargs["primary_key"] = "doc_id"
             resource.apply_hints(**hint_kwargs)
+            dlt_resources = [resource]
+            if on_schema_change != "allow_all":
+                for _r in dlt_resources:
+                    _r.apply_hints(schema_contract=_resolve_schema_contract(on_schema_change))
+            if exclude_columns:
+                _apply_exclude_columns(dlt_resources, exclude_columns)
+            if hash_columns:
+                _apply_hash_columns(dlt_resources, hash_columns, hash_salt, hash_salt_env_var)
+            if max_rows_per_resource:
+                _apply_max_rows_per_resource(dlt_resources, max_rows_per_resource)
 
             pipeline = dlt.pipeline(
                 pipeline_name=f"{asset_name}_pipeline",
@@ -980,7 +1251,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
                 dataset_name=dataset_name,
             )
             context.log.info(f"Loading {len(rows)} Notion page(s) into destination...")
-            load_info = pipeline.run([resource])
+            load_info = pipeline.run(dlt_resources)
             load_id = load_info.loads_ids[0] if getattr(load_info, "loads_ids", None) else None
 
             base_metadata = {
@@ -1012,6 +1283,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.warning(f"Could not read back pages table: {e}")
                     df = pd.DataFrame(rows)
 
+            df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
             metadata = {**base_metadata, "row_count": dg.MetadataValue.int(len(df))}
             if include_preview and len(df) > 0:
                 try:

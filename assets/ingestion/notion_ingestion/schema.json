@@ -29,6 +29,13 @@
       "required": false,
       "default": null
     },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the Notion integration token; read at run time. Alternative to api_key, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
     "resource_key": {
       "x-dagster-required-unless": [
         "api_key"
@@ -530,7 +537,7 @@
       "required": false
     },
     "partition_static_dim": {
-      "description": "Dimension name for the static axis in multi-partitioning, e.g. 'customer'.",
+      "description": "Name of the static axis when partition_type='multi', e.g. 'customer' (default 'static_dim'). Partition keys then read {date: ..., customer: ...}.",
       "type": "string",
       "label": "Partition Static Dim",
       "required": false,
@@ -670,6 +677,25 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every database in `database_ids` as a single unit -- rows from every database are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each database in `database_ids` is instead its own independently-materializable asset, keyed `{asset_name}_{sanitized database id}` -- select just the database(s) you want; materializing several together still batches them through one shared dlt pipeline call (one Dagster step), not parallel per-database execution. Opt into 'multi_asset' when you want to select/retry/schedule individual databases separately.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

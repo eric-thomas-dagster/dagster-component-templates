@@ -321,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class NetSuiteIngestionComponent(Component, Model, Resolvable):
     """Ingest Oracle NetSuite (SuiteTalk REST) data using dlt's generic REST API source.
 
@@ -353,10 +368,12 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
     consumer_key: str = Field(description='OAuth1.0a consumer key from a NetSuite Integration record.')
 
     consumer_secret: Optional[str] = Field(default=None, description='OAuth1.0a consumer secret.')
+    consumer_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the NetSuite integration consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     token_id: str = Field(description='OAuth1.0a access token ID.')
 
     token_secret: Optional[str] = Field(default=None, description='OAuth1.0a access token secret.')
+    token_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the NetSuite access token secret; read at run time. Alternative to token_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="customer,invoice",
@@ -647,6 +664,8 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -819,7 +838,7 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
         }
 
         def _build_auth():
-            _missing = [n for n, v in [("consumer_secret", component.consumer_secret), ("token_secret", component.token_secret)] if v is None]
+            _missing = [n for n, v in [("consumer_secret", _resolve_secret(component.consumer_secret, component.consumer_secret_env_var, 'consumer_secret')), ("token_secret", _resolve_secret(component.token_secret, component.token_secret_env_var, 'token_secret'))] if v is None]
             if _missing:
                 raise ValueError(
                     f"{asset_name}: missing required credential field(s): {', '.join(_missing)}. "
@@ -835,9 +854,9 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
                 ) from _e
             return OAuth1(
                 client_key=component.consumer_key,
-                client_secret=component.consumer_secret,
+                client_secret=_resolve_secret(component.consumer_secret, component.consumer_secret_env_var, 'consumer_secret'),
                 resource_owner_key=component.token_id,
-                resource_owner_secret=component.token_secret,
+                resource_owner_secret=_resolve_secret(component.token_secret, component.token_secret_env_var, 'token_secret'),
                 signature_method="HMAC-SHA256",
                 realm=component.account_id,
             )
@@ -859,7 +878,7 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
             return config
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -900,7 +919,7 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"NetSuite data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -987,7 +1006,7 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1038,7 +1057,7 @@ class NetSuiteIngestionComponent(Component, Model, Resolvable):
                 _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"NetSuite data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

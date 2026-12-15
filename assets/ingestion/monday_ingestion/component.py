@@ -341,6 +341,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class MondayIngestionComponent(Component, Model, Resolvable):
     """Ingest monday.com board/item/user data via its GraphQL API.
 
@@ -358,6 +373,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_token: Optional[str] = Field(default=None, description="monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix).")
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the monday.com API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     board_id: Optional[str] = Field(default=None, description="Specific board ID to pull items from (enables the items resource). Not needed for boards/users.")
 
@@ -646,6 +662,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -738,6 +755,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
         max_rows_per_resource = self.max_rows_per_resource
         write_disposition = self.write_disposition
         api_token = self.api_token
+        api_token_env_var = self.api_token_env_var
         board_id = self.board_id
 
         _kind_map = {
@@ -805,7 +823,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in resources_list}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -854,7 +872,8 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                     return row
 
                 def _post_graphql(query):
-                    if api_token is None:
+                    _api_token = _resolve_secret(api_token, api_token_env_var, 'api_token')
+                    if _api_token is None:
                         raise ValueError(
                             f"{asset_name}: api_token is not set. If it's templated from an environment "
                             "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -863,7 +882,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                     resp = requests.post(
                         "https://api.monday.com/v2",
                         json={"query": query},
-                        headers={"Authorization": api_token, "Content-Type": "application/json"},
+                        headers={"Authorization": _api_token, "Content-Type": "application/json"},
                         timeout=60,
                     )
                     resp.raise_for_status()
@@ -1037,7 +1056,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1095,7 +1114,8 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                 return row
 
             def _post_graphql(query):
-                if api_token is None:
+                _api_token = _resolve_secret(api_token, api_token_env_var, 'api_token')
+                if _api_token is None:
                     raise ValueError(
                         f"{asset_name}: api_token is not set. If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -1104,7 +1124,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                 resp = requests.post(
                     "https://api.monday.com/v2",
                     json={"query": query},
-                    headers={"Authorization": api_token, "Content-Type": "application/json"},
+                    headers={"Authorization": _api_token, "Content-Type": "application/json"},
                     timeout=60,
                 )
                 resp.raise_for_status()

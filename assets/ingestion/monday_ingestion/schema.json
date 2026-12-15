@@ -23,7 +23,14 @@
       "type": "string",
       "label": "Api Token",
       "description": "monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix).",
-      "required": true
+      "required": false
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "Api Token Env Var",
+      "description": "Env var holding the monday.com API token; read at run time. Alternative to api_token, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "board_id": {
       "type": "string",
@@ -678,6 +685,13 @@
       ],
       "label": "Write Disposition",
       "description": "dlt write disposition for every resource's destination table. 'replace' (default): each run fully replaces every table. dlt's own default is 'append', which has no notion of a previous run's rows becoming stale -- every re-run keeps adding another full copy of every board/user/item on top of the last (a real, previously-shipped bug: row_count doubled on every rerun, with no way to tell the loads apart downstream). 'merge': upserts keyed on monday.com's own `id` field (stable across runs for every resource type) -- keeps rows from a prior run this run's `resources` selection didn't touch. 'append': the old behavior, kept as an explicit opt-in for anyone who deliberately wants a historical log rather than current-state rows.",
+      "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     }
   },

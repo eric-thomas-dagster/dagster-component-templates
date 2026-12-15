@@ -321,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class NavanIngestionComponent(Component, Model, Resolvable):
     """Ingest Navan (travel & expense) data using dlt's generic REST API source.
 
@@ -337,6 +352,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     access_token: Optional[str] = Field(default=None, description='Navan OAuth2 access token (client-credentials grant). Use ${NAVAN_ACCESS_TOKEN} for env vars.')
+    access_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Navan API access token; read at run time. Alternative to access_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="trips,expenses",
@@ -617,6 +633,8 @@ class NavanIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -774,7 +792,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -790,7 +808,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Navan ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.access_token is None:
+                if _resolve_secret(self.access_token, self.access_token_env_var, 'access_token') is None:
                     raise ValueError(
                         f"{self.asset_name}: access_token is not set. If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -801,7 +819,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.navan.com/v1",
-                        "auth": {"type": "bearer", "token": self.access_token},
+                        "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, 'access_token')},
                     },
                     "resources": [],
                 }
@@ -832,7 +850,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Navan data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -914,7 +932,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -940,7 +958,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if self.access_token is None:
+            if _resolve_secret(self.access_token, self.access_token_env_var, 'access_token') is None:
                 raise ValueError(
                     f"{self.asset_name}: access_token is not set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -950,7 +968,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.navan.com/v1",
-                    "auth": {"type": "bearer", "token": self.access_token},
+                    "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, 'access_token')},
                 },
                 "resources": [],
             }
@@ -980,7 +998,7 @@ class NavanIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Navan data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Navan data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

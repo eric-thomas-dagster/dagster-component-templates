@@ -35,7 +35,14 @@
       "type": "string",
       "label": "Consumer Secret",
       "description": "OAuth1.0a consumer secret.",
-      "required": true
+      "required": false
+    },
+    "consumer_secret_env_var": {
+      "type": "string",
+      "label": "Consumer Secret Env Var",
+      "description": "Env var holding the NetSuite integration consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "token_id": {
       "type": "string",
@@ -48,7 +55,14 @@
       "type": "string",
       "label": "Token Secret",
       "description": "OAuth1.0a access token secret.",
-      "required": true
+      "required": false
+    },
+    "token_secret_env_var": {
+      "type": "string",
+      "label": "Token Secret Env Var",
+      "description": "Env var holding the NetSuite access token secret; read at run time. Alternative to token_secret, so the secret never appears in YAML.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "resources": {
       "type": "string",
@@ -701,6 +715,25 @@
       "label": "Max Rows Per Resource",
       "description": "Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "write_disposition": {
+      "type": "string",
+      "label": "Write Disposition",
+      "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false,
+      "enum": [
+        "append",
+        "replace",
+        "merge"
+      ],
+      "ui:widget": "select"
     }
   },
   "tags": [

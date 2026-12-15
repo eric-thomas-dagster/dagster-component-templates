@@ -35,6 +35,34 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -293,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class PayPalIngestionComponent(Component, Model, Resolvable):
     """Ingest PayPal transaction and invoice data (REST API, not Braintree) using dlt's generic REST API source.
 
@@ -312,6 +355,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
     client_id: str = Field(description='PayPal REST app client ID.')
 
     client_secret: Optional[str] = Field(default=None, description='PayPal REST app client secret.')
+    client_secret_env_var: Optional[str] = Field(default=None, description="Env var holding the PayPal REST app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="transactions",
@@ -559,6 +603,14 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
 
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
@@ -576,6 +628,8 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -732,7 +786,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
         def _get_access_token():
             import requests as _requests
 
-            if component.client_secret is None:
+            if _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret') is None:
                 raise ValueError(
                     f"{component.asset_name}: client_secret is not set. If it's templated from "
                     "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -742,7 +796,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
             _token_resp = _requests.post(
                 "https://api-m.paypal.com/v1/oauth2/token",
                 data={"grant_type": "client_credentials"},
-                auth=(component.client_id, component.client_secret),
+                auth=(component.client_id, _resolve_secret(component.client_secret, component.client_secret_env_var, 'client_secret')),
                 headers={"Accept": "application/json"},
             )
             _token_resp.raise_for_status()
@@ -763,7 +817,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
             }
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -814,7 +868,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting PayPal data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"PayPal data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -863,6 +917,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -895,7 +950,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -954,7 +1009,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting PayPal data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"PayPal data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -987,6 +1042,7 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
 
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                         "dataset_name": MetadataValue.text(dataset_name),

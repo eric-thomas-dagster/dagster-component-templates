@@ -612,3 +612,73 @@ def test_preview_metadata_truncates_long_content(mod, monkeypatch, tmp_path):
     preview_md = md["preview"].value
     assert len(preview_md) < 2000  # far under the full 5000-char content, well under any event-size risk
     assert "x" * 5000 not in preview_md
+
+
+# --- pool / row shaping / partition row filter / athena -------------------------------
+
+def _two_page_crawl(mod):
+    def fake_crawl(root_page_ids, oauth_dir, exclude_title_contains, max_pages, concurrency, rate_limiter, prior_state, on_rate_limit=None, redact_secrets=True, redact_secrets_extra_patterns=None, clean_markup=True):
+        rows = [mod._row_from_notion_mcp_page(ROOT, "hello", "Root", "2026-01-01T00:00:00+00:00"),
+                mod._row_from_notion_mcp_page(CHILD, "world", "Child", "2026-01-02T00:00:00+00:00")]
+        stats = {"excluded": 0, "out_of_scope": 0, "errored": 0, "excluded_titles": [], "secrets_redacted": 0, "errored_examples": []}
+        return rows, stats, {}
+    return fake_crawl
+
+
+def _mcp_component(mod, tmp_path, **kw):
+    return mod.NotionMcpDocumentsComponent(asset_name="notion_pages", oauth_dir=str(tmp_path), root_page_ids=[ROOT], **kw)
+
+
+def test_pool_reaches_the_asset_definition(mod, tmp_path):
+    assert _mcp_component(mod, tmp_path, pool="mcp-pool").build_defs(context=None).assets[0].op.pool == "mcp-pool"
+    assert _mcp_component(mod, tmp_path).build_defs(context=None).assets[0].op.pool is None
+
+
+def test_exclude_hash_and_max_rows_apply_to_the_real_resource(mod, monkeypatch, tmp_path):
+    import hashlib
+
+    from .conftest import install_fake_dlt
+
+    monkeypatch.setattr(mod, "_crawl_notion_pages", _two_page_crawl(mod))
+    fake = install_fake_dlt(monkeypatch, mod)
+    c = _mcp_component(mod, tmp_path, persist_only=True, destination="duckdb", exclude_columns=["url"],
+                       hash_columns=["title"], hash_salt="pepper", max_rows_per_resource=1)
+    assert dg.materialize(c.build_defs(context=None).assets).success
+    rows = list(fake.run_calls[-1][0])
+    assert len(rows) == 1 and "url" not in rows[0]
+    assert rows[0]["title"] == hashlib.sha256(("Root" + "pepper").encode()).hexdigest()
+
+
+def test_on_schema_change_sets_a_schema_contract_hint(mod, monkeypatch, tmp_path):
+    from .conftest import install_fake_dlt
+
+    monkeypatch.setattr(mod, "_crawl_notion_pages", _two_page_crawl(mod))
+    fake = install_fake_dlt(monkeypatch, mod)
+    c = _mcp_component(mod, tmp_path, persist_only=True, destination="duckdb", on_schema_change="block_all")
+    assert dg.materialize(c.build_defs(context=None).assets).success
+    assert fake.run_calls[-1][0].schema_contract == mod._resolve_schema_contract("block_all")
+
+
+def test_partition_columns_filter_the_returned_rows(mod, monkeypatch, tmp_path):
+    import pandas as pd
+
+    from .conftest import install_fake_dlt
+
+    monkeypatch.setattr(mod, "_crawl_notion_pages", _two_page_crawl(mod))
+    back = pd.DataFrame({"doc_id": [ROOT, CHILD], "updated_at": ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"], "space": ["eng", "ops"]})
+    install_fake_dlt(monkeypatch, mod, table_rows={"pages": back})
+    c = _mcp_component(mod, tmp_path, partition_type="daily", partition_start="2025-12-01", partition_date_column="updated_at")
+    r = dg.materialize(c.build_defs(context=None).assets, partition_key="2026-01-02")
+    assert r.success and r.output_for_node("notion_pages")["doc_id"].tolist() == [CHILD]
+    c = _mcp_component(mod, tmp_path, partition_type="static", partition_values="eng,ops", partition_static_column="space")
+    r = dg.materialize(c.build_defs(context=None).assets, partition_key="eng")
+    assert r.success and r.output_for_node("notion_pages")["doc_id"].tolist() == [ROOT]
+
+
+def test_athena_query_result_bucket_reaches_the_athena_destination(mod, tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(mod.dlt.destinations, "athena", lambda **kw: seen.update(kw) or "athena-dest")
+    c = _mcp_component(mod, tmp_path, destination="athena", athena_query_result_bucket="s3://bucket/results/")
+    assert c._resolve_destination_with_bucket() == "athena-dest"
+    assert seen == {"query_result_bucket": "s3://bucket/results/"}
+    assert _mcp_component(mod, tmp_path, destination="athena")._resolve_destination_with_bucket() == "athena"

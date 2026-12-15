@@ -195,3 +195,90 @@ def test_persist_only_returns_materialize_result_and_append_appends(mod, fake_yf
     assert _duckdb_rows(db, "bars") == [("AAPL", 11.0), ("AAPL", 11.0)]
     mats = result.asset_materializations_for_node("prices")
     assert mats and mats[0].metadata["destination_table_name"].value == "bars"
+
+
+# ── shared ingestion fields ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_catalog_and_run_policy_fields_reach_the_asset(mod):
+    c = mod.MarketDataIngestionComponent(
+        asset_name="prices", symbols=["AAPL"], owners="team:quant", kinds=["yfinance"], asset_tags={"tier": "gold"},
+        deps=["raw/universe"], pool="market-data", retry_policy_max_retries=2, retry_policy_delay_seconds=5,
+        freshness_max_lag_minutes=60, partition_type="daily", partition_start="2026-01-01", backfill_policy="single_run",
+    )
+    a = c.build_defs(None).assets[0]
+    key = dg.AssetKey("prices")
+    assert a.op.pool == "market-data"
+    assert a.owners_by_key[key] == ["team:quant"]
+    assert a.tags_by_key[key]["tier"] == "gold" and "dagster/kind/yfinance" in a.tags_by_key[key]
+    assert dg.AssetKey(["raw", "universe"]) in a.asset_deps[key]
+    assert a.op.retry_policy.max_retries == 2 and a.op.retry_policy.delay == 5
+    assert a.backfill_policy == dg.BackfillPolicy.single_run()
+    spec = next(iter(a.specs))
+    assert getattr(spec, "freshness_policy", None) is not None or getattr(spec, "legacy_freshness_policy", None) is not None
+    plain = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"]).build_defs(None).assets[0]
+    assert plain.op.pool is None and plain.op.retry_policy is None
+
+
+def test_static_symbol_partition_keeps_only_its_symbol(mod, fake_yf):
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL", "SPY"], partition_type="static",
+                                         partition_values=["AAPL", "SPY"], partition_static_column="symbol",
+                                         fail_on_missing_symbols=True)
+    result = materialize(c, partition_key="SPY")
+    assert result.success
+    df, meta = output_and_metadata(result, "prices")
+    assert df["symbol"].tolist() == ["SPY"] and meta["symbols_missing"] == []
+
+
+def test_multi_partition_uses_the_date_axis_window(mod, fake_yf):
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"], partition_type="multi",
+                                         partition_start="2026-03-01", partition_values="AAPL")
+    result = materialize(c, partition_key=dg.MultiPartitionKey({"date": "2026-03-04", "static_dim": "AAPL"}))
+    assert result.success
+    assert {(x["start"].date().isoformat(), x["end"].date().isoformat()) for x in fake_yf} == {("2026-03-04", "2026-03-05")}
+
+
+def test_preview_rows_and_include_preview_metadata(mod, fake_yf):
+    _, meta = output_and_metadata(materialize(mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"],
+                                                                               include_preview_metadata=False)), "prices")
+    assert "preview" not in meta
+    _, meta = output_and_metadata(materialize(mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"])), "prices")
+    assert "AAPL" in meta["preview"]
+
+
+def test_column_lineage_is_emitted(mod, fake_yf):
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"], deps=["universe"],
+                                         column_lineage={"symbol": ["ticker"]})
+    result = materialize(c)
+    mat = result.asset_materializations_for_node("prices")[0]
+    assert "dagster/column_lineage" in mat.metadata
+
+
+def test_exclude_hash_and_max_rows_shape_the_returned_bars(mod, fake_yf):
+    pytest.importorskip("dlt")
+    import hashlib
+
+    c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL", "SPY"], exclude_columns=["provider"],
+                                         hash_columns=["symbol"], hash_salt="pepper", max_rows_per_resource=1)
+    df, meta = output_and_metadata(materialize(c), "prices")
+    assert "provider" not in df.columns and len(df) == 1 and meta["row_count"] == 1
+    assert df.loc[0, "symbol"] == hashlib.sha256(("AAPL" + "pepper").encode()).hexdigest()
+
+
+def test_on_schema_change_reaches_pipeline_run(mod, fake_yf, monkeypatch):
+    pytest.importorskip("dlt")
+    import dlt
+
+    runs = []
+
+    class FakePipeline:
+        def run(self, data, **kwargs):
+            runs.append(kwargs)
+            return types.SimpleNamespace(loads_ids=["l1"])
+
+    monkeypatch.setattr(dlt, "pipeline", lambda **kw: FakePipeline())
+    for mode, expected in (("block_all", mod._resolve_schema_contract("block_all")), ("allow_all", None)):
+        runs.clear()
+        c = mod.MarketDataIngestionComponent(asset_name="prices", symbols=["AAPL"], destination="duckdb",
+                                             persist_only=True, on_schema_change=mode)
+        assert materialize(c).success
+        assert runs[0].get("schema_contract") == expected

@@ -449,6 +449,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class LogRocketIngestionComponent(Component, Model, Resolvable):
     """Ingest LogRocket audit log and session data-export records using dlt's generic REST API source.
 
@@ -471,6 +486,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
     app_id: str = Field(description="LogRocket application/project ID. Required path segment for every LogRocket API call, alongside org_id -- find it in the LogRocket dashboard URL or under Settings > API Keys.")
 
     api_key: Optional[str] = Field(default=None, description="LogRocket API key, sent as `Authorization: token <api_key>` (LogRocket's custom 'token' auth scheme, NOT Bearer). Created in the LogRocket dashboard under Settings > API Keys.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the LogRocket API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="audit_logs,session_exports",
@@ -767,6 +783,8 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -926,7 +944,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in _resources_list_outer}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -944,7 +962,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
 
 
                 config_resources = _build_resources_config(resources, export_start_date)
-                if component.api_key is None:
+                if _resolve_secret(component.api_key, component.api_key_env_var, 'api_key') is None:
                     raise ValueError(
                         f"{component.asset_name}: api_key is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -956,7 +974,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
                         "auth": {
                             "type": "api_key",
                             "name": "Authorization",
-                            "api_key": f"token {component.api_key}",
+                            "api_key": f"token {_resolve_secret(component.api_key, component.api_key_env_var, 'api_key')}",
                             "location": "header",
                         },
                     },
@@ -986,7 +1004,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"LogRocket data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -1068,7 +1086,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
             for r in _resources_list_outer
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -1096,7 +1114,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
 
 
             config_resources = _build_resources_config(",".join(selected_names), export_start_date)
-            if component.api_key is None:
+            if _resolve_secret(component.api_key, component.api_key_env_var, 'api_key') is None:
                 raise ValueError(
                     f"{component.asset_name}: api_key is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -1108,7 +1126,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
                     "auth": {
                         "type": "api_key",
                         "name": "Authorization",
-                        "api_key": f"token {component.api_key}",
+                        "api_key": f"token {_resolve_secret(component.api_key, component.api_key_env_var, 'api_key')}",
                         "location": "header",
                     },
                 },
@@ -1138,7 +1156,7 @@ class LogRocketIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting LogRocket data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"LogRocket data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

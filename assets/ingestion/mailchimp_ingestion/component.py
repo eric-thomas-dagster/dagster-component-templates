@@ -321,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class MailchimpIngestionComponent(Component, Model, Resolvable):
     """Ingest Mailchimp marketing data using dlt's generic REST API source.
 
@@ -340,6 +355,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Mailchimp API key. The datacenter suffix (e.g. 'us19') is parsed from it automatically. Use ${MAILCHIMP_API_KEY} for env vars. Required unless resource_key is set.",
     )
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Mailchimp API key (with its datacenter suffix, e.g. 'abc123-us19'); read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resource_key: Optional[str] = Field(
         default=None,
@@ -630,6 +646,8 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -788,7 +806,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in resources_list}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -799,7 +817,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
                 required_resource_keys={component.resource_key} if component.resource_key else set(),
             )
             def mailchimp_ingestion_asset(context: AssetExecutionContext):
-                if not component.resource_key and not component.api_key:
+                if not component.resource_key and not _resolve_secret(component.api_key, component.api_key_env_var, 'api_key'):
                     raise ValueError(
                         "MailchimpIngestionComponent: supply resource_key (a registered "
                         "MailchimpResourceComponent) OR api_key."
@@ -814,7 +832,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
                     _res = getattr(context.resources, component.resource_key)
                     api_key = _res.api_key
                 else:
-                    api_key = component.api_key
+                    api_key = _resolve_secret(component.api_key, component.api_key_env_var, 'api_key')
 
                 resources_list = [r.strip() for r in resources.split(",")]
                 if "-" not in api_key:
@@ -861,7 +879,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
                     _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
                 if max_rows_per_resource:
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Mailchimp data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -943,7 +961,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -954,7 +972,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
             required_resource_keys={component.resource_key} if component.resource_key else set(),
         )
         def mailchimp_ingestion_assets(context: AssetExecutionContext):
-            if not component.resource_key and not component.api_key:
+            if not component.resource_key and not _resolve_secret(component.api_key, component.api_key_env_var, 'api_key'):
                 raise ValueError(
                     "MailchimpIngestionComponent: supply resource_key (a registered "
                     "MailchimpResourceComponent) OR api_key."
@@ -979,7 +997,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
                 _res = getattr(context.resources, component.resource_key)
                 api_key = _res.api_key
             else:
-                api_key = component.api_key
+                api_key = _resolve_secret(component.api_key, component.api_key_env_var, 'api_key')
 
             if "-" not in api_key:
                 raise ValueError("Mailchimp api_key must include the datacenter suffix, e.g. 'abc123-us19'.")
@@ -1024,7 +1042,7 @@ class MailchimpIngestionComponent(Component, Model, Resolvable):
                 _apply_hash_columns(source.resources.values(), hash_columns, hash_salt, hash_salt_env_var)
             if max_rows_per_resource:
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Mailchimp data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

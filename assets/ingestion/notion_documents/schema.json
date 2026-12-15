@@ -6,7 +6,13 @@
   "vertical": "data-platform",
   "icon": "si:notion",
   "name": "Notion Documents",
-  "tags": ["ingestion", "notion", "documents", "rag", "dlt"],
+  "tags": [
+    "ingestion",
+    "notion",
+    "documents",
+    "rag",
+    "dlt"
+  ],
   "x-dagster-io": {
     "outputs": {
       "type": "dataframe",
@@ -437,7 +443,7 @@
       "required": false
     },
     "owners": {
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "items": {
         "type": "string"
       },
@@ -501,7 +507,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date \u00d7 static (e.g. day \u00d7 customer). Leave empty for unpartitioned.",
       "enum": [
         "daily",
         "weekly",
@@ -639,6 +645,27 @@
       "label": "Incremental Cache Table",
       "description": "Table for the incremental page cache, optionally schema-qualified (e.g. 'public.notion_page_cache'). Default: '<asset_name>_page_cache'. Created if missing. Drop it to force a full re-read.",
       "required": false
+    },
+    "pool": {
+      "x-dagster-group": "advanced",
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "required": false
+    },
+    "partition_date_column": {
+      "description": "Column used to filter the returned DataFrame to the current date partition (time partitions).",
+      "type": "string",
+      "label": "Partition Date Column",
+      "required": false,
+      "x-dagster-widget": "column"
+    },
+    "partition_static_column": {
+      "description": "Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+      "type": "string",
+      "label": "Partition Static Column",
+      "required": false,
+      "x-dagster-widget": "column"
     }
   }
 }

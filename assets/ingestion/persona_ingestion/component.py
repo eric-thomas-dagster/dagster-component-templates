@@ -318,6 +318,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class PersonaIngestionComponent(Component, Model, Resolvable):
     """Ingest Persona identity-verification inquiry, account, and case data using dlt's generic REST API source.
 
@@ -334,6 +349,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='Persona API key.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Persona API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="inquiries,accounts",
@@ -615,6 +631,8 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -778,7 +796,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -794,7 +812,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Persona ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_key is None:
+                if _resolve_secret(self.api_key, self.api_key_env_var, 'api_key') is None:
                     raise ValueError(
                         f"{self.asset_name}: api_key is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -804,7 +822,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.withpersona.com/api/v1",
-                        "auth": {"type": "bearer", "token": self.api_key},
+                        "auth": {"type": "bearer", "token": _resolve_secret(self.api_key, self.api_key_env_var, 'api_key')},
                     },
                     "resources": [],
                 }
@@ -836,7 +854,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Persona data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Persona data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -918,7 +936,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -944,7 +962,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if component.api_key is None:
+            if _resolve_secret(component.api_key, component.api_key_env_var, 'api_key') is None:
                 raise ValueError(
                     f"{component.asset_name}: api_key is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -954,7 +972,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.withpersona.com/api/v1",
-                    "auth": {"type": "bearer", "token": component.api_key},
+                    "auth": {"type": "bearer", "token": _resolve_secret(component.api_key, component.api_key_env_var, 'api_key')},
                 },
                 "resources": [],
             }
@@ -985,7 +1003,7 @@ class PersonaIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Persona data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Persona data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

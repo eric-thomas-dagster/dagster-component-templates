@@ -318,6 +318,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class OpsgenieIngestionComponent(Component, Model, Resolvable):
     """Ingest Opsgenie alerting/on-call data using dlt's generic REST API source.
 
@@ -334,6 +349,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_key: Optional[str] = Field(default=None, description='Opsgenie API key. Use ${OPSGENIE_API_KEY} for env vars.')
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the Opsgenie API key; read at run time. Alternative to api_key, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="alerts,schedules,teams,users",
@@ -615,6 +631,8 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -773,7 +791,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in resources_list_all}
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -789,7 +807,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Opsgenie ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_key is None:
+                if _resolve_secret(self.api_key, self.api_key_env_var, 'api_key') is None:
                     raise ValueError(
                         f"{self.asset_name}: api_key is not set. If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -800,7 +818,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.opsgenie.com",
-                        "auth": {"type": "api_key", "api_key": f"GenieKey {self.api_key}", "name": "Authorization", "location": "header"},
+                        "auth": {"type": "api_key", "api_key": f"GenieKey {_resolve_secret(self.api_key, self.api_key_env_var, 'api_key')}", "name": "Authorization", "location": "header"},
                     },
                     "resources": [],
                 }
@@ -831,7 +849,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting Opsgenie data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"Opsgenie data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -913,7 +931,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
             for r in resources_list_all
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -943,7 +961,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.opsgenie.com",
-                    "auth": {"type": "api_key", "api_key": f"GenieKey {component.api_key}", "name": "Authorization", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": f"GenieKey {_resolve_secret(component.api_key, component.api_key_env_var, 'api_key')}", "name": "Authorization", "location": "header"},
                 },
                 "resources": [
                     {"name": r, "endpoint": {"path": f"v2/{r}", "data_selector": "data"}}
@@ -974,7 +992,7 @@ class OpsgenieIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting Opsgenie data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"Opsgenie data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}

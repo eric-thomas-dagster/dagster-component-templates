@@ -35,6 +35,34 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN partition row-filter helper (inlined per component; keep copies identical, see tests/test_partition_port_ingestion.py)
+from typing import Literal  # noqa: E402,F401
+
+
+def _filter_df_to_partition(df, context, partition_date_column, partition_static_column):
+    """Keep the rows that belong to the run's partition(s). A no-op for an unpartitioned run.
+
+    Time partitions use `context.partition_time_window` (which spans the whole range of a backfill run) against
+    `partition_date_column`; static/dynamic/multi partitions match `partition_static_column` against
+    `context.partition_keys`. Without the relevant column the frame is returned unchanged."""
+    import pandas as pd
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return df
+    if partition_date_column and partition_date_column in df.columns:
+        try:
+            window = context.partition_time_window
+        except Exception:
+            return df  # static/dynamic/multi partition: no time window
+        dates = pd.to_datetime(df[partition_date_column], errors="coerce", utc=True)
+        return df[(dates >= pd.Timestamp(window.start)) & (dates < pd.Timestamp(window.end))]
+    if partition_static_column and partition_static_column in df.columns:
+        keys = {str(k) for k in context.partition_keys}
+        return df[df[partition_static_column].astype(str).isin(keys)]
+    return df
+# END partition row-filter helper
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -293,6 +321,21 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _resolve_secret(value, env_var, field):
+    """A credential at run time: the literal `field` if set, else the env var named by `<field>_env_var`."""
+    if value:
+        return value
+    if env_var:
+        resolved = os.environ.get(env_var)
+        if not resolved:
+            raise ValueError(
+                f"{field}_env_var={env_var!r} names an environment variable that is unset or empty; "
+                f"set it (or set {field} directly) before this asset runs."
+            )
+        return resolved
+    return value
+
+
 class PagerDutyIngestionComponent(Component, Model, Resolvable):
     """Ingest PagerDuty incidents/services/schedules using dlt's generic REST API source.
 
@@ -309,6 +352,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
     api_token: Optional[str] = Field(default=None, description='PagerDuty REST API token. Use ${PAGERDUTY_API_TOKEN} for env vars.')
+    api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the PagerDuty REST API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
 
     resources: str = Field(
         default="incidents,services,schedules",
@@ -556,6 +600,14 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
         default=None,
         description="Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
     )
+    partition_date_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current date partition (time partitions).",
+    )
+    partition_static_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="Column used to filter the returned DataFrame to the current static/dynamic partition key.",
+    )
 
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
@@ -573,6 +625,8 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
             "as 'fixed'."
         ),
     )
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    write_disposition: Optional[Literal["append", "replace", "merge"]] = Field(default=None, description="Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.")
 
     column_lineage: Optional[Dict[str, List[str]]] = Field(
         default=None,
@@ -727,7 +781,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def,
                 backfill_policy=backfill_policy,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
@@ -744,7 +798,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting PagerDuty ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if self.api_token is None:
+                if _resolve_secret(self.api_token, self.api_token_env_var, 'api_token') is None:
                     raise ValueError(
                         f"{self.asset_name}: api_token is not set. If it's templated from an environment "
                         "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -754,7 +808,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.pagerduty.com",
-                        "auth": {"type": "api_key", "api_key": f"Token token={self.api_token}", "name": "Authorization", "location": "header"},
+                        "auth": {"type": "api_key", "api_key": f"Token token={_resolve_secret(self.api_token, self.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
                         "headers": {"Accept": "application/vnd.pagerduty+json;version=2"},
                     },
                     "resources": [],
@@ -791,7 +845,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                     _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
                 context.log.info("Extracting PagerDuty data...")
-                load_info = pipeline.run(source)
+                load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
                 context.log.info(f"PagerDuty data loaded: {load_info}")
 
                 resource_names = [r["name"] for r in config["resources"]]
@@ -840,6 +894,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                     return Output(value=pd.DataFrame(), metadata=base_metadata)
 
                 combined_df = pd.concat(all_data, ignore_index=True)
+                combined_df = _filter_df_to_partition(combined_df, context, component.partition_date_column, component.partition_static_column)
                 metadata = {
                     **base_metadata,
                     "row_count": MetadataValue.int(len(combined_df)),
@@ -872,7 +927,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
             for r in resources_list
         }
 
-        @multi_asset(
+        @multi_asset(pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -902,7 +957,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.pagerduty.com",
-                    "auth": {"type": "api_key", "api_key": f"Token token={component.api_token}", "name": "Authorization", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": f"Token token={_resolve_secret(component.api_token, component.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
                     "headers": {"Accept": "application/vnd.pagerduty+json;version=2"},
                 },
                 "resources": [],
@@ -938,7 +993,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                 _apply_max_rows_per_resource(source.resources.values(), max_rows_per_resource)
 
             context.log.info("Extracting PagerDuty data...")
-            load_info = pipeline.run(source)
+            load_info = pipeline.run(source, **({"write_disposition": self.write_disposition} if self.write_disposition else {}))
             context.log.info(f"PagerDuty data loaded: {load_info}")
 
             non_sql_destinations = {"filesystem", "delta", "iceberg"}
@@ -971,6 +1026,7 @@ class PagerDutyIngestionComponent(Component, Model, Resolvable):
                         context.log.warning(f"Could not load {r}: {e}")
                         df = pd.DataFrame()
 
+                    df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
                     metadata = {
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                         "dataset_name": MetadataValue.text(dataset_name),

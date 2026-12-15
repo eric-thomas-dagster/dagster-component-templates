@@ -12,7 +12,7 @@ One component covers these kinds of site, picked with `site_type`:
 | `changelog` | Releases with typed changes (added / fixed / changed / removed / security), plus `feed.xml`. | Release notes built from merged PRs or a tickets table. |
 | `map` | Points on an interactive Leaflet + OpenStreetMap map, with a clickable side list. | Incidents, listings, store sites, shipwrecks. |
 | `dashboard` | A Superset-style dashboard: 40 tile kinds (numbers, line/bar/area/pie, pivot tables, scatter, heatmaps, histograms and box plots, sankey, network and chord, treemaps and sunbursts, gauges and bullets, Gantt, choropleth and flow maps, and more) in a 4-column grid with optional **tabs**, a **filter bar** (date range with presets, multi-selects, numeric ranges, search), **cross-filtering** (click a bar, a stacked segment or legend entry, a slice or a table row), per-tile settings (type, x axis, period, split, measure) and CSV/PNG downloads. Every setting lives in the URL, so a link reopens the same view. All in the browser: no server. | Pipeline health, spend, KPIs, incident and listing explorers, anything one DataFrame describes. |
-| `workbook` | A Sigma-style **spreadsheet over the rows**: a grid that scrolls through millions of rows, **formula columns** (`DateDiff("minute", [started_at], [ended_at])`, `If([status] = "FAILURE", 1, 0)`; a guided editor with a function reference, column picker, autocomplete and a live preview), **grouping** in levels with subtotals and drill-in, filters on any column, sort, hide/rename columns, a chart, CSV download. The view lives in the URL, so a link is a saved analysis. SQL runs in the browser (DuckDB-WASM) over `data.parquet` written beside the page: no server, nothing written back. Opt-in: **pivot tables**, **conditional formatting**, **SQL mode**, **joins** with more tables. | Letting people explore a table themselves: run history, orders, events, anything too big or too open-ended for fixed tiles. |
+| `workbook` | A Sigma-style **spreadsheet over the rows**: a grid that scrolls through millions of rows, **formula columns** (`DateDiff("minute", [started_at], [ended_at])`, `If([status] = "FAILURE", 1, 0)`; a guided editor with a function reference, column picker, autocomplete and a live preview), **grouping** in levels with subtotals and drill-in, filters on any column, sort, hide/rename columns, a chart, CSV download. The view lives in the URL, so a link is a saved analysis. SQL runs in the browser (DuckDB-WASM) over `data.parquet` written beside the page: no server, nothing written back. Opt-in: **pivot tables**, **conditional formatting**, **SQL mode**, **joins** with more tables, **named views**. | Letting people explore a table themselves: run history, orders, events, anything too big or too open-ended for fixed tiles. |
 | `summary` | A one-page **brief**: headline numbers with their change since the last period (colored by which way is good), sparklines, a *What changed* list written from the numbers, ranked lists with movers and new entries, and an optional write-up from a document (e.g. an agent's). | A weekly ops / KPI summary, the home page of a `pages` site. |
 | `pages` | **Several of these as one linked site** over the same rows: e.g. a summary at `/`, a dashboard at `/dashboard/`, a workbook at `/workbook/`. A header nav links them, the summary links to the others, and the dashboard gets *Open in workbook* (filter bar and each tile) carrying its filters. One asset, one folder, one publish. | When people should land on a summary and drill into charts or rows. |
 | `chat` | A chat page plus `api/ask.js`, a serverless function that either launches **one Dagster run per question** (`backend: dagster`) or answers **directly from the pgvector knowledge base in seconds** (`backend: direct`). Host it on Vercel. | An internal docs or data assistant whose every answer is a run you can open, with the same assets, evals and receipts as a Slack bot. |
@@ -489,6 +489,24 @@ Colors are `good`, `bad`, `warn`, `muted` (`white` and `accent` too) or a hex li
 ```
 
 Keys of different types compare as text. A left join on keys that repeat in the table repeats rows (the toolbar shows the count before joins). Outside Dagster, `write(rows, page_rows={"dim_teams": teams_df, ...})` passes the tables' rows.
+
+**Workbook named views (opt-in):** `views` lists named views everyone sees in a **Views** menu; each is the starting view plus its own changes (filters, columns, grouping, sort, chart, pivot layout, a SQL query, joins, formatting, extra formulas). Each has a link (`…/#view=Failures%20this%20year`) that always opens the YAML's current version. With `saved_views: true` viewers also get **My views**: save the current view under a name, reopen, **rename**, **delete**, **update** it after changes (the button shows `•` when the view changed since it was opened), and **copy a link** that carries the whole view, so it opens the same for anyone. My views live in the browser's localStorage, per page; nothing is sent anywhere.
+
+```yaml
+  workbook:
+    saved_views: true                           # My views (localStorage): save, rename, delete, share
+    views:                                      # shared views, for everyone
+      - name: Failures since June
+        description: Failed runs, newest first
+        filters: {status: FAILURE, started_at: {from: "2026-06-01"}}   # value, [values], {min, max}, {from, to} or {contains}
+        sort_by: started_at
+      - name: Cost by team and quarter          # needs pivot and tables in the workbook
+        joins: [{table: teams, on: {team_id: id}}]
+        pivot: {rows: [teams.team], columns: ["started_at:quarter"], values: [{column: cost_usd, agg: sum}]}
+        formatting: {cost_usd: [{scale: [white, good]}]}
+      - name: Slowest jobs (SQL)                # needs sql
+        query: SELECT jobName, quantile_cont(duration_seconds, 0.95) AS p95 FROM data GROUP BY 1 ORDER BY 2 DESC
+```
 
 **A linked site (summary → dashboard → workbook):** `site_type: pages` builds only the pages you list, each in its own folder, from the same upstream rows. A page on its own (`site_type: workbook`, `dashboard`, `summary`) stays standalone: no nav, no links to pages that don't exist.
 

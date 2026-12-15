@@ -941,6 +941,27 @@ class WorkbookJoin(dg.Model):
     how: Literal["left", "inner"] = Field(default="left", description="left keeps every row; inner keeps rows with a match.")
 
 
+class WorkbookView(dg.Model):
+    name: str = Field(description="The view's name in the Views menu (unique).")
+    description: Optional[str] = Field(default=None, description="One line under its name.")
+    mode: Optional[Literal["grid", "pivot", "sql"]] = Field(default=None, description="grid, pivot (needs workbook.pivot) or sql (needs workbook.sql).")
+    filters: Optional[Dict[str, Any]] = Field(default=None, description="{column: value or [values]} or {column: {min, max} | {from, to} "
+                                                                       "(dates) | {contains: text}}.")
+    columns: Optional[List[str]] = Field(default=None, description="Column order.")
+    hidden: Optional[List[str]] = Field(default=None, description="Hidden columns.")
+    labels: Optional[Dict[str, str]] = Field(default=None, description="Header labels, on top of workbook.labels.")
+    formulas: Optional[List[WorkbookFormula]] = Field(default=None, description="Formula columns, added to workbook.formulas.")
+    group_by: Optional[List[str]] = Field(default=None, description="Grouping levels.")
+    summarize: Optional[Dict[str, Literal["count_distinct", "sum", "avg", "min", "max"]]] = Field(default=None, description="Group aggregates.")
+    sort_by: Optional[str] = Field(default=None, description="Sort column.")
+    sort: Literal["asc", "desc"] = Field(default="desc", description="Sort direction.")
+    chart: Optional[WorkbookChart] = Field(default=None, description="The chart.")
+    pivot: Optional[WorkbookPivot] = Field(default=None, description="The pivot layout (mode pivot).")
+    query: Optional[str] = Field(default=None, description="The SQL query (mode sql).")
+    joins: Optional[List[WorkbookJoin]] = Field(default=None, description="Joins, instead of workbook.joins.")
+    formatting: Optional[Dict[str, List[WorkbookFormatRule]]] = Field(default=None, description="Conditional formatting, instead of workbook.formatting.")
+
+
 class WorkbookConfig(dg.Model):
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
@@ -974,6 +995,11 @@ class WorkbookConfig(dg.Model):
     formatting: Optional[Dict[str, List[WorkbookFormatRule]]] = Field(
         default=None, description="Conditional formatting, {column: [rules]}: a rule (op, value, color/background), a color scale or a data "
                                   "bar. Turns on Conditional formatting… in each column's menu; formatting: {} starts with none.")
+    views: Optional[List[WorkbookView]] = Field(
+        default=None, description="Named views everyone sees in the Views menu, each a set of changes to the starting view (filters, "
+                                  "grouping, pivot, query...); each has a shareable link.")
+    saved_views: bool = Field(default=False, description="Let viewers save, rename, delete and share their own named views (kept in "
+                                                         "their browser's localStorage; a view's link carries it whole).")
     max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
 
 
@@ -1263,6 +1289,19 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"workbook.joins: table {jn.table!r} isn't in workbook.tables ({tnames})")
                 if not jn.on:
                     raise ValueError(f"workbook.joins: the join to {jn.table} needs on: {{column: table column}}")
+            vnames = [v.name.strip() for v in wb.views or []]
+            if any(not n for n in vnames) or len(set(vnames)) != len(vnames):
+                raise ValueError("workbook.views: each view needs a name, and names must be unique")
+            for v in wb.views or []:
+                if v.mode == "pivot" and wb.pivot is None:
+                    raise ValueError(f"workbook.views {v.name!r}: mode pivot needs workbook.pivot")
+                if (v.mode == "sql" or v.query) and wb.sql is None:
+                    raise ValueError(f"workbook.views {v.name!r}: a query needs workbook.sql")
+                if v.pivot is not None and wb.pivot is None:
+                    raise ValueError(f"workbook.views {v.name!r}: pivot needs workbook.pivot")
+                for jn in v.joins or []:
+                    if jn.table not in tnames:
+                        raise ValueError(f"workbook.views {v.name!r}: join table {jn.table!r} isn't in workbook.tables ({tnames})")
             if wb.sql and wb.sql.max_rows < 1:
                 raise ValueError("workbook.sql.max_rows must be at least 1")
             for fc, rules in (wb.formatting or {}).items():
@@ -2184,10 +2223,24 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             if missing:
                 raise ValueError(f"workbook formula {name!r} uses {missing}, which aren't columns; columns are {sorted(df.columns)}")
         self._wb_check_refs(wb, known, df)
+        for v in wb.views or []:
+            vjoined = joined if v.joins is None else [f"{jn.table}.{c}" for jn in v.joins for c in tcols[jn.table]]
+            vknown = set(df.columns) | set(formulas) | {f.name for f in v.formulas or []} | set(vjoined)
+            if v.mode == "sql" or v.query:
+                continue  # a query's result has its own columns
+            try:
+                self._wb_check_refs(v, vknown, df)
+                bad = sorted(set(v.filters or {}) - vknown)
+                if bad:
+                    raise ValueError(f"workbook: {bad} aren't columns or formulas; columns are {sorted(df.columns)}")
+            except ValueError as e:
+                raise ValueError(f"workbook.views {v.name!r}: {e}".replace(": workbook: ", ": ")) from None
         cfg = wb.model_dump(exclude_none=True)
         cfg.pop("exclude", None); cfg.pop("max_rows", None)
         if cfg.get("mode") == "grid":  # the default: keep the page config of a workbook without the newer options as it was
             cfg.pop("mode")
+        if not cfg.get("saved_views"):
+            cfg.pop("saved_views", None)
         if tables:
             cfg["tables"] = tables
         cfg["rows"] = len(df)
@@ -2216,10 +2269,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return df
 
     @staticmethod
-    def _wb_check_refs(wb: "WorkbookConfig", known: set, df: Any) -> None:
+    def _wb_check_refs(wb: Any, known: set, df: Any) -> None:  # a WorkbookConfig or WorkbookView
+        links = getattr(wb, "links", None) or {}
         refs = list(wb.columns or []) + list(wb.hidden or []) + list(wb.labels or {}) + list(wb.summarize or {}) + \
-            [g.split(":")[0] for g in wb.group_by or []] + ([wb.sort_by] if wb.sort_by else []) + list(wb.links or {}) + \
-            [r for t in (wb.links or {}).values() for r in re.findall(r"\{([^{}]+)\}", t)]
+            [g.split(":")[0] for g in wb.group_by or []] + ([wb.sort_by] if wb.sort_by else []) + list(links) + \
+            [r for t in links.values() for r in re.findall(r"\{([^{}]+)\}", t)]
         if wb.chart:
             refs += [c for c in (wb.chart.x, wb.chart.value, wb.chart.group) if c]
         if wb.pivot:
@@ -7741,17 +7795,47 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       o: (CFG.columns || []).slice(), h: (CFG.hidden || []).slice(), r: Object.assign({}, CFG.labels || {}),
       q: {}, g: (CFG.group_by || []).slice(), a: Object.assign({}, CFG.summarize || {}),
       s: CFG.sort_by ? {c: CFG.sort_by, d: CFG.sort !== "asc"} : null,
-      c: CFG.chart ? {k: CFG.chart.kind || "bar", x: CFG.chart.x, b: CFG.chart.bucket || "day", y: CFG.chart.value || "", a: CFG.chart.agg || "count", g: CFG.chart.group || ""} : null,
+      c: chartInit(CFG.chart),
       x: {prof: CFG.profile !== false}
     };
-    if (CFG.pivot) { st.m = CFG.mode === "sql" ? "grid" : CFG.mode || "grid"; st.p = pivotInit(); }
+    if (CFG.pivot) { st.m = CFG.mode === "sql" ? "grid" : CFG.mode || "grid"; st.p = pivotInit(CFG.pivot); }
     if (CFG.formatting) st.cf = JSON.parse(JSON.stringify(CFG.formatting));
     if (CFG.sql) { st.m = CFG.mode || st.m || "grid"; st.sq = CFG.sql.query || ""; }
-    if (CFG.tables) st.j = (CFG.joins || []).map(function (j) { return {t: j.table, on: Object.keys(j.on).map(function (k) { return [k, j.on[k]]; }), h: j.how || "left"}; });  // only with the option: older views and links stay as they were
+    if (CFG.tables) st.j = joinsInit(CFG.joins);  // each only with its option: older views and links stay as they were
     return st;
   }
-  function pivotInit() {
-    var P = CFG.pivot || {};
+  function chartInit(c) { return c ? {k: c.kind || "bar", x: c.x, b: c.bucket || "day", y: c.value || "", a: c.agg || "count", g: c.group || ""} : null; }
+  function joinsInit(js) { return (js || []).map(function (j) { return {t: j.table, on: Object.keys(j.on).map(function (k) { return [k, j.on[k]]; }), h: j.how || "left"}; }); }
+  // A YAML view: the starting view with the view's changes.
+  function viewState(v) {
+    var st = initial();
+    if (v.columns) st.o = v.columns.slice();
+    if (v.hidden) st.h = v.hidden.slice();
+    if (v.labels) Object.assign(st.r, v.labels);
+    (v.formulas || []).forEach(function (x) { if (!st.f.some(function (f) { return f.n === x.name; })) st.f.push({n: x.name, x: x.formula}); });
+    if (v.filters) Object.keys(v.filters).forEach(function (c) {
+      var x = v.filters[c];
+      if (x && typeof x === "object" && !Array.isArray(x)) {
+        if (x.min != null || x.max != null) st.q[c] = {lo: x.min != null ? String(x.min) : "", hi: x.max != null ? String(x.max) : ""};
+        else if (x.from || x.to) st.q[c] = {from: x.from || "", to: x.to || ""};
+        else if (x.contains) st.q[c] = {s: String(x.contains)};
+      } else st.q[c] = {v: (Array.isArray(x) ? x : [x]).map(function (y) { return y === null ? null : String(y); })};
+    });
+    if (v.group_by) st.g = v.group_by.slice();
+    if (v.summarize) st.a = Object.assign({}, v.summarize);
+    if (v.sort_by) st.s = {c: v.sort_by, d: v.sort !== "asc"};
+    if (v.chart) st.c = chartInit(v.chart);
+    if (v.pivot && st.p) st.p = pivotInit(v.pivot);
+    if (v.query != null && CFG.sql) st.sq = v.query;
+    if (v.joins && CFG.tables) st.j = joinsInit(v.joins);
+    if (v.formatting) st.cf = JSON.parse(JSON.stringify(v.formatting));
+    st.m = v.mode || (v.query && CFG.sql ? "sql" : v.pivot && st.p ? "pivot" : st.m);
+    if (st.m === undefined) delete st.m;
+    st.vn = v.name;
+    return st;
+  }
+  function pivotInit(P) {
+    P = P || {};
     return {r: (P.rows || []).slice(), c: (P.columns || []).slice(), v: (P.values || [{agg: "count"}]).map(function (v) { return {c: v.column || "", a: v.agg || "count"}; }),
             rt: P.row_totals !== false, ct: P.column_totals !== false, cl: [], s: null};
   }
@@ -7760,10 +7844,15 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     if (!m) return null;
     try { return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) { return null; }
   }
-  var S = Object.assign(initial(), fromHash() || {});
+  function fromViewHash() {
+    var m = /[#&]view=([^&]+)/.exec(location.hash), name = m && decodeURIComponent(m[1]);
+    var v = name && (CFG.views || []).filter(function (x) { return x.name === name; })[0];
+    return v ? viewState(v) : null;
+  }
+  var S = fromViewHash() || Object.assign(initial(), fromHash() || {});
+  function enc(st) { return btoa(unescape(encodeURIComponent(JSON.stringify(st)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
   function save() {
-    var v = btoa(unescape(encodeURIComponent(JSON.stringify(S)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    try { history.replaceState(null, "", location.pathname + location.search + "#v=" + v); } catch (e) {}  // sandboxed previews refuse URL changes
+    try { history.replaceState(null, "", location.pathname + location.search + "#v=" + enc(S)); } catch (e) {}  // sandboxed previews refuse URL changes
   }
 
   // ------------------------------------------------------------------ helpers
@@ -8159,7 +8248,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbpop input[type=text],.wbpop input[type=number],.wbpop input[type=date],.wbpop textarea,.wbpop select{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;padding:6px 8px;margin:3px 0}",
     ".wbpop textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;min-height:70px}",
     ".wbpop .vals{max-height:240px;overflow:auto;margin:4px 0}.wbpop .vals label{display:flex;gap:8px;align-items:center;padding:3px 6px;cursor:pointer}.wbpop .vals label span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbpop .vals em{font-style:normal;color:var(--muted);font-size:11.5px}",
-    ".wbpop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}.wbpop .msg{font-size:12px;color:var(--muted);margin:4px 2px}.wbpop .msg.bad{color:#c0392b}",
+    ".wbpop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}.wbpop .msg{font-size:12px;color:var(--muted);margin:4px 2px;border:0;background:none;padding:0;max-width:none;border-radius:0;line-height:1.45}.wbpop .msg.bad{color:#c0392b}",
     ".wbpop .help{font-size:11.5px;color:var(--muted);line-height:1.5;margin:4px 2px;max-width:420px}",
     ".wbchart{border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:10px 12px;margin:0 0 10px}",
     ".wbchart .ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);margin-bottom:6px}.wbchart select{border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;padding:3px 6px}",
@@ -8723,8 +8812,95 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     });
   }
 
+  // ------------------------------------------------------------------ named views: the YAML's (everyone's) and the viewer's own (localStorage)
+  var VKEY = "wbviews:" + location.pathname;
+  function myViews() { try { var v = JSON.parse(localStorage.getItem(VKEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+  function setMyViews(list) { try { localStorage.setItem(VKEY, JSON.stringify(list)); return true; } catch (e) { showErr("Couldn't save the view: this browser blocks localStorage."); return false; } }
+  function stable(o) {  // JSON with sorted keys, to tell whether the view changed since it was opened or saved
+    if (Array.isArray(o)) return "[" + o.map(stable).join(",") + "]";
+    if (o && typeof o === "object") return "{" + Object.keys(o).sort().filter(function (k) { return k !== "vn" && o[k] !== undefined; }).map(function (k) { return JSON.stringify(k) + ":" + stable(o[k]); }).join(",") + "}";
+    return JSON.stringify(o === undefined ? null : o);
+  }
+  function viewBase(name) {  // the state a named view starts from, or null
+    var y = (CFG.views || []).filter(function (v) { return v.name === name; })[0];
+    if (y) return viewState(y);
+    var m = myViews().filter(function (v) { return v.name === name; })[0];
+    return m ? m.state : null;
+  }
+  function viewModified() { if (!S.vn) return false; var b = viewBase(S.vn); return !!b && stable(b) !== stable(S); }
+  function openView(st) {
+    S = JSON.parse(JSON.stringify(st)); ranSql = null; open = {};
+    if (sqlEd) sqlEd.value = S.sq || sqlStarter();
+    changed();
+  }
+  function viewLink(name, st) {
+    var base = location.origin + location.pathname + location.search;
+    return st ? base + "#v=" + enc(st) : base + "#view=" + encodeURIComponent(name);
+  }
+  function copyText(text, b, done) {
+    var orig = b.textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { b.textContent = done; setTimeout(function () { b.textContent = orig; }, 1600); },
+      function () { window.prompt("Copy this link", text); });
+  }
+  function viewsPop(anchor) {
+    openPop(anchor, function (p) {
+      p.style.width = "360px";
+      var mod = viewModified();
+      function rowFor(name, desc, onOpen, tools) {
+        var r = el("div"); r.style.cssText = "display:flex;align-items:center;gap:4px";
+        var b = el("button", "it", (S.vn === name ? "✓ " : "") + esc(name) + (desc ? '<div class="msg" style="margin:0">' + esc(desc) + "</div>" : "")); b.type = "button"; b.style.flex = "1";
+        b.onclick = function () { closePop(); onOpen(); };
+        r.appendChild(b);
+        tools.forEach(function (t) { var x = el("button", "add", t[0]); x.type = "button"; x.title = t[1]; x.style.cssText = "border:0;background:none;color:var(--muted);cursor:pointer;padding:4px 6px;font:inherit;font-size:13px"; x.onclick = function (e) { e.stopPropagation(); t[2](x); }; r.appendChild(x); });
+        p.appendChild(r);
+      }
+      if ((CFG.views || []).length) {
+        p.appendChild(el("div", "sub", "Shared views"));
+        CFG.views.forEach(function (v) { rowFor(v.name, v.description, function () { openView(viewState(v)); }, [["🔗", "Copy a link to this view", function (x) { copyText(viewLink(v.name), x, "✓"); }]]); });
+      }
+      if (CFG.saved_views) {
+        var mine = myViews();
+        p.appendChild(el("div", "sub", "My views · in this browser"));
+        if (!mine.length) p.appendChild(el("div", "msg", "None yet: set up the grid, then save it here."));
+        mine.forEach(function (v, i) {
+          rowFor(v.name, null, function () { openView(v.state); }, [
+            ["🔗", "Copy a link (it carries the whole view)", function (x) { copyText(viewLink(v.name, v.state), x, "✓"); }],
+            ["✎", "Rename", function () {
+              var n = window.prompt("Rename the view", v.name); if (n == null || !(n = n.trim()) || n === v.name) return;
+              if (mine.some(function (o) { return o.name === n; })) { window.alert("There's already a view called " + n + "."); return; }
+              v.state.vn = n; if (S.vn === v.name) S.vn = n; v.name = n; setMyViews(mine); save(); drawBar(lastTotal, null); viewsPop(anchor);
+            }],
+            ["×", "Delete", function () {
+              if (!window.confirm("Delete the view " + v.name + " from this browser?")) return;
+              mine.splice(i, 1); setMyViews(mine); if (S.vn === v.name) { delete S.vn; save(); } drawBar(lastTotal, null); viewsPop(anchor);
+            }]
+          ]);
+        });
+        p.appendChild(el("hr"));
+        var mineNow = mine.filter(function (v) { return v.name === S.vn; })[0];
+        if (mineNow && mod) item(p, "Update “" + esc(mineNow.name) + "” with these changes", function () { mineNow.state = JSON.parse(JSON.stringify(S)); mineNow.saved = Date.now(); setMyViews(mine); save(); drawBar(lastTotal, null); });
+        var nm = el("input"); nm.type = "text"; nm.placeholder = "Save this view as…"; nm.value = S.vn && !mineNow ? S.vn + (mod ? " (copy)" : "") : "";
+        var sv = el("button", "wbbtn", "Save"), r2 = el("div", "row"), msg = el("div", "msg");
+        r2.appendChild(sv); p.appendChild(nm); p.appendChild(r2); p.appendChild(msg);
+        sv.onclick = function () {
+          var n = nm.value.trim(); if (!n) { msg.className = "msg bad"; msg.textContent = "Give it a name."; return; }
+          var list = myViews(), at = list.filter(function (v) { return v.name === n; })[0];
+          if (at && !window.confirm("Replace your view " + n + "?")) return;
+          S.vn = n; var st = JSON.parse(JSON.stringify(S));
+          if (at) { at.state = st; at.saved = Date.now(); } else list.push({name: n, state: st, saved: Date.now()});
+          if (setMyViews(list)) { closePop(); save(); drawBar(lastTotal, null); }
+        };
+        nm.addEventListener("keydown", function (e) { if (e.key === "Enter") sv.click(); });
+      }
+      p.appendChild(el("hr"));
+      item(p, "Starting view (reset)", function () { S = initial(); ranSql = null; if (sqlEd) sqlEd.value = S.sq || sqlStarter(); changed(); });
+    });
+  }
+
   // ------------------------------------------------------------------ toolbar
+  var lastTotal = null;
   function drawBar(total, ms) {
+    if (total != null) lastTotal = total;
     bar.innerHTML = "";
     function btn(text, fn, on) { var b = el("button", "wbbtn" + (on ? " on" : ""), text); b.type = "button"; b.onclick = function () { fn(b); }; bar.appendChild(b); return b; }
     var modes = [["grid", "Grid"]].concat(CFG.pivot && S.p ? [["pivot", "Pivot"]] : []).concat(CFG.sql ? [["sql", "SQL"]] : []);
@@ -8735,6 +8911,10 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
         b.onclick = function () { if ((S.m || "grid") === m[0]) return; S.m = m[0]; if (m[0] === "pivot") pivotSeed(); changed(); };
       });
     }
+    if ((CFG.views || []).length || CFG.saved_views) {
+      var vb = btn("Views" + (S.vn ? ": " + S.vn + (viewModified() ? " •" : "") : "") + " ▾", function (b) { viewsPop(b); }, !!S.vn);
+      vb.title = S.vn && viewModified() ? "Changed since the view was opened" : "Named views";
+    }
     btn("+ Column", function (b) { formulaPop(b, ""); });
     btn("Columns", function (b) { columnsPop(b); });
     if (CFG.tables && !isSql()) btn("Join", function (b) { joinPop(b, null); }, joins().length > 0);
@@ -8742,7 +8922,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     if (!isPivot()) btn("Profile", function () { S.x.prof = !S.x.prof; changedSoft(); }, S.x.prof && !groups().length);
     btn("Download CSV", function () { downloadCsv(); });
     btn("Copy link to this view", function (b) { save(); (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { b.textContent = "Link copied: it opens this exact view"; setTimeout(function () { b.textContent = "Copy link to this view"; }, 2000); }, function () { window.prompt("Copy this link", location.href); }); });
-    btn("Reset", function () { S = initial(); changed(); });
+    btn("Reset", function () { S = initial(); ranSql = null; if (sqlEd) sqlEd.value = S.sq || sqlStarter(); changed(); });
     if (!isSql()) joins().forEach(function (j) {
       var i = S.j.indexOf(j), t = tableCfg(j.t);
       var ch = el("span", "wbchip", "⋈ <b>" + esc(t.label || t.name) + "</b> " + (j.h === "inner" ? "inner" : "left") + " on " + esc(j.on.map(function (pr) { return pr[0] + " = " + pr[1]; }).join(", ")) + '<i title="Remove">×</i>');

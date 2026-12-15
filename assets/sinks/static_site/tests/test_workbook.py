@@ -324,3 +324,34 @@ def test_join_sql(mod, tmp_path):
     js[0]["h"] = "inner"
     inner = _sqlgen(mod, tmp_path, "joinSql(%s, %s)" % (json.dumps(js), json.dumps(cols)))
     assert len(con.execute(inner).fetchall()) == 3
+
+
+def test_views_config(mod, tmp_path):
+    views = [{"name": "Failures", "description": "failed runs", "filters": {"status": "FAILURE", "duration_seconds": {"min": 1}}, "sort_by": "started_at"},
+             {"name": "By job", "pivot": {"rows": ["jobName"]}, "mode": "pivot", "formulas": [{"name": "mins", "formula": "[duration_seconds] / 60"}],
+              "formatting": {"mins": [{"bar": "accent"}]}},
+             {"name": "SQL", "query": "SELECT 1 AS x"}]
+    _wb(mod, tmp_path, views=views, saved_views=True, pivot={}, sql={}).write(_runs())
+    html, cfg = _cfg(tmp_path)
+    assert [v["name"] for v in cfg["views"]] == ["Failures", "By job", "SQL"] and cfg["saved_views"] is True
+    assert cfg["views"][0]["filters"] == {"status": "FAILURE", "duration_seconds": {"min": 1}}
+    assert "wbviews:" in html and "#view=" in html
+
+
+@pytest.mark.parametrize("workbook, msg", [
+    ({"views": [{"name": "a"}, {"name": "a"}]}, "unique"),
+    ({"views": [{"name": " "}]}, "needs a name"),
+    ({"views": [{"name": "a", "mode": "pivot"}]}, "needs workbook.pivot"),
+    ({"views": [{"name": "a", "query": "SELECT 1"}]}, "needs workbook.sql"),
+    ({"views": [{"name": "a", "group_by": ["team"]}]}, "'a'.*team"),
+    ({"views": [{"name": "a", "filters": {"nope": 1}}]}, "nope"),
+    ({"views": [{"name": "a", "joins": [{"table": "x", "on": {"a": "b"}}]}]}, "isn't in workbook.tables"),
+])
+def test_views_reject_bad_config(mod, tmp_path, workbook, msg):
+    with pytest.raises(ValueError, match=msg):
+        _wb(mod, tmp_path, **workbook).write(_runs())
+
+
+def test_view_may_use_its_own_join_and_formulas(mod, tmp_path):
+    _wb_tables(mod, tmp_path, views=[{"name": "teams", "joins": [{"table": "teams", "on": {"team_id": "id"}}], "group_by": ["teams.team"],
+                                      "formulas": [{"name": "ml", "formula": 'If([teams.team] = "ml", 1, 0)'}], "summarize": {"ml": "sum"}}])

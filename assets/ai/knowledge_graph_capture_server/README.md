@@ -113,6 +113,13 @@ an already-persisted field key is silently ignored (first write wins), never fla
 
 - **`provider: networkx`** (default): read-modify-write the same JSON file
   `knowledge_graph_builder`'s `write_graph` step writes.
+- **`provider: postgres`**: the same read-modify-write as networkx, against
+  the two tables `knowledge_graph_builder`'s `write_graph` step writes with
+  `provider: postgres` (`<table_prefix>_nodes`/`_edges`), using the same
+  `url_env_var` (env var holding the Postgres URL, default `DATABASE_URL`),
+  `table_prefix` and `graph_name`. Each capture reads, merges and writes in
+  one transaction under an advisory lock, so a capture that races a builder
+  run or another capture never drops either one's writes.
 - **`provider: neo4j`** / **`provider: falkordb`**: a live `MERGE`/`SET` Cypher write per call
   (not read-only, unlike `knowledge_graph_search_server`'s own copy of this same connection
   logic). Neither backend is exercised against a live server in this repo's own test suite (no
@@ -143,6 +150,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | `database` | `str` | `"neo4j"` | neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database). |
 | `host` | `str` | `"localhost"` | falkordb only: Redis host. |
 | `port` | `int` | `6379` | falkordb only: Redis port. |
+| `url_env_var` | `str` | — | postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step. |
 | `api_key_env_var` | `str` | — | capture_text only: env var holding the model's API key. |
 
 ### Catalog metadata
@@ -158,6 +166,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `table_prefix` | `str` | — | postgres only: the builder's write_graph table_prefix (<table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified). |
 | `model` | `str` | — | capture_text only: litellm model string for live extraction. Required to use capture_text. |
 
 ### Other
@@ -165,7 +174,7 @@ at the same `provider`/`path`/`uri`/`graph_name` so an agent can `capture_triple
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings (python -m this module, with KNOWLEDGE_GRAPH_CAPTURE_* env vars). Any mcp_servers-aware component can the… _(full docs in schema.json + component README)_ |
-| `provider` | `Literal['networkx', 'neo4j', 'falkordb', 'memgraph', 'arcad…` | `"networkx"` | Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring. |
+| `provider` | `Literal['networkx', 'postgres', 'neo4j', 'falkordb', 'memgr…` | `"networkx"` | Graph store to write into. 'postgres' writes the two tables knowledge_graph_builder's write_graph provider='postgres' uses (<table_prefix>_nodes/_edges), each capture read-modify-written in one locked transaction. 'memgr… _(full docs in schema.json + component README)_ |
 | `path` | `str` | — | networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |

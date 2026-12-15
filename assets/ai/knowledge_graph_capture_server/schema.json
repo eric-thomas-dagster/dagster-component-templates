@@ -26,7 +26,7 @@
       "default": "networkx",
       "label": "Provider",
       "description": "Graph store to write into. 'sql_tables' is not supported -- see module docstring.",
-      "enum": ["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"],
+      "enum": ["networkx", "postgres", "neo4j", "falkordb", "memgraph", "arcadedb"],
       "ui:widget": "select"
     },
     "path": {
@@ -82,6 +82,17 @@
       "default": "knowledge_graph",
       "label": "Graph Name",
       "description": "neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset."
+    },
+    "url_env_var": {
+      "type": "string",
+      "label": "Postgres URL Env Var",
+      "description": "postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.",
+      "ui:widget": "env_var"
+    },
+    "table_prefix": {
+      "type": "string",
+      "label": "Table Prefix",
+      "description": "postgres only: the builder's write_graph table_prefix (<table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified)."
     },
     "inspection_asset_name": {
       "type": "string",

@@ -145,7 +145,7 @@ The inspection asset (`inspection_asset_name`) reports
 `overlap_with_knowledge_base`: the Jaccard overlap (`|intersection| /
 |union|`) between the vector collection's chunk ids and the graph's chunk
 ids -- **only** computed when `vector_store.provider == "chromadb"` and
-`graph.provider` is `"networkx"` or `"sql_tables"` (the combinations where
+`graph.provider` is `"networkx"`, `"postgres"` or `"sql_tables"` (the combinations where
 listing every id in both stores is cheap). Every other provider combination reports
 `overlap_with_knowledge_base: null` with an `overlap_note` explaining why,
 rather than silently guessing. A low overlap after both pipelines have
@@ -180,7 +180,7 @@ id counts the overlap fraction was computed from.
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key. |
 | `vector_store` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadat… _(full docs in schema.json + component README)_ |
-| `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider, path, uri, username_env_var, password_env_var, database, host, port, graph_name). |
+| `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx\|postgres\|neo4j\|falkordb\|memgraph\|arcadedb\|sql_tables], path, uri, username_env_var, password_env_var, database, host… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label. |
 | `max_results` | `int` | `50` | Cap on rows returned by any list-returning method. |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search() records a retrieval receipt per call with a vector component (mode='vector' or 'hybrid') and a new record_feedback(receipt_id, signal, user_id?) tool is exposed. Quarantined chunks ar… _(full docs in schema.json + component README)_ |
@@ -246,6 +246,23 @@ attributes:
   asset_name: support_agent
   mcp_servers:
     - server_resource_key: support_hybrid_search_mcp
+```
+
+### `graph.provider: postgres`
+
+When `knowledge_graph_builder`'s `write_graph` step ran with `provider: postgres`,
+point `graph` at the same tables (`<table_prefix>_nodes`/`_edges`).
+`url_env_var` names the env var holding the Postgres URL (default
+`DATABASE_URL`). The graph is loaded into memory like `networkx` and reloaded
+once that copy is older than `postgres_refresh_seconds` (default 60), so
+facts captured by `knowledge_graph_capture_server` show up without a restart.
+
+```yaml
+  graph:
+    provider: postgres
+    url_env_var: DATABASE_URL
+    table_prefix: support_kg
+    graph_name: support
 ```
 
 ### `graph.provider: sql_tables`

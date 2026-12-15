@@ -114,6 +114,7 @@ new node by any edge is skipped (path-redundancy guard). The neo4j/falkordb path
 existing node's name on every call to compute the embedding channel -- fine for a small graph, a
 real cost at scale, documented, not optimized in this build.
 """
+import contextlib
 import hashlib
 import json
 import logging
@@ -343,6 +344,129 @@ def _check_required_env_var(var_name: Optional[str], *, label: str) -> None:
             "live_env_passthrough so its value is copied in from the spawning process at run time."
         )
 # END knowledge-graph-store core
+
+
+# BEGIN postgres graph store helper (inlined per component; keep copies identical, see tests/test_postgres_graph_store_drift.py)
+# provider='postgres': the knowledge graph lives in two plain Postgres tables, so it can sit in the
+# same database as a pgvector knowledge base (or any managed Postgres -- Neon, Supabase, RDS, Cloud
+# SQL) with no graph extension to install:
+#   <table_prefix>_nodes (graph, name, type, attrs JSONB, position)  PRIMARY KEY (graph, name)
+#   <table_prefix>_edges (id, graph, source, target, relation, attrs JSONB)
+# `attrs` holds every other node/edge property exactly as the networkx store keeps it (aliases,
+# mention_count, fields; confidence, chunk_ids, source_ids, content_hashes, evidences, timestamps,
+# conflict_*), so the two stores are lossless copies of each other. `graph` is the graph_name, so
+# several graphs can share one pair of tables. The graph is read into a networkx MultiDiGraph
+# and every write is read-modify-write in ONE transaction under a transaction-scoped advisory lock
+# keyed on the tables and graph name: concurrent writers (partitioned runs, a live capture server)
+# wait for each other instead of losing each other's updates. Connection: `url_env_var` names the
+# env var holding the Postgres URL (default DATABASE_URL), never the URL itself.
+
+def _pg_graph_tables(table_prefix):
+    import re
+    prefix = table_prefix or "knowledge_graph"
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", prefix):
+        raise ValueError(
+            f"provider='postgres': table_prefix={prefix!r} must be a plain identifier or schema.identifier "
+            "(letters, digits, underscore; not starting with a digit)."
+        )
+    parts = prefix.split(".")
+    return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
+
+
+def _pg_graph_url(cfg):
+    import os
+    var = cfg.get("url_env_var") or "DATABASE_URL"
+    url = os.environ.get(var)
+    if not url:
+        raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
+    return url
+
+
+def _pg_graph_ensure_tables(conn, nodes_t, edges_t):
+    from psycopg import sql
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (graph text NOT NULL, name text NOT NULL, type text, "
+        "attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, position integer, PRIMARY KEY (graph, name))"
+    ).format(sql.Identifier(*nodes_t)))
+    conn.execute(sql.SQL(
+        "CREATE TABLE IF NOT EXISTS {} (id bigserial PRIMARY KEY, graph text NOT NULL, source text NOT NULL, "
+        "target text NOT NULL, relation text, attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb)"
+    ).format(sql.Identifier(*edges_t)))
+    for col in ("source", "target"):
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (graph, {})").format(
+            sql.Identifier(f"{edges_t[-1]}_{col}_idx"), sql.Identifier(*edges_t), sql.Identifier(col)))
+
+
+def _pg_graph_read(conn, nodes_t, edges_t, graph_name):
+    import networkx as nx
+    from psycopg import sql
+    g = nx.MultiDiGraph()
+    for name, type_, attrs in conn.execute(
+            sql.SQL("SELECT name, type, attrs FROM {} WHERE graph = %s ORDER BY position, name").format(sql.Identifier(*nodes_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["type"] = type_
+        g.add_node(name, **data)
+    for source, target, relation, attrs in conn.execute(
+            sql.SQL("SELECT source, target, relation, attrs FROM {} WHERE graph = %s ORDER BY id").format(sql.Identifier(*edges_t)),
+            (graph_name,)).fetchall():
+        data = dict(attrs or {})
+        data["relation"] = relation
+        g.add_edge(source, target, **data)
+    return g
+
+
+def _pg_graph_write(conn, nodes_t, edges_t, graph_name, g):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*edges_t)), (graph_name,))
+    conn.execute(sql.SQL("DELETE FROM {} WHERE graph = %s").format(sql.Identifier(*nodes_t)), (graph_name,))
+    with conn.cursor() as cur:
+        # position keeps networkx's node order, so ties in degree/mention rankings come back the same.
+        node_rows = [(graph_name, name, data.get("type"), Jsonb({k: v for k, v in data.items() if k != "type"}), i)
+                     for i, (name, data) in enumerate(g.nodes(data=True))]
+        if node_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, name, type, attrs, position) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*nodes_t)), node_rows)
+        edge_rows = [(graph_name, u, v, data.get("relation"), Jsonb({k: val for k, val in data.items() if k != "relation"}))
+                     for u, v, data in g.edges(data=True)]
+        if edge_rows:
+            cur.executemany(sql.SQL("INSERT INTO {} (graph, source, target, relation, attrs) VALUES (%s, %s, %s, %s, %s)").format(
+                sql.Identifier(*edges_t)), edge_rows)
+
+
+def _pg_graph_load(cfg, graph_name):
+    """Read-only: the stored graph as a networkx MultiDiGraph (empty when the tables don't exist yet)."""
+    import networkx as nx
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        exists = conn.execute("SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL",
+                              (".".join(nodes_t), ".".join(edges_t))).fetchone()[0]
+        if not exists:
+            return nx.MultiDiGraph()
+        return _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+
+
+import contextlib as _pg_contextlib  # noqa: E402
+
+
+@_pg_contextlib.contextmanager
+def _pg_graph_session(cfg, graph_name):
+    """Read-modify-write: yields the stored graph (networkx MultiDiGraph); when the block exits
+    cleanly the stored graph is replaced with it, in the same transaction that read it. An error
+    inside the block rolls everything back and leaves the stored graph untouched."""
+    import psycopg
+    nodes_t, edges_t = _pg_graph_tables(cfg.get("table_prefix"))
+    with psycopg.connect(_pg_graph_url(cfg)) as conn:
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                         (f"knowledge_graph:{'.'.join(nodes_t)}:{graph_name}",))
+            _pg_graph_ensure_tables(conn, nodes_t, edges_t)
+            g = _pg_graph_read(conn, nodes_t, edges_t, graph_name)
+            yield g
+            _pg_graph_write(conn, nodes_t, edges_t, graph_name, g)
+# END postgres graph store helper
 
 
 # Duplicated from knowledge_graph_builder's own _validate_entity_fields -- this repo's
@@ -633,7 +757,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
     use for performance), every `capture_triple` call reloads the graph fresh -- see the module
     docstring's "no in-memory cache" note."""
 
-    provider: Literal["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
+    provider: Literal["networkx", "postgres", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'postgres' writes the two tables knowledge_graph_builder's write_graph provider='postgres' uses (<table_prefix>_nodes/_edges), each capture read-modify-written in one locked transaction. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
@@ -642,6 +766,8 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
+    url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (<table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
     entity_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
         description=(
@@ -739,6 +865,26 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
             "host": self.host, "port": self.port, "graph_name": self.graph_name,
         }
 
+    def _load_store_graph(self):
+        """networkx/postgres: the current graph, read fresh (read-only)."""
+        if self.provider == "postgres":
+            return _pg_graph_load({"url_env_var": self.url_env_var, "table_prefix": self.table_prefix}, self.graph_name)
+        return _build_networkx_graph(self.path or f"./{self.graph_name}.json")
+
+    @contextlib.contextmanager
+    def _store_session(self):
+        """networkx/postgres read-modify-write: yields the current graph and persists it on clean
+        exit. postgres does both in one transaction under an advisory lock, so a capture racing a
+        builder run (or another capture) can't drop either one's writes."""
+        if self.provider == "postgres":
+            with _pg_graph_session({"url_env_var": self.url_env_var, "table_prefix": self.table_prefix}, self.graph_name) as g:
+                yield g
+            return
+        path = self.path or f"./{self.graph_name}.json"
+        g = _build_networkx_graph(path)
+        yield g
+        _save_networkx_graph(g, path)
+
     def capture_triple(
         self, subject: str, relation: str, object: str,
         subject_type: Optional[str] = None, object_type: Optional[str] = None,
@@ -773,7 +919,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
                 # 'drop_field' (default): keep going -- cleaned_s/cleaned_o already have the bad field(s) stripped
             cleaned_subject_fields = cleaned_s or None
             cleaned_object_fields = cleaned_o or None
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             result = self._capture_networkx(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields, valid_at)
         else:
             result = self._capture_graph_query(subject, relation, object, subject_type, object_type, confidence, evidence, source, cleaned_subject_fields, cleaned_object_fields, valid_at)
@@ -789,109 +935,107 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
 
     def _capture_networkx(self, subject, relation, object_, subject_type, object_type, confidence, evidence, source,
                            subject_fields=None, object_fields=None, valid_at=None) -> dict:
-        path = self.path or f"./{self.graph_name}.json"
-        g = _build_networkx_graph(path)
+        with self._store_session() as g:
 
-        raw_subject, raw_object = subject, object_
-        if self.embedding_similarity_threshold is not None:
-            all_names = list(g.nodes())
-            types_by_name = {n: g.nodes[n].get("type") for n in all_names}
-            if not g.has_node(subject):
-                subject = _resolve_canonical_name(
-                    subject, subject_type, all_names, types_by_name, self.embedding_similarity_threshold,
-                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
-                )
-            if not g.has_node(object_):
-                object_ = _resolve_canonical_name(
-                    object_, object_type, all_names, types_by_name, self.embedding_similarity_threshold,
-                    self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
-                )
+            raw_subject, raw_object = subject, object_
+            if self.embedding_similarity_threshold is not None:
+                all_names = list(g.nodes())
+                types_by_name = {n: g.nodes[n].get("type") for n in all_names}
+                if not g.has_node(subject):
+                    subject = _resolve_canonical_name(
+                        subject, subject_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                        self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                    )
+                if not g.has_node(object_):
+                    object_ = _resolve_canonical_name(
+                        object_, object_type, all_names, types_by_name, self.embedding_similarity_threshold,
+                        self.embed_provider, self.embed_model, self.embed_api_key_env_var, self.max_entities_for_embedding_resolve,
+                    )
 
-        existing_edges: Dict[str, Dict[str, Any]] = {}
-        if g.has_node(subject):
-            for _, v, k, data in g.edges(subject, keys=True, data=True):
-                if data.get("relation") == relation:
-                    existing_edges[v] = {"key": k, "data": data}
+            existing_edges: Dict[str, Dict[str, Any]] = {}
+            if g.has_node(subject):
+                for _, v, k, data in g.edges(subject, keys=True, data=True):
+                    if data.get("relation") == relation:
+                        existing_edges[v] = {"key": k, "data": data}
 
-        counts = {o: int(info["data"].get("mention_count") or 0) for o, info in existing_edges.items()}
-        counts[object_] = counts.get(object_, 0) + 1
-        now_iso = datetime.now(timezone.utc).isoformat()
-        this_ts = valid_at or now_iso
-        # Recency-based ranking only kicks in when THIS call supplies an explicit valid_at --
-        # otherwise every capture's bare wall-clock "now" would always "win" over mention_count
-        # purely by being the most recent API call, which isn't a meaningful recency signal (two
-        # captures a millisecond apart aren't "this one is more current"). A batch write_graph
-        # run's own timestamp_column (an explicit, caller-chosen column) still counts here --
-        # only the auto-wall-clock fallback is excluded from ranking, though it's still stored in
-        # `timestamps` for provenance either way.
-        latest_ts = None
-        if valid_at is not None:
-            latest_ts = {
-                o: max((info["data"].get("timestamps") or []), default=None) for o, info in existing_edges.items()
-            }
-            latest_ts[object_] = this_ts
-        statuses, timestamp_basis = _conflict_statuses(counts, latest_ts)
-        gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
-        capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + now_iso)[:12]}"
+            counts = {o: int(info["data"].get("mention_count") or 0) for o, info in existing_edges.items()}
+            counts[object_] = counts.get(object_, 0) + 1
+            now_iso = datetime.now(timezone.utc).isoformat()
+            this_ts = valid_at or now_iso
+            # Recency-based ranking only kicks in when THIS call supplies an explicit valid_at --
+            # otherwise every capture's bare wall-clock "now" would always "win" over mention_count
+            # purely by being the most recent API call, which isn't a meaningful recency signal (two
+            # captures a millisecond apart aren't "this one is more current"). A batch write_graph
+            # run's own timestamp_column (an explicit, caller-chosen column) still counts here --
+            # only the auto-wall-clock fallback is excluded from ranking, though it's still stored in
+            # `timestamps` for provenance either way.
+            latest_ts = None
+            if valid_at is not None:
+                latest_ts = {
+                    o: max((info["data"].get("timestamps") or []), default=None) for o, info in existing_edges.items()
+                }
+                latest_ts[object_] = this_ts
+            statuses, timestamp_basis = _conflict_statuses(counts, latest_ts)
+            gid = _sha256(f"{_normalize_entity_key(subject)}\x1f{_normalize_entity_key(relation)}")[:16]
+            capture_id = f"capture:{_sha256(f'{subject}' + chr(31) + relation + chr(31) + object_ + chr(31) + str(evidence) + chr(31) + str(source) + chr(31) + now_iso)[:12]}"
 
-        new_node_names: List[str] = []
-        for name, raw_name, typ, fields in (
-            (subject, raw_subject, subject_type, subject_fields), (object_, raw_object, object_type, object_fields),
-        ):
-            if g.has_node(name):
-                nd = g.nodes[name]
-                nd["mention_count"] = int(nd.get("mention_count") or 0) + 1
-                if typ and not nd.get("type"):
-                    nd["type"] = typ
-                aliases = set(nd.get("aliases") or [])
-                aliases.add(name)
-                aliases.add(raw_name)  # the as-captured name, when embedding resolution mapped it to an existing canonical node
-                nd["aliases"] = sorted(aliases)
-                # Same first-non-null-wins rule as knowledge_graph_builder's write_graph: never
-                # clobber an already-persisted field with this capture's value for the same key.
-                existing_fields = dict(nd.get("fields") or {})
-                if fields:
-                    for fk, fv in fields.items():
-                        if fk not in existing_fields and fv is not None:
-                            existing_fields[fk] = fv
-                nd["fields"] = existing_fields
+            new_node_names: List[str] = []
+            for name, raw_name, typ, fields in (
+                (subject, raw_subject, subject_type, subject_fields), (object_, raw_object, object_type, object_fields),
+            ):
+                if g.has_node(name):
+                    nd = g.nodes[name]
+                    nd["mention_count"] = int(nd.get("mention_count") or 0) + 1
+                    if typ and not nd.get("type"):
+                        nd["type"] = typ
+                    aliases = set(nd.get("aliases") or [])
+                    aliases.add(name)
+                    aliases.add(raw_name)  # the as-captured name, when embedding resolution mapped it to an existing canonical node
+                    nd["aliases"] = sorted(aliases)
+                    # Same first-non-null-wins rule as knowledge_graph_builder's write_graph: never
+                    # clobber an already-persisted field with this capture's value for the same key.
+                    existing_fields = dict(nd.get("fields") or {})
+                    if fields:
+                        for fk, fv in fields.items():
+                            if fk not in existing_fields and fv is not None:
+                                existing_fields[fk] = fv
+                    nd["fields"] = existing_fields
+                else:
+                    g.add_node(name, type=typ, aliases=[name], mention_count=1, fields=dict(fields or {}))
+                    new_node_names.append(name)
+
+            # rewrite status on every PRE-EXISTING edge in the group (this capture's own edge is
+            # handled separately below, whether it's new or a repeat)
+            for o, info in existing_edges.items():
+                if o == object_:
+                    continue
+                data = info["data"]
+                data["conflict_group_id"] = gid
+                data["conflict_status"] = statuses[o]
+                data["competing_objects"] = _competing_objects(counts, statuses, o)
+
+            if object_ in existing_edges:
+                data = existing_edges[object_]["data"]
+                data["mention_count"] = counts[object_]
+                if confidence is not None and (data.get("confidence") is None or confidence > data["confidence"]):
+                    data["confidence"] = confidence
+                data.setdefault("chunk_ids", []).append(capture_id)
+                data.setdefault("source_ids", []).append(source or capture_id)
+                data.setdefault("content_hashes", []).append(capture_id)
+                data.setdefault("evidences", []).append(evidence)
+                data.setdefault("timestamps", []).append(this_ts)
+                data["conflict_group_id"] = gid
+                data["conflict_status"] = statuses[object_]
+                data["competing_objects"] = _competing_objects(counts, statuses, object_)
             else:
-                g.add_node(name, type=typ, aliases=[name], mention_count=1, fields=dict(fields or {}))
-                new_node_names.append(name)
+                g.add_edge(
+                    subject, object_, relation=relation, confidence=confidence, mention_count=1,
+                    chunk_ids=[capture_id], source_ids=[source or capture_id],
+                    content_hashes=[capture_id], evidences=[evidence], timestamps=[this_ts],
+                    conflict_group_id=gid, conflict_status=statuses[object_],
+                    competing_objects=_competing_objects(counts, statuses, object_),
+                )
 
-        # rewrite status on every PRE-EXISTING edge in the group (this capture's own edge is
-        # handled separately below, whether it's new or a repeat)
-        for o, info in existing_edges.items():
-            if o == object_:
-                continue
-            data = info["data"]
-            data["conflict_group_id"] = gid
-            data["conflict_status"] = statuses[o]
-            data["competing_objects"] = _competing_objects(counts, statuses, o)
-
-        if object_ in existing_edges:
-            data = existing_edges[object_]["data"]
-            data["mention_count"] = counts[object_]
-            if confidence is not None and (data.get("confidence") is None or confidence > data["confidence"]):
-                data["confidence"] = confidence
-            data.setdefault("chunk_ids", []).append(capture_id)
-            data.setdefault("source_ids", []).append(source or capture_id)
-            data.setdefault("content_hashes", []).append(capture_id)
-            data.setdefault("evidences", []).append(evidence)
-            data.setdefault("timestamps", []).append(this_ts)
-            data["conflict_group_id"] = gid
-            data["conflict_status"] = statuses[object_]
-            data["competing_objects"] = _competing_objects(counts, statuses, object_)
-        else:
-            g.add_edge(
-                subject, object_, relation=relation, confidence=confidence, mention_count=1,
-                chunk_ids=[capture_id], source_ids=[source or capture_id],
-                content_hashes=[capture_id], evidences=[evidence], timestamps=[this_ts],
-                conflict_group_id=gid, conflict_status=statuses[object_],
-                competing_objects=_competing_objects(counts, statuses, object_),
-            )
-
-        _save_networkx_graph(g, path)
         return {
             "written": True, "conflict_status": statuses[object_], "timestamp_basis": timestamp_basis,
             "competing_objects": _competing_objects(counts, statuses, object_),
@@ -1123,8 +1267,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
     # calibrated model) ──────────────────────────────────────────────────────────────────────
 
     def _networkx_discovery_corpus(self, name: str) -> Tuple[List[str], Dict[str, set]]:
-        path = self.path or f"./{self.graph_name}.json"
-        g = _build_networkx_graph(path)
+        g = self._load_store_graph()
         if not g.has_node(name):
             return [], {}
         all_names = list(g.nodes())
@@ -1153,11 +1296,9 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         # attribute literally named "source" gets silently clobbered on the next save/load
         # round-trip (this file's capture_triple code already avoids this the same way, via
         # `source_ids` rather than `source`, for the same reason).
-        if self.provider == "networkx":
-            path = self.path or f"./{self.graph_name}.json"
-            g = _build_networkx_graph(path)
-            g.add_edge(a, b, relation="relates_to", method="auto-discovered", score=score, zscore=zscore, channel=channel, mention_count=1)
-            _save_networkx_graph(g, path)
+        if self.provider in ("networkx", "postgres"):
+            with self._store_session() as g:
+                g.add_edge(a, b, relation="relates_to", method="auto-discovered", score=score, zscore=zscore, channel=channel, mention_count=1)
         else:
             _run_graph_query(
                 self.provider, self._cfg(),
@@ -1176,7 +1317,7 @@ class KnowledgeGraphCaptureResource(dg.ConfigurableResource):
         the raw suggest floor but not the z-floor) and a dropped count. A candidate already
         directly connected to `name` by any edge (1-hop, any relation) is skipped entirely
         (path-redundancy guard) -- never double-linked."""
-        if self.provider == "networkx":
+        if self.provider in ("networkx", "postgres"):
             all_names, neighbor_map = self._networkx_discovery_corpus(name)
         else:
             all_names, neighbor_map = self._graph_query_discovery_corpus(name)
@@ -1301,7 +1442,7 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             "env vars). Any mcp_servers-aware component can then reference it via server_resource_key."
         ),
     )
-    provider: Literal["networkx", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
+    provider: Literal["networkx", "postgres", "neo4j", "falkordb", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store to write into. 'postgres' writes the two tables knowledge_graph_builder's write_graph provider='postgres' uses (<table_prefix>_nodes/_edges), each capture read-modify-written in one locked transaction. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. 'sql_tables' is not supported -- see module docstring.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (same file KnowledgeGraphBuilderComponent's write_graph step wrote).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
@@ -1310,6 +1451,8 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
     host: str = Field(default="localhost", description="falkordb only: Redis host.")
     port: int = Field(default=6379, description="falkordb only: Redis port.")
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
+    url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (<table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
     entity_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
         description=(
@@ -1372,7 +1515,8 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
         resource = KnowledgeGraphCaptureResource(
             provider=self.provider, path=self.path, uri=self.uri, username_env_var=self.username_env_var,
             password_env_var=self.password_env_var, database=self.database, host=self.host, port=self.port,
-            graph_name=self.graph_name, entity_schema=self.entity_schema,
+            graph_name=self.graph_name, url_env_var=self.url_env_var, table_prefix=self.table_prefix,
+            entity_schema=self.entity_schema,
             closed_vocabulary=self.closed_vocabulary, on_invalid_field=self.on_invalid_field,
             lenses=self.lenses, model=self.model, api_key_env_var=self.api_key_env_var,
             entity_types=self.entity_types, relation_types=self.relation_types,
@@ -1399,6 +1543,10 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             }
             if self.path:
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_PATH"] = self.path
+            if self.url_env_var:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_URL_ENV_VAR"] = self.url_env_var
+            if self.table_prefix:
+                mcp_env["KNOWLEDGE_GRAPH_CAPTURE_TABLE_PREFIX"] = self.table_prefix
             if self.uri:
                 mcp_env["KNOWLEDGE_GRAPH_CAPTURE_URI"] = self.uri
             if self.username_env_var:
@@ -1572,7 +1720,8 @@ def _safe(fn, *args, **kwargs) -> dict:
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: KNOWLEDGE_GRAPH_CAPTURE_PROVIDER (default networkx), KNOWLEDGE_GRAPH_CAPTURE_PATH
     (networkx), KNOWLEDGE_GRAPH_CAPTURE_URI/_USERNAME_ENV_VAR/_PASSWORD_ENV_VAR/_DATABASE (neo4j),
-    KNOWLEDGE_GRAPH_CAPTURE_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME,
+    KNOWLEDGE_GRAPH_CAPTURE_HOST/_PORT (falkordb), KNOWLEDGE_GRAPH_CAPTURE_URL_ENV_VAR/_TABLE_PREFIX
+    (postgres), KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME,
     KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA (JSON-encoded), KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY
     ('true' to enable), KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD, KNOWLEDGE_GRAPH_CAPTURE_LENSES
     (JSON-encoded), KNOWLEDGE_GRAPH_CAPTURE_MODEL/_API_KEY_ENV_VAR/_ENTITY_TYPES (JSON-encoded)/
@@ -1595,6 +1744,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         host=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_HOST", "localhost"),
         port=int(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_PORT", "6379")),
         graph_name=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_GRAPH_NAME", "knowledge_graph"),
+        url_env_var=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_URL_ENV_VAR"),
+        table_prefix=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_TABLE_PREFIX"),
         entity_schema=(json.loads(entity_schema_env) if entity_schema_env else None),
         closed_vocabulary=(os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_CLOSED_VOCABULARY", "").strip().lower() == "true"),
         on_invalid_field=os.environ.get("KNOWLEDGE_GRAPH_CAPTURE_ON_INVALID_FIELD", "drop_field"),

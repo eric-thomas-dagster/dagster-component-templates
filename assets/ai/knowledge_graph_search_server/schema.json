@@ -26,7 +26,7 @@
       "default": "networkx",
       "label": "Provider",
       "description": "Graph store the knowledge graph lives in.",
-      "enum": ["networkx", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"],
+      "enum": ["networkx", "postgres", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"],
       "ui:widget": "select"
     },
     "path": {
@@ -88,6 +88,23 @@
       "default": 50,
       "label": "Max Results",
       "description": "Cap on rows returned by search_entities/get_neighbors/top_entities."
+    },
+    "url_env_var": {
+      "type": "string",
+      "label": "Postgres URL Env Var",
+      "description": "postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.",
+      "ui:widget": "env_var"
+    },
+    "table_prefix": {
+      "type": "string",
+      "label": "Table Prefix",
+      "description": "postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified)."
+    },
+    "postgres_refresh_seconds": {
+      "type": "integer",
+      "default": 60,
+      "label": "Postgres Refresh Seconds",
+      "description": "postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call."
     },
     "inspection_asset_name": {
       "type": "string",

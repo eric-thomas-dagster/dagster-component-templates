@@ -19,6 +19,14 @@ command+env entry.
 - **`provider: networkx`** (default): loads the graph file **once, at
   server start**, into memory. There is no live-reload -- restart the
   server after the builder rewrites the graph file to pick up the change.
+- **`provider: postgres`**: reads the two tables `knowledge_graph_builder`'s
+  `write_graph` step writes with `provider: postgres`
+  (`<table_prefix>_nodes`/`_edges`), using the same `url_env_var` (env var
+  holding the Postgres URL, default `DATABASE_URL`), `table_prefix` and
+  `graph_name`. The graph is loaded into memory like networkx, so every
+  tool behaves the same, and is re-read once it's older than
+  `postgres_refresh_seconds` (default 60; 0 re-reads on every call), so a
+  rebuilt graph shows up without a restart.
 - **`provider: neo4j`** / **`provider: falkordb`**: issues a live,
   read-only query per tool call instead (no preload). neo4j queries run
   under `session(default_access_mode="READ")`; FalkorDB's Python client has
@@ -91,6 +99,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | `database` | `str` | `"neo4j"` | neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database). |
 | `host` | `str` | `"localhost"` | falkordb only: Redis host. |
 | `port` | `int` | `6379` | falkordb only: Redis port. |
+| `url_env_var` | `str` | — | postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step. |
 
 ### Catalog metadata
 
@@ -105,6 +114,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `table_prefix` | `str` | — | postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified). |
 | `output_table` | `str` | — | sql_tables only: the base table name knowledge_graph_builder's write_graph step wrote under (reads <output_table>_nodes/<output_table>_edges). |
 
 ### Other
@@ -112,11 +122,12 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings (python -m this module, with KNOWLEDGE_GRAPH_SEARCH_* env vars). Any mcp_servers-aware component can then… _(full docs in schema.json + component README)_ |
-| `provider` | `Literal['networkx', 'neo4j', 'falkordb', 'sql_tables', 'mem…` | `"networkx"` | Graph store the knowledge graph lives in. 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply. |
+| `provider` | `Literal['networkx', 'postgres', 'neo4j', 'falkordb', 'sql_t…` | `"networkx"` | Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher throu… _(full docs in schema.json + component README)_ |
 | `path` | `str` | — | networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |
 | `max_results` | `int` | `50` | Cap on rows returned by search_entities/get_neighbors/top_entities. |
+| `postgres_refresh_seconds` | `int` | `60` | postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call. |
 | `sql_dialect` | `str` | — | sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'. |
 | `snowflake_account_env_var` | `str` | `"SNOWFLAKE_ACCOUNT"` | sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake account identifier. |
 | `snowflake_user_env_var` | `str` | `"SNOWFLAKE_USER"` | sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake username. |

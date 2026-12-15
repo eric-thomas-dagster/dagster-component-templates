@@ -17,6 +17,8 @@ networkx>=2.8  # write_graph provider='networkx' (default)
 # resolve op embed_provider='litellm':
 #   pip install litellm
 
+# write_graph op provider='postgres':
+#   pip install "psycopg[binary]>=3.1"
 # write_graph op provider='neo4j':
 #   pip install neo4j
 # write_graph op provider='falkordb':

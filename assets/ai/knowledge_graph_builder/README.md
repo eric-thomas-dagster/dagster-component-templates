@@ -225,8 +225,10 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   `conflict_groups_count`/`conflicting_edges_count` in its materialization
   metadata; `knowledge_graph_search_server`'s `get_entity` surfaces them on
   every relation it returns.
-- **`write_graph`**: `provider: networkx` (a local JSON file), `neo4j`,
-  `falkordb`, `memgraph`, or `arcadedb`. The last two are NOT separate
+- **`write_graph`**: `provider: networkx` (a JSON file), `postgres` (two
+  plain Postgres tables -- see "Graph store notes" below), `neo4j`,
+  `falkordb`, `memgraph`, `arcadedb`, or `rdflib` (RDF/Turtle,
+  write-only). `memgraph` and `arcadedb` are NOT separate
   drivers -- both speak the Bolt protocol and plain openCypher through the
   exact same `neo4j` Python package `provider: neo4j` already uses, and
   reuse that code path unchanged. Confirmed LIVE this session against real
@@ -247,7 +249,7 @@ Added to the `attributes:` of the knowledge_graph_builder YAML above:
   when partitioned). `preview_max_nodes` (default 60) bounds the
   `graph_preview` run-metadata field below. Also persists any
   `entity_schema` fields onto each node as a `fields` dict --
-  `provider: networkx` merges per field key (never overwrites an
+  `provider: networkx`/`postgres` merge per field key (never overwrite an
   already-persisted field with a missing one); `neo4j`/`falkordb`/
   `memgraph`/`arcadedb` use a simpler whole-blob "first write wins" rule.
   `entities_with_fields_count` is reported in materialization
@@ -346,8 +348,8 @@ new or changed chunks are (re-)extracted.
 | `source` | `Dict[str, Any]` | — | Pull raw text rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asse… _(full docs in schema.json + component README)_ |
 | `metadata_columns` | `List[str]` | — | Additional source columns carried forward onto every chunk row. |
 | `max_source_rows` | `int` | — | Safety cap on source rows processed per materialize. Pair with partitioning to bound each run to a slice of a large corpus. |
-| `quarantine_source` | `Dict[str, Any]` | — | Point this at the SAME chromadb collection or pgvector table a context_engineering_pipeline receipts: quarantine policy writes feedback_quarantined=true into (chunk ids must match -- see this file's module docstring on byte-identical chun… _(full docs in schema.json + component README)_ |
-| `execution_mode` | `str` | `"python"` | 'python' (default): extract/resolve run in-process (litellm or spaCy), write_graph stores into networkx/neo4j/falkordb. 'sql': extract runs as a warehouse-native LLM completion (SNOWFLAKE.CORTEX.COMPLETE / ai_query / ML… _(full docs in schema.json + component README)_ |
+| `quarantine_source` | `Dict[str, Any]` | — | Point this at the SAME chromadb collection or pgvector table a context_engineering_pipeline receipts: quarantine policy writes feedback_quarantined=true into (chunk ids must match -- see this file's module docstring on b… _(full docs in schema.json + component README)_ |
+| `execution_mode` | `str` | `"python"` | 'python' (default): extract/resolve run in-process (litellm or spaCy), write_graph stores into networkx/postgres/neo4j/falkordb/memgraph/arcadedb/rdflib. 'sql': extract runs as a warehouse-native LLM completion (SNOWFLAK… _(full docs in schema.json + component README)_ |
 | `sql_dialect` | `str` | — | Required when execution_mode='sql'. Same 3 dialects as context_engineering_pipeline's own execution_mode='sql': 'snowflake_cortex', 'bigquery', 'databricks'. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. |
@@ -462,6 +464,39 @@ plus a threshold-sweep recommendation for retuning
 - **networkx**: persisted as node-link JSON (`nx.node_link_data`/
   `node_link_graph`), not GraphML -- GraphML's string-only attributes can't
   round-trip the list-valued provenance fields without lossy flattening.
+- **postgres**: two plain tables in any Postgres (Neon, Supabase, RDS, Cloud
+  SQL, self-hosted), so the graph can live in the same database as a
+  pgvector knowledge base, with no graph extension to install:
+  - `<table_prefix>_nodes (graph, name, type, attrs JSONB, position)`, primary key
+    `(graph, name)`
+  - `<table_prefix>_edges (id, graph, source, target, relation, attrs JSONB)`
+
+  `attrs` carries every other node/edge property exactly as the networkx
+  store keeps it (aliases, mention_count, fields; confidence, chunk_ids,
+  source_ids, content_hashes, evidences, timestamps, conflict columns), so
+  the merge rules, `sync_mode`s, `prune_missing_sources` and `reuse_from`
+  all behave exactly as for networkx. `graph` is the step's `graph_name`, so
+  several graphs can share one pair of tables. Settings on the
+  `write_graph` step (and on `reuse_from`):
+  - `url_env_var`: the env var holding the Postgres URL (default
+    `DATABASE_URL`). Put the URL itself in the environment, never in YAML.
+  - `table_prefix`: default `knowledge_graph`; may be schema-qualified
+    (`kg.support`). The tables are created on the first write.
+
+  Each write reads the graph, merges, and writes it back in one
+  transaction under an advisory lock keyed on the tables and graph name, so
+  concurrent writers (partitioned runs, a live
+  `knowledge_graph_capture_server`) wait for each other instead of losing
+  updates. A write rewrites that graph's rows, so it suits graphs up to the
+  low millions of edges; past that, use neo4j/memgraph.
+
+  ```yaml
+  - {id: graph, op: write_graph, provider: postgres, url_env_var: DATABASE_URL, table_prefix: support_kg}
+  ```
+
+  `knowledge_graph_search_server`, `knowledge_graph_capture_server` and
+  `hybrid_knowledge_search_server` read and write the same tables with
+  `provider: postgres` and the same two settings.
 - **neo4j** / **falkordb**: every node/edge is tagged with a `graph`
   property (the step's `graph_name`) so multiple knowledge graphs can share
   one database/instance without colliding. `sync_mode` is implemented as

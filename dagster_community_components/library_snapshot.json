@@ -137692,6 +137692,11 @@
           "default": "union",
           "title": "Read Mode"
         },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
         "retry_policy_delay_seconds": {
           "anyOf": [
             {
@@ -137751,9 +137756,19 @@
           "title": "Storage Options"
         },
         "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
           "description": "Upstream asset whose DataFrame lists the files to read, one path per row (e.g. a file_lister asset).",
-          "title": "Upstream Asset Key",
-          "type": "string"
+          "title": "Upstream Asset Key"
         }
       },
       "required": [
@@ -137790,7 +137805,8 @@
         "freshness_max_lag_minutes",
         "freshness_cron",
         "retry_policy_max_retries",
-        "retry_policy_delay_seconds"
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
       ],
       "x-app-managed": true
     },
@@ -572343,9 +572359,19 @@
               "type": "string"
             },
             "upstream_asset_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ],
               "description": "The asset with its rows (a DataFrame or list of dicts), written as table_<name>.parquet.",
-              "title": "Upstream Asset Key",
-              "type": "string"
+              "title": "Upstream Asset Key"
             }
           },
           "required": [

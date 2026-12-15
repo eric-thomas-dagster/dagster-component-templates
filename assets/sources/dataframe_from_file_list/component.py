@@ -63,6 +63,58 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
 # BEGIN file-name-field helper (inlined per file reader; keep copies identical)
 def _file_name_value(path, fmt):
     """The source file's name as Alteryx 'Output File Name as Field' gives it: full_path (absolute
@@ -116,7 +168,7 @@ class DataframeFromFileListComponent(Component, Model, Resolvable):
     """Read every file listed in an upstream DataFrame's path column and union them (or return their bytes)."""
 
     asset_name: str = Field(description="Output Dagster asset name.")
-    upstream_asset_key: str = Field(
+    upstream_asset_key: Union[str, List[str]] = Field(
         description="Upstream asset whose DataFrame lists the files to read, one path per row (e.g. a file_lister asset)."
     )
     path_column: str = Field(
@@ -189,6 +241,15 @@ class DataframeFromFileListComponent(Component, Model, Resolvable):
     freshness_cron: Optional[str] = Field(default=None, description="FreshnessPolicy deadline cron.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description="Backoff strategy: 'fixed' (default, same delay every retry), 'linear', or 'exponential'. null/None is treated as 'fixed'.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
 
     @model_validator(mode="before")
     @classmethod
@@ -267,9 +328,14 @@ class DataframeFromFileListComponent(Component, Model, Resolvable):
             tags[f"dagster/kind/{kind}"] = ""
         retry_policy = None
         if self.retry_policy_max_retries is not None:
-            from dagster import RetryPolicy
+            from dagster import Backoff, RetryPolicy
 
-            retry_policy = RetryPolicy(max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds or 1)
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()],
+            )
         freshness_policy = (
             _freshness_policy_compat(self.freshness_max_lag_minutes, self.freshness_cron)
             if self.freshness_max_lag_minutes is not None else None

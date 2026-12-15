@@ -73,13 +73,13 @@ def test_no_requirements_file_yields_empty_deps(mod, tmp_path):
 
 def test_unavailable_reason_is_none_when_every_hard_dep_is_installed(mod, tmp_path):
     (tmp_path / "requirements.txt").write_text("pandas>=1.5.0\n")  # pandas is installed in this test env
-    derived = mod.build_derivable_fields(tmp_path)
-    assert "unavailable_reason" not in derived
+    derived = mod.build_derivable_fields(tmp_path, check_availability=True)
+    assert derived.get("unavailable_reason") is None
 
 
 def test_unavailable_reason_flags_a_genuinely_missing_package(mod, tmp_path):
     (tmp_path / "requirements.txt").write_text("this_package_definitely_does_not_exist_anywhere>=1.0\n")
-    derived = mod.build_derivable_fields(tmp_path)
+    derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     assert "unavailable_reason" in derived
     assert "this_package_definitely_does_not_exist_anywhere" in derived["unavailable_reason"]
 
@@ -88,19 +88,19 @@ def test_unavailable_reason_uses_the_explicit_import_name_override(mod, tmp_path
     # beautifulsoup4's real import name is bs4, not beautifulsoup4 -- if bs4 isn't installed in
     # this test env, the reason must name the override's import, never a naive guess.
     (tmp_path / "requirements.txt").write_text("beautifulsoup4>=4.12.0\n")
-    derived = mod.build_derivable_fields(tmp_path)
+    derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     if importlib_util_find_spec_missing("bs4"):
         assert "unavailable_reason" in derived
     else:
-        assert "unavailable_reason" not in derived
+        assert derived.get("unavailable_reason") is None
 
 
 def test_unavailable_reason_never_guesses_an_unmapped_hyphenated_package(mod, tmp_path):
     # Not in PIP_TO_IMPORT_NAME, and hyphenated -- must never be guessed/flagged, regardless of
     # whether some made-up import name would or wouldn't resolve.
     (tmp_path / "requirements.txt").write_text("some-made-up-package-not-in-the-override-table>=1.0\n")
-    derived = mod.build_derivable_fields(tmp_path)
-    assert "unavailable_reason" not in derived
+    derived = mod.build_derivable_fields(tmp_path, check_availability=True)
+    assert derived.get("unavailable_reason") is None
 
 
 def importlib_util_find_spec_missing(name: str) -> bool:

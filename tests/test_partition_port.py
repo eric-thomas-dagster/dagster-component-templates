@@ -101,6 +101,10 @@ def _data(name, base):
     if name in ("buffer", "smooth", "make_grid"):
         pts = [f"POINT({-100 + i * 0.5} {35 + (i % 7) * 0.5})" for i in range(n)]
         return pd.DataFrame({base.get("geometry_column", "geometry"): pts, "id": range(n), "ts": ts})
+    if name == "find_nearest":
+        lat = 35 + np.arange(n) * 0.05 + shift * 0.2
+        return pd.DataFrame({base["target_lat_column"]: lat, base["target_lng_column"]: -100 + np.arange(n) * 0.05,
+                             "id": range(n), "ts": ts})
     if name == "test_of_means":
         grp = ["control", "treatment"] * 20
         return pd.DataFrame({"signups": rng.normal(10, 1, n) + shift * (np.array(grp) == "treatment"), "variant": grp, "ts": ts})
@@ -135,6 +139,21 @@ def _data(name, base):
     df = pd.DataFrame({c: (rng.integers(0, 2, n) if c in extras else rng.normal(size=n) + shift) for c in cols | extras})
     df["ts"] = ts
     return df
+
+
+# Second inputs a component reads whole (not partition-filtered), materialized as-is in both runs.
+EXTRA_INPUTS = {
+    "find_nearest": lambda base: {base["universe_asset_key"]: pd.DataFrame({
+        base.get("universe_geometry_column", "geometry"): [f"POINT({-100 + i * 0.05 + 0.01} {35 + i * 0.05 + (i >= 20) * 1.0})" for i in range(40)],
+        "store_id": range(40)})},
+}
+
+
+def _constant_asset(key, value):
+    @dg.asset(name=key)
+    def _const():
+        return value
+    return _const
 
 
 # Components whose output does not depend on the input rows at all (sample-size calculators and the like): the run
@@ -181,11 +200,12 @@ def test_partitioned_run_equals_unpartitioned_run_over_that_days_rows(path):
         def up_day():
             return df[mask].reset_index(drop=True)
 
+        extras = [_constant_asset(k, v) for k, v in EXTRA_INPUTS.get(folder.name, lambda _: {})(base).items()]
         instance = dg.DagsterInstance.ephemeral()
-        dg.materialize([up_full], instance=instance)
+        dg.materialize([up_full, *extras], instance=instance)
         try:
-            actual = dg.materialize([part, up_full], instance=instance, partition_key=day, selection=[part.key]).output_for_node(name)
-            expected = dg.materialize([plain, up_day]).output_for_node(name)
+            actual = dg.materialize([part, up_full, *extras], instance=instance, partition_key=day, selection=[part.key]).output_for_node(name)
+            expected = dg.materialize([plain, up_day, *extras]).output_for_node(name)
         except ModuleNotFoundError as exc:
             pytest.skip(f"optional dependency missing: {exc}")
         assert _same(actual, expected, VOLATILE_COLUMNS.get(folder.name, ())), f"{folder.name}: partition {day} did not equal the unpartitioned run over that day's rows"

@@ -43,6 +43,7 @@ Dynamic Input (read a list of files) and Blob Input tools do.
 | `freshness_cron` | `string` | `null` | FreshnessPolicy deadline cron. |
 | `retry_policy_max_retries` | `integer` | `null` | Max retries on asset failure. |
 | `retry_policy_delay_seconds` | `integer` | `null` | Seconds between retries (default 1). |
+| `retry_policy_backoff` | `string` | `fixed` | Backoff strategy: `fixed` (default), `linear`, or `exponential`. |
 
 ## Example YAML
 

@@ -1035,6 +1035,68 @@ def _wrap_run_as_user(popen_args, popen_kwargs, user: str, env_names, sudo: str 
     return prefix + ["--"] + argv, {}
 
 
+# BEGIN resource_gate step hold (inlined per component; keep copies identical)
+import time as _gate_time  # noqa: E402
+
+_RESOURCE_GATE_KEYS = {"resource_key", "counters", "locks", "timeout_seconds"}
+
+
+def _validate_resource_gate(spec, owner):
+    """The `resource_gate` field's shape: {resource_key?, counters?: {name: units >= 1},
+    locks?: {name: shared|exclusive}, timeout_seconds?}, with at least one counter or lock."""
+    if spec is None:
+        return
+    if not isinstance(spec, dict):
+        raise ValueError(f"{owner}: resource_gate must be a mapping, got {type(spec).__name__}")
+    unknown = set(spec) - _RESOURCE_GATE_KEYS
+    if unknown:
+        raise ValueError(f"{owner}: resource_gate has unknown key(s) {sorted(unknown)} (allowed: {sorted(_RESOURCE_GATE_KEYS)})")
+    counters = spec.get("counters") or {}
+    locks = spec.get("locks") or {}
+    if not counters and not locks:
+        raise ValueError(f"{owner}: resource_gate needs counters and/or locks")
+    for name, units in counters.items():
+        if isinstance(units, bool) or not isinstance(units, int) or units < 1:
+            raise ValueError(f"{owner}: resource_gate.counters.{name} must be an integer >= 1, got {units!r}")
+    for name, mode in locks.items():
+        if mode not in ("shared", "exclusive"):
+            raise ValueError(f"{owner}: resource_gate.locks.{name} must be 'shared' or 'exclusive', got {mode!r}")
+    timeout = spec.get("timeout_seconds")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0):
+        raise ValueError(f"{owner}: resource_gate.timeout_seconds must be a number >= 0, got {timeout!r}")
+
+
+def _resource_gate_key(spec):
+    return (spec or {}).get("resource_key") or "resource_gate"
+
+
+def _resource_gate_hold(context, spec):
+    """Context manager holding the step's counters / locks on the resource_gate_resource named
+    by spec.resource_key for as long as the step runs."""
+    gate = getattr(context.resources, _resource_gate_key(spec))
+    run = getattr(context, "run", None)
+    run_id = getattr(run, "run_id", None) or context.run_id
+    step = "step"
+    for read in (
+        lambda: context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.op.name,
+    ):
+        try:
+            step = read()
+            break
+        except Exception:
+            continue
+    return gate.acquire(
+        f"{run_id}:{step}",
+        counters=spec.get("counters") or None,
+        locks=spec.get("locks") or None,
+        timeout_seconds=spec.get("timeout_seconds"),
+        log=context.log,
+    )
+# END resource_gate step hold
+
+
 class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a shell command as a Dagster asset via `subprocess.Popen(..., shell=True, executable="/bin/bash")`
     -- the Airflow `BashOperator` / `@task.bash` equivalent. `interpreter` / `script` run it
@@ -1257,6 +1319,22 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "concurrency: pools:, or the Dagster+ UI), not here."
         ),
     )
+    resource_gate: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this "
+            "step runs (Control-M quantitative and control resources: several units, several resources, "
+            "shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate (default), "
+            "counters: {db_connections: 3}, locks: {gl_ledger: exclusive | shared}, timeout_seconds: 3600 "
+            "(unset waits forever)}. The step waits until everything is free, then holds it all; a dry run "
+            "or a closed run window takes nothing. Default: none."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_resource_gate_field(self):
+        _validate_resource_gate(self.resource_gate, "ShellCommandAssetComponent")
+        return self
     return_last_stdout_line: bool = Field(
         default=False,
         description="Return the command's last non-empty stdout line as this asset's materialized value (via the IO manager), not just metadata, so a downstream asset can take it as an input the usual way. Mirrors what a source system's last line of output is read as by its own downstream steps. Off by default.",
@@ -1463,8 +1541,21 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
             pool=self.pool,
+            required_resource_keys={_resource_gate_key(self.resource_gate)} if (self.resource_gate and not dry_run) else None,
         )
         def _shell_asset(context: dg.AssetExecutionContext, **upstream_kwargs):
+            gate_spec = self.resource_gate
+            if not gate_spec or dry_run or _run_window_closed(
+                _gate_time.time(), run_window, exclude_dates=self.run_window_exclude_dates,
+                only_on=self.run_window_only_on, holidays=self.run_window_holidays,
+                holiday_calendar=self.run_window_holiday_calendar,
+            ):
+                yield from _shell_asset_body(context, **upstream_kwargs)
+                return
+            with _resource_gate_hold(context, gate_spec):
+                yield from _shell_asset_body(context, **upstream_kwargs)
+
+        def _shell_asset_body(context: dg.AssetExecutionContext, **upstream_kwargs):
             if self.depends_on_past:
                 _check_previous_partition(context, dg.AssetKey.from_user_string(self.asset_name), partitions_def)
             import json

@@ -930,6 +930,68 @@ def _render_partition_row(value, row):
 # END partition_rows
 
 
+# BEGIN resource_gate step hold (inlined per component; keep copies identical)
+import time as _gate_time  # noqa: E402
+
+_RESOURCE_GATE_KEYS = {"resource_key", "counters", "locks", "timeout_seconds"}
+
+
+def _validate_resource_gate(spec, owner):
+    """The `resource_gate` field's shape: {resource_key?, counters?: {name: units >= 1},
+    locks?: {name: shared|exclusive}, timeout_seconds?}, with at least one counter or lock."""
+    if spec is None:
+        return
+    if not isinstance(spec, dict):
+        raise ValueError(f"{owner}: resource_gate must be a mapping, got {type(spec).__name__}")
+    unknown = set(spec) - _RESOURCE_GATE_KEYS
+    if unknown:
+        raise ValueError(f"{owner}: resource_gate has unknown key(s) {sorted(unknown)} (allowed: {sorted(_RESOURCE_GATE_KEYS)})")
+    counters = spec.get("counters") or {}
+    locks = spec.get("locks") or {}
+    if not counters and not locks:
+        raise ValueError(f"{owner}: resource_gate needs counters and/or locks")
+    for name, units in counters.items():
+        if isinstance(units, bool) or not isinstance(units, int) or units < 1:
+            raise ValueError(f"{owner}: resource_gate.counters.{name} must be an integer >= 1, got {units!r}")
+    for name, mode in locks.items():
+        if mode not in ("shared", "exclusive"):
+            raise ValueError(f"{owner}: resource_gate.locks.{name} must be 'shared' or 'exclusive', got {mode!r}")
+    timeout = spec.get("timeout_seconds")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0):
+        raise ValueError(f"{owner}: resource_gate.timeout_seconds must be a number >= 0, got {timeout!r}")
+
+
+def _resource_gate_key(spec):
+    return (spec or {}).get("resource_key") or "resource_gate"
+
+
+def _resource_gate_hold(context, spec):
+    """Context manager holding the step's counters / locks on the resource_gate_resource named
+    by spec.resource_key for as long as the step runs."""
+    gate = getattr(context.resources, _resource_gate_key(spec))
+    run = getattr(context, "run", None)
+    run_id = getattr(run, "run_id", None) or context.run_id
+    step = "step"
+    for read in (
+        lambda: context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.get_step_execution_context().step.key,
+        lambda: context.op_execution_context.op.name,
+    ):
+        try:
+            step = read()
+            break
+        except Exception:
+            continue
+    return gate.acquire(
+        f"{run_id}:{step}",
+        counters=spec.get("counters") or None,
+        locks=spec.get("locks") or None,
+        timeout_seconds=spec.get("timeout_seconds"),
+        log=context.log,
+    )
+# END resource_gate step hold
+
+
 class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run one or more SQL statements against any registered resource exposing
     `.get_connection()` -- one component serving every DBAPI-style dialect in this repo
@@ -1242,6 +1304,22 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
         ),
     )
+    resource_gate: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this "
+            "step runs (Control-M quantitative and control resources: several units, several resources, "
+            "shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate (default), "
+            "counters: {db_connections: 3}, locks: {gl_ledger: exclusive | shared}, timeout_seconds: 3600 "
+            "(unset waits forever)}. The step waits until everything is free, then holds it all; a dry run "
+            "or a closed run window takes nothing. Default: none."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_resource_gate_field(self):
+        _validate_resource_gate(self.resource_gate, "SqlAssetComponent")
+        return self
     timeout_seconds: Optional[float] = Field(
         default=None,
         description="Kill the wait and fail the run if the SQL hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying query may continue running past the deadline (Python threads can't be forcibly killed, and this does not cancel the query server-side); this bounds the step's wait, not the call itself.",
@@ -1459,7 +1537,10 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             outs=outs,
             group_name=component.group_name,
             deps=deps_keys + ([_depends_on_past_dep(dg.AssetKey(component.asset_key.split("/")), partitions_def)] if component.depends_on_past else []),
-            required_resource_keys={resource_key} if (resource_key and not dry_run) else None,
+            required_resource_keys=(
+                ({resource_key} if resource_key else set())
+                | ({_resource_gate_key(component.resource_gate)} if component.resource_gate else set())
+            ) or None if not dry_run else None,
             retry_policy=_retry_policy,
             pool=component.pool,
             partitions_def=partitions_def,
@@ -1468,6 +1549,18 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             config_schema={"parameters": dg.Field(dg.Any, is_required=False)},
         )
         def _sql_asset(context: dg.AssetExecutionContext):
+            gate_spec = component.resource_gate
+            if not gate_spec or dry_run or _run_window_closed(
+                _gate_time.time(), run_window, exclude_dates=component.run_window_exclude_dates,
+                only_on=component.run_window_only_on, holidays=component.run_window_holidays,
+                holiday_calendar=component.run_window_holiday_calendar,
+            ):
+                yield from _sql_asset_body(context)
+                return
+            with _resource_gate_hold(context, gate_spec):
+                yield from _sql_asset_body(context)
+
+        def _sql_asset_body(context: dg.AssetExecutionContext):
             if component.depends_on_past:
                 _check_previous_partition(context, dg.AssetKey(component.asset_key.split("/")), partitions_def)
             if _run_window_closed(

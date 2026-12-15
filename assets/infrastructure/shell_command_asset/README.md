@@ -426,6 +426,21 @@ attributes:
     - raw/orders
 ```
 
+## `resource_gate`: several units, several resources, shared or exclusive (opt-in)
+
+`pool` gives a step one slot in one pool. `resource_gate` holds units of named counters and shared /
+exclusive locks of a [`resource_gate_resource`](../../../resources/resource_gate_resource/README.md) for
+as long as the step runs (Control-M quantitative and control resources). The step waits until everything
+it asks for is free, then takes it all at once. A dry run, or a closed run window, takes nothing.
+
+```yaml
+  resource_gate:
+    resource_key: resource_gate      # default; a ResourceGateResourceComponent with this key
+    counters: {db_connections: 3}    # units of declared counters
+    locks: {gl_ledger: exclusive}    # shared | exclusive
+    timeout_seconds: 3600            # unset: wait forever; past it the step fails
+```
+
 ## `pool` — Dagster's native concurrency pool (Airflow's `pool`)
 
 Set `pool: <name>` to share a fixed number of concurrent slots across every asset/op using the

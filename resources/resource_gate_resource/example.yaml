@@ -1,0 +1,8 @@
+type: dagster_community_components.ResourceGateResourceComponent
+attributes:
+  resource_key: resource_gate
+  # Postgres (or MySQL) so steps on several hosts share the counters; unset -> SQLite under $DAGSTER_HOME
+  database_url_env_var: RESOURCE_GATE_DATABASE_URL
+  counters:
+    db_connections: 10
+    tape_drives: 2

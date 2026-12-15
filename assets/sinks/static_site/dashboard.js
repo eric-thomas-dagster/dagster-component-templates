@@ -426,6 +426,27 @@
       edit.addEventListener("click", function () { setEditing(!S.edit); edit.textContent = S.edit ? "Done editing" : "Edit"; });
       bar.appendChild(edit);
     }
+    if (C.ask) {  // a question in plain English -> a tile, written by api/dash_ask (Claude, with the host's key) and added in edit mode
+      var askF = el("form", "dask"), askIn = el("input"), askGo = el("button", "dbtn", "Ask"), askSay = el("span", "dcount");
+      askIn.type = "text"; askIn.placeholder = C.ask.placeholder || "Ask for a chart"; askIn.maxLength = C.ask.max_question_chars || 500;
+      askIn.setAttribute("aria-label", "Ask for a tile"); askGo.type = "submit";
+      askF.appendChild(askIn); askF.appendChild(askGo); askF.appendChild(askSay);
+      askF.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var q = askIn.value.trim(); if (!q || askGo.disabled) return;
+        askGo.disabled = askIn.disabled = true; askSay.className = "dcount"; askSay.textContent = "Thinking…";
+        fetch(C.ask.endpoint || "api/dash_ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({question: q})})
+          .then(function (r) { return r.json().catch(function () { return {error: "HTTP " + r.status}; }).then(function (j) { if (!r.ok || !j.tile) throw new Error(j.error || "HTTP " + r.status); return j.tile; }); })
+          .then(function (t) {
+            var tile = cleanTile(t); if (!tile) throw new Error("No tile came back");
+            if (!S.edit) { setEditing(true); if (edit) edit.textContent = "Done editing"; }
+            addTile(tile); askIn.value = ""; askSay.textContent = "Added “" + tile.title + "”: adjust it with ⋯, or Export YAML to keep it.";
+          })
+          .catch(function (e) { askSay.className = "dcount dbad"; askSay.textContent = "Couldn't make a tile: " + e.message; })
+          .then(function () { askGo.disabled = askIn.disabled = false; askIn.focus(); });
+      });
+      bar.appendChild(askF);
+    }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
     reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab, layout: S.layout, edit: S.edit}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
     var count = el("span", "dcount"); bar.appendChild(reset); bar.appendChild(count);

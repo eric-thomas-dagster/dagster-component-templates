@@ -977,6 +977,19 @@ class WorkbookConfig(dg.Model):
     max_rows: int = Field(default=5_000_000, description="Refuse more rows than this (the browser holds the data).")
 
 
+class DashboardAsk(dg.Model):
+    """An Ask box: a question in plain English becomes a tile. A serverless function next to the page asks Claude with the host's
+    Anthropic key (never sent to the page) and checks the tile against the tile settings and the dashboard's columns."""
+    anthropic_api_key_env_var: str = Field(default="ANTHROPIC_API_KEY", description="Env var ON THE HOST (Vercel / Netlify) holding "
+                                           "the Anthropic key. A name, never the key.", json_schema_extra={"ui:widget": "env_var"})
+    model: str = Field(default="claude-opus-5-5", description="Claude model that writes the tile.")
+    effort: Literal["low", "medium", "high"] = Field(default="low", description="Claude effort: low answers fastest.")
+    max_tokens: int = Field(default=4000, description="Longest reply, in tokens (a tile is a few hundred).")
+    max_question_chars: int = Field(default=500, description="Longest question accepted.")
+    placeholder: str = Field(default="Ask for a chart, e.g. revenue by region per month", description="Input placeholder.")
+    max_duration_seconds: int = Field(default=60, description="Vercel maxDuration for api/dash_ask.")
+
+
 class DashboardConfig(dg.Model):
     tiles: List[DashboardTile] = Field(description="The tiles, laid out left to right in a 4-column grid.")
     filters: Optional[List[DashboardFilter]] = Field(default=None, description="Filter bar: each applies to every tile.")
@@ -993,6 +1006,10 @@ class DashboardConfig(dg.Model):
     drill: Optional[bool] = Field(default=None, description="Clicking a bar, slice, point or row opens a menu instead: filter by it, "
                                   "Show rows (a table of the rows behind it, downloadable, and Open in workbook when there is one) or "
                                   "Drill by another column (re-split the tile by it, with a breadcrumb back).")
+    ask: Optional[DashboardAsk] = Field(default=None, description="An Ask box: a question in plain English (\"revenue by region per "
+                                        "month\") becomes a tile, added in edit mode (turns editable on). Claude writes it through a "
+                                        "serverless function next to the page (api/dash_ask.js for Vercel, netlify/functions/dash_ask.mjs "
+                                        "for Netlify) with the host's Anthropic key; the key never reaches the page. Off when unset.")
     currency: str = Field(default="USD", description="Currency for format: currency.")
     max_rows: int = Field(default=200000, description="Most rows written into the page; pre-aggregate upstream for more.")
     live: Optional[DashboardLive] = Field(default=None, description="Query Postgres (Neon, Supabase, RDS...) when the page opens, "
@@ -1210,6 +1227,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             for pth in paths:
                 if pth and not re.match(r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$", pth):
                     raise ValueError(f"pages: path {pth!r} must be lowercase letters, digits, - and _ (folders with /)")
+            for pg in self.pages:
+                if pg.dashboard and pg.dashboard.ask and pg.path.strip("/"):
+                    raise ValueError(f"pages: dashboard.ask on page {pg.path!r}: its function goes in api/ at the site root, so put the "
+                                     "dashboard with ask on the home page (path '')")
             self._page_components()  # each page validates as its own site
         elif self.site_type == "summary":
             if not self.upstream_asset_key:
@@ -1297,6 +1318,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError("dashboard.live: max_rows 1-500000, refresh_seconds and cache_seconds >= 0, statement_timeout_seconds 1-300")
                 if lv.refresh_seconds and lv.refresh_seconds < 10:
                     raise ValueError("dashboard.live.refresh_seconds must be 0 or at least 10")
+            ak = db.ask
+            if ak:
+                if not _ENV_NAME.match(ak.anthropic_api_key_env_var):
+                    raise ValueError("dashboard.ask.anthropic_api_key_env_var must be an env var NAME like ANTHROPIC_API_KEY, not the key itself")
+                if db.editable is False:
+                    raise ValueError("dashboard.ask adds tiles in edit mode: leave editable unset (or true)")
+                if not (256 <= ak.max_tokens <= 32000 and 20 <= ak.max_question_chars <= 4000 and 10 <= ak.max_duration_seconds <= 900):
+                    raise ValueError("dashboard.ask: max_tokens 256-32000, max_question_chars 20-4000, max_duration_seconds 10-900")
             fcols = [f.column for f in db.filters or []]
             for f in db.filters or []:
                 bad = [c for c in f.depends_on or [] if c == f.column or (c not in fcols and c != db.time_column)]
@@ -1590,6 +1619,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             pages.append(("index.html", {**common, "kind": "dashboard", "page": page, "root": "", "dashboard": cfg,
                                          "dashboard_data": payload, "dashboard_js": DASHBOARD_JS}))
             data["dashboard"] = {"tiles": [t["title"] for t in cfg["tiles"]], "rows": len(payload["rows"]), "live": bool(self.dashboard.live)}
+            if self.dashboard.ask:
+                object.__setattr__(self, "_ask_payload", payload)
         else:  # map
             doc_points = doc.get("points") if isinstance(doc.get("points"), list) else []
             points = [p for p in (self._point(r) for r in recs + doc_points) if p]
@@ -1686,8 +1717,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 put(rel, text)
         else:
             put("data.json", json.dumps(built["data"], indent=2, default=str))
-        if self.site_type == "dashboard" and self.dashboard.live:
-            for rel, text in self.dashboard_live_files().items():
+        if self.site_type == "dashboard" and (self.dashboard.live or self.dashboard.ask):
+            for rel, text in self.dashboard_function_files(getattr(self, "_ask_payload", None)).items():
                 put(rel, text)
         for rel, blob in (built.get("binary") or {}).items():
             with open(os.path.join(self.output_dir, *rel.split("/")), "wb") as f:
@@ -1890,6 +1921,83 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         files = {"api/_dashsql.js": core, "api/dash.js": DASH_VERCEL_JS, "netlify/functions/dash.mjs": DASH_NETLIFY_JS}
         if lv.dialect == "postgres":  # the others need nothing beyond Node's fetch and crypto
             files["package.json"] = json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": {"pg": "^8.13.0"}}, indent=2) + "\n"
+        return files
+
+    def dashboard_ask_context(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """The columns Ask may use, with their types and a few values (so where: filters spell them right)."""
+        db = self.dashboard
+        if not payload or not payload.get("columns"):
+            return {"columns": self._dashboard_columns(), "types": {}, "values": {}}
+        cols, types, rows = payload["columns"], payload["types"], payload["rows"]
+        values: Dict[str, Any] = {}
+        for i, c in enumerate(cols):
+            vals = [r[i] for r in rows if r[i] is not None]
+            if not vals:
+                continue
+            if types.get(c) == "text":
+                distinct = sorted(set(map(str, vals)))
+                values[c] = distinct[:40] if len(distinct) <= 40 else distinct[:6] + [f"... {len(distinct):,} distinct"]
+            else:
+                lo, hi = min(vals), max(vals)
+                values[c] = [lo, hi]
+        return {"columns": cols, "types": types, "values": values}
+
+    def dashboard_ask_system_prompt(self, ctx: Dict[str, Any]) -> str:
+        """What Claude reads: the columns, the tile settings (from DashboardTile itself) and how to answer."""
+        db = self.dashboard
+
+        def kind_of(ann) -> str:
+            import typing
+            args = [a for a in typing.get_args(ann) if a is not type(None)]
+            if typing.get_origin(ann) is typing.Literal:
+                return "one of " + " | ".join(map(str, typing.get_args(ann)))
+            if typing.get_origin(ann) is Union and len(args) == 1:
+                return kind_of(args[0])
+            if typing.get_origin(ann) in (list, List):
+                return "list of " + kind_of(args[0]) if args else "list"
+            if typing.get_origin(ann) in (dict, Dict):
+                return "object"
+            return {str: "string", int: "integer", float: "number", bool: "true/false"}.get(ann, getattr(ann, "__name__", str(ann)))
+        lines = []
+        for c in ctx["columns"]:
+            t, v = ctx["types"].get(c), ctx["values"].get(c)
+            desc = f"- {c}" + (f" ({t})" if t else "")
+            if v is not None:
+                desc += (": from " + str(v[0]) + " to " + str(v[1])) if t in ("number", "time") else ": values " + ", ".join(map(str, v))
+            lines.append(desc)
+        skip = {"links", "geojson"}
+        settings = [f"- {k} ({kind_of(f.annotation)}): {f.description}" for k, f in DashboardTile.model_fields.items() if k not in skip]
+        tc = f"The time column is {db.time_column}: use x: {db.time_column} with bucket for trends over time.\n" if db.time_column else ""
+        return ("You design ONE tile for a dashboard from a viewer's question. Reply with only a JSON object: the tile's settings, "
+                "with the keys listed under Settings. No prose, no code fences.\n\n"
+                "Rules:\n- title: short, like a chart heading.\n- Every setting that names a column uses one of the Columns below, "
+                "spelled exactly.\n- Prefer the simple kinds (bar, line, area, number, table, pie) unless the question asks for another.\n"
+                "- A measure is value (a numeric column) with agg; without value a tile counts rows.\n"
+                "- where: {column: value or [values]} narrows the tile to those rows; use the listed values.\n"
+                "- Leave out every setting you don't need; width 2 unless it is a number (1) or a wide table (4).\n"
+                "- If these columns can't answer the question, reply {\"error\": \"<one short sentence why>\"}.\n"
+                + tc + "\nColumns:\n" + "\n".join(lines) + "\n\nSettings:\n" + "\n".join(settings) + "\n")
+
+    def dashboard_function_files(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+        """site_type dashboard: live (api/dash) and Ask (api/dash_ask) functions, one package.json for both."""
+        db = self.dashboard
+        files = self.dashboard_live_files() if db.live else {}
+        deps = json.loads(files.pop("package.json"))["dependencies"] if "package.json" in files else {}
+        if db.ask:
+            ak, ctx = db.ask, self.dashboard_ask_context(payload)
+            schema = dashboard_tile_schema()
+            conf = {"model": ak.model, "effort": ak.effort, "max_tokens": ak.max_tokens, "max_question_chars": ak.max_question_chars,
+                    "anthropic_api_key_env_var": ak.anthropic_api_key_env_var, "system": self.dashboard_ask_system_prompt(ctx),
+                    "tile_keys": [k for k in schema["tile_keys"] if k not in ("links", "geojson")], "tile_kinds": schema["tile_kinds"],
+                    "column_keys": list(DASH_ASK_COLUMN_KEYS), "column_list_keys": list(DASH_ASK_COLUMN_LIST_KEYS),
+                    "columns": ctx["columns"]}
+            files["api/_dashask.js"] = DASH_ASK_CORE_JS.replace("__CONFIG__", json.dumps(conf, indent=2))
+            files["api/dash_ask.js"] = DASH_ASK_VERCEL_JS
+            files["netlify/functions/dash_ask.mjs"] = DASH_ASK_NETLIFY_JS
+            files["vercel.json"] = json.dumps({"functions": {"api/dash_ask.js": {"maxDuration": ak.max_duration_seconds}}}, indent=2) + "\n"
+            deps["@anthropic-ai/sdk"] = "^1.20.0"
+        if deps:
+            files["package.json"] = json.dumps({"name": "static-site-dashboard", "private": True, "dependencies": deps}, indent=2) + "\n"
         return files
 
     def _page_components(self) -> List[Tuple[str, "StaticSiteComponent"]]:
@@ -2136,9 +2244,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 missing = sorted(set(used) - set(map(str, df.columns)))
                 if missing:
                     raise ValueError(f"dashboard: column(s) {missing} not in the upstream rows; columns are {sorted(map(str, df.columns))}")
-            if db.editable:
-                cfg.update(dashboard_tile_schema())
-            return cfg, {"columns": [], "types": {}, "rows": []}
+            return self._dashboard_page_cfg(cfg), {"columns": [], "types": {}, "rows": []}
         df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
         missing = sorted(set(used) - set(map(str, df.columns)))
         if missing:
@@ -2176,9 +2282,18 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                    "rows": [[v.item() if hasattr(v, "item") else v for v in r] for r in sub.itertuples(index=False, name=None)]}
         cfg = db.model_dump(exclude_none=True)
         cfg.pop("max_rows", None)
-        if db.editable:
+        return self._dashboard_page_cfg(cfg), payload
+
+    def _dashboard_page_cfg(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Edit mode and Ask: the tile schema, and Ask's endpoint (no model, key or env var names in the page)."""
+        db = self.dashboard
+        ak = cfg.pop("ask", None) and db.ask
+        if ak:
+            cfg["ask"] = {"endpoint": "api/dash_ask", "placeholder": ak.placeholder, "max_question_chars": ak.max_question_chars}
+            cfg["editable"] = True
+        if cfg.get("editable"):
             cfg.update(dashboard_tile_schema())
-        return cfg, payload
+        return cfg
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
@@ -2385,6 +2500,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .dhandle{cursor:grab;user-select:none;touch-action:none;padding:0 4px;color:var(--muted);font-size:16px}.dedit .dtile{outline:1px dashed var(--border);outline-offset:2px}
 .dtile.ddragging{opacity:.4}.dtile.ddropto{outline:2px dashed var(--accent);outline-offset:2px}.dedbtn{border-color:var(--accent);color:var(--accent)}
 textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13px}
+.dask{display:inline-flex;gap:6px;align-items:center;flex:1 1 320px}.dfilters .dask input{flex:1;min-width:200px}.dask .dcount{white-space:normal}.dask .dbad{color:var(--bad,#b42318)}
 .dyaml{width:100%;min-height:50vh;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;white-space:pre}
 .dmd{font-size:14px;line-height:1.55}.dmd h4,.dmd h5,.dmd h6{margin:.3em 0 .2em}.dmd p{margin:.3em 0}.dmd ul{margin:.3em 0;padding-left:1.2em}.dmd code{background:var(--surface);padding:1px 4px;border-radius:4px;font-size:.92em}
 .dtable{position:absolute;inset:0;overflow:auto}.dtable table{border-collapse:collapse;width:100%;font-size:13px}.dtable th{position:sticky;top:0;background:var(--surface);text-align:left;font-weight:600}
@@ -4314,6 +4430,27 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       var edit = el("button", "dbtn dedbtn", S.edit ? "Done editing" : "Edit"); edit.type = "button";
       edit.addEventListener("click", function () { setEditing(!S.edit); edit.textContent = S.edit ? "Done editing" : "Edit"; });
       bar.appendChild(edit);
+    }
+    if (C.ask) {  // a question in plain English -> a tile, written by api/dash_ask (Claude, with the host's key) and added in edit mode
+      var askF = el("form", "dask"), askIn = el("input"), askGo = el("button", "dbtn", "Ask"), askSay = el("span", "dcount");
+      askIn.type = "text"; askIn.placeholder = C.ask.placeholder || "Ask for a chart"; askIn.maxLength = C.ask.max_question_chars || 500;
+      askIn.setAttribute("aria-label", "Ask for a tile"); askGo.type = "submit";
+      askF.appendChild(askIn); askF.appendChild(askGo); askF.appendChild(askSay);
+      askF.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var q = askIn.value.trim(); if (!q || askGo.disabled) return;
+        askGo.disabled = askIn.disabled = true; askSay.className = "dcount"; askSay.textContent = "Thinking…";
+        fetch(C.ask.endpoint || "api/dash_ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({question: q})})
+          .then(function (r) { return r.json().catch(function () { return {error: "HTTP " + r.status}; }).then(function (j) { if (!r.ok || !j.tile) throw new Error(j.error || "HTTP " + r.status); return j.tile; }); })
+          .then(function (t) {
+            var tile = cleanTile(t); if (!tile) throw new Error("No tile came back");
+            if (!S.edit) { setEditing(true); if (edit) edit.textContent = "Done editing"; }
+            addTile(tile); askIn.value = ""; askSay.textContent = "Added “" + tile.title + "”: adjust it with ⋯, or Export YAML to keep it.";
+          })
+          .catch(function (e) { askSay.className = "dcount dbad"; askSay.textContent = "Couldn't make a tile: " + e.message; })
+          .then(function () { askGo.disabled = askIn.disabled = false; askIn.focus(); });
+      });
+      bar.appendChild(askF);
     }
     var reset = el("button", "dbtn", "Reset"); reset.type = "button";
     reset.addEventListener("click", function () { S = {f: {}, q: {}, r: {}, from: C.default_range ? presetFrom(C.default_range) : "", to: "", tiles: {}, tab: S.tab, layout: S.layout, edit: S.edit}; tiles.forEach(function (t) { t.rebuild(); }); refresh(); });
@@ -7132,6 +7269,158 @@ export default async (req) => {
 };
 
 export const config = { path: "/api/dash" };
+"""
+
+# Ask (dashboard.ask): settings whose value is one column, or a list of columns, checked against the dashboard's columns
+DASH_ASK_COLUMN_KEYS = ("x", "y", "size", "source", "target", "region", "group", "value", "lat", "lon", "sort_by", "value2", "goal_value",
+                        "item", "end", "lower", "upper", "open", "high", "low", "close", "parent", "lat2", "lon2", "facet")
+DASH_ASK_COLUMN_LIST_KEYS = ("sets", "columns", "path", "rows", "cols")
+
+DASH_ASK_CORE_JS = r"""// api/_dashask.js -- written by the static_site component (site_type: dashboard, ask). Shared by api/dash_ask.js (Vercel)
+// and netlify/functions/dash_ask.mjs (Netlify): a question in plain English -> one tile, checked against the tile settings and the
+// dashboard's columns. The Anthropic key is read from the host's env and never sent to the page.
+const CFG = __CONFIG__;
+
+let client = null;
+function claude() {
+  if (!client) {
+    const mod = require("@anthropic-ai/sdk");
+    const Anthropic = mod.default || mod.Anthropic || mod;
+    client = new Anthropic({ apiKey: process.env[CFG.anthropic_api_key_env_var] });
+  }
+  return client;
+}
+
+function fail(status, message) { const e = new Error(message); e.status = status; return e; }
+
+// the first {...} in the reply, parsed
+function parseReply(text) {
+  const s = String(text || ""), a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b < a) throw fail(502, "the reply had no JSON object");
+  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw fail(502, "the reply wasn't valid JSON"); }
+}
+
+// only known settings, a known kind, and only this dashboard's columns
+function checkTile(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) throw fail(502, "the reply wasn't a JSON object");
+  if (typeof t.error === "string" && !t.kind) throw fail(422, t.error.slice(0, 300));
+  const cols = new Set(CFG.columns), out = {}, problems = [];
+  for (const k of Object.keys(t)) {
+    if (t[k] == null || t[k] === "") continue;
+    if (!CFG.tile_keys.includes(k)) { problems.push(`unknown setting ${k}`); continue; }
+    out[k] = t[k];
+  }
+  if (!CFG.tile_kinds.includes(out.kind)) problems.push(`kind must be one of ${CFG.tile_kinds.join(", ")}`);
+  out.title = String(out.title || "").slice(0, 120) || "New tile";
+  for (const k of CFG.column_keys) if (k in out && !(typeof out[k] === "string" && cols.has(out[k]))) problems.push(`${k}: ${JSON.stringify(out[k])} is not a column`);
+  for (const k of CFG.column_list_keys) {
+    if (!(k in out)) continue;
+    if (!Array.isArray(out[k])) problems.push(`${k} must be a list of columns`);
+    else for (const c of out[k]) if (!cols.has(c)) problems.push(`${k}: ${JSON.stringify(c)} is not a column`);
+  }
+  if ("where" in out) {
+    if (!out.where || typeof out.where !== "object" || Array.isArray(out.where)) problems.push("where must be an object");
+    else for (const c of Object.keys(out.where)) if (!cols.has(c)) problems.push(`where: ${JSON.stringify(c)} is not a column`);
+  }
+  if ((out.kind === "text" || out.kind === "markdown") && typeof out.text !== "string") problems.push("a text tile needs text");
+  if ("width" in out) out.width = Math.max(1, Math.min(4, Math.round(Number(out.width)) || 2));
+  if (problems.length) throw fail(502, problems.join("; "));
+  return out;
+}
+
+async function reply(messages) {
+  const msg = await claude().beta.messages.create({
+    model: CFG.model, max_tokens: CFG.max_tokens, messages,
+    system: [{ type: "text", text: CFG.system, cache_control: { type: "ephemeral" } }],  // the same prompt on every question
+    output_config: { effort: CFG.effort },
+    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",  // a declined request is retried on a fallback model
+  });
+  if (msg.stop_reason === "refusal") throw fail(422, "The model declined to answer this one.");
+  if (msg.stop_reason === "max_tokens") throw fail(502, "the reply was cut off (raise dashboard.ask.max_tokens)");
+  return msg;
+}
+
+// {question} -> {tile}; one retry when the first tile doesn't check out, telling Claude what was wrong
+async function askTile(body) {
+  const question = String((body && body.question) || "").trim();
+  if (!question) throw fail(400, "Ask a question first.");
+  if (question.length > CFG.max_question_chars) throw fail(400, `Questions are at most ${CFG.max_question_chars} characters.`);
+  if (!process.env[CFG.anthropic_api_key_env_var]) throw fail(500, `${CFG.anthropic_api_key_env_var} is not set on the host`);
+  const messages = [{ role: "user", content: question }];
+  let msg = await reply(messages);
+  for (let attempt = 0; ; attempt++) {
+    const text = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+    try {
+      return { tile: checkTile(parseReply(text)), model: msg.model };
+    } catch (e) {
+      if (attempt >= 1 || e.status !== 502) throw e;
+      messages.push({ role: "assistant", content: msg.content });  // the whole reply, thinking blocks included, unchanged
+      messages.push({ role: "user", content: `That tile doesn't work: ${e.message}. Reply with the corrected JSON object only.` });
+      msg = await reply(messages);
+    }
+  }
+}
+
+// a browser on another site can't spend this site's key: an Origin header must match the host
+function sameOrigin(origin, host) {
+  if (!origin) return true;
+  try { return new URL(origin).host === String(host || "").split(",")[0].trim(); } catch (e) { return false; }
+}
+
+function publicError(e) {
+  return String((e && e.message) || e).replace(/sk-ant-[\w-]+/g, "<key>").slice(0, 300);
+}
+
+module.exports = { askTile, checkTile, parseReply, sameOrigin, publicError, CFG };
+"""
+
+DASH_ASK_VERCEL_JS = r"""// api/dash_ask.js -- written by the static_site component (site_type: dashboard, ask). A Vercel function (Node 18+):
+// POST {question} returns {tile}. Set the Anthropic key in the project's env (dashboard.ask.anthropic_api_key_env_var).
+const { askTile, sameOrigin, publicError } = require("./_dashask.js");
+
+function readBody(req) {
+  if (req.body && typeof req.body === "object") return Promise.resolve(req.body);
+  if (typeof req.body === "string") { try { return Promise.resolve(JSON.parse(req.body)); } catch (e) { return Promise.resolve({}); } }
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (c) => { data += c; if (data.length > 20000) req.destroy(); });
+    req.on("end", () => { try { resolve(JSON.parse(data || "{}")); } catch (e) { resolve({}); } });
+  });
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  const send = (status, obj) => { res.statusCode = status; res.end(JSON.stringify(obj)); };
+  if (req.method !== "POST") return send(405, { error: "POST a question" });
+  if (!sameOrigin(req.headers.origin, req.headers["x-forwarded-host"] || req.headers.host)) return send(403, { error: "Ask only answers this site's pages." });
+  try {
+    send(200, await askTile(await readBody(req)));
+  } catch (e) {
+    send(e.status || 500, { error: publicError(e) });
+  }
+};
+"""
+
+DASH_ASK_NETLIFY_JS = r"""// netlify/functions/dash_ask.mjs -- written by the static_site component (site_type: dashboard, ask). A Netlify function
+// served at /api/dash_ask, same contract as api/dash_ask.js. Set the Anthropic key in the site's environment variables.
+import core from "../../api/_dashask.js";
+
+export default async (req) => {
+  const headers = { "content-type": "application/json", "cache-control": "no-store" };
+  const send = (status, obj) => new Response(JSON.stringify(obj), { status, headers });
+  if (req.method !== "POST") return send(405, { error: "POST a question" });
+  if (!core.sameOrigin(req.headers.get("origin"), req.headers.get("x-forwarded-host") || req.headers.get("host"))) return send(403, { error: "Ask only answers this site's pages." });
+  let body = {};
+  try { body = await req.json(); } catch (e) { body = {}; }
+  try {
+    return send(200, await core.askTile(body));
+  } catch (e) {
+    return send(e.status || 500, { error: core.publicError(e) });
+  }
+};
+
+export const config = { path: "/api/dash_ask" };
 """
 
 # one per live.dialect, spliced into DASH_SQL_JS at __ADAPTER__

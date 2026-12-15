@@ -164,10 +164,17 @@ The dbt models read the vars:
 
 Notes for a converter writing this from Airflow `dbt run --vars '{"ds": "{{ ds }}"}'` tasks:
 
+- **Run, not only read:** `tests/test_partitioned_dbt_project_recipe.py` builds this exact
+  `defs.yaml` + `template_vars.py` around a dbt-duckdb project, loads it with
+  `load_from_defs_folder`, materializes partition `2024-03-02` and reads back
+  `ds = 2024-03-02`, `data_interval_start = 2024-03-02T00:00:00+00:00`,
+  `data_interval_end = 2024-03-03T00:00:00+00:00` (Dagster 1.13.33, dagster-dbt 0.29.33, dbt-core
+  1.12.8). As with any `DbtProjectComponent`, the manifest must exist before load (`dg dev` or
+  `dagster-dbt project prepare-and-package` writes it).
 - `partition_key`, `partition_key_range` and `partition_time_window` are top-level names when
-  `cli_args` is resolved (per the dagster-dbt docs for Dagster 1.12 / 1.13; an older docs example
-  writes `context.partition_time_window`, so check which form your dagster-dbt resolves). On an
-  unpartitioned run they are `None`, so use them only when every asset of the component is partitioned.
+  `cli_args` is resolved (confirmed by that test; an older docs example writes
+  `context.partition_time_window`). On an unpartitioned run they are `None`, so use them only when
+  every asset of the component is partitioned.
 - A backfill run that covers several partitions gets one window spanning them all
   (`partition_time_window.start` of the first, `.end` of the last). A model that must run once per
   day needs a backfill that launches one run per partition, or keeps a `dbt_command_asset` per step.

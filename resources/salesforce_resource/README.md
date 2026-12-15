@@ -1,6 +1,6 @@
 # `SalesforceResourceComponent`
 
-Self-contained **Salesforce REST API workhorse**. Two auth modes (password grant + JWT Bearer), retries on 401 (token refresh) / 429 / 5xx. Read + write convenience methods for downstream components — no dependency on any third-party Dagster integration package.
+Self-contained **Salesforce REST API workhorse**. Four auth modes (password grant, JWT Bearer, SOAP login, client credentials), retries on 401 (token refresh) / 429 / 5xx. Read + write convenience methods for downstream components — no dependency on any third-party Dagster integration package.
 
 ## Why this exists
 
@@ -12,7 +12,7 @@ Consumed by:
 
 ## Auth modes
 
-Pick one via `auth_mode`. Both are headless — no browser required.
+Pick one via `auth_mode`. All are headless — no browser required.
 
 ### `auth_mode: password` (default) — OAuth 2.0 password grant
 
@@ -57,6 +57,29 @@ POST https://{domain}.salesforce.com/services/Soap/u/{api_version}
 
 The returned `sessionId` is used as the Bearer token and `serverUrl` gives the instance URL. Requires `password_env_var` (and `security_token_env_var` for IP-restricted orgs); `consumer_key_env_var` is not needed. Salesforce is retiring SOAP `login()` in newer API versions, so prefer `jwt_bearer` where you can.
 
+### `auth_mode: client_credentials` — OAuth 2.0 client-credentials flow
+
+```
+POST https://{domain}.salesforce.com/services/oauth2/token
+    grant_type=client_credentials
+    client_id=<consumer_key>
+    client_secret=<consumer_secret>
+```
+
+The response's `access_token` and `instance_url` are used exactly like the other OAuth modes. No user password: Salesforce runs the calls as the Connected App's **Run As** user (Connected App → Manage → Edit Policies → Client Credentials Flow → Run As). `username` is not needed.
+
+Requires `consumer_key_env_var` and `consumer_secret_env_var`, and `domain` set to the org's **My Domain** (`mycompany.my`, or `mycompany--sbx.sandbox.my` for a sandbox): Salesforce does not serve this grant on `login.salesforce.com` / `test.salesforce.com`. This is the equivalent of ADF's SalesforceV2 linked service with `authenticationType: OAuth2ClientCredential` (the host of its `environmentUrl` gives `domain`).
+
+```yaml
+type: dagster_community_components.SalesforceResourceComponent
+attributes:
+  resource_key: salesforce
+  auth_mode: client_credentials
+  consumer_key_env_var:    SF_CONSUMER_KEY
+  consumer_secret_env_var: SF_CONSUMER_SECRET
+  domain: mycompany.my
+```
+
 ## Reading and bulk methods
 
 - `soql(query, include_deleted=False)` — REST query, following `nextRecordsUrl`; `include_deleted=True` calls `/queryAll` (deleted and archived records too).
@@ -88,7 +111,7 @@ JWT Bearer mode additionally requires:
 
 | Field | Type | Description |
 |---|---|---|
-| `username` | `str` | Salesforce username (usually an email). |
+| `username` | `str` | Salesforce username (usually an email). Required for auth_mode 'password', 'jwt_bearer' and 'soap'; not used by 'client_credentials'. |
 
 ### Connection
 
@@ -110,8 +133,8 @@ JWT Bearer mode additionally requires:
 |---|---|---|---|
 | `auth_mode` | `str` | `"password"` | OAuth flow: 'password' (default; legacy but universal), 'jwt_bearer' (modern headless; SF-recommended for new orgs), or 'soap' (SOAP API login with username + password + security token; no Connected App, so consumer_key_… _(full docs in schema.json + component README)_ |
 | `security_token_env_var` | `str` | — | Env var holding the Salesforce security token (password grant only). Appended to the password at auth time. Required for IP-restricted orgs; leave unset for orgs with IP-relaxed access. |
-| `consumer_secret_env_var` | `str` | — | Env var holding the Connected App Consumer Secret. Required when auth_mode='password'. Not used for JWT Bearer. |
-| `consumer_key_env_var` | `str` | — | Env var holding the Connected App Consumer Key (from Setup → App Manager). Required for auth_mode 'password' and 'jwt_bearer'; not used by 'soap'. |
+| `consumer_secret_env_var` | `str` | — | Env var holding the Connected App Consumer Secret. Required when auth_mode is 'password' or 'client_credentials'. Not used for JWT Bearer. |
+| `consumer_key_env_var` | `str` | — | Env var holding the Connected App Consumer Key (from Setup → App Manager). Required for auth_mode 'password', 'jwt_bearer' and 'client_credentials'; not used by 'soap'. |
 | `private_key_pem_env_var` | `str` | — | Env var holding the RSA private key PEM content (full '-----BEGIN RSA PRIVATE KEY-----' block through '-----END ...-----'). Whose matching cert has been uploaded to the Connected App under Digital Certificates. Required… _(full docs in schema.json + component README)_ |
 | `jwt_subject` | `str` | — | JWT `sub` claim — the Salesforce user the assertion authorizes as. Defaults to `username`. Only used when auth_mode='jwt_bearer'. |
 | `jwt_audience` | `str` | — | JWT `aud` claim — SF token endpoint host. Defaults to `https://{domain}.salesforce.com`. Only used when auth_mode='jwt_bearer'. |
@@ -182,4 +205,4 @@ Write:
 
 ## What doesn't work here
 
-Interactive OAuth flows (Authorization Code, PKCE) DO NOT work in Dagster resources — the code-location process has no browser. Use `password` or `jwt_bearer`; both are headless.
+Interactive OAuth flows (Authorization Code, PKCE) DO NOT work in Dagster resources — the code-location process has no browser. Use `password`, `jwt_bearer`, `client_credentials` or `soap`; all are headless.

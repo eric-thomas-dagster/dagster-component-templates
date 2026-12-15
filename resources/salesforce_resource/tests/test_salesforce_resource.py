@@ -147,3 +147,45 @@ def test_api_version_accepts_the_number_dagster_yaml_rendering_produces(mod, raw
     comp = mod.SalesforceResourceComponent(username="u", api_version=raw)
     assert comp.api_version == want
 
+
+
+def test_client_credentials_posts_grant_and_uses_returned_instance_url(mod, http):
+    calls, routes = http
+    routes[("GET", "/sobjects/Account/describe")] = lambda u, kw: Resp(body={"name": "Account"})
+    r = mod.SalesforceResource(auth_mode="client_credentials", consumer_key="ck", consumer_secret="cs",
+                               domain="acme.my")
+    assert r.describe_sobject("Account") == {"name": "Account"}
+    method, url, kw = calls[0]
+    assert (method, url) == ("POST", "https://acme.my.salesforce.com/services/oauth2/token")
+    assert kw["data"] == {"grant_type": "client_credentials", "client_id": "ck", "client_secret": "cs"}
+    get = calls[1]
+    assert get[1].startswith("https://acme.my.salesforce.com/services/data/v58.0/")
+    assert get[2]["headers"]["Authorization"] == "Bearer tok"
+
+
+def test_client_credentials_requires_key_and_secret(mod, http):
+    r = mod.SalesforceResource(auth_mode="client_credentials", consumer_key="ck")
+    with pytest.raises(RuntimeError, match="consumer_secret"):
+        r.describe_sobject("Account")
+
+
+def test_component_client_credentials_reads_env_vars_and_needs_no_username(mod, monkeypatch):
+    monkeypatch.setenv("SF_CK", "key")
+    monkeypatch.setenv("SF_CS", "secret")
+    comp = mod.SalesforceResourceComponent(auth_mode="client_credentials", consumer_key_env_var="SF_CK",
+                                           consumer_secret_env_var="SF_CS", domain="acme.my")
+    res = comp.build_defs(None).resources["salesforce"]
+    assert (res.auth_mode, res.consumer_key, res.consumer_secret, res.domain, res.username) == (
+        "client_credentials", "key", "secret", "acme.my", "")
+    with pytest.raises(ValueError, match="consumer_secret_env_var"):
+        mod.SalesforceResourceComponent(auth_mode="client_credentials",
+                                        consumer_key_env_var="SF_CK").build_defs(None)
+    with pytest.raises(ValueError, match="consumer_key_env_var"):
+        mod.SalesforceResourceComponent(auth_mode="client_credentials",
+                                        consumer_secret_env_var="SF_CS").build_defs(None)
+
+
+def test_component_password_mode_still_requires_username(mod, monkeypatch):
+    with pytest.raises(ValueError, match="requires username"):
+        mod.SalesforceResourceComponent(password_env_var="P", consumer_key_env_var="K",
+                                        consumer_secret_env_var="S").build_defs(None)

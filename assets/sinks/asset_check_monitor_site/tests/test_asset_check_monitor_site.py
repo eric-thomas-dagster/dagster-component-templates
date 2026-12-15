@@ -605,3 +605,104 @@ def test_every_function_answers_the_same_on_every_function_host(mod, tmp_path):
     _assert_same_on_every_host(got, calls)
     assert got["results"][2]["vercel"]["body"]["run_url"] == "https://acme.dagster.cloud/prod/runs/abcd1234-0000"
     assert "from-cf-binding" in got["tokens"]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Flaky checks and incidents
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _node_fx(site, script, fx):
+    test = site / "api" / "_test.js"
+    tags_js = r"""
+const _base = global.fetch;
+global.fetch = async (url, opts) => {
+  const b = JSON.parse(opts.body);
+  if (b.query.includes("CheckRunTags")) {
+    CALLS.push({ url, headers: opts.headers, body: b });
+    const ids = JSON.parse(b.query.match(/runIds: (\[[^\]]*\])/)[1]);
+    const data = { runsOrError: { __typename: "Runs", results: ids.map((id) => ({ runId: id, tags: FX.tags[id] || [] })) } };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ data }) };
+  }
+  return _base(url, opts);
+};
+"""
+    test.write_text(MOCK_JS + "\nconst FX = " + json.dumps(fx) + ";\n" + tags_js + script, encoding="utf-8")
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _flaky_fixtures():
+    fx = _fixtures()
+    def ex(i, ok, ts, severity="ERROR"):
+        return {"id": str(i), "runId": f"run-{i}", "status": "SUCCEEDED" if ok else "FAILED", "timestamp": ts, "stepKey": "s",
+                "evaluation": {"severity": severity, "success": ok, "timestamp": ts, "description": None, "targetMaterialization": None, "metadataEntries": []}}
+    H = 3600
+    # newest first, as Dagster returns them. orders_row_count: pass fail pass fail pass (oldest first) = 4 flips
+    fx["hist"]["raw/orders:orders_row_count"] = [ex(15, True, NOW - H), ex(14, False, NOW - 2 * H), ex(13, True, NOW - 3 * H), ex(12, False, NOW - 4 * H), ex(11, True, NOW - 5 * H)]
+    # users_uniqueness: always passes (stable); revenue_range_check: failing twice in a row, 10 min after orders failed
+    fx["hist"]["raw/users:users_uniqueness"] = [ex(21, True, NOW - H), ex(22, True, NOW - 2 * H)]
+    fx["hist"]["marts/revenue:revenue_range_check"] = [ex(32, False, NOW - 4 * H + 900), ex(31, False, NOW - 4 * H + 600), ex(30, True, NOW - 10 * H)]
+    fx["tags"] = {"run-13": [{"key": "dagster/schedule_name", "value": "hourly"}],
+                  "run-15": [{"key": "dagster/parent_run_id", "value": "run-14"}, {"key": "dagster/retry_number", "value": "1"}]}
+    return fx
+
+
+@needs_node
+def test_flaky_checks_are_ranked_by_flips(mod, tmp_path):
+    _site(mod, tmp_path).write()
+    got = _node_fx(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out(s));""", _flaky_fixtures())
+    by = {c["id"]: c for c in got["checks"]}
+    assert by["raw/orders:orders_row_count"]["flaky"] == {"flips": 4, "flip_rate": 1.0, "evaluated": 5, "fails": 2, "fail_share": 0.4}
+    assert by["raw/users:users_uniqueness"]["flaky"]["flips"] == 0
+    assert by["marts/revenue:revenue_range_check"]["flaky"]["flips"] == 1
+    assert got["flaky_checks"] == 1  # min_flips 2
+
+
+@needs_node
+def test_check_incidents_group_failures_and_say_what_fixed_them(mod, tmp_path):
+    _site(mod, tmp_path).write()
+    got = _node_fx(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out({{ s, q: CALLS.map((c) => c.body.query) }}));""", _flaky_fixtures())
+    inc = got["s"]["incidents"]
+    # orders_row_count fails at -4h (fixed by run-13, a schedule) and at -2h (fixed by run-15, a retry); revenue fails at -4h+10m
+    # and -4h+15m and never recovers -> it joins the -4h incident (within 30 min). orders_null_check (WARN) is not a failure here.
+    # users_crashes errored once (EXECUTION_FAILED) and never passed since: an open incident of its own.
+    four = [i for i in inc if "marts/revenue:revenue_range_check" in i["targets"]][0]
+    assert set(four["targets"]) == {"raw/orders:orders_row_count", "marts/revenue:revenue_range_check"} and four["open"] and four["duration"] is None
+    two = [i for i in inc if i["targets"] == ["raw/orders:orders_row_count"]][0]
+    assert two["resolved_by"]["run_id"] == "run-15" and two["resolved_by"]["trigger"]["kind"] == "retry" and two["duration"] == 3600
+    assert [r["trigger"]["label"] for r in four["resolutions"] if r] == ["schedule hourly"]
+    assert not any("orders_null_check" in t for i in inc for t in i["targets"])
+    assert any(i["targets"] == ["raw/users:users_crashes"] and i["open"] for i in inc)
+    tag_q = [q for q in got["q"] if "CheckRunTags" in q]
+    assert len(tag_q) == 1 and "run-13" in tag_q[0] and "run-21" not in tag_q[0]  # only failing runs and the runs that fixed them
+
+
+@needs_node
+def test_warnings_can_count(mod, tmp_path):
+    _site(mod, tmp_path, incidents={"include_warnings": True}, flaky={"warnings_pass": True, "min_flips": 1}).write()
+    got = _node_fx(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out(s));""", _flaky_fixtures())
+    assert any("raw/orders:orders_null_check" in i["targets"] for i in got["incidents"])
+    assert got["flaky_checks"] == 2  # orders_row_count and revenue_range_check (1 flip)
+
+
+def test_flaky_and_incidents_turn_off(mod, tmp_path):
+    site = _site(mod, tmp_path, flaky=None, incidents=None)
+    assert site.config()["flaky"] is None and site.page_config()["incidents"] is None
+    site.write()
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert "function flakyView" in page  # the code ships; the tabs only show when the config has them
+    with pytest.raises(Exception):
+        _site(mod, tmp_path, flaky={"min_flips": 0})
+
+
+@needs_node
+def test_history_queries_stay_under_the_ten_alias_limit(mod, tmp_path):
+    # Dagster+ refuses "Field assetCheckExecutions appears more than limit of 10 times": 21 checks -> 3 queries of at most 10.
+    fx = _fixtures()
+    fx["nodes"][0]["assetChecksOrError"]["checks"] = [dict(fx["nodes"][0]["assetChecksOrError"]["checks"][0], name=f"c{i}") for i in range(18)]
+    fx["tags"] = {}
+    _site(mod, tmp_path).write()
+    got = _node_fx(tmp_path / "site", f"""require("./_dagster.js").loadState({NOW}).then((s) => out({{ n: s.checks.length, q: CALLS.map((c) => c.body.query) }}));""", fx)
+    hq = [q for q in got["q"] if "CheckHistory" in q]
+    assert got["n"] == 21 and len(hq) == 3 and max(q.count("assetCheckExecutions(") for q in hq) == 10

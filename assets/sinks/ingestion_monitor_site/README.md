@@ -8,6 +8,8 @@ Vercel functions, and they read the Dagster GraphQL API on every load. Nothing i
 | **Overview** | Ingestion assets, healthy and failing assets, last sync, rows from the latest syncs, run success rate, runs per day, what needs attention, recent syncs and the next scheduled syncs |
 | **Connectors** | Every ingestion asset with its status, its schedule or sensor (running or paused), last sync, rows, success rate and next tick, with a filter |
 | **Asset detail** | Runs and their durations, failures with the root-cause error (the innermost `cause` of the step failure), metadata of the latest materialization, upstream and downstream lineage, and a **Run now** button. After Run now, a **live log** streams the run's events (no DEBUG) until it finishes, read through `api/run.js` with the token on the server |
+| **Freshness** | Per asset: expected cadence (freshness policy, else running schedule, else its own history), last success, when it is due, late or not, breaches per day over the window and the share of syncs on time |
+| **Incidents** | Failed runs grouped into incidents with start, end, duration, failures, what fixed it (retry, schedule, sensor or manual, and who) and links to the runs |
 | **New pipeline** | A wizard over the registry's `assets/ingestion/*` components that is schema-driven and validated. It can also take a short request in plain words, which an agent turns into a proposal. Either way it writes `defs.yaml` and opens a pull request on your repository |
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
@@ -136,6 +138,51 @@ of each chart is the band for the next value.
 
 Ingestion: the asset list has a row count sparkline per asset, the overview has a row count chart for every ingestion asset that reports `dagster/row_count`, and each asset page charts its last 50 syncs. `trend_points` (default 20) sets how many syncs the list and the overview read.
 
+## Freshness and SLA
+
+Each ingestion asset gets an **expected cadence**, from the first of:
+
+1. its freshness policy (`internalFreshnessPolicy` fail window, or the legacy `maximumLagMinutes`), used as is;
+2. a running schedule that targets it: the gap between its next ticks × `tolerance`;
+3. its own history: the median gap between its syncs × `tolerance`, once there are `min_history` gaps.
+
+An asset is **late** once the time since its last success passes that allowance, and **due** when it has passed its freshness
+policy's warn window but not yet the fail window.
+A **breach** is a gap between syncs (or since the last one) longer than the allowance; the strip shows which days had one. "On time"
+is the share of syncs that came within the allowance of the previous one. The overview counts late assets and lists them under
+Needs attention; each asset page has a Freshness card.
+
+```yaml
+  freshness: {tolerance: 1.5, min_history: 3, events: 200}   # the defaults; null turns the tab off
+```
+
+## Incidents
+
+Failed runs in the window are grouped into **incidents**: consecutive failures of an asset are one incident until its next success,
+and failures of different assets within `gap_minutes` of each other (or while another incident is still open) join the same one. Each
+incident has its start, end, duration (or "so far" while open), the failing runs, retries, and what resolved it, read from the
+resolving run's tags: a retry (`dagster/parent_run_id`), a schedule, a sensor, a backfill, or a manual launch (with the user when
+Dagster+ records one).
+
+```yaml
+  incidents: {gap_minutes: 30}   # the default; null turns the tab off
+```
+
+## Rows and cost per run
+
+When materializations report a row count (`dagster/row_count` or `row_count`) or a cost, the overview shows rows and cost per day and
+each asset page lists its last 50 runs with rows, rows per minute, duration and cost. The cost is the first metadata entry whose label
+is in `cost_keys`. Nothing is shown when no asset reports them.
+
+```yaml
+  volume:
+    cost_keys: [cost_usd, credits_used]   # default: cost, cost_usd, dagster/cost, estimated_cost, estimated_cost_usd, credits, credits_used
+    cost_label: Credits                   # default: Cost
+```
+
+If Dagster+ refuses a query these views need (an older version without the field), the views say so in a note and the rest of the
+page still loads.
+
 ## Options
 
 | Field | Default | Notes |
@@ -147,6 +194,9 @@ Ingestion: the asset list has a row count sparkline per asset, the overview has 
 | `run_now` | `true` | |
 | `lookback_days` / `max_runs` | `7` / `500` | Window and cap for run statistics |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
+| `freshness` | on | `tolerance` (1.5), `min_history` (3), `events` (200); `null` = off |
+| `incidents` | on | `gap_minutes` (30); `null` = off |
+| `volume` | on | `cost_keys`, `cost_label`; `null` = off. Hidden when nothing reports rows or cost |
 | `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `destinations` (allow-list), `defaults`, `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the asset check monitor |
 | `max_duration_seconds` | `60` | Vercel function time limit |

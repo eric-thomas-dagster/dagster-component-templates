@@ -9,6 +9,8 @@ the Dagster GraphQL API on every load.
 | **Overview** | Checks, passing, failing (and how many of those block), warnings, errored checks (the check itself crashed), pass rate, evaluations per day, what needs attention, checks by type, recent failures and warnings |
 | **Checks** | Every check with its status, its type (row_count, null_check, anomaly_detection and so on), **BLOCKING** or not, severity, observed value and thresholds, and pass rate, with filters |
 | **Check detail** | What it checks and what blocking means for it, the observed value plotted against its thresholds over time, the full evaluation history with each run, every recorded metadata entry, and a **Run now** button. After Run now, a **live log** streams the run's events (no DEBUG) until it finishes, read through `api/run.js` with the token on the server |
+| **Flaky** | Checks ranked by how often they flip between pass and fail, with their recent outcomes, flip rate and fail share |
+| **Incidents** | Failed evaluations grouped into incidents with start, end, duration, what ran the passing evaluation (retry, schedule, sensor or manual) and links to the runs |
 
 The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`, or with `target: netlify`,
@@ -81,6 +83,29 @@ of each chart is the band for the next value.
 
 Checks: values are compared across past evaluations (runs), not per partition. Each check page charts its observed value with the configured thresholds dashed, and also gives every other numeric value the check records in its metadata (counts, percentages, durations…) a chart of its own. The check list shows each check's trend and flags a value outside its band.
 
+## Flaky checks
+
+A check is **flaky** when its outcome flips between pass and fail at least `min_flips` times in its history (`history` evaluations).
+A check that fails every time is not flaky, it is broken, and shows under Needs attention instead. Errors count as fails; warnings
+count as fails unless `warnings_pass`. The Flaky tab ranks them by flips, and each check page has a Stability card with its outcomes.
+
+```yaml
+  flaky: {min_flips: 2, warnings_pass: false}   # the defaults; null turns the tab off
+```
+
+## Incidents
+
+Failed and errored evaluations in the window are grouped into **incidents**: consecutive failures of a check are one incident until
+it passes, and failures of different checks within `gap_minutes` of each other join the same one. Each incident has its start, end,
+duration (or "so far" while open), the failing runs and what ran the passing evaluation, read from that run's tags (a retry, a
+schedule, a sensor, a backfill, or a manual launch). `include_warnings: true` counts warnings as failures.
+
+```yaml
+  incidents: {gap_minutes: 30, include_warnings: false}   # the defaults; null turns the tab off
+```
+
+Check histories are read 10 checks per query: Dagster+ refuses a field that appears more than 10 times in one query.
+
 ## Options
 
 | Field | Default | Notes |
@@ -94,6 +119,8 @@ Checks: values are compared across past evaluations (runs), not per partition. E
 | `lookback_days` | `7` | Window for the chart and the pass rate |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the ingestion monitor |
+| `flaky` | on | `min_flips` (2), `warnings_pass` (false); `null` = off |
+| `incidents` | on | `gap_minutes` (30), `include_warnings` (false); `null` = off |
 | `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key`, `checks` (allow-list of check types), `connections` (allow-list of new-connection types) |
 | `max_duration_seconds` | `60` | Vercel function time limit |
 

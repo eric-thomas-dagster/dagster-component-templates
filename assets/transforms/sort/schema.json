@@ -343,6 +343,17 @@
       "required": false,
       "default": false,
       "ui:widget": "checkbox"
+    },
+    "dictionary_order_style": {
+      "type": "string",
+      "label": "Dictionary Order Style",
+      "description": "With dictionary_order: true. simple (default): the whole key is case-folded and split into text and digit runs; equal case-folded keys keep input order. by_character: keys are compared character by character -- punctuation and spaces first, then digit runs (as numbers), then letters, where a lower-case letter comes just before the same letter in upper case at that position ('a-b' before 'a1' before 'ab' before 'A').",
+      "required": false,
+      "default": "simple",
+      "enum": [
+        "simple",
+        "by_character"
+      ]
     }
   },
   "tags": [

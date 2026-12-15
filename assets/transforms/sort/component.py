@@ -213,6 +213,30 @@ def _dictionary_order_key(s: "pd.Series") -> "pd.Series":
     return s.map(_k).astype(object)
 
 
+def _by_character_order_key(s: "pd.Series") -> "pd.Series":
+    """Dictionary order compared character by character: punctuation and spaces first, then
+    runs of digits (compared as numbers), then letters (a lower-case letter just before the same upper-case
+    letter at each position). Non-text columns are returned unchanged; nulls stay null."""
+    import re as _re
+    if not (pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)):
+        return s
+
+    def _k(v):
+        if v is None or (isinstance(v, float) and v != v) or v is pd.NA:
+            return None
+        parts = []
+        for tok in _re.findall(r"\d+|\D", str(v)):
+            if tok.isdigit():
+                parts.append((1, int(tok), False))
+            elif tok.isalpha():
+                parts.append((2, tok.casefold(), tok.isupper()))
+            else:
+                parts.append((0, tok, False))
+        return tuple(parts)
+
+    return s.map(_k).astype(object)
+
+
 def _sort_with_per_column_na_position(
     df: "pd.DataFrame", by: List, ascending: List[bool], na_position: List[str], key=None,
 ) -> "pd.DataFrame":
@@ -396,6 +420,17 @@ class SortComponent(Component, Model, Resolvable):
             "true: text keys sort in Alteryx dictionary order -- case-blind, with runs of digits "
             "compared as numbers ('item2' before 'Item10'). false (default): plain code-point "
             "order ('B' before 'a', 'item10' before 'item2')."
+        ),
+    )
+    dictionary_order_style: Literal["simple", "by_character"] = Field(
+        default="simple",
+        description=(
+            "With dictionary_order: true. simple (default): the whole key is case-folded and "
+            "split into text and digit runs; equal case-folded keys keep input order. "
+            "by_character: keys are compared character by character -- punctuation and spaces "
+            "first, then digit runs (as numbers), then letters, where a lower-case letter comes just "
+            "before the same letter in upper case at that position ('a-b' before 'a1' before 'ab' "
+            "before 'A')."
         ),
     )
     reset_index: bool = Field(default=True, description="Reset the index after sorting")
@@ -621,7 +656,10 @@ class SortComponent(Component, Model, Resolvable):
         na_position = self.na_position
         na_position_per_column = self.na_position_per_column
         sort_kind = "stable" if self.stable else "quicksort"
-        sort_key = _dictionary_order_key if self.dictionary_order else None
+        sort_key = (
+            (_by_character_order_key if self.dictionary_order_style == "by_character" else _dictionary_order_key)
+            if self.dictionary_order else None
+        )
         do_reset_index = self.reset_index
         row_limit = self.limit
         group_name = self.group_name

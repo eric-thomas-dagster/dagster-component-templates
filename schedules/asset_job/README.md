@@ -27,6 +27,7 @@ Creates a job over the configured asset and/or asset check selection so it shows
 | `asset_check_keys` | `List[str]` | — | Asset check keys included in the job, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirm… _(full docs in schema.json + component README)_ |
 | `tags_from_env` | `Dict[str, str]` | — | Run tags whose VALUES come from environment variables, as {tag_name: ENV_VAR_NAME}: read from the deployment's environment when the code location loads, so one YAML gives each Dagster deployment its own value and the val… _(full docs in schema.json + component README)_ |
 | `asset_checks` | `str` | `"all"` | 'all' (default, today's behaviour): the job also runs every asset check defined on the selected assets. 'listed': it runs the selected assets WITHOUT their checks (AssetSelection.assets(...).without_checks()) plus exactl… _(full docs in schema.json + component README)_ |
+| `dbt_selection` | `Dict[str, Any]` | — | A dbt selection resolved when definitions load, against the manifest of the dbt assets in this code location (e.g. a DbtProjectComponent), instead of a fixed list of keys: {select: 'tag:finance', exclude: 'tag:weekly', s… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -70,6 +71,27 @@ attributes:
   asset_checks: listed
   asset_check_keys: ["orders:not_null_order_id", "payments:unique_payment_id"]
 ```
+
+### A dbt selection resolved at load: `dbt_selection`
+
+Instead of freezing a dbt Cloud job's selection into `asset_keys`, give the selection itself. It is
+evaluated when the code location loads, against the manifest of the dbt assets already in the
+location (a `DbtProjectComponent`, `enriched_dbt_project` or `@dbt_assets`), so a model tagged
+`finance` next month joins this job with no YAML change. Selected tests come in as asset checks,
+and a test with an excluded parent is dropped (dbt's indirect exclusion). Requires `dagster-dbt`.
+
+```yaml
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: nightly
+  dbt_selection:
+    select: "fqn:*"            # or a YAML selector: selector: nightly
+    exclude: "tag:weekly"
+    project: jaffle_shop       # optional: only this dbt project's assets (manifest project_name)
+```
+
+If no dbt assets (or none of `project`) are in the location, loading fails with a clear error.
+`dbt_selection` adds to `asset_keys` / `asset_check_keys` when those are set too.
 
 ### Per-deployment tag values: `tags_from_env`
 

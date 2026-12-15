@@ -56,6 +56,83 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _dbt_lazy_selection(spec: Dict[str, Any], job_name: str):
+    """An AssetSelection that runs a dbt selection when the job resolves (definitions load),
+    against every @dbt_assets definition in the asset graph (optionally one dbt project)."""
+    from dagster._record import record  # same base dagster-dbt's DbtManifestAssetSelection uses
+
+    @record
+    class DbtLazyAssetSelection(AssetSelection):
+        select: str
+        exclude: str
+        selector: str
+        project_name: str
+        job: str
+
+        def _resolved(self, asset_graph):
+            from dagster_dbt.asset_utils import get_asset_check_key_for_test, get_manifest_and_translator_from_dbt_assets
+            from dagster_dbt import build_dbt_asset_selection
+            from dagster_dbt.utils import select_unique_ids
+
+            assets_defs = {}
+            for node in getattr(asset_graph, "asset_nodes", []):
+                ad = getattr(node, "assets_def", None)
+                if ad is not None:
+                    assets_defs.setdefault(id(ad), ad)
+            assets_defs = list(assets_defs.values())
+            if not assets_defs and not hasattr(asset_graph, "asset_nodes"):
+                raise ValueError(f"asset_job {self.job!r}: dbt_selection needs the code location's own asset graph.")
+            keys, checks, matched = set(), set(), []
+            for ad in assets_defs:
+                try:
+                    manifest, translator, project = get_manifest_and_translator_from_dbt_assets([ad])
+                except Exception:
+                    continue  # not a dbt assets definition
+                name = (manifest.get("metadata") or {}).get("project_name")
+                if self.project_name and name != self.project_name:
+                    continue
+                matched.append(name or ad.node_def.name)
+                sel = build_dbt_asset_selection(
+                    [ad], dbt_select=self.select or "fqn:*", dbt_exclude=self.exclude, dbt_selector=self.selector
+                )
+                keys |= set(sel.resolve(asset_graph, allow_missing=True))
+                ad_checks = set(sel.resolve_checks(asset_graph, allow_missing=True))
+                if self.exclude:
+                    # dbt's indirect exclusion: drop a test when any of its parents is excluded.
+                    excluded = set(select_unique_ids(select=self.exclude, exclude="", selector="",
+                                                     manifest_json=manifest, project=project))
+                    for uid, node in (manifest.get("nodes") or {}).items():
+                        if node.get("resource_type") != "test":
+                            continue
+                        if excluded & set((node.get("depends_on") or {}).get("nodes") or []):
+                            ck = get_asset_check_key_for_test(manifest, translator, test_unique_id=uid, project=project)
+                            if ck:
+                                ad_checks.discard(ck)
+                checks |= ad_checks
+            if not matched:
+                which = f" for dbt project {self.project_name!r}" if self.project_name else ""
+                raise ValueError(f"asset_job {self.job!r}: dbt_selection found no dbt assets{which} in this code location.")
+            return keys, checks
+
+        def resolve_inner(self, asset_graph, allow_missing=False):
+            return self._resolved(asset_graph)[0]
+
+        def resolve_checks_inner(self, asset_graph, allow_missing=False):
+            return self._resolved(asset_graph)[1]
+
+    try:
+        import dagster_dbt  # noqa: F401
+    except ImportError as e:
+        raise ValueError(f"asset_job {job_name!r}: dbt_selection requires dagster-dbt (pip install dagster-dbt).") from e
+    return DbtLazyAssetSelection(
+        select=str(spec.get("select") or ""),
+        exclude=str(spec.get("exclude") or ""),
+        selector=str(spec.get("selector") or ""),
+        project_name=str(spec.get("project") or ""),
+        job=job_name,
+    )
+
+
 class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Define a named Dagster job from a set of asset keys and/or asset check keys (without scheduling it)."""
 
@@ -101,10 +178,36 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    dbt_selection: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "A dbt selection resolved when definitions load, against the manifest of the dbt "
+            "assets in this code location (e.g. a DbtProjectComponent), instead of a fixed list "
+            "of keys: {select: 'tag:finance', exclude: 'tag:weekly', selector: <yaml selector "
+            "name>, project: <dbt project name, when the location has several>}. A model that "
+            "later gets the tag joins the job without editing YAML. Selected dbt tests come in "
+            "as asset checks, with dbt's indirect exclusion enforced: a test with an excluded "
+            "parent is left out (some dagster-dbt versions keep it). Requires dagster-dbt; fails at "
+            "load if no dbt assets match. Combines (union) with asset_keys / asset_check_keys."
+        ),
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=(), csv=(), tags=('tags',))
+
+    @model_validator(mode="after")
+    def _validate_dbt_selection(self):
+        sel = self.dbt_selection
+        if sel is None:
+            return self
+        unknown = set(sel) - {"select", "exclude", "selector", "project"}
+        if unknown:
+            raise ValueError(f"dbt_selection: unknown keys {sorted(unknown)}; use select / exclude / selector / project.")
+        if not any(str(sel.get(k) or "").strip() for k in ("select", "selector")):
+            raise ValueError("dbt_selection: set select (a dbt selection string) or selector (a YAML selector name).")
+        return self
 
     @model_validator(mode="after")
     def _validate_asset_checks(self):
@@ -159,12 +262,15 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
         selection = AssetSelection.assets(*targets) if targets else None
         if selection is not None and self.asset_checks == "listed":
             selection = selection.without_checks()
+        if self.dbt_selection:
+            dbt_sel = _dbt_lazy_selection(self.dbt_selection, self.job_name)
+            selection = dbt_sel if selection is None else selection | dbt_sel
         if self.asset_check_keys:
             check_keys = [self._parse_check_key(k) for k in self.asset_check_keys]
             check_selection = AssetSelection.checks(*check_keys)
             selection = check_selection if selection is None else selection | check_selection
         if selection is None:
-            raise ValueError("Set at least one of asset_keys or asset_check_keys.")
+            raise ValueError("Set at least one of asset_keys or asset_check_keys (or dbt_selection).")
         job = define_asset_job(
             name=self.job_name,
             selection=selection,

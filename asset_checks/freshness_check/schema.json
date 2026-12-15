@@ -20,7 +20,7 @@
       "type": "string",
       "label": "Resource Key",
       "required": false,
-      "description": "Dagster resource key of a registered SQL resource exposing .get_connection() or .get_engine() (e.g. duckdb_resource, postgres_resource)."
+      "description": "Dagster resource key of a registered SQL resource exposing .get_connection() or .get_engine() (e.g. duckdb_resource, postgres_resource). Required unless evaluation is 'dbt'."
     },
     "table_name": {
       "type": "string",
@@ -76,6 +76,46 @@
       "required": false,
       "description": "Default False -- freshness checks usually alert, not block downstream materializations.",
       "default": false
+    },
+    "evaluation": {
+      "type": "string",
+      "enum": [
+        "sql",
+        "dbt"
+      ],
+      "label": "Evaluation",
+      "description": "'sql' (default): query MAX(timestamp) through resource_key. 'dbt': run `dbt source freshness --select source:<dbt_source>` with the dbt project's own profiles.yml and read target sources.json -- dbt applies loaded_at_field / loaded_at_query (Jinja included), the filter and warn_after / error_after, so no second warehouse credential is needed and any dbt adapter works. Needs dbt_source and dbt_project_dir.",
+      "required": false
+    },
+    "dbt_project_dir": {
+      "type": "string",
+      "label": "Dbt Project Dir",
+      "description": "evaluation 'dbt': the dbt project directory (absolute, relative to the working directory, or to this component's folder).",
+      "required": false
+    },
+    "dbt_profiles_dir": {
+      "type": "string",
+      "label": "Dbt Profiles Dir",
+      "description": "evaluation 'dbt': directory holding profiles.yml (default: dbt's own lookup).",
+      "required": false
+    },
+    "dbt_target": {
+      "type": "string",
+      "label": "Dbt Target",
+      "description": "evaluation 'dbt': --target.",
+      "required": false
+    },
+    "dbt_profile": {
+      "type": "string",
+      "label": "Dbt Profile",
+      "description": "evaluation 'dbt': --profile.",
+      "required": false
+    },
+    "dbt_executable": {
+      "type": "string",
+      "label": "Dbt Executable",
+      "description": "evaluation 'dbt': the dbt executable (name on PATH or a path).",
+      "required": false
     }
   },
   "tags": [

@@ -1,0 +1,220 @@
+{
+  "component_type": "dagster_community_components.AzureMLPipelineJobAssetComponent",
+  "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml: the ADF / Synapse Machine Learning Execute Pipeline (AzureMLExecutePipeline) activity.",
+  "category": "infrastructure",
+  "icon": "Cpu",
+  "tags": [
+    "azure",
+    "azureml",
+    "machine-learning",
+    "pipeline",
+    "adf",
+    "synapse"
+  ],
+  "name": "Azure ML Pipeline Run",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "subscription_id": {
+      "type": "string",
+      "label": "Subscription Id",
+      "description": "Azure subscription of the Azure ML workspace.",
+      "required": true
+    },
+    "resource_group": {
+      "type": "string",
+      "label": "Resource Group",
+      "description": "Resource group of the workspace.",
+      "required": true
+    },
+    "workspace_name": {
+      "type": "string",
+      "label": "Workspace Name",
+      "description": "Azure ML workspace name.",
+      "required": true
+    },
+    "pipeline_rest_endpoint": {
+      "type": "string",
+      "label": "Pipeline Rest Endpoint",
+      "description": "The published pipeline's / pipeline endpoint's REST endpoint URL, as Azure ML studio shows it. Preferred over the derived URL.",
+      "required": false,
+      "default": null
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "Workspace region (e.g. 'eastus'), to derive the URL when pipeline_rest_endpoint is unset.",
+      "required": false,
+      "default": null
+    },
+    "published_pipeline_id": {
+      "type": "string",
+      "label": "Published Pipeline Id",
+      "description": "Published pipeline id (ADF mlPipelineId), with region.",
+      "required": false,
+      "default": null
+    },
+    "pipeline_endpoint_id": {
+      "type": "string",
+      "label": "Pipeline Endpoint Id",
+      "description": "Pipeline endpoint id (ADF mlPipelineEndpointId), with region.",
+      "required": false,
+      "default": null
+    },
+    "pipeline_version": {
+      "type": "string",
+      "label": "Pipeline Version",
+      "description": "Pipeline endpoint version (ADF version); sent as the pipelineVersion query parameter on a derived endpoint URL. Unset: the endpoint's default.",
+      "required": false,
+      "default": null
+    },
+    "experiment_name": {
+      "type": "string",
+      "label": "Experiment Name",
+      "description": "Experiment the run is recorded under (ADF experimentName).",
+      "required": true
+    },
+    "parameters": {
+      "type": "object",
+      "label": "Parameters",
+      "description": "Pipeline parameters (ADF mlPipelineParameters), sent as ParameterAssignments.",
+      "required": false,
+      "default": null
+    },
+    "data_path_assignments": {
+      "type": "object",
+      "label": "Data Path Assignments",
+      "description": "ADF dataPathAssignments, sent as DataPathAssignments.",
+      "required": false,
+      "default": null
+    },
+    "run_description": {
+      "type": "string",
+      "label": "Run Description",
+      "description": "Run description (Description).",
+      "required": false,
+      "default": null
+    },
+    "run_tags": {
+      "type": "object",
+      "label": "Run Tags",
+      "description": "Run tags (Tags).",
+      "required": false,
+      "default": null
+    },
+    "extra_body": {
+      "type": "object",
+      "label": "Extra Body",
+      "description": "Other keys merged into the request body as is.",
+      "required": false,
+      "default": null
+    },
+    "wait_for_completion": {
+      "type": "boolean",
+      "label": "Wait For Completion",
+      "description": "Wait for the run to finish; false returns once it is submitted.",
+      "required": false,
+      "default": true
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between status polls.",
+      "required": false,
+      "default": 30.0
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Give up waiting after this many seconds (ADF's activity default is 7 days).",
+      "required": false,
+      "default": 604800
+    },
+    "token_scope": {
+      "type": "string",
+      "label": "Token Scope",
+      "description": "Entra ID scope of the token sent to the endpoint.",
+      "required": false,
+      "default": "https://management.azure.com/.default"
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant Id Env Var",
+      "description": "Env var with the tenant ID (service principal). With the two below; else DefaultAzureCredential.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client Id Env Var",
+      "description": "Env var with the application (client) ID.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Env var with the client secret.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the request; nothing is sent and no credential is built.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this run follows.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (default azure, azureml).",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    }
+  }
+}

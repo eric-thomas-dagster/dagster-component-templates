@@ -1,0 +1,201 @@
+{
+  "component_type": "dagster_community_components.AzureBatchTaskAssetComponent",
+  "description": "Run one command as an Azure Batch task on an existing pool (in a job created for the run, or an existing job), with resource files, environment and ADF extendedProperties, wait for it to complete and fail on a non-zero exit code; stdout / stderr tails go to the run log. The ADF / Synapse Custom activity.",
+  "category": "infrastructure",
+  "icon": "Server",
+  "tags": [
+    "azure",
+    "batch",
+    "custom-activity",
+    "adf",
+    "synapse",
+    "compute"
+  ],
+  "name": "Azure Batch Task",
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key ('/' for a key path).",
+      "required": true
+    },
+    "batch_account_url": {
+      "type": "string",
+      "label": "Batch Account Url",
+      "description": "Batch account URL, e.g. 'https://mybatch.eastus.batch.azure.com'.",
+      "required": true
+    },
+    "batch_account_name": {
+      "type": "string",
+      "label": "Batch Account Name",
+      "description": "Batch account name.",
+      "required": true
+    },
+    "batch_account_key_env_var": {
+      "type": "string",
+      "label": "Batch Account Key Env Var",
+      "description": "Env var with the Batch account's shared key.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "pool_id": {
+      "type": "string",
+      "label": "Pool Id",
+      "description": "Pool to run on (ADF poolName). Required unless job_id names an existing job.",
+      "required": false,
+      "default": null
+    },
+    "job_id": {
+      "type": "string",
+      "label": "Job Id",
+      "description": "Existing job to add the task to. Unset: a job is created on pool_id for this run.",
+      "required": false,
+      "default": null
+    },
+    "delete_job_after": {
+      "type": "boolean",
+      "label": "Delete Job After",
+      "description": "Delete the job this component created once the task is done.",
+      "required": false,
+      "default": true
+    },
+    "task_id_prefix": {
+      "type": "string",
+      "label": "Task Id Prefix",
+      "description": "Prefix of the task id (default: the asset name); the run id is appended.",
+      "required": false,
+      "default": null
+    },
+    "command_line": {
+      "type": "string",
+      "label": "Command Line",
+      "description": "The task's command line (ADF command), e.g. 'cmd /c run.bat' or '/bin/bash -c \"python main.py\"'.",
+      "required": true,
+      "ui:widget": "textarea"
+    },
+    "resource_files": {
+      "type": "array",
+      "label": "Resource Files",
+      "description": "Batch resource files: [{http_url | storage_container_url | storage_container_url_env_var | auto_storage_container_name, blob_prefix?, file_path?, file_mode?}].",
+      "items": {
+        "type": "object"
+      },
+      "required": false,
+      "default": null
+    },
+    "environment": {
+      "type": "object",
+      "label": "Environment",
+      "description": "Literal environment variables for the task.",
+      "required": false,
+      "default": null
+    },
+    "environment_env_vars": {
+      "type": "object",
+      "label": "Environment Env Vars",
+      "description": "Task environment variables taken from this process's env vars: {task variable: env var}.",
+      "required": false,
+      "default": null
+    },
+    "extended_properties": {
+      "type": "object",
+      "label": "Extended Properties",
+      "description": "ADF extendedProperties, passed as JSON in the task env var ACTIVITY_EXTENDED_PROPERTIES.",
+      "required": false,
+      "default": null
+    },
+    "run_elevated": {
+      "type": "boolean",
+      "label": "Run Elevated",
+      "description": "Run as an admin auto-user (pool scope); default: a non-admin auto-user.",
+      "required": false,
+      "default": false
+    },
+    "max_wall_clock_seconds": {
+      "type": "integer",
+      "label": "Max Wall Clock Seconds",
+      "description": "Task constraint: maximum run time.",
+      "required": false,
+      "default": null
+    },
+    "max_task_retry_count": {
+      "type": "integer",
+      "label": "Max Task Retry Count",
+      "description": "Task constraint: retries Batch makes on a non-zero exit.",
+      "required": false,
+      "default": null
+    },
+    "retention_days": {
+      "type": "number",
+      "label": "Retention Days",
+      "description": "Task constraint: how long the task's files are kept on the node (ADF retentionTimeInDays).",
+      "required": false,
+      "default": null
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between task state polls.",
+      "required": false,
+      "default": 15.0
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Give up waiting after this many seconds (ADF's activity default is 7 days); the task is terminated.",
+      "required": false,
+      "default": 604800
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log the task; nothing is sent.",
+      "required": false,
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream asset keys this task follows.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (default azure, batch).",
+      "items": {
+        "type": "string"
+      },
+      "required": false,
+      "default": null
+    }
+  }
+}

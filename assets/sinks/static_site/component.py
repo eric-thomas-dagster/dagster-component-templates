@@ -928,6 +928,19 @@ class WorkbookSql(dg.Model):
     max_rows: int = Field(default=100_000, description="Most result rows kept for the grid.")
 
 
+class WorkbookTable(dg.Model):
+    name: str = Field(description="The table's name in joins and SQL mode: lowercase letters, digits and _ (e.g. teams).")
+    upstream_asset_key: str = Field(description="The asset with its rows (a DataFrame or list of dicts), written as table_<name>.parquet.")
+    label: Optional[str] = Field(default=None, description="Its name in the join menu (defaults to name).")
+    exclude: Optional[List[str]] = Field(default=None, description="Columns left out of its Parquet file.")
+
+
+class WorkbookJoin(dg.Model):
+    table: str = Field(description="A table from tables.")
+    on: Dict[str, str] = Field(description="Keys, {column of the rows (or an earlier join's table.column): column of the table}.")
+    how: Literal["left", "inner"] = Field(default="left", description="left keeps every row; inner keeps rows with a match.")
+
+
 class WorkbookConfig(dg.Model):
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
@@ -950,6 +963,11 @@ class WorkbookConfig(dg.Model):
                                                     "viewers can toggle it.")
     pivot: Optional[WorkbookPivot] = Field(default=None, description="Turn on Pivot mode (rows x columns x values, totals, expand/collapse), "
                                                                      "starting from this layout; pivot: {} starts empty.")
+    tables: Optional[List[WorkbookTable]] = Field(
+        default=None, description="More tables, each from its own upstream asset and written as its own Parquet file: viewers join them to the "
+                                  "rows (Join in the toolbar) and use the joined columns (table.column) in formulas, grouping and pivots; "
+                                  "SQL mode queries them by name.")
+    joins: Optional[List[WorkbookJoin]] = Field(default=None, description="Joins the page opens with (viewers change them).")
     sql: Optional[WorkbookSql] = Field(default=None, description="Turn on SQL mode: a DuckDB SQL editor over the workbook's tables, run in the "
                                                                "browser (read-only); the result fills the grid. sql: {} starts with a starter query.")
     mode: Literal["grid", "pivot", "sql"] = Field(default="grid", description="What the page opens in: grid, pivot (needs pivot) or sql (needs sql).")
@@ -1212,6 +1230,18 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("workbook.mode pivot needs a workbook.pivot block (pivot: {} starts empty)")
             if wb.mode == "sql" and wb.sql is None:
                 raise ValueError("workbook.mode sql needs a workbook.sql block (sql: {} starts with a starter query)")
+            tnames = [t.name for t in wb.tables or []]
+            reserved = {"data", "base", "d", "wbsql", "wbsrc", "wbview", "workbook"}
+            for tn in tnames:
+                if not re.fullmatch(r"[a-z_][a-z0-9_]*", tn) or tn in reserved:
+                    raise ValueError(f"workbook.tables: name {tn!r} must be lowercase letters, digits and _, and not one of {sorted(reserved)}")
+            if len(set(tnames)) != len(tnames):
+                raise ValueError("workbook.tables: names must be unique")
+            for jn in wb.joins or []:
+                if jn.table not in tnames:
+                    raise ValueError(f"workbook.joins: table {jn.table!r} isn't in workbook.tables ({tnames})")
+                if not jn.on:
+                    raise ValueError(f"workbook.joins: the join to {jn.table} needs on: {{column: table column}}")
             if wb.sql and wb.sql.max_rows < 1:
                 raise ValueError("workbook.sql.max_rows must be at least 1")
             for fc, rules in (wb.formatting or {}).items():
@@ -1452,8 +1482,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "logo_url": _safe_url(self.logo_url), "base_url": self.base_url}
 
     def build_pages(self, rows: Any = None, content: Any = None, posts_archive: Optional[List[Dict[str, Any]]] = None,
-                    now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
-        """{pages: [(path, context)], data, posts}: everything to render, without touching disk."""
+                    now: Optional[_dt.datetime] = None, extra_rows: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """{pages: [(path, context)], data, posts}: everything to render, without touching disk. extra_rows: {asset key: rows} for
+        workbook.tables."""
         doc = parse_document(content)
         recs = _records(rows)[: self.max_items] if self.site_type not in ("dashboard", "workbook", "summary") else []
         now = now or self._now()
@@ -1546,10 +1577,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                          "links": getattr(self, "_summary_links", None) or []}))
             data["summary"] = {"period": summ["period"], "metrics": [{k: m[k] for k in ("label", "value", "previous", "change")} for m in summ["metrics"]]}
         elif self.site_type == "workbook":
-            cfg, frame = self._workbook(rows)
+            cfg, frame, tframes = self._workbook(rows, extra_rows)
             pages.append(("index.html", {**common, "kind": "workbook", "page": page, "root": "", "workbook": cfg, "workbook_js": WORKBOOK_JS}))
             data["workbook"] = {"rows": len(frame), "columns": list(map(str, frame.columns)), "data": "data.parquet"}
             binary["data.parquet"] = _parquet_bytes(frame)
+            for tn, tdf in tframes.items():
+                binary[f"table_{tn}.parquet"] = _parquet_bytes(tdf)
+            if tframes:
+                data["workbook"]["tables"] = [{k: t[k] for k in ("name", "rows", "columns", "data")} for t in cfg["tables"]]
         elif self.site_type == "dashboard":
             cfg, payload = self._dashboard(rows)
             pages.append(("index.html", {**common, "kind": "dashboard", "page": page, "root": "", "dashboard": cfg,
@@ -1591,12 +1626,12 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def write(self, rows: Any = None, content: Any = None, now: Optional[_dt.datetime] = None,
               page_rows: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Render and write every file; returns {output_dir, index_path, files, pages}. Usable without Dagster.
-        site_type pages: page_rows maps a page's own upstream_asset_key to its rows."""
+        site_type pages: page_rows maps a page's own upstream_asset_key to its rows; it also holds the rows of workbook.tables (by asset key)."""
         os.makedirs(self.output_dir, exist_ok=True)
         if self.site_type == "pages":
             files, n = [], 0
             for pg, (here, comp) in zip(self.pages, self._page_components()):
-                got = comp.write((page_rows or {}).get(pg.upstream_asset_key) if pg.upstream_asset_key else rows, content, now)
+                got = comp.write((page_rows or {}).get(pg.upstream_asset_key) if pg.upstream_asset_key else rows, content, now, page_rows=page_rows)
                 files += [(here + "/" + f) if here else f for f in got["files"]]
                 n += got["pages"]
             if not any(pg.path.strip("/") == "" for pg in self.pages):  # no home page: send / to the first page
@@ -1612,7 +1647,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.site_type == "blog" and self.keep_posts and os.path.isfile(archive_path):
             with open(archive_path, encoding="utf-8") as f:
                 archive = json.load(f)
-        built = self.build_pages(rows, content, archive, now)
+        built = self.build_pages(rows, content, archive, now, extra_rows=page_rows)
         env = make_env()
         source = fetch_template(self.template_url, self.template_token_env_var) if self.template_url else SITE_TEMPLATE
         template = env.from_string(source)
@@ -2010,15 +2045,54 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"period": f"Last {names} vs the {names} before", "end": end.strftime("%b %d, %Y %H:%M UTC"), "metrics": metrics,
                 "tops": tops, "highlights": highlights}
 
-    def _workbook(self, rows: Any) -> Tuple[Dict[str, Any], Any]:
-        """(config for the page, the DataFrame written to data.parquet). Times become naive UTC; lists and dicts become JSON text."""
-        import pandas as pd
+    def _workbook(self, rows: Any, tables_rows: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Any, Dict[str, Any]]:
+        """(config for the page, the DataFrame written to data.parquet, {table name: DataFrame} for workbook.tables). Times become
+        naive UTC; lists and dicts become JSON text. tables_rows maps an asset key to its rows."""
         wb = self.workbook or WorkbookConfig()
+        df = self._wb_frame(rows, wb.exclude, wb.max_rows, "workbook")
+        tables, tframes, tcols = [], {}, {}
+        for t in wb.tables or []:
+            got = (tables_rows or {}).get(t.upstream_asset_key)
+            if got is None:
+                raise ValueError(f"workbook.tables: no rows for {t.name} (asset {t.upstream_asset_key})")
+            tdf = self._wb_frame(got, t.exclude, wb.max_rows, f"workbook table {t.name}")
+            tframes[t.name] = tdf; tcols[t.name] = list(tdf.columns)
+            tables.append({"name": t.name, "label": t.label or t.name, "data": f"table_{t.name}.parquet", "columns": list(tdf.columns), "rows": len(tdf)})
+        joined: List[str] = []
+        for jn in wb.joins or []:
+            for left, right in jn.on.items():
+                if left not in set(df.columns) | set(joined):
+                    raise ValueError(f"workbook.joins: {left!r} isn't a column of the rows (or an earlier join); columns are {sorted(df.columns)}")
+                if right not in tcols[jn.table]:
+                    raise ValueError(f"workbook.joins: {right!r} isn't a column of {jn.table}; its columns are {tcols[jn.table]}")
+            joined += [f"{jn.table}.{c}" for c in tcols[jn.table]]
+        formulas = {f.name: f.formula for f in wb.formulas or []}
+        known = set(df.columns) | set(formulas) | set(joined)
+        clash = sorted(set(formulas) & set(df.columns))
+        if clash:
+            raise ValueError(f"workbook.formulas: {clash} already exist as columns; pick other names")
+        for name, f in formulas.items():
+            missing = sorted({r for r in re.findall(r"\[([^\]]+)\]", f)} - known)
+            if missing:
+                raise ValueError(f"workbook formula {name!r} uses {missing}, which aren't columns; columns are {sorted(df.columns)}")
+        self._wb_check_refs(wb, known, df)
+        cfg = wb.model_dump(exclude_none=True)
+        cfg.pop("exclude", None); cfg.pop("max_rows", None)
+        if cfg.get("mode") == "grid":  # the default: keep the page config of a workbook without the newer options as it was
+            cfg.pop("mode")
+        if tables:
+            cfg["tables"] = tables
+        cfg["rows"] = len(df)
+        return cfg, df, tframes
+
+    def _wb_frame(self, rows: Any, exclude: Optional[List[str]], max_rows: int, what: str) -> Any:
+        """Rows as the DataFrame written to Parquet: times naive UTC, lists and dicts JSON text, mixed values text."""
+        import pandas as pd
         df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(_records(rows))
-        df = df.drop(columns=[c for c in (wb.exclude or []) if c in df.columns]).copy()
+        df = df.drop(columns=[c for c in (exclude or []) if c in df.columns]).copy()
         df.columns = [str(c) for c in df.columns]
-        if len(df) > wb.max_rows:
-            raise ValueError(f"workbook: {len(df):,} rows is more than max_rows={wb.max_rows:,}. Aggregate upstream or raise max_rows.")
+        if len(df) > max_rows:
+            raise ValueError(f"{what}: {len(df):,} rows is more than max_rows={max_rows:,}. Aggregate upstream or raise max_rows.")
         for c in df.columns:
             sr = df[c]
             if pd.api.types.is_datetime64_any_dtype(sr):
@@ -2031,15 +2105,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                    (json.dumps(v, default=str) if isinstance(v, (list, dict, tuple)) else str(v)))
                 elif len(sample) and not sample.map(lambda v: isinstance(v, str)).all():
                     df[c] = sr.map(lambda v: None if v is None or (isinstance(v, float) and v != v) else str(v))
-        formulas = {f.name: f.formula for f in wb.formulas or []}
-        known = set(df.columns) | set(formulas)
-        clash = sorted(set(formulas) & set(df.columns))
-        if clash:
-            raise ValueError(f"workbook.formulas: {clash} already exist as columns; pick other names")
-        for name, f in formulas.items():
-            missing = sorted({r for r in re.findall(r"\[([^\]]+)\]", f)} - known)
-            if missing:
-                raise ValueError(f"workbook formula {name!r} uses {missing}, which aren't columns; columns are {sorted(df.columns)}")
+        return df
+
+    @staticmethod
+    def _wb_check_refs(wb: "WorkbookConfig", known: set, df: Any) -> None:
         refs = list(wb.columns or []) + list(wb.hidden or []) + list(wb.labels or {}) + list(wb.summarize or {}) + \
             [g.split(":")[0] for g in wb.group_by or []] + ([wb.sort_by] if wb.sort_by else []) + list(wb.links or {}) + \
             [r for t in (wb.links or {}).values() for r in re.findall(r"\{([^{}]+)\}", t)]
@@ -2051,12 +2120,6 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         missing = sorted(set(refs) - known)
         if missing:
             raise ValueError(f"workbook: {missing} aren't columns or formulas; columns are {sorted(df.columns)}")
-        cfg = wb.model_dump(exclude_none=True)
-        cfg.pop("exclude", None); cfg.pop("max_rows", None)
-        if cfg.get("mode") == "grid":  # the default: keep the page config of a workbook without the newer options as it was
-            cfg.pop("mode")
-        cfg["rows"] = len(df)
-        return cfg, df
 
     def _dashboard(self, rows: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """(config for the page, {columns, types, rows}): only the columns the tiles and filters use, times as ISO UTC strings."""
@@ -2132,7 +2195,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.content_asset_key:
             ins["content"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.content_asset_key))
         page_ins: Dict[str, str] = {}  # input name -> a page's own upstream_asset_key
-        for key in dict.fromkeys(pg.upstream_asset_key for pg in (self.pages or []) if pg.upstream_asset_key):
+        table_keys = [t.upstream_asset_key for wbc in [self.workbook] + [pg.workbook for pg in self.pages or []] if wbc for t in wbc.tables or []]
+        for key in dict.fromkeys([pg.upstream_asset_key for pg in (self.pages or []) if pg.upstream_asset_key] + table_keys):
             name = f"page_rows_{len(page_ins)}"
             page_ins[name] = key
             ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
@@ -7379,7 +7443,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var CHARTJS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
   var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
   var UNITS = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
-  var conn = null, BASE = [], BASE0 = [], SRC = "base", TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
+  var conn = null, DB = null, BASE = [], BASE0 = [], SRC = "base", TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
 
   // ------------------------------------------------------------------ state (all of it in the URL)
   function initial() {
@@ -7393,7 +7457,8 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     };
     if (CFG.pivot) { st.m = CFG.mode === "sql" ? "grid" : CFG.mode || "grid"; st.p = pivotInit(); }
     if (CFG.formatting) st.cf = JSON.parse(JSON.stringify(CFG.formatting));
-    if (CFG.sql) { st.m = CFG.mode || st.m || "grid"; st.sq = CFG.sql.query || ""; }  // only with the option: older views and links stay as they were
+    if (CFG.sql) { st.m = CFG.mode || st.m || "grid"; st.sq = CFG.sql.query || ""; }
+    if (CFG.tables) st.j = (CFG.joins || []).map(function (j) { return {t: j.table, on: Object.keys(j.on).map(function (k) { return [k, j.on[k]]; }), h: j.how || "left"}; });  // only with the option: older views and links stay as they were
     return st;
   }
   function pivotInit() {
@@ -7513,6 +7578,26 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     return bad ? bad[1].toUpperCase() + " isn't allowed: the workbook is read-only." : null;
   }
   function sqlWrap(text, maxRows) { return "CREATE OR REPLACE TEMP TABLE wbsql AS SELECT * FROM (" + String(text).trim().replace(/;\s*$/, "") + "\n) LIMIT " + (maxRows | 0); }
+  // The rows with their joins: base b, then each table as t1, t2... (LEFT or INNER, ANDed key pairs). A joined column is named
+  // "<table>.<column>" and a later join may key on it. Keys of different types compare as text.
+  // joins: [{t: table, on: [[left column, table column], ...], h: "left" | "inner"}]; cols: {base: [{name, type}], <table>: [...]}
+  function joinSql(joins, cols) {
+    var expr = {}, sel = ["b.*"], from = "base b";
+    cols.base.forEach(function (c) { expr[c.name] = {sql: "b." + qi(c.name), type: c.type}; });
+    joins.forEach(function (j, i) {
+      var a = "t" + (i + 1), tc = cols[j.t] || [];
+      var on = j.on.map(function (pr) {
+        var l = expr[pr[0]], r = tc.filter(function (c) { return c.name === pr[1]; })[0];
+        if (!l) throw new Error("no column " + pr[0] + " to join " + j.t + " on");
+        if (!r) throw new Error(j.t + " has no column " + pr[1]);
+        var rs = a + "." + qi(r.name);
+        return String(l.type) === String(r.type) ? l.sql + " = " + rs : "CAST(" + l.sql + " AS VARCHAR) = CAST(" + rs + " AS VARCHAR)";
+      });
+      from += (j.h === "inner" ? " INNER JOIN " : " LEFT JOIN ") + qi(j.t) + " " + a + " ON " + on.join(" AND ");
+      tc.forEach(function (c) { var n = j.t + "." + c.name; sel.push(a + "." + qi(c.name) + " AS " + qi(n)); expr[n] = {sql: a + "." + qi(c.name), type: c.type}; });
+    });
+    return "SELECT " + sel.join(", ") + " FROM " + from;
+  }
   // ---- sqlgen:end
   function kindOf(t) {
     t = String(t || "").toUpperCase();
@@ -8363,11 +8448,19 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     }
     btn("+ Column", function (b) { formulaPop(b, ""); });
     btn("Columns", function (b) { columnsPop(b); });
+    if (CFG.tables && !isSql()) btn("Join", function (b) { joinPop(b, null); }, joins().length > 0);
     btn("Chart", function () { if (S.c) { S.x.chartOff = !S.x.chartOff; } else { var v = visible(); var x = v.filter(function (c) { return K(c) === "time"; })[0] || v.filter(function (c) { return K(c) === "text"; })[0] || v[0]; S.c = {k: "bar", x: x, b: "day", y: "", a: "count", g: ""}; S.x.chartOff = false; } changed(); }, S.c && !S.x.chartOff);
     if (!isPivot()) btn("Profile", function () { S.x.prof = !S.x.prof; changedSoft(); }, S.x.prof && !groups().length);
     btn("Download CSV", function () { downloadCsv(); });
     btn("Copy link to this view", function (b) { save(); (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { b.textContent = "Link copied: it opens this exact view"; setTimeout(function () { b.textContent = "Copy link to this view"; }, 2000); }, function () { window.prompt("Copy this link", location.href); }); });
     btn("Reset", function () { S = initial(); changed(); });
+    if (!isSql()) joins().forEach(function (j) {
+      var i = S.j.indexOf(j), t = tableCfg(j.t);
+      var ch = el("span", "wbchip", "⋈ <b>" + esc(t.label || t.name) + "</b> " + (j.h === "inner" ? "inner" : "left") + " on " + esc(j.on.map(function (pr) { return pr[0] + " = " + pr[1]; }).join(", ")) + '<i title="Remove">×</i>');
+      ch.onclick = function () { joinPop(ch, i); };
+      ch.querySelector("i").onclick = function (e) { e.stopPropagation(); S.j.splice(i, 1); changed(); };
+      bar.appendChild(ch);
+    });
     groups().forEach(function (g, i) {
       var ch = el("span", "wbchip", "Group " + (i + 1) + ": <b>" + esc(label(g.c)) + (g.b ? " (" + g.b + ")" : "") + "</b><i title=\"Remove\">×</i>");
       ch.querySelector("i").onclick = function (e) { e.stopPropagation(); S.g.splice(i, 1); changed(); };
@@ -8382,7 +8475,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       ch.querySelector("i").onclick = function (e) { e.stopPropagation(); delete S.q[c]; changed(); };
       bar.appendChild(ch);
     });
-    var meta = el("span", "wbmeta", total == null ? "" : Number(total).toLocaleString() + (isSql() ? " result rows" : " of " + Number(CFG.rows || 0).toLocaleString() + " rows") + (ms != null ? " · " + ms + " ms" : ""));
+    var meta = el("span", "wbmeta", total == null ? "" : Number(total).toLocaleString() + (isSql() ? " result rows" : joins().length ? " rows (" + Number(CFG.rows || 0).toLocaleString() + " before joins)" : " of " + Number(CFG.rows || 0).toLocaleString() + " rows") + (ms != null ? " · " + ms + " ms" : ""));
     bar.appendChild(meta);
   }
 
@@ -8762,12 +8855,92 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     saveCsv(head, rows);
   }
 
+  // ------------------------------------------------------------------ joins: more tables (workbook.tables), each its own Parquet file, loaded when used
+  var TBL = {}, srcSig = null;
+  function tableCfg(n) { return (CFG.tables || []).filter(function (t) { return t.name === n; })[0]; }
+  function loadTable(n) {  // register table_<n>.parquet and a view named <n>; resolves with its columns [{name, type}]
+    var t = tableCfg(n);
+    if (!t) return Promise.reject(new Error("no table " + n));
+    if (!TBL[n]) TBL[n] = fetch(new URL(t.data, location.href).href).then(function (r) { if (!r.ok) throw new Error(t.data + ": HTTP " + r.status); return r.arrayBuffer(); })
+      .then(function (buf) { return DB.registerFileBuffer(t.data, new Uint8Array(buf)); })
+      .then(function () { return query("CREATE OR REPLACE VIEW " + qi(n) + " AS SELECT * FROM read_parquet(" + ql(t.data) + ")"); })
+      .then(function () { return query("DESCRIBE " + qi(n)); })
+      .then(function (rows) { return rows.map(function (r) { return {name: r.column_name, type: r.column_type}; }); })
+      .catch(function (e) { delete TBL[n]; throw e; });
+    return TBL[n];
+  }
+  function joins() { return CFG.tables && S.j ? S.j.filter(function (j) { return tableCfg(j.t) && j.on && j.on.length; }) : []; }
+  function joinSource() {  // the rows with their joins, kept as the temp table wbsrc; the grid's source unless SQL mode is on
+    var js = joins();
+    if (!js.length) { if (SRC !== "base") { SRC = "base"; BASE = BASE0; } srcSig = null; return Promise.resolve(); }
+    var sig = JSON.stringify(js);
+    if (SRC === "wbsrc" && srcSig === sig) return Promise.resolve();
+    return Promise.all(js.map(function (j) { return loadTable(j.t); })).then(function (list) {
+      var cols = {base: BASE0}; js.forEach(function (j, i) { cols[j.t] = list[i]; });
+      return query("CREATE OR REPLACE TEMP TABLE wbsrc AS " + joinSql(js, cols));
+    }).then(function () { return query("DESCRIBE wbsrc"); }).then(function (rows) {
+      BASE = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; }); SRC = "wbsrc"; srcSig = sig;
+    }).catch(function (e) {
+      SRC = "base"; BASE = BASE0; srcSig = null;
+      setTimeout(function () { showErr("Join: " + cleanErr(e)); }, 0);
+    });
+  }
+  function joinPop(anchor, idx) {
+    var cur = idx != null ? S.j[idx] : null, used = (S.j || []).map(function (j) { return j.t; });
+    var avail = (CFG.tables || []).filter(function (t) { return !cur ? used.indexOf(t.name) < 0 : t.name === cur.t || used.indexOf(t.name) < 0; });
+    openPop(anchor, function (p) {
+      p.style.width = "400px";
+      p.appendChild(el("div", "sub", cur ? "Edit join" : "Join a table to the rows"));
+      if (!avail.length) { p.appendChild(el("div", "msg", "Every table is joined already.")); return; }
+      var tsel = el("select"), how = el("select"), keys = el("div"), more = el("button", "add", "+ another key"), msg = el("div", "msg");
+      tsel.innerHTML = avail.map(function (t) { return '<option value="' + esc(t.name) + '">' + esc(t.label || t.name) + " · " + Number(t.rows || 0).toLocaleString() + " rows</option>"; }).join("");
+      how.innerHTML = '<option value="left">Left join: keep every row</option><option value="inner">Inner join: only rows with a match</option>';
+      if (cur) { tsel.value = cur.t; how.value = cur.h || "left"; }
+      more.type = "button"; more.style.cssText = "border:1px dashed var(--border);background:none;color:var(--muted);border-radius:999px;padding:3px 9px;font:inherit;font-size:12.5px;cursor:pointer;margin:4px 0";
+      p.appendChild(tsel); p.appendChild(how); p.appendChild(el("div", "msg", "Match rows where")); p.appendChild(keys); p.appendChild(more); p.appendChild(msg);
+      var before = (S.j || []).slice(0, idx != null ? idx : (S.j || []).length);
+      var leftCols = BASE0.map(function (b) { return b.name; });
+      before.forEach(function (j) { var t = tableCfg(j.t); if (t) leftCols = leftCols.concat(t.columns.map(function (c) { return j.t + "." + c; })); });
+      function opts(list, v) { return list.map(function (c) { return '<option value="' + esc(c) + '"' + (c === v ? " selected" : "") + ">" + esc(c) + "</option>"; }).join(""); }
+      function keyRow(l, r) {
+        var row = el("div"), a = el("select"), b = el("select"), x = el("button", "add", "×");
+        row.style.cssText = "display:flex;gap:6px;align-items:center"; a.innerHTML = opts(leftCols, l); b.innerHTML = opts(tableCfg(tsel.value).columns, r); x.type = "button";
+        x.onclick = function () { if (keys.children.length > 1) row.remove(); };
+        row.appendChild(a); row.appendChild(el("span", null, "=")); row.appendChild(b); row.appendChild(x); keys.appendChild(row);
+      }
+      function guess() {  // same name, or <table>_id = id
+        var t = tableCfg(tsel.value), stem = t.name.replace(/s$/, ""), pairs = [];
+        t.columns.forEach(function (rc) {
+          var l = leftCols.filter(function (c) { return c === rc || c.split(".").pop() === rc && rc !== "id"; })[0] || (rc === "id" ? leftCols.filter(function (c) { return c === stem + "_id" || c === stem + "Id" || c === t.name + "_id"; })[0] : null);
+          if (l) pairs.push([l, rc]);
+        });
+        return pairs.length ? pairs.slice(0, 1) : [[leftCols[0], t.columns[0]]];
+      }
+      function drawKeys(pairs) { keys.innerHTML = ""; pairs.forEach(function (pr) { keyRow(pr[0], pr[1]); }); }
+      drawKeys(cur && cur.t === tsel.value ? cur.on : guess());
+      tsel.onchange = function () { drawKeys(guess()); };
+      more.onclick = function () { keyRow(leftCols[0], tableCfg(tsel.value).columns[0]); };
+      var row = el("div", "row"), cancel = el("button", "wbbtn", cur ? "Remove join" : "Cancel"), apply = el("button", "wbbtn", "Apply");
+      row.appendChild(cancel); row.appendChild(apply); p.appendChild(row);
+      cancel.onclick = function () { if (cur) { S.j.splice(idx, 1); changed(); } else closePop(); };
+      apply.onclick = function () {
+        var on = Array.prototype.map.call(keys.children, function (r) { var s = r.querySelectorAll("select"); return [s[0].value, s[1].value]; });
+        var j = {t: tsel.value, on: on, h: how.value};
+        S.j = S.j || [];
+        if (cur) { S.j[idx] = j; S.j = S.j.slice(0, idx + 1).concat(S.j.slice(idx + 1).filter(function (x) { return x.t !== j.t; })); } else S.j.push(j);
+        changed();
+      };
+    });
+  }
+
   // ------------------------------------------------------------------ SQL mode: a DuckDB query over the workbook's tables fills the grid
   // The result is kept as the temp table wbsql and becomes the grid's source, so filters, formula columns, grouping, the chart and
   // CSV work on it as on the rows. Only a successful run is saved into the view (S.sq).
   var ranSql = null, sqlMsg = null;
   function sqlMax() { return (CFG.sql && CFG.sql.max_rows) || 100000; }
-  function sqlTables() { return [{name: "data", cols: BASE0}]; }
+  function sqlTables() {
+    return [{name: "data", cols: BASE0}].concat((CFG.tables || []).map(function (t) { return {name: t.name, cols: t.columns.map(function (c) { return {name: c, type: ""}; })}; }));
+  }
   function emptySource() {
     return query('CREATE OR REPLACE TEMP TABLE wbsql AS SELECT NULL::VARCHAR AS "result" WHERE false').then(function () {
       BASE = [{name: "result", type: "VARCHAR"}]; SRC = "wbsql"; ranSql = null;
@@ -8776,13 +8949,14 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   function runSqlText(text) {  // materialize the query; resolves with ms, rejects with a message
     var err = sqlCheck(text), t0 = performance.now();
     if (err) return Promise.reject(new Error(err));
-    return query(sqlWrap(text, sqlMax())).then(function () { return query("DESCRIBE wbsql"); }).then(function (rows) {
+    var need = (CFG.tables || []).filter(function (t) { return new RegExp("\\b" + t.name + "\\b", "i").test(text); });  // load the tables it names
+    return Promise.all(need.map(function (t) { return loadTable(t.name); })).then(function () { return query(sqlWrap(text, sqlMax())); }).then(function () { return query("DESCRIBE wbsql"); }).then(function (rows) {
       BASE = rows.map(function (r) { return {name: r.column_name, type: r.column_type}; }); SRC = "wbsql"; ranSql = text;
       return Math.round(performance.now() - t0);
     });
   }
   function source() {
-    if (!isSql()) { if (SRC !== "base") { SRC = "base"; BASE = BASE0; } return Promise.resolve(); }
+    if (!isSql()) return joinSource();
     if (SRC === "wbsql" && ranSql !== null && ranSql === S.sq) return Promise.resolve();
     if (!String(S.sq || "").trim()) { sqlMsg = {t: "Write a query, then Run (Ctrl+Enter). Tables: " + sqlTables().map(function (t) { return t.name; }).join(", ") + "."}; drawSqlStatus(); return emptySource(); }
     return runSqlText(S.sq).then(function (ms) { sqlMsg = {t: "Ran in " + ms + " ms"}; drawSqlStatus(); }, function (e) {
@@ -8816,7 +8990,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       var html = '<div class="sub">Tables · click to insert</div>';
       sqlTables().forEach(function (t) {
         html += '<details open><summary data-ins="' + esc(t.name) + '">' + esc(t.name) + ' <em>' + t.cols.length + ' columns</em></summary>' +
-          t.cols.map(function (c) { return '<button type="button" data-ins="' + esc(/^[a-z_][a-z0-9_]*$/.test(c.name) ? c.name : qi(c.name)) + '"><span>' + esc(c.name) + "</span><em>" + kindLabel(kindOf(c.type)) + "</em></button>"; }).join("") + "</details>";
+          t.cols.map(function (c) { return '<button type="button" data-ins="' + esc(/^[a-z_][a-z0-9_]*$/.test(c.name) ? c.name : qi(c.name)) + '"><span>' + esc(c.name) + "</span><em>" + (c.type ? kindLabel(kindOf(c.type)) : "") + "</em></button>"; }).join("") + "</details>";
       });
       sch.innerHTML = html;
       sch.querySelectorAll("[data-ins]").forEach(function (b) {
@@ -8962,7 +9136,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
       return duckdb.selectBundle(duckdb.getJsDelivrBundles()).then(function (b) {
         bundle = b;
         var workerUrl = URL.createObjectURL(new Blob(['importScripts("' + bundle.mainWorker + '");'], {type: "text/javascript"}));
-        var db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
+        var db = DB = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
         return db.instantiate(bundle.mainModule, bundle.pthreadWorker).then(function () {
           URL.revokeObjectURL(workerUrl);
           grid.innerHTML = '<div class="wbload">Downloading the data…</div>';

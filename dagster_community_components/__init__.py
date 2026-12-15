@@ -1360,6 +1360,8 @@ _CLASS_PATHS: dict[str, str] = {
     "ReportToolsServerComponent": "assets/ai/report_tools_server/component.py",
     "RequiresContractComponent": "assets/infrastructure/data_contract/component.py",
     "RerankerComponent": "assets/ai/reranker/component.py",
+    "ResourceGateResource": "resources/resource_gate_resource/component.py",
+    "ResourceGateResourceComponent": "resources/resource_gate_resource/component.py",
     "RestApiIngestionComponent": "assets/ingestion/rest_api_ingestion/component.py",
     "ResumeExtractorComponent": "assets/ai/resume_extractor/component.py",
     "RetrievalRelevanceCalibrationCheckComponent": "assets/ai/retrieval_relevance_calibration_check/component.py",

@@ -1,0 +1,62 @@
+{
+  "component_type": "dagster_community_components.ResourceGateResourceComponent",
+  "description": "Named counters (N units each) and shared/exclusive locks that steps hold while they run, kept in a SQL table (SQLite on one host, Postgres/MySQL across hosts): Control-M quantitative and control resources.",
+  "category": "resource",
+  "icon": "database",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "resource_gate"
+  ],
+  "tags": [
+    "resource",
+    "concurrency",
+    "semaphore",
+    "lock",
+    "control-m"
+  ],
+  "name": "Resource Gate Resource",
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key the gate is registered under; steps name it in resource_gate.resource_key.",
+      "required": false
+    },
+    "database_url": {
+      "type": "string",
+      "label": "Database Url",
+      "description": "SQLAlchemy URL of the table that holds the counters and locks. Every step that shares the gate must reach the same database: a SQLite file works for steps on one host (sqlite:////var/dagster/gate.db), Postgres / MySQL across hosts. Unset (and no database_url_env_var): sqlite file resource_gate.db in $DAGSTER_HOME (else the working directory). Put a URL with a password in database_url_env_var instead.",
+      "required": false
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Url Env Var",
+      "description": "Env var holding the SQLAlchemy URL (read at run time; takes precedence over database_url).",
+      "required": false
+    },
+    "counters": {
+      "type": "object",
+      "label": "Counters",
+      "description": "Quantitative resources: name -> capacity (units available at once). A step asking for a counter not listed here fails.",
+      "required": false
+    },
+    "lease_seconds": {
+      "type": "integer",
+      "label": "Lease Seconds",
+      "description": "A hold is renewed every lease_seconds/3 while its step runs and expires this long after the last renewal (frees the units of a crashed process).",
+      "required": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "How often a waiting step retries.",
+      "required": false
+    },
+    "table_prefix": {
+      "type": "string",
+      "label": "Table Prefix",
+      "description": "Prefix of the two tables the gate creates (<prefix>_holds, <prefix>_mutex).",
+      "required": false
+    }
+  }
+}

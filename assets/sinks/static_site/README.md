@@ -313,7 +313,23 @@ attributes:
 | Hierarchies | `tree`, `treemap`, `sunburst` | `path` (the levels) | |
 | | `org` (org chart) | `item`, `parent` | `y` as a subtitle |
 | Maps | `map` | `lat` + `lon`, or `region` | `map_style`: `points` (`size` gives a bubble map), `cluster`, `heat`, `choropleth` (`region` with `geojson`: `world`, `us_states` or an https URL; `geo_key`), `flows` (`lat2`/`lon2`) |
+| Notes | `text` (or `markdown`) | `text` | a note in markdown: headings, **bold**, *italic*, `code`, links, `-` lists. No data. |
 
+- **Period over period.** `compare: previous_period` (the same length just before the date range) or an offset such as `7d`, `4w`, `1m`, `1y` (the same dates that much earlier) on a `number` tile shows the change under the value, e.g. **▲ +12%** vs $9,410 previous period, in green or red by `good` (`up`, the default, `down` or `none`). A ratio (`format: percent`) changes in points (+1.5 pts). On *All time* a number compares its last `compare_window` (`day`, `week` (default), `month` or `quarter`, ending at the newest row) with the one before, the way the summary page does. On a `line`, `bar` or `area` tile whose `x` is the `time_column`, `compare` overlays the earlier period as a dashed line (the total when the chart is split by a stacked `group`). Viewers can switch it from the tile menu (**Compare to**), and the choice stays in the URL. Needs `time_column`.
+  ```yaml
+  - {title: Revenue, kind: number, value: revenue, format: currency, compare: previous_period}
+  - {title: Refund rate, kind: number, value: refunded, agg: avg, format: percent, compare: 1y, good: down}
+  - {title: Revenue per week, kind: line, x: ordered_at, bucket: week, value: revenue, compare: previous_period}
+  ```
+- **Conditional formatting.** `format_rules` on a `number` or `table` tile colors values by thresholds. Each rule has `op` (`>`, `>=`, `<`, `<=`, `=`, `!=`, `between` with `value2`), `value`, and `color` and/or `background` (`good`, `bad`, `warn`, `muted` or a hex like `#b42318`). The first rule a value matches wins. In a table, `column` picks the column a rule checks; without it the rule checks every number.
+  ```yaml
+  - {title: Refund rate, kind: number, value: refunded, agg: avg, format: percent,
+     format_rules: [{op: ">", value: 0.1, color: bad, background: bad}, {op: "<", value: 0.05, color: good}]}
+  - {title: Orders, kind: table, columns: [ordered_at, product, status, revenue],
+     format_rules: [{column: status, op: "=", value: refunded, color: bad}, {column: revenue, op: ">=", value: 500, background: good}]}
+  ```
+- **Top N + Other.** `top_n: 5` on a categorical `bar`, `line`, `area`, `pie`, grouped `table`, `rose`, `polar`, `funnel` or `waffle` keeps the five biggest categories and folds the rest into one *Other (n)* entry, so the total still adds up. Clicking *Other* doesn't filter. Viewers can change it from the tile menu (**Show**).
+- **Text tiles.** `kind: text` with `text:` in markdown puts a note, a heading for a section, or links on the dashboard. It grows to fit its text.
 - **Clicking filters.** Clicking a bar, slice, cell, node, region or row filters the other tiles. Clicking again clears the filter. The clicked tile keeps everything visible and dims what's left out.
 - **Tile menu (⋯).** Every tile can change its type and its fields from this menu, and offers CSV and PNG downloads.
 - **Clicks filter.** A bar, slice or table row filters by its category; a bar on a time axis narrows the date range to it. With `group`, a stacked segment or a legend entry filters by that group (e.g. status FAILURE). Click again to clear.

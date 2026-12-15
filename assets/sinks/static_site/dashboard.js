@@ -72,9 +72,9 @@
   }
 
   // ---- filtering. A tile ignores value filters on its own x column, so the bars you clicked stay visible (highlighted).
-  function rowsFor(skipCol) {
+  function rowsFor(skipCol, win) {  // win [lo, hi] (ms) replaces the date range: period-over-period reads an earlier window
     var skip = [].concat(skipCol || []);
-    var tc = C.time_column, lo = S.from ? Date.parse(S.from) : null, hi = S.to ? Date.parse(S.to) + 86399999 : null;
+    var tc = C.time_column, lo = win ? win[0] : S.from ? Date.parse(S.from) : null, hi = win ? win[1] : S.to ? Date.parse(S.to) + 86399999 : null;
     var fcols = Object.keys(S.f).filter(function (c) { return skip.indexOf(c) < 0 && S.f[c].length && col[c] !== undefined; });
     var fsets = fcols.map(function (c) { var s = {}; S.f[c].forEach(function (v) { s[v] = 1; }); return s; });
     var qcols = Object.keys(S.q).filter(function (c) { return S.q[c] && col[c] !== undefined; });
@@ -90,6 +90,73 @@
       if (ok) out.push(i);
     }
     return out;
+  }
+
+  // ---- period over period (tile compare): the window a tile shows and the same window earlier, either the period of the same
+  // length just before (previous_period) or an offset (7d, 4w, 1m, 1y). On 'All time' a number compares its last compare_window
+  // (7 days by default, ending at the newest row) with the one before, like the summary page.
+  var DAY = 86400e3, UNIT = {d: "day", w: "week", m: "month", y: "year"};
+  function shiftT(t, n, u) { if (u === "d") return t + n * DAY; if (u === "w") return t + 7 * n * DAY; var d = new Date(t); if (u === "m") d.setUTCMonth(d.getUTCMonth() + n); else d.setUTCFullYear(d.getUTCFullYear() + n); return d.getTime(); }
+  function timeSpan(c) { var lo = Infinity, hi = -Infinity, ts = times[c] || []; for (var i = 0; i < ts.length; i++) { if (ts[i] < lo) lo = ts[i]; if (ts[i] > hi) hi = ts[i]; } return lo === Infinity ? null : [lo, hi]; }
+  var WINDOWS = {day: [1, "last day"], week: [7, "last 7 days"], month: [30, "last 30 days"], quarter: [90, "last 90 days"]};
+  function compareOf(s, chart) {
+    var tc = C.time_column;
+    if (!s.compare || s.compare === "off" || !tc || !times[tc]) return null;
+    var span = timeSpan(tc); if (!span) return null;
+    var cur, label = "", windowed = !S.from && !S.to && !chart;
+    if (windowed) { var w = WINDOWS[s.compare_window] || WINDOWS.week; cur = [span[1] + 1 - w[0] * DAY, span[1]]; label = w[1]; }
+    else cur = [S.from ? Date.parse(S.from) : span[0], S.to ? Date.parse(S.to) + DAY - 1 : Math.max(span[1], Date.now())];
+    var m = /^(\d+)([dwmy])$/.exec(s.compare), back, fwd, what;
+    if (m) { var n = Number(m[1]); back = function (t) { return shiftT(t, -n, m[2]); }; fwd = function (t) { return shiftT(t, n, m[2]); }; what = (n === 1 ? "a " + UNIT[m[2]] : n + " " + UNIT[m[2]] + "s") + " earlier"; }
+    else { var len = cur[1] - cur[0] + 1; back = function (t) { return t - len; }; fwd = function (t) { return t + len; }; what = "previous period"; }
+    return {cur: cur, prev: [back(cur[0]), back(cur[1])], fwd: fwd, windowed: windowed, label: label, what: what};
+  }
+  // the change from prev to cur, as the summary page writes it: +12% (or +1.5 pts for a percent), colored by which way is good
+  function changeOf(cur, prev, s) {
+    if (cur == null) return {text: "–", tone: "flat"};
+    var change = prev == null || prev === 0 ? null : (cur - prev) / Math.abs(prev), moved = prev != null && cur !== prev, text;
+    if (s.format === "percent" && prev != null) { var d = (cur - prev) * 100; text = (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(1) + " pts"; }
+    else if (change !== null) text = (change >= 0 ? "+" : "−") + (Math.abs(change) * 100).toFixed(Math.abs(change) < 0.1 ? 1 : 0) + "%";
+    else text = cur && !prev ? "new" : "±0%";
+    if (change !== null && Math.abs(change) < 0.0005) { moved = false; if (s.format !== "percent") text = "±0%"; }
+    var good = s.good || "up", tone = !moved || good === "none" ? "flat" : (cur > prev) === (good === "up") ? "good" : "bad";
+    return {text: (moved ? (cur > prev ? "▲ " : "▼ ") : "") + text, tone: tone};
+  }
+  // ---- conditional formatting (tile format_rules): the first rule a value matches gives its text and background color
+  var TONE = {good: "#17803d", bad: "#b42318", warn: "#b45309", muted: "#6b7280"}, TONEBG = {good: "#dcf5e3", bad: "#fde2e1", warn: "#fef3c7", muted: "rgba(127,127,127,.15)"};
+  function cssColor(v, names) { return names[v] || (/^#[0-9a-f]{3,8}$/i.test(v || "") ? v : ""); }
+  function ruleFor(s, c, v) {
+    var rules = Array.isArray(s.format_rules) ? s.format_rules : [];
+    if (!rules.length || v == null || v === "") return "";
+    for (var n = 0; n < rules.length; n++) {
+      var r = rules[n] || {}, x = Number(v), t = Number(r.value), ok;
+      if (r.column ? r.column !== c : typeof v !== "number") continue;
+      if (r.op === "=" || r.op === "!=") { ok = typeof r.value === "number" ? x === t : String(v) === String(r.value); if (r.op === "!=") ok = !ok; }
+      else { if (isNaN(x) || isNaN(t)) continue; var op = r.op || ">"; ok = op === ">" ? x > t : op === ">=" ? x >= t : op === "<" ? x < t : op === "<=" ? x <= t : x >= t && x <= Number(r.value2); }
+      if (ok) { var fg = cssColor(r.color, TONE), bg = cssColor(r.background, TONEBG); return (fg ? "color:" + fg + ";" : "") + (bg ? "background:" + bg + ";" : ""); }
+    }
+    return "";
+  }
+  // ---- top N + Other: the categories past top_n fold into one "Other (n)" entry, which clicks don't filter by
+  var OTHERS = {};
+  function otherLabel(n) { var l = "Other (" + n + ")"; OTHERS[l] = 1; return l; }
+  // ---- text tiles: a small markdown (headings, paragraphs, - lists, **bold**, *italic*, `code`, [links](https://...)), escaped first
+  function mdInline(t) {
+    return esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<i>$1</i>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a class="dlink" href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+  function mdHtml(src) {
+    var out = [], list = null, para = [];
+    function flushPara() { if (para.length) { out.push("<p>" + mdInline(para.join(" ")) + "</p>"); para = []; } }
+    function flush() { flushPara(); if (list) { out.push("<ul>" + list.join("") + "</ul>"); list = null; } }
+    String(src || "").split(/\r?\n/).forEach(function (line) {
+      var h = /^(#{1,3})\s+(.*)$/.exec(line), li = /^\s*[-*]\s+(.*)$/.exec(line);
+      if (h) { flush(); var lv = h[1].length + 3; out.push("<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">"); }
+      else if (li) { flushPara(); (list = list || []).push("<li>" + mdInline(li[1]) + "</li>"); }
+      else if (!line.trim()) flush();
+      else { if (list) flush(); para.push(line.trim()); }
+    });
+    flush(); return out.join("");
   }
 
   // ---- aggregation: count, count_distinct, sum, avg, min, max
@@ -144,13 +211,13 @@
   function aggOf(s) { return s.agg || (s.value ? "sum" : "count"); }
 
   // {labels, keys, series[{name, values}]} for a chart tile; keys are the raw x values (for clicks).
-  function series(s, idx) {
+  function series(s, idx, shift) {  // shift(t): move each row's time first (an earlier period laid over this one)
     var b = s.bucket || "day", derived = s.x && T[s.x] === "time" && DERIVED[b];
     var agg = aggOf(s), isTime = s.x && T[s.x] === "time" && !derived;
     var groups = {}, totals = {}, xs = {}, lo = Infinity, hi = -Infinity;
     for (var n = 0; n < idx.length; n++) {
       var i = idx[n], x;
-      if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
+      if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(shift ? shift(t) : t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
       else { x = axisKey(i, s.x, b); if (x == null) continue; }
       var g = s.group ? key(cell(i, s.group)) : (s.value ? s.value : "count");
       var gm = groups[g] || (groups[g] = {}), a = gm[x] || (gm[x] = acc());
@@ -171,7 +238,11 @@
       keys = Object.keys(xs);
       if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
       else keys.sort(function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; });
-      keys = keys.slice(0, Number(s.limit) || 25);
+      var topN = Number(s.top_n) || 0;
+      if (topN && keys.length > topN) {
+        var rest = keys.slice(topN), ol = otherLabel(rest.length); keys = keys.slice(0, topN).concat([ol]);
+        Object.keys(groups).forEach(function (g) { var o = null; rest.forEach(function (x) { if (groups[g][x]) o = merge(o || acc(), groups[g][x]); }); if (o) groups[g][ol] = o; });
+      } else keys = keys.slice(0, Number(s.limit) || 25);
     }
     var names = Object.keys(groups);
     names.forEach(function (g) { totals[g] = 0; keys.forEach(function (x) { totals[g] += Math.abs(result(groups[g][x], agg) || 0); }); });
@@ -326,6 +397,7 @@
   // ---- tiles
   var tiles = [];
   function toggleValue(c, v) {
+    if (OTHERS[v]) return;
     var cur = (S.f[c] || []).slice(), at = cur.indexOf(v);
     if (at >= 0) cur.splice(at, 1); else cur.push(v);
     S.f[c] = cur; refresh();
@@ -358,13 +430,14 @@
                ["parallel", "parallel coordinates"], ["arc", "arc diagram"], ["org", "org chart"]];
   var CHARTJS = {line: 1, bar: 1, area: 1, pie: 1, scatter: 1, bubble: 1, gantt: 1, fan: 1, histogram: 1, density: 1};
   var ECH = {heatmap: 1, sankey: 1, graph: 1, chord: 1, tree: 1, treemap: 1, sunburst: 1, rose: 1, polar: 1, radar: 1, gauge: 1, bullet: 1, spiral: 1, windrose: 1, box: 1, violin: 1, candlestick: 1, stream: 1, waterfall: 1, funnel: 1, marimekko: 1, parallel: 1, arc: 1, org: 1};
+  function isText(k) { return k === "text" || k === "markdown"; }
   function family(kind) { return CHARTJS[kind] ? "chartjs" : ECH[kind] ? "ec" : kind === "map" ? "map" : "html"; }
   function pathOf(s) { var p = listOf(s.path); return p.length ? p : s.source && s.target ? [s.source, s.target] : []; }
   // a color between the surface and the accent, for heat shading (t in 0..1)
   function shade(t) { return "rgba(79,67,221," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
 
   function makeTile(i) {
-    var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : "m")));
+    var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : isText(C.tiles[i].kind) ? "auto" : "m")));
     var head = el("div", "dthead"), title = el("h3"), menuBtn = el("button", "dbtn dmenu", "⋯"), desc = el("p", "dtdesc");
     menuBtn.type = "button"; menuBtn.title = "Tile settings and downloads"; menuBtn.setAttribute("aria-label", "Tile settings");
     head.appendChild(title); head.appendChild(menuBtn); box.appendChild(head);
@@ -436,12 +509,14 @@
     function rebuild() {
       ctl.innerHTML = "";
       var s = spec(i), k = s.kind, isNum = function (c) { return T[c] === "number"; };
-      sel("Type", "kind", KINDS.concat(C.tiles[i].kind === "map" ? [["map", "map"]] : []), k);
+      if (!isText(k)) sel("Type", "kind", KINDS.concat(C.tiles[i].kind === "map" ? [["map", "map"]] : []), k);
       if (k === "line" || k === "bar" || k === "area" || k === "pie" || k === "table") {
         sel("X", "x", colOpts(null, "(none)"), s.x);
         if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
         sel("Split by", "group", colOpts(function (c) { return T[c] !== "time" && c !== s.x; }, "nothing"), s.group);
         measure(s);
+        topSel(s);
+        if (k !== "pie" && k !== "table" && C.time_column && s.x === C.time_column) compareSel(s);
       } else if (k === "scatter" || k === "bubble") {
         sel("X", "x", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.x);
         sel("Y", "y", colOpts(isNum, "(pick)"), s.y);
@@ -468,6 +543,7 @@
         sel("X", "x", colOpts(null, k === "bullet" ? "(one bar)" : "(pick)"), s.x);
         if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
         measure(s);
+        if (k !== "bullet") topSel(s);
       } else if (k === "radar") {
         sel("Spokes", "x", colOpts(null, "(columns)"), s.x);
         sel("Series", "group", colOpts(function (c) { return T[c] === "text"; }, "one"), s.group);
@@ -502,13 +578,14 @@
         if (s.x && T[s.x] === "time") sel("Per", "bucket", BUCKETS, s.bucket || "day");
         if (k === "marimekko") sel("Split by", "group", colOpts(function (c) { return T[c] !== "time" && c !== s.x; }, "(pick)"), s.group);
         measure(s);
+        if (k === "funnel" || k === "waffle") topSel(s);
       } else if (k === "parallel") {
         var ax = listOf(s.columns); palette(); zone("Axes", "columns", ax, {columns: ax}); sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
       } else if (k === "arc") {
         sel("Source", "source", colOpts(null, "(pick)"), s.source); sel("Target", "target", colOpts(null, "(pick)"), s.target); measure(s);
       } else if (k === "org") {
         sel("Item", "item", colOpts(null, "(pick)"), s.item); sel("Parent", "parent", colOpts(null, "(pick)"), s.parent); sel("Subtitle", "y", colOpts(null, "nothing"), s.y);
-      } else if (k === "number" || k === "gauge") { measure(s); if (k === "gauge") sel("One dial per", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group); }
+      } else if (k === "number" || k === "gauge") { measure(s); if (k === "number" && C.time_column) compareSel(s); if (k === "gauge") sel("One dial per", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group); }
       else if (k === "map") {
         sel("Style", "map_style", [["points", "points"], ["cluster", "clustered points"], ["heat", "heat"]].concat(s.region ? [["choropleth", "shaded regions"]] : []).concat(s.lat2 ? [["flows", "flows"]] : []), mapStyle(s));
         if (mapStyle(s) !== "choropleth") sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
@@ -530,15 +607,26 @@
         var g = out.getContext("2d"); g.fillStyle = bg; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
         download(fileName(spec(i), "png"), out.toDataURL("image/png"));
       });
-      png.hidden = family(k) === "html" || k === "map";
+      png.hidden = family(k) === "html" || k === "map"; csv.hidden = isText(k);
       undo.addEventListener("click", function () { delete S.tiles[i]; rebuild(); refresh(); });
+    }
+    function topSel(s) {  // top N + Other, for a category x
+      if (!s.x || T[s.x] === "time") return;
+      var o = [["", "all"], ["5", "top 5 + Other"], ["10", "top 10 + Other"], ["20", "top 20 + Other"]];
+      if (s.top_n && !o.some(function (x) { return x[0] === String(s.top_n); })) o.push([String(s.top_n), "top " + s.top_n + " + Other"]);
+      sel("Show", "top_n", o, s.top_n);
+    }
+    function compareSel(s) {
+      var o = [["", "off"], ["previous_period", "previous period"], ["7d", "a week earlier"], ["1m", "a month earlier"], ["1y", "a year earlier"]];
+      if (s.compare && !o.some(function (x) { return x[0] === s.compare; })) o.push([s.compare, s.compare + " earlier"]);
+      sel("Compare to", "compare", o, s.compare);
     }
     function mapStyle(s) { return s.map_style || (s.region && !(s.lat && s.lon) ? "choropleth" : "points"); }
 
     // ---- render
     function skipCols(s) {  // the tile's own columns: filters on them highlight instead of hiding
       var k = s.kind;
-      if (k === "number" || k === "gauge" || k === "spiral" || k === "windrose" || k === "venn" || k === "fan") return [];
+      if (k === "number" || k === "gauge" || k === "spiral" || k === "windrose" || k === "venn" || k === "fan" || isText(k)) return [];
       if (k === "radar" || k === "gantt" || k === "stream" || k === "parallel") return [s.group];
       if (k === "histogram" || k === "density") return [];
       if (k === "arc") return [s.source, s.target];
@@ -551,17 +639,22 @@
       if (k === "sankey" || k === "tree" || k === "treemap" || k === "sunburst") return pathOf(s);
       return [s.x];
     }
-    function render() {
-      var s = spec(i), idx = rowsFor(skipCols(s));
+    function tileRows(s, win) {  // the rows a tile draws: the filters (win replaces the date range) and its own where
+      var idx = rowsFor(skipCols(s), win);
       if (s.where) Object.keys(s.where).forEach(function (c) {  // the tile's own filter
         var want = [].concat(s.where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
         idx = idx.filter(function (n) { return want.indexOf(key(cell(n, c))) >= 0; });
       });
+      return idx;
+    }
+    function render() {
+      var s = spec(i), idx = tileRows(s);
       title.textContent = s.title || "";
       var fam = family(s.kind);
       if (fam !== mode) { teardown(); mode = fam; }
       drawId++;
       var k = s.kind;
+      if (isText(k)) { body.innerHTML = '<div class="dmd">' + mdHtml(s.text) + "</div>"; last = null; return; }
       if (k === "number") return number(s, idx);
       if (k === "table") return table(s, idx);
       if (k === "pivot") return pivot(s, idx);
@@ -598,10 +691,17 @@
     function number(s, idx) {
       var agg = aggOf(s), a = acc();
       idx.forEach(function (r) { add(a, measureOf(s, r, s.x), agg); });
-      var v = result(a, agg);
+      var v = result(a, agg), cmp = compareOf(s, false), delta = "";
       if (chart) { chart.destroy(); chart = null; }
-      body.innerHTML = '<div class="dbig">' + esc(fmtNum(v, s.format)) + '</div>' + (s.subtitle ? '<div class="dsub">' + esc(s.subtitle) + "</div>" : "");
       last = {head: [s.title || "value"], rows: [[v]]};
+      if (cmp) {  // the change against the earlier period
+        var val = function (win) { var a2 = acc(); tileRows(s, win).forEach(function (r) { add(a2, measureOf(s, r, s.x), agg); }); return result(a2, agg); };
+        var now = cmp.windowed ? val(cmp.cur) : v, pv = val(cmp.prev), ch = changeOf(now, pv, s);
+        delta = '<div class="ddelta dd-' + ch.tone + '"><b>' + esc(ch.text) + "</b> " + esc((cmp.windowed ? cmp.label + " " + fmtNum(now, s.format) + " " : "") + "vs " + fmtNum(pv, s.format) + " " + cmp.what) + "</div>";
+        last.head.push(cmp.what); last.rows[0].push(pv);
+      }
+      var rs = ruleFor(s, null, v);
+      body.innerHTML = '<div class="dbig' + (rs ? " drule" : "") + '"' + (rs ? ' style="' + esc(rs) + '"' : "") + ">" + esc(fmtNum(v, s.format)) + "</div>" + delta + (s.subtitle ? '<div class="dsub">' + esc(s.subtitle) + "</div>" : "");
       if (s.trend && C.time_column) {
         var tr = series({x: C.time_column, bucket: s.bucket && !DERIVED[s.bucket] ? s.bucket : "day", value: s.value, agg: agg}, idx);
         var cv = el("canvas"); var w = el("div", "dspark"); w.appendChild(cv); body.appendChild(w);
@@ -651,15 +751,15 @@
         rows.map(function (r, i) {
           return '<tr' + (clickCol ? ' class="click' + (sel.indexOf(String(r[0])) >= 0 ? " on" : "") + '" data-v="' + esc(r[0]) + '"' : "") + ">" +
             r.map(function (v, k) {
-              var txt = esc(cellText(v, s, head[k])), href = linkFor(head[k], i, r);
-              return "<td>" + (href ? '<a class="dlink" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>" : txt) + "</td>";
+              var txt = esc(cellText(v, s, head[k])), href = linkFor(head[k], i, r), rs = ruleFor(s, head[k], v);
+              return "<td" + (rs ? ' class="drule" style="' + esc(rs) + '"' : "") + ">" + (href ? '<a class="dlink" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>" : txt) + "</td>";
             }).join("") + "</tr>";
         }).join("") + "</tbody></table></div>";
       if (clickCol && C.cross_filter !== false) body.querySelectorAll("tr.click").forEach(function (tr) { tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; toggleValue(clickCol, tr.getAttribute("data-v")); }); });
     }
     // Set several column filters at once (a heatmap cell, a pivot cell, a treemap block); the same click again clears them.
     function pickAll(pairs) {
-      pairs = pairs.filter(function (p) { return p[0] && T[p[0]] !== "time" && p[1] != null; });
+      pairs = pairs.filter(function (p) { return p[0] && T[p[0]] !== "time" && p[1] != null && !OTHERS[p[1]]; });
       if (!pairs.length || C.cross_filter === false) return;
       var on = pairs.every(function (p) { var f = S.f[p[0]] || []; return f.length === 1 && f[0] === String(p[1]); });
       pairs.forEach(function (p) { if (on) delete S.f[p[0]]; else S.f[p[0]] = [String(p[1])]; });
@@ -773,7 +873,7 @@
       });
     }
     // The group value a dataset stands for (not the merged "other", empty values or the value2 line).
-    function groupOf(ds) { return ds && !ds.yAxisID && ds.label !== "other" && ds.label !== "(empty)" ? String(ds.label) : null; }
+    function groupOf(ds) { return ds && !ds.yAxisID && !ds.__prev && ds.label !== "other" && ds.label !== "(empty)" ? String(ds.label) : null; }
     function drawChart(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");
       if (s.facet && s.kind !== "pie") return facets(s, idx);
@@ -796,6 +896,14 @@
         data.datasets.push({label: (s.label2 || (s2.agg + " of " + s.value2)), data: r.keys.map(function (k) { return at[k] === undefined ? null : at[k]; }), type: "line", yAxisID: "y2",
                             borderColor: c2, backgroundColor: c2, pointRadius: r.labels.length > 60 ? 0 : 2, tension: 0.25, spanGaps: true, order: -1});
         last.head.push(s.label2 || s.value2); last.rows.forEach(function (row, n) { row.push(at[r.keys[n]]); });
+      }
+      var cmp = !pie && !s.horizontal && isTime && s.x === C.time_column && (!s.group || s.stacked) ? compareOf(s, true) : null;
+      if (cmp) {  // the earlier period, moved forward onto this one's time axis, as a dashed line (the total when split)
+        var rp = series(Object.assign({}, s, {group: null}), tileRows(s, cmp.prev), cmp.fwd), pat = {};
+        rp.keys.forEach(function (k, n) { pat[k] = rp.series[0] ? rp.series[0].values[n] : null; });
+        data.datasets.push({label: cmp.what, data: r.keys.map(function (k) { return pat[k] === undefined ? null : pat[k]; }), type: "line", stack: "__prev", __prev: true,
+                            borderColor: "#9ca3af", backgroundColor: "#9ca3af", borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: 0.25, spanGaps: true, fill: false, order: -2});
+        last.head.push(cmp.what); last.rows.forEach(function (row, n) { row.push(pat[r.keys[n]]); });
       }
       var scales = pie ? {} : {x: {stacked: !!s.stacked, ticks: {maxRotation: isTime ? 0 : 45, autoSkip: isTime || r.labels.length > 30}}, y: {stacked: !!s.stacked, beginAtZero: true, ticks: {callback: function (v) { return fmtNum(v, s.format); }}}};
       if (s.value2 && !pie) scales.y2 = {position: "right", beginAtZero: true, grid: {drawOnChartArea: false}, ticks: {callback: function (v) { return fmtNum(v, s.format2); }}};
@@ -1053,8 +1161,10 @@
       var m = {}, b = s.bucket || "day";
       idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
       var tot = {}; for (var k in m) tot[k] = result(m[k], agg) || 0;
-      var keys = s.x ? axisOrder(s.x, b, Object.keys(m), tot) : Object.keys(m);
-      return keys.slice(0, Number(s.limit) || 25).map(function (k) { return {k: k, v: result(m[k], agg)}; });
+      var keys = s.x ? axisOrder(s.x, b, Object.keys(m), tot) : Object.keys(m), topN = Number(s.top_n) || 0;
+      if (topN && s.x && keys.length > topN) { var rest = keys.slice(topN), o = acc(), ol = otherLabel(rest.length); rest.forEach(function (k) { merge(o, m[k]); }); m[ol] = o; keys = keys.slice(0, topN).concat([ol]); }
+      else keys = keys.slice(0, Number(s.limit) || 25);
+      return keys.map(function (k) { return {k: k, v: result(m[k], agg)}; });
     }
     function rose(s, idx) {
       if (!s.x) return empty("Pick an X column in this tile's settings (⋯).");

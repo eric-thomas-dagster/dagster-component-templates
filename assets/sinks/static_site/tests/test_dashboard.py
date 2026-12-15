@@ -101,6 +101,7 @@ ALL_KINDS = {
     "violin": {"value": "credits", "x": "job"}, "candlestick": {"value": "credits"}, "stream": {"x": "started_at", "group": "job"},
     "waterfall": {"x": "job"}, "funnel": {"x": "status"}, "waffle": {"x": "job"}, "marimekko": {"x": "job", "group": "status"},
     "parallel": {"columns": ["credits", "job"]}, "arc": {"source": "job", "target": "status"}, "org": {"item": "run_id", "parent": "job"},
+    "text": {"text": "## Notes"}, "markdown": {"text": "*hi*"},
 }
 
 

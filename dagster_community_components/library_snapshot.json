@@ -159575,6 +159575,18 @@
           "default": false,
           "title": "Continue On Failure"
         },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
+        },
         "deps": {
           "anyOf": [
             {
@@ -160162,6 +160174,7 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
@@ -198837,6 +198850,18 @@
           "default": false,
           "title": "Continue On Failure"
         },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
+        },
         "deps": {
           "anyOf": [
             {
@@ -199456,6 +199481,7 @@
         "partition_rows",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff"
@@ -285695,6 +285721,18 @@
           "title": "Database",
           "type": "string"
         },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
+        },
         "deps": {
           "anyOf": [
             {
@@ -286183,6 +286221,7 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
@@ -499625,6 +499664,18 @@
           "description": "Ordered list of shell commands to execute on the remote host.",
           "title": "Commands"
         },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
+        },
         "deps": {
           "anyOf": [
             {
@@ -500275,6 +500326,7 @@
         "partition_end_offset",
         "partition_timezone",
         "partition_start",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
@@ -548596,6 +548648,18 @@
           "default": null,
           "title": "Conf"
         },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
+        },
         "deploy_mode": {
           "anyOf": [
             {
@@ -549521,6 +549585,7 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
@@ -607404,10 +607469,56 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "conf": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conf"
+        },
+        "conf_to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conf To"
+        },
         "definitions_module": {
           "description": "'pkg.module' or 'pkg.module:attr' (default attr 'defs') pointing at the target Definitions containing the job/assets to run.",
           "title": "Definitions Module",
           "type": "string"
+        },
+        "depends_on_past": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Depends On Past"
         },
         "deps": {
           "anyOf": [
@@ -607770,6 +607881,8 @@
         "asset_keys",
         "run_config",
         "tags",
+        "conf",
+        "conf_to",
         "partition_key",
         "template_vars",
         "deps",
@@ -607790,6 +607903,7 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "depends_on_past",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff",

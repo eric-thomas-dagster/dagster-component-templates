@@ -435695,6 +435695,30 @@
           "title": "Default Status",
           "type": "string"
         },
+        "dynamic_partitions_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partitions Name"
+        },
+        "incident_tags": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Incident Tags"
+        },
         "minimum_interval_seconds": {
           "anyOf": [
             {
@@ -435756,7 +435780,9 @@
         "default_status",
         "api_key_env_var",
         "statuses",
-        "urgencies"
+        "urgencies",
+        "dynamic_partitions_name",
+        "incident_tags"
       ],
       "x-app-managed": true
     },

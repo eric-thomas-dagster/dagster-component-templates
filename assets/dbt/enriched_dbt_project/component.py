@@ -999,7 +999,10 @@ def _patch_dbt_selector_for_missing_config() -> None:
     Idempotent -- safe to call multiple times (e.g. multiple component
     instances in one process).
     """
-    import dbt.graph.selector as _dbt_selector
+    try:
+        import dbt.graph.selector as _dbt_selector
+    except ImportError:
+        return  # dbt-core not installed: nothing to patch (running dbt will need it and an adapter)
 
     if getattr(_dbt_selector.NodeSelector._is_graph_member, "_dcc_patched", False):
         return
@@ -1997,7 +2000,8 @@ try:
             )
             return dg.Definitions.merge(defs, addendum)
 
-except ImportError:
+except ImportError as _dagster_dbt_import_error:
+    _DAGSTER_DBT_IMPORT_ERROR = f"{type(_dagster_dbt_import_error).__name__}: {_dagster_dbt_import_error}"
     # dagster-dbt not installed — stub keeps the class name resolvable so
     # YAML validates; build_defs raises with an install hint.
     class EnrichedDbtProjectComponent(dg.Component, dg.Model, dg.Resolvable):  # type: ignore[no-redef]
@@ -2046,8 +2050,9 @@ except ImportError:
 
         def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
             raise ImportError(
-                "EnrichedDbtProjectComponent requires dagster-dbt. "
-                "Install with: pip install dagster-dbt"
+                "EnrichedDbtProjectComponent requires dagster-dbt, dbt-core and the dbt adapter for your "
+                "warehouse. Install with: pip install dagster-dbt dbt-<adapter> (e.g. dbt-snowflake, "
+                f"dbt-bigquery, dbt-postgres, dbt-duckdb). Import failed with: {_DAGSTER_DBT_IMPORT_ERROR}"
             )
 
 

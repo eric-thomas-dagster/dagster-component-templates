@@ -9,6 +9,10 @@ observable `AssetSpec`s, contract asset checks, per-model config via
 Every field is opt-in. Set none of them and the component behaves
 identically to the base `DbtProjectComponent`.
 
+## Install
+
+`dagster-dbt` alone isn't enough: dbt itself comes with your warehouse's adapter, so install both, e.g. `uv add dagster-dbt dbt-snowflake` (or `dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`). `project` must point at an existing dbt project (a folder with `dbt_project.yml`); `dbt init` creates one.
+
 ## Configuration surface
 
 ### dbt project

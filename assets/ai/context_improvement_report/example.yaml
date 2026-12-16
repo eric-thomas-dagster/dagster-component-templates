@@ -1,0 +1,12 @@
+type: dagster_community_components.ContextImprovementReportComponent
+attributes:
+  asset_name: context_improvement_report
+  store_resource_key: context_receipts          # the context_receipt_store component's resource_key (sqlite, sql or bigquery)
+  window_days: 7                                # last 7 days vs the 7 before
+  knowledge_asset_keys: [support_kb]            # context_engineering_pipeline asset(s): quarantined chunk ids
+  deps: [receipt_outcome_ingestion]             # run after the latest outcomes land
+  model_cost_per_answer_usd: {"*": 0.004}       # receipts record no cost; or set cost_asset_key
+  ab_arm_source: shadow                         # rag_pipeline receipts.shadow: candidate vs live
+  ab_minimum_sample_size: 100
+  summary_asset_name: context_improvement_summary   # one row: title, date, summary, body -> static_site / slack
+  cron_schedule: "0 7 * * 1"                    # Mondays at 07:00

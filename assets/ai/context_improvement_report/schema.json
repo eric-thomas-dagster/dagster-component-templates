@@ -1,0 +1,486 @@
+{
+  "name": "Context Improvement Report",
+  "component_type": "dagster_community_components.ContextImprovementReportComponent",
+  "description": "Proves what the context-receipt loop improved: reads receipts and outcomes from a context_receipt_store resource (SQLite, Postgres/MySQL/Snowflake/Databricks/DuckDB or BigQuery) and compares the last N days with the N days before. Per knowledge source, document and chunk: answers using it, positive/negative outcome rates, change vs the previous window, a trend label, withheld counts and quarantine status (the asset value). Plus cost per answer and per positive answer by model and prompt version, the answer-quality trend by day or week, and an A/B verdict per arm using ab_test_analysis's significance test (rag_pipeline shadow split, a receipt column, or ab_treatments' hash). Headline numbers, markdown tables and a markdown_summary go to metadata; an optional one-row summary asset feeds static_site and slack_message_send; optional write-back of every table to a database.",
+  "summary": "Before/after report of context quality, cost and A/B results from receipts.",
+  "category": "ai",
+  "icon": "TrendingUp",
+  "tags": [
+    "context",
+    "receipts",
+    "rag",
+    "feedback",
+    "report",
+    "ab-test",
+    "cost",
+    "llm-evaluation"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": false,
+      "description": "Optional cost_asset_key DataFrame (receipt_id, cost_usd, tokens_total). Receipts and outcomes are read from the context_receipt_store resource, not an upstream asset."
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per knowledge source / document / chunk: level, source_asset_key, document_id, item_id, answers, rated, positive, negative, positive_rate, negative_rate, mean_outcome, cited, prev_* for the previous window, *_change, trend, excluded, exclusion_reasons, status, quarantined_chunks, at_risk_chunks, window_end. With summary_asset_name, also a one-row DataFrame: title, date, summary, body (markdown) and the headline numbers."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Asset key of the report (the per-source / document / chunk improvement DataFrame).",
+      "required": false,
+      "default": "context_improvement_report"
+    },
+    "store_resource_key": {
+      "type": "string",
+      "label": "Store Resource Key",
+      "description": "Resource key of the ContextReceiptStore to read (the context_receipt_store component's resource_key). Its backend -- sqlite, sql (Postgres, MySQL, Snowflake, Databricks, DuckDB) or bigquery -- and connection settings are used as-is.",
+      "required": false,
+      "default": "context_receipts"
+    },
+    "window_days": {
+      "type": "number",
+      "label": "Window Days",
+      "description": "Length of the current window in days, ending at as_of; it is compared with the window_days just before it.",
+      "required": false,
+      "default": 7.0
+    },
+    "as_of": {
+      "type": "string",
+      "label": "As Of",
+      "description": "End of the current window (ISO-8601, UTC when no offset). Empty means now.",
+      "required": false
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "source",
+          "document",
+          "chunk"
+        ]
+      },
+      "label": "Levels",
+      "description": "Granularities in the report: any of source (source_asset_key), document (chunk id minus its last segment, see document_id_regex) and chunk (item_id).",
+      "required": false,
+      "default": [
+        "source",
+        "document",
+        "chunk"
+      ]
+    },
+    "document_id_regex": {
+      "type": "string",
+      "label": "Document Id Regex",
+      "description": "Regex turning a chunk id into its document id: the named group 'document' (or group 1). The default drops the last '_...' segment, which matches context_engineering_pipeline ids ({prefix}{source_id}_{n}). A chunk id that does not match is its own document.",
+      "required": false,
+      "default": "^(?P<document>.+)_[^_]+$"
+    },
+    "positive_above": {
+      "type": "number",
+      "label": "Positive Above",
+      "description": "A rated answer whose effective outcome is above this counts as positive.",
+      "required": false,
+      "default": 0.0
+    },
+    "negative_below": {
+      "type": "number",
+      "label": "Negative Below",
+      "description": "A rated answer whose effective outcome is below this counts as negative.",
+      "required": false,
+      "default": 0.0
+    },
+    "trend_metric": {
+      "type": "string",
+      "label": "Trend Metric",
+      "description": "Metric behind the trend label: positive_rate, mean_outcome or negative_rate (lower is better).",
+      "required": false,
+      "enum": [
+        "positive_rate",
+        "mean_outcome",
+        "negative_rate"
+      ],
+      "default": "positive_rate"
+    },
+    "min_rated": {
+      "type": "integer",
+      "label": "Min Rated",
+      "description": "Rated answers needed in BOTH windows before a row is labeled improved / worsened / unchanged (otherwise insufficient_data).",
+      "required": false,
+      "default": 5
+    },
+    "min_change": {
+      "type": "number",
+      "label": "Min Change",
+      "description": "Smallest change of trend_metric labeled improved or worsened (0.05 = 5 points of positive rate).",
+      "required": false,
+      "default": 0.05
+    },
+    "trend_grain": {
+      "type": "string",
+      "label": "Trend Grain",
+      "description": "Bucket of the quality_trend table: day or week (weeks start on Monday).",
+      "required": false,
+      "enum": [
+        "day",
+        "week"
+      ],
+      "default": "day"
+    },
+    "knowledge_asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Knowledge Asset Keys",
+      "description": "context_engineering_pipeline assets whose latest receipts_feedback metadata lists the quarantined chunk ids (its first 50); those chunks get status quarantined. Added as lineage deps.",
+      "required": false
+    },
+    "quarantine_mean_outcome_below": {
+      "type": "number",
+      "label": "Quarantine Mean Outcome Below",
+      "description": "A chunk with at least quarantine_min_retrievals answers and quarantine_min_outcomes rated ones in the current window, whose mean outcome is at or below this, gets status at_risk (context_engineering_pipeline's quarantine rule and defaults).",
+      "required": false,
+      "default": -0.3
+    },
+    "quarantine_min_retrievals": {
+      "type": "integer",
+      "label": "Quarantine Min Retrievals",
+      "description": "Answers needed before a chunk can be at_risk.",
+      "required": false,
+      "default": 5
+    },
+    "quarantine_min_outcomes": {
+      "type": "integer",
+      "label": "Quarantine Min Outcomes",
+      "description": "Rated answers needed before a chunk can be at_risk.",
+      "required": false,
+      "default": 3
+    },
+    "prompt_version_column": {
+      "type": "string",
+      "label": "Prompt Version Column",
+      "description": "Receipt column reported as the prompt version in cost_by_model: policy_version (what rag_pipeline's receipts.policy_version stamps), context_version, purpose, context_name, ... or model.",
+      "required": false,
+      "enum": [
+        "context_name",
+        "context_version",
+        "policy_version",
+        "caller_id",
+        "purpose",
+        "dagster_asset_key",
+        "dagster_partition_key",
+        "dagster_run_id",
+        "trace_id",
+        "mcp_session_id",
+        "model"
+      ],
+      "default": "policy_version"
+    },
+    "cost_asset_key": {
+      "type": "string",
+      "label": "Cost Asset Key",
+      "description": "Optional upstream DataFrame with per-answer cost, joined on the receipt id (receipts themselves record no cost or tokens). Several rows for one receipt are summed.",
+      "required": false
+    },
+    "cost_receipt_id_column": {
+      "type": "string",
+      "label": "Cost Receipt Id Column",
+      "description": "cost_asset_key: column holding the receipt id.",
+      "required": false,
+      "default": "receipt_id"
+    },
+    "cost_column": {
+      "type": "string",
+      "label": "Cost Column",
+      "description": "cost_asset_key: column holding the answer's cost in USD.",
+      "required": false,
+      "default": "cost_usd"
+    },
+    "tokens_column": {
+      "type": "string",
+      "label": "Tokens Column",
+      "description": "cost_asset_key: optional column holding the answer's total tokens (ignored when absent).",
+      "required": false,
+      "default": "tokens_total"
+    },
+    "model_cost_per_answer_usd": {
+      "type": "object",
+      "label": "Model Cost Per Answer (USD)",
+      "description": "Flat estimated cost per answer by model (the model on the receipt's output_attached event; '*' for any other), used for answers with no cost_asset_key row. Reported separately as cost_estimated_answers.",
+      "required": false
+    },
+    "ab_arm_source": {
+      "type": "string",
+      "label": "A/B Arm Source",
+      "description": "Where a receipt's A/B arm comes from: shadow (rag_pipeline receipts.shadow: purpose 'shadow:<label>' vs live), column (the value of ab_arm_column) or hash (ab_treatments' assignment of ab_user_column under ab_experiment_id). Empty: no A/B summary.",
+      "required": false,
+      "enum": [
+        "shadow",
+        "column",
+        "hash"
+      ]
+    },
+    "ab_arm_column": {
+      "type": "string",
+      "label": "A/B Arm Column",
+      "description": "ab_arm_source column: receipt column holding the arm, e.g. policy_version, context_version, purpose, or model / model_version.",
+      "required": false
+    },
+    "ab_control_arm": {
+      "type": "string",
+      "label": "A/B Control Arm",
+      "description": "Label of the control arm. Empty: the first of control, A, baseline, live present (as ab_test_analysis picks it), else the first alphabetically.",
+      "required": false
+    },
+    "ab_experiment_id": {
+      "type": "string",
+      "label": "A/B Experiment Id",
+      "description": "ab_arm_source hash: the experiment_id the ab_treatments component used.",
+      "required": false
+    },
+    "ab_variants": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "A/B Variants",
+      "description": "ab_arm_source hash: ab_treatments' variants, in the same order.",
+      "required": false,
+      "default": [
+        "control",
+        "treatment"
+      ]
+    },
+    "ab_weights": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "label": "A/B Weights",
+      "description": "ab_arm_source hash: ab_treatments' weights (equal split when empty).",
+      "required": false
+    },
+    "ab_user_column": {
+      "type": "string",
+      "label": "A/B User Column",
+      "description": "ab_arm_source hash: receipt column holding the user id ab_treatments hashed (with pseudonymize_callers on the store the caller id is a pseudonym, so assign on the same pseudonym or use ab_arm_source column).",
+      "required": false,
+      "default": "caller_id"
+    },
+    "ab_confidence_level": {
+      "type": "number",
+      "label": "A/B Confidence Level",
+      "description": "Confidence level of the A/B test (0.90, 0.95 or 0.99, as ab_test_analysis).",
+      "required": false,
+      "default": 0.95
+    },
+    "ab_minimum_sample_size": {
+      "type": "integer",
+      "label": "A/B Minimum Sample Size",
+      "description": "Rated answers needed per arm before the A/B test may recommend a winner.",
+      "required": false,
+      "default": 100
+    },
+    "ab_minimum_detectable_effect": {
+      "type": "number",
+      "label": "A/B Minimum Detectable Effect",
+      "description": "Minimum relative lift (0.05 = 5%) a significant A/B result needs to name a winner.",
+      "required": false,
+      "default": 0.05
+    },
+    "include_markdown_summary": {
+      "type": "boolean",
+      "label": "Include Markdown Summary",
+      "description": "Add the markdown_summary metadata entry (headings and bullet lists).",
+      "required": false,
+      "default": true
+    },
+    "summary_asset_name": {
+      "type": "string",
+      "label": "Summary Asset Name",
+      "description": "Also emit this asset: a one-row DataFrame (title, date, summary, body, headline numbers) that static_site (site_type: blog, upstream_asset_key) and slack_message_send (message_template: '{body}') consume as-is.",
+      "required": false
+    },
+    "top_n": {
+      "type": "integer",
+      "label": "Top N",
+      "description": "Rows in the top-improved / top-worsened metadata tables and the markdown summary lists.",
+      "required": false,
+      "default": 10
+    },
+    "highlight_level": {
+      "type": "string",
+      "label": "Highlight Level",
+      "description": "Level used for the top-improved / top-worsened lists: source, document or chunk.",
+      "required": false,
+      "enum": [
+        "source",
+        "document",
+        "chunk"
+      ],
+      "default": "document"
+    },
+    "read_batch_size": {
+      "type": "integer",
+      "label": "Read Batch Size",
+      "description": "Receipts / events per read_since page.",
+      "required": false,
+      "default": 5000
+    },
+    "output_connection_string_env_var": {
+      "type": "string",
+      "label": "Output Connection String Env Var",
+      "description": "Env var holding a SQLAlchemy URL to write the report tables to (needs SQLAlchemy and that database's driver). Required when any output_*table is set.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "output_schema": {
+      "type": "string",
+      "label": "Output Schema",
+      "description": "Schema for the written tables (connection default when empty).",
+      "required": false
+    },
+    "output_table": {
+      "type": "string",
+      "label": "Output Table",
+      "description": "Write the per-source / document / chunk improvement table here.",
+      "required": false
+    },
+    "output_cost_table": {
+      "type": "string",
+      "label": "Output Cost Table",
+      "description": "Write the cost_by_model table here.",
+      "required": false
+    },
+    "output_trend_table": {
+      "type": "string",
+      "label": "Output Trend Table",
+      "description": "Write the quality_trend table here.",
+      "required": false
+    },
+    "output_ab_table": {
+      "type": "string",
+      "label": "Output Ab Table",
+      "description": "Write the ab_summary table here.",
+      "required": false
+    },
+    "output_if_exists": {
+      "type": "string",
+      "label": "Output If Exists",
+      "description": "replace (keep only the latest report) or append (keep history; every row carries window_end).",
+      "required": false,
+      "enum": [
+        "replace",
+        "append"
+      ],
+      "default": "replace"
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",
+      "required": false,
+      "default": false
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows in the preview when include_preview_metadata=True.",
+      "required": false,
+      "default": 25
+    },
+    "cron_schedule": {
+      "type": "string",
+      "label": "Cron Schedule",
+      "description": "Optional cron expression; when set, a schedule materializes the report (e.g. '0 7 * * 1').",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group",
+      "required": false,
+      "default": "context_receipts"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Asset owners (team:name or emails)",
+      "required": false
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog (default: ['python', 'report'])",
+      "required": false
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Tags added to the asset",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (e.g. receipt_outcome_ingestion, so the report runs after new outcomes land).",
+      "required": false
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale. Defines a FreshnessPolicy.",
+      "required": false
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5' (weekdays at 9am).",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed', 'linear' or 'exponential'.",
+      "required": false,
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "default": "exponential"
+    }
+  }
+}

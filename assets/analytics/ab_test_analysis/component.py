@@ -330,6 +330,78 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+# BEGIN ab-proportion-test (canonical here; inlined verbatim by assets/ai/context_improvement_report -- drift-tested there)
+def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_conversions, *, confidence_level=0.95,
+                       min_sample_size=1000, min_detectable_effect=0.05, runtime_valid=True,
+                       control_variant="control", treatment_variant="treatment"):
+    """Two-proportion z-test of a treatment against its control, plus lift, a CI for the treatment rate and a recommendation.
+
+    Rates, lift and CI bounds are raw (rates as fractions, lift in percent); callers round for display. The p-value is a
+    closed-form normal-CDF approximation. Both arms need at least one observation."""
+    import numpy as np  # noqa: F811 -- local on purpose: this block is inlined into components that do not import numpy
+
+    control_rate = control_conversions / control_n if control_n > 0 else 0
+    treatment_rate = treatment_conversions / treatment_n if treatment_n > 0 else 0
+    sample_size_valid = (control_n >= min_sample_size) and (treatment_n >= min_sample_size)
+
+    # Calculate statistical significance (Z-test for proportions)
+    pooled_rate = (control_conversions + treatment_conversions) / (control_n + treatment_n)
+    se_pooled = np.sqrt(pooled_rate * (1 - pooled_rate) * (1/control_n + 1/treatment_n))
+    # Two-tailed test; for 95% confidence, critical z = 1.96
+    critical_z = 1.96 if confidence_level == 0.95 else (
+        2.576 if confidence_level == 0.99 else 1.645  # 90%
+    )
+
+    if se_pooled > 0:
+        z_score = (treatment_rate - control_rate) / se_pooled
+        is_significant = abs(z_score) >= critical_z
+        p_value = 2 * (1 - (0.5 * (1 + np.sign(z_score) * np.sqrt(1 - np.exp(-z_score**2 * 2/np.pi)))))  # Approximation
+    else:
+        z_score = 0
+        p_value = 1.0
+        is_significant = False
+
+    # Calculate lift
+    if control_rate > 0:
+        lift_pct = ((treatment_rate - control_rate) / control_rate * 100)
+    else:
+        lift_pct = 0
+
+    # Confidence interval for treatment rate
+    se_treatment = np.sqrt(treatment_rate * (1 - treatment_rate) / treatment_n) if treatment_n > 0 else 0
+    ci_margin = critical_z * se_treatment
+    ci_lower = max(0, treatment_rate - ci_margin)
+    ci_upper = min(1, treatment_rate + ci_margin)
+
+    # Determine recommendation
+    if not sample_size_valid:
+        recommendation = "Continue (insufficient sample size)"
+        winner = None
+    elif not runtime_valid:
+        recommendation = "Continue (insufficient runtime)"
+        winner = None
+    elif is_significant:
+        if lift_pct >= min_detectable_effect * 100:
+            recommendation = "Implement treatment (statistically significant improvement)"
+            winner = treatment_variant
+        elif lift_pct <= -min_detectable_effect * 100:
+            recommendation = "Keep control (statistically significant decline)"
+            winner = control_variant
+        else:
+            recommendation = "No practical difference (below MDE)"
+            winner = None
+    else:
+        recommendation = "No significant difference (continue or stop)"
+        winner = None
+
+    return {
+        "control_rate": control_rate, "treatment_rate": treatment_rate, "sample_size_valid": sample_size_valid,
+        "z_score": z_score, "p_value": p_value, "is_significant": is_significant, "lift_pct": lift_pct,
+        "ci_lower": ci_lower, "ci_upper": ci_upper, "recommendation": recommendation, "winner": winner,
+    }
+# END ab-proportion-test
+
+
 class ABTestAnalysisComponent(Component, Model, Resolvable):
     """Component for A/B test statistical analysis.
 
@@ -835,9 +907,6 @@ group_name=group_name,
 
                     context.log.info(f"  Treatment ({treatment_variant}): {treatment_n} users, {treatment_conversions} conversions, {treatment_rate*100:.2f}% rate")
 
-                    # Check sample size
-                    sample_size_valid = (control_n >= min_sample_size) and (treatment_n >= min_sample_size)
-
                     # Check runtime if timestamp available
                     runtime_valid = True
                     runtime_hours = None
@@ -849,56 +918,16 @@ group_name=group_name,
                             runtime_hours = (max_ts - min_ts).total_seconds() / 3600
                             runtime_valid = runtime_hours >= min_runtime_hours
 
-                    # Calculate statistical significance (Z-test for proportions)
-                    pooled_rate = (control_conversions + treatment_conversions) / (control_n + treatment_n)
-                    se_pooled = np.sqrt(pooled_rate * (1 - pooled_rate) * (1/control_n + 1/treatment_n))
-
-                    if se_pooled > 0:
-                        z_score = (treatment_rate - control_rate) / se_pooled
-                        # Two-tailed test
-                        # For 95% confidence, critical z = 1.96
-                        critical_z = 1.96 if confidence_level == 0.95 else (
-                            2.576 if confidence_level == 0.99 else 1.645  # 90%
-                        )
-                        is_significant = abs(z_score) >= critical_z
-                        p_value = 2 * (1 - (0.5 * (1 + np.sign(z_score) * np.sqrt(1 - np.exp(-z_score**2 * 2/np.pi)))))  # Approximation
-                    else:
-                        z_score = 0
-                        p_value = 1.0
-                        is_significant = False
-
-                    # Calculate lift
-                    if control_rate > 0:
-                        lift_pct = ((treatment_rate - control_rate) / control_rate * 100)
-                    else:
-                        lift_pct = 0
-
-                    # Confidence interval for treatment rate
-                    se_treatment = np.sqrt(treatment_rate * (1 - treatment_rate) / treatment_n) if treatment_n > 0 else 0
-                    ci_margin = critical_z * se_treatment
-                    ci_lower = max(0, treatment_rate - ci_margin)
-                    ci_upper = min(1, treatment_rate + ci_margin)
-
-                    # Determine recommendation
-                    if not sample_size_valid:
-                        recommendation = "Continue (insufficient sample size)"
-                        winner = None
-                    elif not runtime_valid:
-                        recommendation = "Continue (insufficient runtime)"
-                        winner = None
-                    elif is_significant:
-                        if lift_pct >= min_detectable_effect * 100:
-                            recommendation = "Implement treatment (statistically significant improvement)"
-                            winner = treatment_variant
-                        elif lift_pct <= -min_detectable_effect * 100:
-                            recommendation = "Keep control (statistically significant decline)"
-                            winner = control_variant
-                        else:
-                            recommendation = "No practical difference (below MDE)"
-                            winner = None
-                    else:
-                        recommendation = "No significant difference (continue or stop)"
-                        winner = None
+                    _test = ab_proportion_test(
+                        control_n, control_conversions, treatment_n, treatment_conversions,
+                        confidence_level=confidence_level, min_sample_size=min_sample_size,
+                        min_detectable_effect=min_detectable_effect, runtime_valid=runtime_valid,
+                        control_variant=control_variant, treatment_variant=treatment_variant,
+                    )
+                    sample_size_valid = _test["sample_size_valid"]
+                    z_score, p_value, is_significant = _test["z_score"], _test["p_value"], _test["is_significant"]
+                    lift_pct, ci_lower, ci_upper = _test["lift_pct"], _test["ci_lower"], _test["ci_upper"]
+                    recommendation, winner = _test["recommendation"], _test["winner"]
 
                     results.append({
                         'experiment_id': experiment_id,

@@ -277,6 +277,16 @@ def test_github_pages_creates_missing_repo_and_branch(mod, site, monkeypatch):
                                        create_repo=False).publish(site)
 
 
+def test_github_pages_create_repo_private(mod, site, monkeypatch):
+    gh = FakeGitHub(repo_exists=False, branch_exists=False, login="Me")
+    monkeypatch.setattr(mod, "_http", gh)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="me/site",
+                                   repo_visibility="private").publish(site)
+    create = next(c for c in gh.calls if c[:2] == ("POST", "/user/repos"))
+    assert create[2]["private"] is True
+
+
 def test_github_pages_create_repo_403_says_create_it_by_hand(mod, site, monkeypatch):
     class NoAdmin(FakeGitHub):
         def __call__(self, method, url, **kw):
@@ -291,8 +301,9 @@ def test_github_pages_create_repo_403_says_create_it_by_hand(mod, site, monkeypa
     with pytest.raises(RuntimeError) as e:
         mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="acme/site").publish(site)
     msg = str(e.value)
-    assert msg.startswith("Create the repo acme/site by hand (or give the token Administration: write), then re-run; "
-                          "Pages will be enabled on the branch.")
+    assert msg.startswith("GitHub refused to create the repository acme/site (HTTP 403)")
+    assert "create acme/site by hand (empty, public)" in msg
+    assert "Administration: write" in msg and "selected repositories" in msg
     assert "Resource not accessible" in msg
     assert not any(c[0] == "PUT" for c in gh.calls)  # stopped before any upload
 

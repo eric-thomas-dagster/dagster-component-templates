@@ -16397,6 +16397,50 @@
       "first_added": "2026-09-28T15:57:14+00:00"
     },
     {
+      "id": "context_improvement_report",
+      "name": "Context Improvement Report",
+      "category": "ai",
+      "description": "Proves what the context-receipt loop improved: reads receipts and outcomes from a context_receipt_store resource (SQLite, Postgres/MySQL/Snowflake/Databricks/DuckDB or BigQuery) and compares the last N days with the N days before. Per knowledge source, document and chunk: answers using it, positive/negative outcome rates, change vs the previous window, a trend label, withheld counts and quarantine status (the asset value). Plus cost per answer and per positive answer by model and prompt version, the answer-quality trend by day or week, and an A/B verdict per arm using ab_test_analysis's significance test (rag_pipeline shadow split, a receipt column, or ab_treatments' hash). Headline numbers, markdown tables and a markdown_summary go to metadata; an optional one-row summary asset feeds static_site and slack_message_send; optional write-back of every table to a database.",
+      "path": "assets/ai/context_improvement_report",
+      "tags": [
+        "context",
+        "receipts",
+        "rag",
+        "feedback",
+        "report",
+        "ab-test",
+        "cost",
+        "llm-evaluation"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_improvement_report/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_improvement_report/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_improvement_report/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_improvement_report/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/context_improvement_report/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "numpy"
+        ]
+      },
+      "first_added": "2026-12-16T20:26:20+00:00",
+      "icon": "lu:chart-line",
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "Report of which context sources, documents and chunks got better or worse, with cost and A/B results, from context receipts and outcomes.",
+        "requires_pip": [
+          "pandas"
+        ]
+      },
+      "validation": {
+        "level": "unit"
+      }
+    },
+    {
       "id": "context_receipt_store",
       "component_type": "dagster_community_components.ContextReceiptStoreComponent",
       "name": "Context Receipt Store",
@@ -24573,6 +24617,49 @@
       "icon": "si:dbt",
       "vendor": "dbt",
       "first_added": "2026-05-03T01:34:10+00:00"
+    },
+    {
+      "id": "dbt_semantic_layer_query",
+      "name": "dbt Semantic Layer Query",
+      "category": "analytics",
+      "description": "Query dbt's Semantic Layer (governed MetricFlow metrics) through its GraphQL API and materialize the result as a pandas DataFrame: name metrics, group-bys (with time grains), where filters in dbt's Dimension()/TimeDimension() syntax, ordering and a limit, and dbt compiles and runs the SQL. Polls until the query finishes, fetches every page, and records row count, metrics, group-bys, query id, the compiled SQL and a preview. Partition tokens ({partition_date}, {partition_key}...) can scope each run's where filter. Works for pipelines and for agents (agentic_pipeline invoke_component) that should get numbers from metric definitions instead of ad-hoc SQL.",
+      "path": "assets/analytics/dbt_semantic_layer_query",
+      "tags": [
+        "dbt",
+        "semantic-layer",
+        "metricflow",
+        "metrics",
+        "analytics",
+        "graphql"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/dbt_semantic_layer_query/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/dbt_semantic_layer_query/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/dbt_semantic_layer_query/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/dbt_semantic_layer_query/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/dbt_semantic_layer_query/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "requests"
+        ]
+      },
+      "first_added": "2026-12-16T20:23:02+00:00",
+      "icon": "favicon:getdbt.com",
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "Run a dbt Semantic Layer (GraphQL) metrics query and materialize the result as a pandas DataFrame.",
+        "requires_pip": [
+          "requests>=2.28",
+          "pandas>=1.5.0"
+        ]
+      },
+      "validation": {
+        "level": "unit"
+      }
     },
     {
       "id": "dbt_state_reuse_patch",
@@ -79200,6 +79287,45 @@
       "first_added": "2026-08-27T02:40:32+00:00"
     },
     {
+      "id": "stale_partition_rerun",
+      "name": "Stale Partition Rerun",
+      "category": "sensor",
+      "description": "Change a prompt, model or config and rebuild only the affected results. Reads the latest materialization of every partition of the target asset(s), compares recorded metadata (llm/prompt_version by default; llm/model, a config hash, dagster/code_version, ...) with the current value from YAML, an env var, a repo file or an asset's code/data version, and requests reruns of only the mismatched partitions: one run per stale partition (run_key = partition + value fingerprint, so each change reruns once) or one backfill. Partition range / recency filters, max_partitions_per_tick, dry_run. Non-partitioned assets get one run when their value differs.",
+      "path": "sensors/stale_partition_rerun",
+      "tags": [
+        "sensor",
+        "partitions",
+        "backfill",
+        "llm",
+        "prompt",
+        "versioning",
+        "rerun"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/stale_partition_rerun/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/stale_partition_rerun/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/stale_partition_rerun/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/stale_partition_rerun/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/stale_partition_rerun/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "first_added": "2026-12-16T20:16:27+00:00",
+      "icon": "lu:refresh-cw",
+      "agent_hints": {
+        "input_type": null,
+        "output_type": null,
+        "outputs": "Sensor that requests reruns for partitions whose recorded prompt/code/data version differs from the current one.",
+        "requires_pip": []
+      },
+      "validation": {
+        "level": "unit"
+      }
+    },
+    {
       "id": "starburst_resource",
       "component_type": "dagster_community_components.StarburstResourceComponent",
       "name": "Starburst Resource",
@@ -90266,6 +90392,49 @@
       "first_added": "2026-05-02T23:43:59+00:00"
     },
     {
+      "id": "zendesk_ticket_update",
+      "name": "Zendesk Ticket Update",
+      "category": "sink",
+      "description": "Write back to Zendesk tickets from the rows of an upstream DataFrame: one update per row with a comment (internal note by default, public reply when a column or default_public says so), status, priority, tags to add/remove, assignee and custom fields. Each update tags the ticket with a dagster-update-<hash> marker derived from an idempotency key (from a column or the ticket id + change set) and re-runs skip tickets that already carry it, so replies are never posted twice. Rows with nothing to change are skipped; dry run, HTTP 429 Retry-After handling, per-row error capture and fail_on_error. Outputs one row per input row with ticket id, action, status and error.",
+      "path": "assets/sinks/zendesk_ticket_update",
+      "tags": [
+        "zendesk",
+        "support",
+        "tickets",
+        "reply",
+        "sink",
+        "agent"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/zendesk_ticket_update/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/zendesk_ticket_update/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/zendesk_ticket_update/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/zendesk_ticket_update/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/zendesk_ticket_update/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "requests"
+        ]
+      },
+      "first_added": "2026-12-16T20:20:11+00:00",
+      "icon": "favicon:zendesk.com",
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "Post replies or internal notes and update status, tags and fields on Zendesk tickets, one row per ticket, idempotently.",
+        "requires_pip": [
+          "requests>=2.28",
+          "pandas>=1.5.0"
+        ]
+      },
+      "validation": {
+        "level": "unit"
+      }
+    },
+    {
       "id": "zendesk_user_upsert",
       "component_type": "dagster_community_components.ZendeskUserUpsertComponent",
       "name": "Zendesk User Upsert",
@@ -91115,5 +91284,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1632
+  "total": 1636
 }

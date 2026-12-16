@@ -9,8 +9,8 @@
       "description": "pandas DataFrame from an upstream asset. Each row -> one Jira issue (upserted via key_column)."
     },
     "outputs": {
-      "type": "MaterializeResult",
-      "description": "Dagster asset materialization with metadata (rows_created / rows_updated). No downstream data -- write side effect lands in Jira."
+      "type": "dataframe",
+      "description": "One row per input row: row_index, dagster_key, issue_key, issue_id, issue_url (<base_url>/browse/<KEY>), action (created / updated / skipped), detail (skip reason). Materialization metadata: rows_created / rows_updated / rows_upserted / rows_transitioned / rows_skipped."
     }
   },
   "attributes": {
@@ -84,6 +84,13 @@
       "required": false,
       "default": null,
       "description": "Column holding priority name (e.g. 'Highest', 'High', 'Medium')."
+    },
+    "due_date_column": {
+      "type": "string",
+      "label": "Due Date Column",
+      "required": false,
+      "default": null,
+      "description": "Column holding each issue's due date (any value pandas can parse, sent as YYYY-MM-DD in Jira's `duedate` field). Blank cells leave the due date untouched; unparseable values are skipped with a warning and listed in the `due_date_invalid` output metadata."
     },
     "assignee_column": {
       "type": "string",

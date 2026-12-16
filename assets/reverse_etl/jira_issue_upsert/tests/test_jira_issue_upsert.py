@@ -152,3 +152,80 @@ def test_resolver_unit_exact_match_only(mod):
     assert mod._resolve_assignee_by_search(jira, "alice.s@example.com") == ("acc-alice2", None)
     acc, reason = mod._resolve_assignee_by_search(jira, "alice")
     assert acc is None and "no user exactly matches" in reason
+
+
+# --- output DataFrame (issue keys per row) and due dates ---------------------
+
+def _run_out(component, df, jira):
+    asset_def = list(component.build_defs(context=None).assets)[0]
+    result = dg.materialize([asset_def, make_upstream_asset("upstream_rows", df)], resources={"jira": jira})
+    assert result.success
+    raw = result.asset_materializations_for_node("jira_mirror")[0].metadata
+    md = {k: (v.value if hasattr(v, "value") else v) for k, v in raw.items()}
+    return result.output_for_node("jira_mirror"), md
+
+
+def test_output_has_issue_key_id_url_and_action_per_row(mod):
+    jira = FakeJiraResource(existing_issues=[{"id": "9001", "key": "SCRATCH-1", "fields": {"labels": ["dagsterkey-2"]}}])
+    df = pd.DataFrame([
+        {"id": "1", "title": "new"},
+        {"id": "2", "title": "existing"},
+        {"id": float("nan"), "title": "no key"},
+    ])
+    out, md = _run_out(_component(mod), df, jira)
+    assert list(out.columns) == ["row_index", "dagster_key", "issue_key", "issue_id", "issue_url", "action", "detail"]
+    assert out["action"].tolist() == ["created", "updated", "skipped"]
+    assert out["issue_key"].tolist()[:2] == ["SCRATCH-101", "SCRATCH-1"]
+    assert out["issue_id"].tolist()[:2] == ["10101", "9001"]
+    assert out["issue_url"].tolist()[:2] == [
+        "https://acme.atlassian.net/browse/SCRATCH-101", "https://acme.atlassian.net/browse/SCRATCH-1",
+    ]
+    assert out["dagster_key"].tolist()[:2] == ["1", "2"]
+    assert out["row_index"].tolist() == [0, 1, 2]
+    assert "null id" in out["detail"][2]
+    # metadata keys unchanged, plus rows_skipped
+    assert (md["rows_created"], md["rows_updated"], md["rows_upserted"], md["rows_skipped"]) == (1, 1, 2, 1)
+
+
+def test_output_rows_beyond_batch_size_are_skipped(mod):
+    jira = FakeJiraResource()
+    df = pd.DataFrame([{"id": i, "title": f"t{i}"} for i in range(3)])
+    out, md = _run_out(_component(mod, batch_size=2), df, jira)
+    assert out["action"].tolist() == ["created", "created", "skipped"]
+    assert "batch_size=2" in out["detail"][2]
+    assert md["rows_created"] == 2
+
+
+def test_output_without_base_url_leaves_url_empty(mod):
+    jira = FakeJiraResource(base_url=None)
+    out, _ = _run_out(_component(mod), pd.DataFrame([{"id": "a", "title": "t"}]), jira)
+    assert out["issue_key"][0] == "SCRATCH-101" and out["issue_url"][0] is None
+
+
+def test_empty_upstream_returns_empty_frame(mod):
+    jira = FakeJiraResource()
+    out, md = _run_out(_component(mod), pd.DataFrame(columns=["id", "title"]), jira)
+    assert len(out) == 0 and "issue_key" in out.columns
+    assert md["rows_upserted"] == 0
+
+
+def test_due_date_column_sets_duedate(mod):
+    jira = FakeJiraResource(existing_issues=[{"id": "5", "key": "SCRATCH-5", "fields": {"labels": ["dagsterkey-b"]}}])
+    df = pd.DataFrame([
+        {"id": "a", "title": "new", "due": "2026-12-31"},
+        {"id": "b", "title": "existing", "due": pd.Timestamp("2027-01-15 13:45")},
+        {"id": "c", "title": "blank", "due": None},
+        {"id": "d", "title": "junk", "due": "not a date"},
+    ])
+    out, md = _run_out(_component(mod, due_date_column="due"), df, jira)
+    assert [c["extra_fields"] for c in jira.create_calls] == [{"duedate": "2026-12-31"}, None, None]
+    assert jira.update_calls[0]["extra_fields"] == {"duedate": "2027-01-15"}
+    assert [r["key"] for r in md["due_date_invalid"]] == ["d"]
+    assert out["action"].tolist() == ["created", "updated", "created", "created"]
+
+
+def test_default_config_sends_no_due_date(mod):
+    jira = FakeJiraResource()
+    md = _run(_component(mod), pd.DataFrame([{"id": 1, "title": "t", "due": "2026-01-01"}]), jira)
+    assert jira.create_calls[0]["extra_fields"] is None
+    assert "due_date_invalid" not in md

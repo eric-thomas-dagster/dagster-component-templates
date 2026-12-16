@@ -1,0 +1,223 @@
+{
+  "name": "Zendesk Ticket Update",
+  "component_type": "dagster_community_components.ZendeskTicketUpdateComponent",
+  "description": "Write back to Zendesk tickets from the rows of an upstream DataFrame: one update per row with a comment (internal note by default, public reply when a column or default_public says so), status, priority, tags to add/remove, assignee and custom fields. Each update tags the ticket with a dagster-update-<hash> marker derived from an idempotency key (from a column or the ticket id + change set) and re-runs skip tickets that already carry it, so replies are never posted twice. Rows with nothing to change are skipped; dry run, HTTP 429 Retry-After handling, per-row error capture and fail_on_error. Outputs one row per input row with ticket id, action, status and error.",
+  "summary": "Post replies/notes and update Zendesk tickets from DataFrame rows.",
+  "category": "sink",
+  "icon": "si:zendesk",
+  "tags": [
+    "zendesk",
+    "support",
+    "tickets",
+    "reply",
+    "sink",
+    "agent"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "pandas DataFrame, one row per ticket update: a ticket id column, plus optional comment, public, status, priority, add_tags, remove_tags, assignee_id, custom_fields and idempotency_key columns."
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per input row: row_index, ticket_id, action (changes requested), status (updated / skipped_no_changes / skipped_already_applied / dry_run / error), comment_public, ticket_status, idempotency_key, marker_tag, error."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates (one row per input row: ticket id, action, status, error).",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream asset providing the DataFrame of ticket updates, one row per update.",
+      "required": true
+    },
+    "subdomain": {
+      "type": "string",
+      "label": "Subdomain",
+      "description": "Zendesk subdomain, e.g. 'mycompany' for mycompany.zendesk.com. Unset reads the env var named by subdomain_env_var.",
+      "required": false
+    },
+    "subdomain_env_var": {
+      "type": "string",
+      "label": "Subdomain Env Var",
+      "description": "Env var holding the Zendesk subdomain, used when subdomain is unset.",
+      "required": false,
+      "default": "ZENDESK_SUBDOMAIN",
+      "ui:widget": "env_var"
+    },
+    "email": {
+      "type": "string",
+      "label": "Email",
+      "description": "Zendesk agent email used with the API token (updates and comments are authored by this agent). Unset reads the env var named by email_env_var.",
+      "required": false
+    },
+    "email_env_var": {
+      "type": "string",
+      "label": "Email Env Var",
+      "description": "Env var holding the Zendesk agent email, used when email is unset.",
+      "required": false,
+      "default": "ZENDESK_EMAIL",
+      "ui:widget": "env_var"
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "Api Token Env Var",
+      "description": "Env var holding the Zendesk API token, read at run time. Not needed for dry_run.",
+      "required": false,
+      "default": "ZENDESK_API_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "ticket_id_column": {
+      "type": "string",
+      "label": "Ticket Id Column",
+      "description": "Column holding the Zendesk ticket id to update (required in the upstream DataFrame).",
+      "required": false,
+      "default": "ticket_id"
+    },
+    "comment_column": {
+      "type": "string",
+      "label": "Comment Column",
+      "description": "Column holding the comment body to add. Blank cells add no comment. Used only if the column exists, unless set explicitly.",
+      "required": false,
+      "default": "comment"
+    },
+    "public_column": {
+      "type": "string",
+      "label": "Public Column",
+      "description": "Column saying whether the comment is a public reply (true / public) or an internal note (false / internal). Blank cells use default_public.",
+      "required": false,
+      "default": "public"
+    },
+    "default_public": {
+      "type": "boolean",
+      "label": "Default Public",
+      "description": "Visibility of comments whose public cell is blank or absent. Default false: comments are internal notes unless a row says otherwise.",
+      "required": false,
+      "default": false
+    },
+    "status_column": {
+      "type": "string",
+      "label": "Status Column",
+      "description": "Column holding the new ticket status: new, open, pending, hold, solved or closed.",
+      "required": false,
+      "default": "status"
+    },
+    "priority_column": {
+      "type": "string",
+      "label": "Priority Column",
+      "description": "Column holding the new ticket priority: low, normal, high or urgent.",
+      "required": false,
+      "default": "priority"
+    },
+    "add_tags_column": {
+      "type": "string",
+      "label": "Add Tags Column",
+      "description": "Column holding tags to add: a list or a comma/space-separated string.",
+      "required": false,
+      "default": "add_tags"
+    },
+    "remove_tags_column": {
+      "type": "string",
+      "label": "Remove Tags Column",
+      "description": "Column holding tags to remove: a list or a comma/space-separated string.",
+      "required": false,
+      "default": "remove_tags"
+    },
+    "assignee_id_column": {
+      "type": "string",
+      "label": "Assignee Id Column",
+      "description": "Column holding the Zendesk user id to assign the ticket to.",
+      "required": false,
+      "default": "assignee_id"
+    },
+    "custom_fields_column": {
+      "type": "string",
+      "label": "Custom Fields Column",
+      "description": "Column holding custom field values: a dict {field_id: value}, a list of {id, value}, or the same as a JSON string.",
+      "required": false,
+      "default": "custom_fields"
+    },
+    "idempotency_key_column": {
+      "type": "string",
+      "label": "Idempotency Key Column",
+      "description": "Column holding a per-row idempotency key. Blank or absent derives one from the ticket id + the change set, so re-running the same row never posts the same reply twice.",
+      "required": false,
+      "default": "idempotency_key"
+    },
+    "record_idempotency_tag": {
+      "type": "boolean",
+      "label": "Record Idempotency Tag",
+      "description": "Add a dagster-update-<hash> tag to each updated ticket and skip rows whose ticket already carries it (one ticket read per row). Turn off to apply every row unconditionally.",
+      "required": false,
+      "default": true
+    },
+    "max_retries": {
+      "type": "integer",
+      "label": "Max Retries",
+      "description": "Retries per request on HTTP 429 (waits for the Retry-After header each time).",
+      "required": false,
+      "default": 3
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Validate and log every row but make no Zendesk API calls; rows get status dry_run.",
+      "required": false,
+      "default": false
+    },
+    "fail_on_error": {
+      "type": "boolean",
+      "label": "Fail On Error",
+      "description": "Fail the run if any row errors (after trying the rest). Set false to finish and keep error rows in the output.",
+      "required": false,
+      "default": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "zendesk"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "description": "Catalog tags.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (auto-includes 'zendesk').",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    }
+  },
+  "vertical": "support"
+}

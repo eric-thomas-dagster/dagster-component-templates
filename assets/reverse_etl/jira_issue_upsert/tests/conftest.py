@@ -35,7 +35,8 @@ class FakeJiraResource:
     endpoint (substring match on displayName/emailAddress, like Jira's fuzzy
     search -- so the component's own exact-match filtering is what's tested)."""
 
-    def __init__(self, existing_issues=None, users=None, search_error=None):
+    def __init__(self, existing_issues=None, users=None, search_error=None, base_url="https://acme.atlassian.net"):
+        self.base_url = base_url
         self.issues = [dict(i) for i in (existing_issues or [])]
         self.users = list(users or [])
         self.search_error = search_error
@@ -65,16 +66,19 @@ class FakeJiraResource:
                      assignee_account_id=None, priority=None, extra_fields=None):
         self.create_calls.append({
             "project_key": project_key, "summary": summary, "labels": labels,
-            "assignee_account_id": assignee_account_id, "priority": priority,
+            "assignee_account_id": assignee_account_id, "priority": priority, "extra_fields": extra_fields,
         })
         self._next += 1
-        issue = {"key": f"{project_key}-{self._next}", "fields": {"labels": labels}}
+        issue = {"id": str(10000 + self._next), "key": f"{project_key}-{self._next}", "fields": {"labels": labels}}
         self.issues.append(issue)
         return issue
 
     def update_issue(self, key, summary=None, description=None, labels=None,
                      assignee_account_id=None, priority=None, extra_fields=None):
-        self.update_calls.append({"key": key, "summary": summary, "assignee_account_id": assignee_account_id})
+        call = {"key": key, "summary": summary, "assignee_account_id": assignee_account_id}
+        if extra_fields is not None:
+            call["extra_fields"] = extra_fields
+        self.update_calls.append(call)
 
     def transition_issue(self, key, transition_name, comment=""):
         self.transition_calls.append((key, transition_name))

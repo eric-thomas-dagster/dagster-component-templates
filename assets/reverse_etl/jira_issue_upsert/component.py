@@ -8,6 +8,14 @@ by label server-side, so this scales cleanly.
 Matches → updated (summary, description, labels, status transition).
 Misses → created.
 
+Output: a DataFrame with one row per input row -- the row's dagster key, the
+Jira issue key / id / browse URL, and the action taken (created | updated |
+skipped) -- so downstream steps can link to the issue. Run metadata is
+unchanged (rows_created / rows_updated / ...).
+
+Optional due date: `due_date_column` sets each issue's `duedate` (any value
+pandas can parse as a date; blank cells leave it untouched).
+
 Optional assignee: `assignee_column` holds an Atlassian accountId (default
 `assignee_lookup: account_id`) or an email/display name resolved via Jira's
 user search API (`assignee_lookup: search`; exact, unique, case-insensitive
@@ -61,6 +69,34 @@ def _resolve_assignee_by_search(jira, query: str) -> Tuple[Optional[str], Option
     if matches:
         return None, f"only inactive users match {query!r}"
     return None, f"no user exactly matches {query!r} ({len(users)} search result(s))"
+
+
+_OUTPUT_COLUMNS = ["row_index", "dagster_key", "issue_key", "issue_id", "issue_url", "action", "detail"]
+
+
+def _parse_due_date(value) -> Tuple[Optional[str], Optional[str]]:
+    """-> (YYYY-MM-DD, None), (None, None) for a blank cell, or (None, reason) if unparseable."""
+    import pandas as pd
+
+    if value is None or (isinstance(value, float) and pd.isna(value)) or value is pd.NaT:
+        return None, None
+    if isinstance(value, str) and not value.strip():
+        return None, None
+    try:
+        ts = pd.to_datetime(value)
+    except (ValueError, TypeError, OverflowError) as e:
+        return None, f"unparseable due date {value!r}: {e}"
+    if ts is pd.NaT or pd.isna(ts):
+        return None, None
+    return ts.strftime("%Y-%m-%d"), None
+
+
+def _browse_url(jira, issue_key: Optional[str]) -> Optional[str]:
+    """`<base_url>/browse/<KEY>` when the resource exposes its base_url (JiraResource does)."""
+    base = getattr(jira, "base_url", None)
+    if not issue_key or not isinstance(base, str) or not base:
+        return None
+    return f"{base.rstrip('/')}/browse/{issue_key}"
 
 
 def _extract_key(labels: Optional[list]) -> Optional[str]:
@@ -183,6 +219,7 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
           default_labels: [auto-synced]
           assignee_column: owner_email      # optional
           assignee_lookup: search           # 'account_id' (default) or 'search'
+          due_date_column: due_date         # optional: any date pandas can parse
         ```
     """
 
@@ -252,6 +289,16 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             "case-insensitive match on displayName or emailAddress -- otherwise the issue "
             "is left unassigned and the reason is recorded in the `assignee_unresolved` "
             "output metadata. Lookups are cached per run."
+        ),
+    )
+
+    due_date_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding each issue's due date (any value pandas can parse, sent as "
+            "YYYY-MM-DD in Jira's `duedate` field). Blank cells leave the due date untouched; "
+            "unparseable values are skipped with a warning and listed in the "
+            "`due_date_invalid` output metadata."
         ),
     )
 
@@ -413,17 +460,22 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if len(df) == 0:
                 context.log.warning("Upstream DataFrame is empty — nothing to upsert.")
-                return dg.MaterializeResult(metadata={"rows_upserted": dg.MetadataValue.int(0)})
+                context.add_output_metadata({"rows_upserted": dg.MetadataValue.int(0)})
+                return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
+            out_rows: List[Dict[str, Any]] = []
             if len(df) > _self.batch_size:
                 context.log.warning(
                     f"Upstream has {len(df)} rows; capped at batch_size={_self.batch_size}."
                 )
+                over = df.iloc[_self.batch_size:]
                 df = df.head(_self.batch_size)
+            else:
+                over = df.iloc[0:0]
 
             # Column existence checks
             required_cols = {_self.key_column, _self.summary_column}
-            for c in (_self.description_column, _self.labels_column, _self.transition_column, _self.priority_column, _self.assignee_column):
+            for c in (_self.description_column, _self.labels_column, _self.transition_column, _self.priority_column, _self.assignee_column, _self.due_date_column):
                 if c:
                     required_cols.add(c)
             missing_cols = [c for c in required_cols if c not in df.columns]
@@ -456,6 +508,7 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             transitioned = 0
             assigned = 0
             assignee_unresolved: List[Dict[str, str]] = []
+            due_date_invalid: List[Dict[str, str]] = []
             assignee_cache: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
 
             def _resolve_assignee(raw) -> Tuple[Optional[str], Optional[str]]:
@@ -471,10 +524,11 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 if cache_key not in assignee_cache:
                     assignee_cache[cache_key] = _resolve_assignee_by_search(jira, value)
                 return assignee_cache[cache_key]
-            for _, row in df.iterrows():
+            for row_index, row in df.iterrows():
                 key_val = row[_self.key_column]
                 if isinstance(key_val, float) and pd.isna(key_val):
                     context.log.warning(f"Row has null key ({_self.key_column}) — skipping.")
+                    out_rows.append({"row_index": row_index, "action": "skipped", "detail": f"null {_self.key_column}"})
                     continue
                 key_str = _sanitize_key(key_val)
                 key_label = f"{_KEY_LABEL_PREFIX}{key_str}"
@@ -505,7 +559,14 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         context.log.warning(
                             f"Row {key_str}: leaving assignee unset -- {unresolved_reason}"
                         )
-                assignee_kwargs = {"assignee_account_id": assignee_id} if assignee_id else {}
+                write_kwargs = {"assignee_account_id": assignee_id} if assignee_id else {}
+                if _self.due_date_column:
+                    due_date, due_reason = _parse_due_date(row[_self.due_date_column])
+                    if due_reason:
+                        due_date_invalid.append({"key": key_str, "due_date": str(row[_self.due_date_column]), "reason": due_reason})
+                        context.log.warning(f"Row {key_str}: leaving due date unset -- {due_reason}")
+                    if due_date:
+                        write_kwargs["extra_fields"] = {"duedate": due_date}
 
                 existing = existing_by_key.get(key_str)
                 if existing:
@@ -516,9 +577,10 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         description=description if description else None,
                         labels=labels,
                         priority=priority,
-                        **assignee_kwargs,
+                        **write_kwargs,
                     )
                     updated += 1
+                    action = "updated"
                 else:
                     issue = jira.create_issue(
                         _self.project_key,
@@ -527,11 +589,13 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         issue_type=_self.issue_type,
                         labels=labels,
                         priority=priority,
-                        **assignee_kwargs,
+                        **write_kwargs,
                     )
                     existing_by_key[key_str] = issue
                     issue_key = issue["key"]
                     created += 1
+                    action = "created"
+                issue_obj = existing_by_key.get(key_str) or {}
                 if assignee_id:
                     assigned += 1
 
@@ -544,6 +608,19 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         context.log.warning(
                             f"Transition {transition!r} on {issue_key} failed: {e}"
                         )
+
+                out_rows.append({
+                    "row_index": row_index,
+                    "dagster_key": key_str,
+                    "issue_key": issue_key,
+                    "issue_id": str(issue_obj["id"]) if issue_obj.get("id") is not None else None,
+                    "issue_url": _browse_url(jira, issue_key),
+                    "action": action,
+                    "detail": None,
+                })
+
+            for row_index, _row in over.iterrows():
+                out_rows.append({"row_index": row_index, "action": "skipped", "detail": f"beyond batch_size={_self.batch_size}"})
 
             context.log.info(
                 f"Jira upsert complete: {created} created, {updated} updated, {transitioned} transitioned."
@@ -558,7 +635,12 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             if _self.assignee_column:
                 metadata["rows_assigned"] = dg.MetadataValue.int(assigned)
                 metadata["assignee_unresolved"] = dg.MetadataValue.json(assignee_unresolved)
-            return dg.MaterializeResult(metadata=metadata)
+            if _self.due_date_column:
+                metadata["due_date_invalid"] = dg.MetadataValue.json(due_date_invalid)
+            out = pd.DataFrame(out_rows, columns=_OUTPUT_COLUMNS)
+            metadata["rows_skipped"] = dg.MetadataValue.int(int((out["action"] == "skipped").sum()))
+            context.add_output_metadata(metadata)
+            return out
 
         common_kwargs = dict(
             key=dg.AssetKey.from_user_string(_self.asset_name),

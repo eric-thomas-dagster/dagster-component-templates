@@ -15,6 +15,7 @@ attributes:
   labels_column: labels
   transition_column: status         # e.g. 'Done', 'In Progress' — best-effort
   # priority_column: priority       # e.g. 'Highest', 'High', 'Medium'
+  # due_date_column: due_date       # any date pandas can parse -> Jira duedate
 
   issue_type: Task
   default_labels: [auto-synced]

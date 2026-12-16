@@ -1,0 +1,19 @@
+type: dagster_community_components.DbtSemanticLayerQueryComponent
+attributes:
+  asset_name: revenue_by_region_daily
+  metrics: [revenue, order_count]
+  group_by:
+    - metric_time__day                     # name__grain, or {name: metric_time, grain: day}
+    - customer__region
+  where:
+    # dbt's own {{ }} filter syntax must be wrapped in {% raw %} so Dagster's YAML templating leaves it alone.
+    # {partition_date} (single braces) is filled in per partition by this component.
+    - "{% raw %}{{ TimeDimension('metric_time', 'day') }}{% endraw %} = '{partition_date}'"
+    - "{% raw %}{{ Dimension('customer__region') }}{% endraw %} != 'internal'"
+  order_by: [-revenue]
+  environment_id_env_var: DBT_CLOUD_ENVIRONMENT_ID
+  service_token_env_var: DBT_CLOUD_SERVICE_TOKEN
+  host: semantic-layer.cloud.getdbt.com      # semantic-layer.emea.dbt.com / semantic-layer.au.dbt.com / single tenant
+  partition_type: daily
+  partition_start: "2024-01-01"
+  group_name: metrics

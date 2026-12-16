@@ -54,6 +54,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `batch_size` | `int` | `100` | Maximum number of rows to return per sensor evaluation |
+| `process_existing_on_start` | `bool` | `false` | SQLAlchemy path. False (default): the first tick records the table's current MAX(watermark_column) and processes nothing (only rows added later trigger runs). True: the first tick processes the rows already in the table, oldest first, batch_size per tick. Either way, a first tick on an empty table records a 'start from the beginning' cursor, so the first rows that arrive are processed. |
 
 ### Partitions
 
@@ -84,7 +85,7 @@ attributes:
 | `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat, but if the target job's op is not named 'config' (e.g. an @asset or @multi_asset with a c… _(full docs in schema.json + component README)_ |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the downstream asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON sta… _(full docs in schema.json + component README)_ |
-| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. |
+| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
@@ -218,6 +219,9 @@ def process_new_order(context: AssetExecutionContext, config: SQLRowConfig):
 ## First-Run Behavior
 
 On the very first evaluation, the sensor initializes the watermark to the current `MAX(watermark_column)` and returns a skip — it does **not** process historical rows. This prevents a thundering herd of RunRequests on startup. All rows inserted/updated after the first run will be processed.
+
+- **Empty table on the first evaluation:** the sensor records a "start from the beginning" cursor (`__sql_monitor_start__`) instead of a watermark, so the first rows that arrive are processed (oldest first, `batch_size` per tick). Before, it re-initialized every tick and skipped that first batch.
+- **`process_existing_on_start: true`:** the first evaluation processes the rows already in the table, oldest first, `batch_size` per tick, instead of skipping them. To reprocess from scratch later, reset the sensor's cursor in the UI.
 
 To process historical rows, reset the sensor cursor to `""` or a specific watermark value in the Dagster UI.
 

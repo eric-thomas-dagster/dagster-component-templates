@@ -45,7 +45,7 @@ what to run) differing only in cardinality.
 | `kwargs` | `Dict[str, Any]` | — | Static keyword args passed to the callable. |
 | `dynamic_partitions_name` | `str` | — | Required when mode='discover_partitions'. Must match the downstream asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | Only used in mode='discover_partitions'. When set, partitions older than this many days are deleted. Unset: no pruning (the dedup state file is still kept regardless, to avoid re-firing on already-seen items). |
-| `dynamic_partition_state_path` | `str` | — | Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. |
+| `dynamic_partition_state_path` | `str` | — | Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
 | `op_name` | `str` | `"config"` | Op name to key run_config under, as `{'ops': {op_name: {'config': {...}}}}`. |
 
 [//]: # (FIELDS:END)

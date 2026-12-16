@@ -32,6 +32,8 @@ Polls PagerDuty's REST API for incidents. Triggers a RunRequest per new incident
 |---|---|---|---|
 | `statuses` | `List[str]` | `['triggered', 'acknowledged']` | Incident statuses to listen for. |
 | `urgencies` | `List[str]` | `['high']` | Incident urgencies to listen for. |
+| `dynamic_partitions_name` | `str` | — | Opt-in. Name of a dynamic partitions definition. When set, each new incident ID is added as a partition and its run targets that partition, so every incident gets its own partition (and an audit or triage asset can be re… _(full docs in schema.json + component README)_ |
+| `incident_tags` | `bool` | `false` | Opt-in. Add per-incident run tags: pagerduty/incident_id, pagerduty/incident_number, pagerduty/summary, pagerduty/url and pagerduty/service. Agents read them with {tag.pagerduty/incident_id} in their prompt; the status… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -46,6 +48,33 @@ attributes:
   urgencies: [high]
   minimum_interval_seconds: 60
 ```
+
+## One partition and one set of tags per incident (opt-in)
+
+For an agent that works each incident on its own (triage, then an audit you can read back per incident),
+turn on both options. Each new incident ID becomes a dynamic partition, its run targets that partition,
+and the run carries the incident's details as tags:
+
+```yaml
+type: dagster_community_components.PagerDutyIncidentSensorComponent
+attributes:
+  sensor_name: pagerduty_new_incident_sensor
+  asset_keys: [incident_triage, incident_triage_reply]
+  api_key_env_var: PAGERDUTY_API_KEY
+  statuses: [triggered]
+  urgencies: [high, low]
+  dynamic_partitions_name: incident_ids
+  incident_tags: true
+```
+
+- The target assets must be partitioned by the same dynamic partitions definition (for components with
+  `partition_dimensions`: `[{name: incident, type: dynamic, dynamic_partition_name: incident_ids}]`).
+- Tags set: `pagerduty/incident_id`, `pagerduty/incident_number`, `pagerduty/summary`, `pagerduty/url`,
+  `pagerduty/service`. An agent prompt reads them with `{tag.pagerduty/incident_id}` (anthropic_agent fills
+  `{tag.<key>}` placeholders).
+- The run key is the incident ID, so an incident never runs twice from this sensor. Use a second sensor
+  with `statuses: [resolved]` for work that should happen when incidents resolve.
+- Both options are off by default; without them the sensor behaves exactly as before.
 
 ## Requirements
 

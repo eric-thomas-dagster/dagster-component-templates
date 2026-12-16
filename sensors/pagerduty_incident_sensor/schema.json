@@ -61,6 +61,19 @@
       "type": "array",
       "label": "Urgencies",
       "required": true
+    },
+    "dynamic_partitions_name": {
+      "description": "Opt-in. Name of a dynamic partitions definition. When set, each new incident ID is added as a partition and its run targets that partition, so every incident gets its own partition. The target assets must be partitioned by this same dynamic partitions definition.",
+      "type": "string",
+      "label": "Dynamic Partitions Name",
+      "required": false
+    },
+    "incident_tags": {
+      "description": "Opt-in. Add per-incident run tags: pagerduty/incident_id, pagerduty/incident_number, pagerduty/summary, pagerduty/url and pagerduty/service. Agents read them with {tag.pagerduty/incident_id} in their prompt.",
+      "type": "boolean",
+      "label": "Incident Tags",
+      "default": false,
+      "required": false
     }
   },
   "tags": [

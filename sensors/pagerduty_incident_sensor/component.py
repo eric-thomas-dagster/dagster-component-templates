@@ -29,6 +29,23 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     api_key_env_var: str = Field(default="PAGERDUTY_API_KEY", description="Env var with the PagerDuty REST API key.", json_schema_extra={"ui:widget": "env_var"})
     statuses: List[str] = Field(default=["triggered", "acknowledged"], description="Incident statuses to listen for.")
     urgencies: List[str] = Field(default=["high"], description="Incident urgencies to listen for.")
+    dynamic_partitions_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Opt-in. Name of a dynamic partitions definition. When set, each new incident ID is added as a "
+            "partition and its run targets that partition, so every incident gets its own partition (and an "
+            "audit or triage asset can be read back per incident). The target assets must be partitioned by "
+            "this same dynamic partitions definition."
+        ),
+    )
+    incident_tags: bool = Field(
+        default=False,
+        description=(
+            "Opt-in. Add per-incident run tags: pagerduty/incident_id, pagerduty/incident_number, "
+            "pagerduty/summary, pagerduty/url and pagerduty/service. Agents read them with {tag.pagerduty/incident_id} "
+            "in their prompt; the status, urgency and service tags are always set."
+        ),
+    )
 
 
     @classmethod
@@ -70,10 +87,7 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return SkipReason("no new incidents")
             latest = max(i["created_at"] for i in incidents)
             context.update_cursor(latest)
-            return SensorResult(run_requests=[
-                RunRequest(run_key=i["id"], asset_selection=targets, tags={"status": i["status"], "urgency": i["urgency"], "service": i.get("service", {}).get("summary", "")[:80]})
-                for i in incidents
-            ])
+            return _build_result(incidents, targets, _self.dynamic_partitions_name, _self.incident_tags)
 
 
         sensor_def = SensorDefinition(
@@ -84,3 +98,41 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             asset_selection=AssetSelection.assets(*targets),
         )
         return dg.Definitions(sensors=[sensor_def])
+
+
+def _incident_tags(incident: Dict, include_incident: bool) -> Dict[str, str]:
+    """Run tags for one incident. Dagster tag values must be strings, so missing fields become ''."""
+    service = (incident.get("service") or {}).get("summary") or ""
+    tags = {"status": str(incident.get("status") or ""), "urgency": str(incident.get("urgency") or ""), "service": service[:80]}
+    if include_incident:
+        tags.update({
+            "pagerduty/incident_id": str(incident.get("id") or ""),
+            "pagerduty/incident_number": str(incident.get("incident_number") or ""),
+            "pagerduty/summary": str(incident.get("title") or incident.get("summary") or "")[:200],
+            "pagerduty/url": str(incident.get("html_url") or ""),
+            "pagerduty/service": service[:200],
+        })
+    return tags
+
+
+def _build_result(incidents: List[Dict], targets: List[AssetKey], dynamic_partitions_name: Optional[str], include_incident: bool) -> SensorResult:
+    """One RunRequest per incident (run_key = incident ID, so an incident never runs twice). With
+    dynamic_partitions_name set, the incident IDs are registered as partitions in the same tick and
+    each run targets its incident's partition."""
+    from dagster import AddDynamicPartitionsRequest
+
+    run_requests = [
+        RunRequest(
+            run_key=i["id"],
+            asset_selection=targets,
+            partition_key=i["id"] if dynamic_partitions_name else None,
+            tags=_incident_tags(i, include_incident),
+        )
+        for i in incidents
+    ]
+    dynamic_requests = (
+        [AddDynamicPartitionsRequest(partitions_def_name=dynamic_partitions_name, partition_keys=sorted({i["id"] for i in incidents}))]
+        if dynamic_partitions_name
+        else []
+    )
+    return SensorResult(run_requests=run_requests, dynamic_partitions_requests=dynamic_requests)

@@ -733,7 +733,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `tool` | `ToolConfig` | — | site_type tool: the form and the Dagster asset each submit runs. |
 | `hitl` | `HitlConfig` | — | site_type hitl: the store hitl_site_gate files requests into, and who may decide. |
 | `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
-| `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. |
+| `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. Needs pyarrow (not installed by dagster-community-components): uv add pyarrow. |
 | `summary` | `SummaryConfig` | — | site_type summary: the period, headline metrics and ranked lists. |
 | `pages` | `List[SitePage]` | — | site_type pages: several pages over the same rows as one site, each in its own folder, with a header nav between them; a dashboard links into the workbook. Only what you list is built. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |

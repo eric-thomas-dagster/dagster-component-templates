@@ -1253,7 +1253,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     tool: Optional[ToolConfig] = Field(default=None, description="site_type tool: the form and the Dagster asset each submit runs.")
     hitl: Optional[HitlConfig] = Field(default=None, description="site_type hitl: the store hitl_site_gate files requests into, and who may decide.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard: tiles, filters and the time column.")
-    workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart.")
+    workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook: starting columns, formulas, grouping and chart. Needs pyarrow (not installed by dagster-community-components): uv add pyarrow.")
     summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary: the period, headline metrics and ranked lists.")
     pages: Optional[List[SitePage]] = Field(
         default=None, description="site_type pages: several pages over the same rows as one site, each in its own folder, with a header "

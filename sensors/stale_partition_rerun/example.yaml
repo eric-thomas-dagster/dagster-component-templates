@@ -1,0 +1,13 @@
+type: dagster_community_components.StalePartitionRerunComponent
+attributes:
+  sensor_name: rerun_stale_ticket_summaries
+  asset_keys: [ticket_summaries]
+  metadata_keys: [llm/prompt_version]
+  # Same value you set as `prompt_version` on the litellm component that builds ticket_summaries.
+  current_value_source: env_var
+  current_value_env_var: SUMMARY_PROMPT_VERSION
+  materialized_within_days: 30
+  max_partitions_per_tick: 50
+  mode: runs
+  dry_run: true
+  default_status: stopped

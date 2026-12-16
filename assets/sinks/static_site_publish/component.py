@@ -1316,7 +1316,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     branch: str = Field(default="gh-pages", description="github_pages: branch Pages serves from.")
     github_token_env_var: str = Field(default="GITHUB_TOKEN", description="github_pages: env var with a token that can write contents.", json_schema_extra={"ui:widget": "env_var"})
     commit_message: str = Field(default="Update dashboard", description="github_pages: commit message.")
-    create_repo: bool = Field(default=True, description="github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories (fine-grained: Administration: write); without it the run fails asking you to create the repo by hand.")
+    create_repo: bool = Field(default=True, description="github_pages: create the repository (empty; PUBLIC unless repo_visibility: private) when it doesn't exist yet. The token then needs permission to create repositories: a classic token with `repo` (or `public_repo`), or a fine-grained token with 'All repositories' access and Administration: write. A fine-grained token limited to selected repositories can't create one; the run then fails with HTTP 403 asking you to create the repo by hand first.")
+    repo_visibility: Literal["public", "private"] = Field(default="public", description="github_pages with create_repo: visibility of a repository this component creates. Default 'public' (unchanged). 'private' keeps the source private; GitHub Pages from a private repo needs a paid plan (Pro / Team / Enterprise), and the published site itself is still public except on Enterprise Cloud. Never changes an existing repository.")
     # netlify
     site_id: Optional[str] = Field(default=None, description="netlify: site ID (or name.netlify.app).")
     netlify_token_env_var: str = Field(default="NETLIFY_AUTH_TOKEN", description="netlify: env var with a personal access token.", json_schema_extra={"ui:widget": "env_var"})
@@ -1576,12 +1577,15 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         me = _http("GET", "https://api.github.com/user", headers=headers)
         login = me.json().get("login", "") if me.status_code == 200 else ""
         url = "https://api.github.com/user/repos" if owner.lower() == login.lower() else f"https://api.github.com/orgs/{owner}/repos"
-        r = _http("POST", url, headers=headers, json={"name": name, "private": False, "auto_init": False,
+        r = _http("POST", url, headers=headers, json={"name": name, "private": self.repo_visibility == "private", "auto_init": False,
                                                       "description": f"Published by Dagster ({self.asset_name})"})
         if r.status_code == 403:  # e.g. "Resource not accessible by personal access token": no Administration permission
             raise RuntimeError(
-                f"Create the repo {self.repo} by hand (or give the token Administration: write), then re-run; "
-                f"Pages will be enabled on the branch. (GitHub refused to create it: HTTP 403 {r.text[:200]})")
+                f"GitHub refused to create the repository {self.repo} (HTTP 403): this token can't create repositories. "
+                f"Fix: create {self.repo} by hand (empty, {self.repo_visibility}) and re-run, or set create_repo: false once it exists; "
+                "Pages will be enabled on the branch. Or give the token permission to create repos: a classic token with the "
+                "`repo` scope, or a fine-grained token with 'All repositories' access and Administration: write (a fine-grained "
+                f"token limited to selected repositories can never create a new one). GitHub said: {r.text[:200]}")
         if r.status_code not in (201, 422):  # 422: created meanwhile
             raise RuntimeError(f"Creating GitHub repository {self.repo} failed: HTTP {r.status_code} {r.text[:300]}")
 

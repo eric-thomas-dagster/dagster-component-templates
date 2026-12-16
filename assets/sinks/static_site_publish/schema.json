@@ -139,9 +139,21 @@
     "create_repo": {
       "type": "boolean",
       "label": "Create Repo",
-      "description": "github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories (fine-grained: Administration: write); without it the run fails asking you to create the repo by hand.",
+      "description": "github_pages: create the repository (empty; PUBLIC unless repo_visibility: private) when it doesn't exist yet. The token then needs permission to create repositories: a classic token with `repo` (or `public_repo`), or a fine-grained token with 'All repositories' access and Administration: write. A fine-grained token limited to selected repositories can't create one; the run then fails with HTTP 403 asking you to create the repo by hand first.",
       "default": true,
       "required": false
+    },
+    "repo_visibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "private"
+      ],
+      "label": "Repo Visibility",
+      "description": "github_pages with create_repo: visibility of a repository this component creates. Default 'public' (unchanged). 'private' keeps the source private; GitHub Pages from a private repo needs a paid plan (Pro / Team / Enterprise), and the published site itself is still public except on Enterprise Cloud. Never changes an existing repository.",
+      "default": "public",
+      "required": false,
+      "ui:widget": "select"
     },
     "commit_message": {
       "type": "string",

@@ -10,6 +10,7 @@ optionally polls until it completes.
 On first load (state_path is None) returns empty Definitions — run
 `dg utils refresh-defs-state` or `dagster dev` to populate the cache.
 """
+import logging
 import json
 import os
 import re
@@ -576,7 +577,7 @@ else:
         def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
             api_key = dg.EnvVar(self.api_key_env_var).get_value()
             if not api_key:
-                context.log.warning(
+                logging.getLogger(__name__).warning(
                     f"{self.api_key_env_var} is not set; skipping Polytomic sync discovery. "
                     "No assets will be created for this component until the env var is set "
                     "and the code location is reloaded."

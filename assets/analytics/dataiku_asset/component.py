@@ -11,6 +11,7 @@ On first load (state_path is None) returns empty Definitions — run
 The Dataiku Python SDK is NOT required. All API calls use the Dataiku DSS REST API
 directly via `requests`, with HTTP Basic Auth (api_key, "").
 """
+import logging
 import json
 import os
 import re
@@ -572,7 +573,7 @@ else:
             host = dg.EnvVar(self.host_env_var).get_value()
             api_key = dg.EnvVar(self.api_key_env_var).get_value()
             if not host or not api_key:
-                context.log.warning(
+                logging.getLogger(__name__).warning(
                     f"{self.host_env_var} and/or {self.api_key_env_var} are not set; "
                     "skipping Dataiku DSS scenario discovery. No assets will be created for "
                     "this component until both env vars are set and the code location is reloaded."

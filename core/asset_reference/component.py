@@ -1,5 +1,6 @@
 """AssetReferenceComponent for including existing assets in pipeline definitions."""
 
+import logging
 from typing import Dict, List, Optional, Union
 from pydantic import Field
 from dagster import Definitions, Resolvable, Model
@@ -228,11 +229,11 @@ class AssetReferenceComponent(Component, Model, Resolvable):
         2. Import the asset from the specified module (if provided)
         3. Include it in the Definitions so it appears in the graph
         """
-        context.log.info(
+        logging.getLogger(__name__).info(
             f"AssetReferenceComponent referencing existing asset: {self.asset_name}"
         )
         if self.module:
-            context.log.info(f"  Module: {self.module}")
+            logging.getLogger(__name__).info(f"  Module: {self.module}")
 
         # Return empty Definitions - this component doesn't create assets
         # The actual asset must exist elsewhere in the codebase

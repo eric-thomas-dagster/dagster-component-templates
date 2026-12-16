@@ -1,5 +1,6 @@
 """DependencyGraphComponent for defining asset dependencies without modifying component schemas."""
 
+import logging
 from typing import Any, Dict, List, Optional, Union
 from pydantic import Field
 from dagster import Definitions, Resolvable, Model
@@ -222,9 +223,9 @@ class DependencyGraphComponent(Component, Model, Resolvable):
                 )
 
         # Log the dependency graph for visibility
-        context.log.info(f"DependencyGraphComponent loaded with {len(self.edges)} edges:")
+        logging.getLogger(__name__).info(f"DependencyGraphComponent loaded with {len(self.edges)} edges:")
         for edge in self.edges:
-            context.log.info(f"  {edge['source']} → {edge['target']}")
+            logging.getLogger(__name__).info(f"  {edge['source']} → {edge['target']}")
 
         # Return empty Definitions - this component doesn't create assets
         return Definitions(assets=[])

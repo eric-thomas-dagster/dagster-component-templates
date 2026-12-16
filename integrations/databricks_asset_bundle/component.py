@@ -4,6 +4,7 @@ Creates Dagster assets from Databricks Asset Bundle YAML configuration files.
 Each task in the bundle becomes a materializable asset with proper dependencies.
 """
 
+import logging
 import json
 import subprocess
 from typing import Optional, List, Dict, Any, Sequence
@@ -284,10 +285,10 @@ class DatabricksAssetBundleComponent(Component, Model, Resolvable):
         tasks = self._get_tasks_from_config(config)
 
         if not tasks:
-            context.log.warning("No tasks found in Databricks bundle configuration")
+            logging.getLogger(__name__).warning("No tasks found in Databricks bundle configuration")
             return Definitions(assets=[])
 
-        context.log.info(f"Found {len(tasks)} tasks in bundle configuration")
+        logging.getLogger(__name__).info(f"Found {len(tasks)} tasks in bundle configuration")
 
         # Create asset specs
         asset_specs = [self._get_asset_spec(task) for task in tasks]

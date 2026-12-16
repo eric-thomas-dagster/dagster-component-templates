@@ -36,7 +36,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
@@ -155,10 +155,7 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
 
     key_pattern: str = Field(
         default=".*",
-        description="Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files). "
-        "Also accepts `file_pattern` as a config key (the cross-component canonical name for this "
-        "concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
-        validation_alias=AliasChoices("key_pattern", "file_pattern"),
+        description="Regex pattern to match object keys (e.g., '.*\\.parquet$' for Parquet files).",
     )
 
     job_name: str = Field(
@@ -172,10 +169,7 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
 
     region_name: Optional[str] = Field(
         default=None,
-        description="AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. "
-        "Also accepts `aws_region` as a config key (an established second spelling used across "
-        "~20 components -- see FIELD_CONVENTIONS.md's 'AWS region fields' section).",
-        validation_alias=AliasChoices("region_name", "aws_region"),
+        description="AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set.",
     )
 
     resource_key: Optional[str] = Field(

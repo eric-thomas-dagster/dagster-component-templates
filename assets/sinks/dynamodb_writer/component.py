@@ -21,7 +21,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 def _require_env(name: str) -> str:
@@ -276,7 +276,6 @@ class DynamodbWriterComponent(Component, Model, Resolvable):
     )
     table: str = Field(
         description="DynamoDB table name",
-        validation_alias=AliasChoices("table", "table_name"),
     )
     aws_region: str = Field(
         default="us-east-1",

@@ -14,7 +14,7 @@ from dagster import (
     AssetKey,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 def _build_partitions_def(
@@ -256,7 +256,6 @@ class DuckDBTableWriterComponent(Component, Model, Resolvable):
 
     table: str = Field(
         description="Name of the table to write data to",
-        validation_alias=AliasChoices("table", "table_name"),
     )
 
     write_mode: Literal["create", "replace", "append"] = Field(

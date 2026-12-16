@@ -368,7 +368,7 @@ def test_resource_key_and_connection_env_are_mutually_exclusive(mod):
     with pytest.raises(Exception, match="exactly one"):
         mod.SqlAssetComponent(asset_key="t", sql="SELECT 1")  # neither
     with pytest.raises(Exception, match="exactly one"):
-        mod.SqlAssetComponent(asset_key="t", sql="SELECT 1", resource_key="db", connection_env="DB_URL")  # both
+        mod.SqlAssetComponent(asset_key="t", sql="SELECT 1", resource_key="db", connection_string_env_var="DB_URL")  # both
 
 
 def test_dry_run_requires_neither_resource_key_nor_connection_env(mod):
@@ -387,7 +387,7 @@ def test_defs_load_cleanly_with_dry_run_and_no_resource_registered_anywhere(mod)
 
 
 def test_defs_load_cleanly_with_connection_env_and_no_resource_registered_anywhere(mod):
-    asset_def = _comp(mod, sql="SELECT 1", resource_key=None, connection_env="DB_URL").build_defs(None).assets[0]
+    asset_def = _comp(mod, sql="SELECT 1", resource_key=None, connection_string_env_var="DB_URL").build_defs(None).assets[0]
     repo = dg.Definitions(assets=[asset_def]).get_repository_def()  # must not raise
     assert repo is not None
 
@@ -427,7 +427,7 @@ def test_connection_env_runs_real_sql_via_sqlalchemy(mod, monkeypatch):
     monkeypatch.setenv("SQL_ASSET_TEST_DB_URL", "sqlite:///:memory:")
     asset_def = _comp(
         mod, sql=None, sql_statements=["CREATE TABLE t (x INTEGER)", "INSERT INTO t VALUES (1)"],
-        resource_key=None, connection_env="SQL_ASSET_TEST_DB_URL",
+        resource_key=None, connection_string_env_var="SQL_ASSET_TEST_DB_URL",
     ).build_defs(None).assets[0]
     result = dg.materialize([asset_def])  # no `resources=` at all -- connection_env bypasses Dagster's resource system
     assert result.success
@@ -442,7 +442,7 @@ def test_connection_env_old_field_name_still_works_as_alias(mod, monkeypatch):
     <thing>_env_var credential-naming convention."""
     monkeypatch.setenv("SQL_ASSET_TEST_DB_URL_ALIAS", "sqlite:///:memory:")
     asset_def = _comp(
-        mod, sql="SELECT 1", resource_key=None, connection_env="SQL_ASSET_TEST_DB_URL_ALIAS",
+        mod, sql="SELECT 1", resource_key=None, connection_string_env_var="SQL_ASSET_TEST_DB_URL_ALIAS",
     ).build_defs(None).assets[0]
     result = dg.materialize([asset_def])
     assert result.success
@@ -466,7 +466,7 @@ def test_connection_string_env_var_canonical_name_also_works(mod, monkeypatch):
 
 def test_connection_env_missing_env_var_fails_at_run_time_not_load_time(mod, monkeypatch):
     monkeypatch.delenv("SQL_ASSET_TEST_DB_URL_UNSET", raising=False)
-    asset_def = _comp(mod, sql="SELECT 1", resource_key=None, connection_env="SQL_ASSET_TEST_DB_URL_UNSET").build_defs(None).assets[0]
+    asset_def = _comp(mod, sql="SELECT 1", resource_key=None, connection_string_env_var="SQL_ASSET_TEST_DB_URL_UNSET").build_defs(None).assets[0]
     dg.Definitions(assets=[asset_def]).get_repository_def()  # loads fine -- the failure is deferred
 
     result = dg.materialize([asset_def], raise_on_error=False)

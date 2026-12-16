@@ -21,7 +21,7 @@ from dagster import (
     asset,
     MetadataValue,
 )
-from pydantic import AliasChoices, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 
 def _require_env(name: str) -> str:
@@ -260,7 +260,6 @@ class DataframeToTableComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     table: str = Field(
         description="Destination database table name",
-        validation_alias=AliasChoices("table", "table_name"),
     )
     database_url: Optional[str] = Field(
         default=None,

@@ -13,7 +13,7 @@ from dagster import (
     AssetKey,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 def _build_partitions_def(
@@ -250,7 +250,6 @@ class DLTDataFrameWriterComponent(Component, Model, Resolvable):
 
     table: str = Field(
         description="Name of the table to write data to in the destination",
-        validation_alias=AliasChoices("table", "table_name"),
     )
 
     write_disposition: Literal["replace", "append", "merge"] = Field(

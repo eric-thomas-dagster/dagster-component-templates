@@ -30,7 +30,7 @@ from dagster import (
     Model,
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 def _parse_cursor(cursor_raw):
@@ -117,10 +117,7 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
 
     blob_pattern: str = Field(
         default=".*",
-        description="Regex pattern to match object names relative to the prefix (e.g., '.*\\.parquet$'). "
-        "Also accepts `file_pattern` as a config key (the cross-component canonical name for this "
-        "concept -- see FIELD_CONVENTIONS.md's 'Pattern matching' section).",
-        validation_alias=AliasChoices("blob_pattern", "file_pattern"),
+        description="Regex pattern to match object names relative to the prefix (e.g., '.*\\.parquet$').",
     )
 
     job_name: str = Field(

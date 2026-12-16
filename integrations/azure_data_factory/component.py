@@ -635,6 +635,25 @@ def _build_adf_defs(
                                         f"ADF pipeline '{p_name}' failed: {error_msg} (run_id={run_id})"
                                     )
 
+                                if status == "Cancelled":
+                                    # Real bug fixed here: this used to fall through to the plain
+                                    # success yield below, so a cancelled ADF pipeline run showed up
+                                    # as a clean, green Dagster materialization with no failure signal
+                                    # at all. Same pattern as the "Failed" branch above: record the
+                                    # outcome in the catalog first, then raise so the run is reported
+                                    # as failed, not silently successful.
+                                    run_metadata["error"] = dg.MetadataValue.text(
+                                        f"ADF pipeline run was cancelled (run_id={run_id})"
+                                    )
+                                    for key_path in key_paths:
+                                        yield dg.MaterializeResult(
+                                            asset_key=dg.AssetKey(list(key_path)),
+                                            metadata={**run_metadata, "outcome": dg.MetadataValue.text("cancelled")},
+                                        )
+                                    raise dg.Failure(
+                                        description=f"ADF pipeline '{p_name}' was cancelled (run_id={run_id})"
+                                    )
+
                                 for key_path in key_paths:
                                     yield dg.MaterializeResult(
                                         asset_key=dg.AssetKey(list(key_path)),
@@ -646,6 +665,14 @@ def _build_adf_defs(
                             elapsed += _poll_interval
 
                         else:
+                            # Real bug fixed here: this used to yield a plain MaterializeResult
+                            # with status="Timeout" tucked into metadata and return normally — a
+                            # polling timeout (the real ADF pipeline's outcome is still UNKNOWN,
+                            # it never reached a terminal status within max_wait_seconds) was
+                            # reported as a clean, successful materialization. Record the same
+                            # visibility metadata for the catalog, then raise dg.Failure so the
+                            # run is actually reported as failed — same convention this repo's
+                            # sibling HVR Hub component already uses for its own refresh timeout.
                             context.log.warning(
                                 f"ADF pipeline run timed out after {_max_wait_seconds}s"
                             )
@@ -658,8 +685,16 @@ def _build_adf_defs(
                                         "pipeline_name": dg.MetadataValue.text(p_name),
                                         "monitor_url": dg.MetadataValue.url(monitor_url),
                                         "max_wait_seconds": dg.MetadataValue.int(_max_wait_seconds),
+                                        "outcome": dg.MetadataValue.text("timeout"),
                                     },
                                 )
+                            raise dg.Failure(
+                                description=(
+                                    f"ADF pipeline '{p_name}' did not reach a terminal status within "
+                                    f"{_max_wait_seconds}s (run_id={run_id}); its real outcome is unknown -- "
+                                    f"check {monitor_url}"
+                                )
+                            )
 
                 return pipeline_multi_asset
 

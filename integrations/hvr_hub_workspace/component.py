@@ -540,11 +540,19 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 # whole discovery. Log-worthy, but not fatal.
                 continue
             target_locs = _target_locations(loc_groups) or list(loc_groups.keys())
+            # `source_loc` is required by HVR's own REST API for POST
+            # .../channels/{c}/refresh (confirmed against the real HVR 6.3.5 REST API
+            # reference: both `source_loc` and `target_loc` are required body fields,
+            # with no default) -- resolved once per channel here (it doesn't vary by
+            # target_loc) and carried on every row so `action: refresh` has it at
+            # materialize time without a second discovery call.
+            source_loc = _source_location(loc_groups, target_locs)
             for target_loc in target_locs:
                 for table_name in tables:
                     rows.append({
                         "channel": channel_name,
                         "target_loc": target_loc,
+                        "source_loc": source_loc,  # may be None -- see _source_location's own docstring
                         "table": table_name,
                         "columns": [],  # column enumeration is a future enhancement
                     })
@@ -587,7 +595,19 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         if self.polling_sensor and rows:
             sensors.append(self._build_observation_sensor(rows))
 
-        return Definitions(assets=assets, asset_checks=checks, sensors=sensors)
+        # Real bug fixed here: `action: refresh` assets declare
+        # `required_resource_keys={"hvr_hub"}` and read `context.resources.hvr_hub`,
+        # but this `Definitions` call never registered a `hvr_hub` resource at all --
+        # materializing any refresh asset failed immediately with Dagster's own
+        # "resource key hvr_hub not provided" error. `self.workspace` IS already a
+        # real `HvrHubResource` instance (resolved from the `workspace:` YAML block
+        # at component-load time), so registering it is just handing it to
+        # `Definitions` under the key the asset already expects.
+        resources: Dict[str, Any] = {}
+        if self.action != "noop" and assets:
+            resources["hvr_hub"] = self.workspace
+
+        return Definitions(assets=assets, asset_checks=checks, sensors=sensors, resources=resources)
 
     def _spec_for_row(self, row: Dict[str, Any], hub_name: str) -> AssetSpec:
         props = HvrObjectProps(
@@ -608,6 +628,8 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
 
         # action = refresh → materializable asset that triggers channel refresh.
         channel = row["channel"]
+        target_loc = row["target_loc"]
+        source_loc = row.get("source_loc")
         action = self.action
 
         # `dagster/concurrency_key` has to be an OP tag, not an asset tag --
@@ -630,7 +652,23 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             hub: HvrHubResource = context.resources.hvr_hub  # type: ignore[attr-defined]
             client = hub.client()
             context.log.info(f"[hvr_hub] {action} channel={channel!r}")
-            client.trigger_refresh(channel)
+            if not source_loc:
+                # Real bug fixed here: trigger_refresh used to POST with no body at all,
+                # even though HVR's own REST API reference marks source_loc/target_loc as
+                # REQUIRED (no default) for this endpoint. source_loc couldn't be resolved
+                # unambiguously for this channel (see _source_location's own docstring for
+                # why) -- refuse to guess and send an incomplete/wrong request; fail with
+                # an actionable message instead.
+                raise dg.Failure(
+                    description=(
+                        f"HVR refresh for channel {channel!r}: could not determine the source "
+                        f"location group unambiguously from /definition/channels/{channel}/loc_groups. "
+                        f"Set a `Source: y` action on the real source loc_group in HVR (or name it with "
+                        f"a recognizable source_*/src_*/s_* prefix) so this can be resolved, then refresh "
+                        f"this component's discovery state."
+                    )
+                )
+            client.trigger_refresh(channel, source_loc=source_loc, target_loc=target_loc)
             if self.wait_for_completion:
                 deadline = time.time() + self.timeout_seconds
                 while time.time() < deadline:
@@ -911,8 +949,17 @@ class HvrHubClient:
             return body
         return []
 
-    def trigger_refresh(self, channel: str) -> Any:
-        return self._post(self._hub_path(f"/channels/{channel}/refresh"))
+    def trigger_refresh(self, channel: str, *, source_loc: str, target_loc: str) -> Any:
+        """POST /channels/{c}/refresh. `source_loc`/`target_loc` are REQUIRED body
+        fields per HVR 6.3.5's own REST API reference (confirmed directly against
+        it, not guessed) -- the endpoint previously received no body at all. Every
+        other documented field (contexts, granularity, tables, create_tables.*,
+        foreign_keys, online_refresh, ...) is optional and not set here; callers
+        needing those should extend this call, not work around it."""
+        return self._post(
+            self._hub_path(f"/channels/{channel}/refresh"),
+            body={"source_loc": source_loc, "target_loc": target_loc},
+        )
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -934,6 +981,37 @@ def _target_locations(loc_groups: Dict[str, Dict[str, Any]]) -> List[str]:
         if low.startswith(("t_", "tgt", "target")) or "_dw" in low or "_target" in low:
             targets.append(name)
     return sorted(set(targets))
+
+
+def _source_location(loc_groups: Dict[str, Dict[str, Any]], target_locs: List[str]) -> Optional[str]:
+    """Best-effort identification of the source-side location group -- the complement
+    of `_target_locations` above. Tries, in order: (1) a `Source: y`/role="source" action
+    on the loc_group (the real HVR metadata signal, mirroring how _target_locations reads
+    `Target: y`); (2) the same naming-heuristic fallback (`s_`/`src`/`source` prefix); (3)
+    "the one loc_group left over once every identified target is excluded", only when
+    that leaves EXACTLY one candidate.
+
+    Returns `None` (never a guess) when none of these resolves it unambiguously -- e.g. a
+    channel with more than one non-target loc_group and no role/naming signal at all. The
+    caller (the `action: refresh` asset) must treat `None` as "can't safely trigger a
+    refresh for this row" and raise a clear, actionable error rather than sending HVR's
+    REST API a refresh request with a missing or wrong `source_loc` -- both `source_loc`
+    and `target_loc` are REQUIRED fields per HVR 6.3.5's own REST API reference
+    (`POST /channels/{c}/refresh`); sending neither (the pre-fix behavior) or a wrong one
+    is worse than refusing to guess."""
+    for name, body in loc_groups.items():
+        if isinstance(body, dict):
+            role = body.get("role") or body.get("Role")
+            if role and str(role).lower() in ("source", "src"):
+                return name
+    for name in loc_groups:
+        low = name.lower()
+        if low.startswith(("s_", "src", "source")):
+            return name
+    remaining = [n for n in loc_groups if n not in target_locs]
+    if len(remaining) == 1:
+        return remaining[0]
+    return None
 
 
 def _integrate_job_name(channel: str, target_loc: str) -> str:

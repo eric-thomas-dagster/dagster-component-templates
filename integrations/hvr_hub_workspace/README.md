@@ -210,6 +210,31 @@ def tag_by_channel(props: HvrObjectProps) -> AssetSpec:
 translation: "{{ load_python_module_attr('my_project.hvr_translation.tag_by_channel') }}"
 ```
 
+## Fixed in independent review (2026-12)
+
+An outside code review of this component found three real bugs, confirmed by reading the actual
+code (not taken on faith) and, for the second one, against HVR 6.3.5's own real REST API
+reference (`fivetran.com/docs/hvr6/rest-api/rest-api-reference/635/6358`):
+
+1. **`action: refresh` could not run at all.** The refresh asset declared
+   `required_resource_keys={"hvr_hub"}`, but `build_defs_from_state` never registered a
+   `hvr_hub` resource — materializing would fail immediately with Dagster's own "resource key
+   `hvr_hub` not provided" error, before ever reaching HVR. Fixed: `Definitions` now registers
+   `self.workspace` (already a real `HvrHubResource`) under `hvr_hub` whenever `action` isn't
+   `noop`.
+2. **`trigger_refresh` sent an empty request body.** HVR's REST API requires `source_loc` and
+   `target_loc` on `POST /channels/{c}/refresh` — this component sent neither. Fixed:
+   `source_loc` is now resolved per channel (role metadata first, then a naming heuristic, then
+   "the one non-target location left over" — see `_source_location` in `component.py`) and
+   sent alongside `target_loc`. **Honest limitation:** when a channel has more than one
+   plausible source candidate and no role/naming signal to disambiguate, `_source_location`
+   returns `None` rather than guessing, and the asset fails clearly instead of sending an
+   incomplete request — if this happens for your channels, set a `Source: y` action on the real
+   source loc_group in HVR, or name it with a `source_*`/`src_*`/`s_*` prefix.
+3. Not a code bug, but worth stating plainly: **this component had zero automated tests before
+   this review** — both fixes above now have real, committed tests (`tests/`), but this is a
+   young test suite, not a long-proven one.
+
 ## What this doesn't do (yet)
 
 - **Distinguish a failed refresh from a successful one.** `action: refresh`'s

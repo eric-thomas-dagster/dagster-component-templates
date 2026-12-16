@@ -323,6 +323,19 @@ match any configured filters.
 **Pipeline timeout** — the default wait is 60 minutes. Very long pipelines should be
 monitored via the observation sensor instead of synchronous execution.
 
+## Fixed in independent review (2026-12)
+
+An outside code review found a real bug, confirmed by reading the actual polling code: a
+**cancelled pipeline run, and a polling timeout, both used to report as a successful Dagster
+materialization.** Only `"Failed"` raised an exception — `"Cancelled"` fell through to the exact
+same unconditional success path as `"Succeeded"`, and a timeout (the pipeline never reaching a
+terminal status within `max_wait_seconds`, so its real outcome stays unknown) just yielded a
+materialization with `status: Timeout` tucked into metadata and returned normally. Neither
+raised, so both looked clean and green in the Dagster UI with no failure signal at all. Fixed:
+both now record the same outcome metadata in the catalog first (so nothing is lost), then raise
+— a cancelled or timed-out pipeline run now correctly fails the Dagster run, matching how
+`"Failed"` was already handled. Covered by real tests in `tests/test_cancelled_and_timeout_report_failure.py`.
+
 ## Resources
 
 - [Azure Data Factory Documentation](https://learn.microsoft.com/en-us/azure/data-factory/)

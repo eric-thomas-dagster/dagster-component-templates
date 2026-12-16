@@ -27,6 +27,8 @@ Matches are updated (summary, description, labels, status transition). Misses ar
 | `labels_column` | optional | Column holding labels. |
 | `transition_column` | optional | Column holding a workflow transition name to apply after upsert. |
 | `priority_column` | optional | Column holding priority name. |
+| `assignee_column` | optional | Column holding an Atlassian accountId, or an email/display name (with `assignee_lookup: search`). |
+| `assignee_lookup` | optional (default `account_id`) | `account_id` = use the value directly; `search` = resolve via `/rest/api/3/user/search` (exact, unique, case-insensitive match only). |
 | `issue_type` | optional (default `Task`) | Issue type to use for new issues. |
 | `default_labels` | optional | Labels always applied on top of labels_column. |
 | `batch_size` | optional (default `100`) | Max upstream rows to process per run. |
@@ -73,6 +75,8 @@ Matches are updated (summary, description, labels, status transition). Misses ar
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', or None for unpartitioned. A partitioned run sends only the rows in its partition. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
@@ -89,6 +93,8 @@ Matches are updated (summary, description, labels, status transition). Misses ar
 | `labels_column` | `str` | — | Column holding labels. Accepts a list, or a comma-separated string. |
 | `transition_column` | `str` | — | Column holding a workflow transition name to apply after upsert (e.g. 'Done', 'In Progress'). Ignored if the transition isn't valid from the issue's current state. |
 | `priority_column` | `str` | — | Column holding priority name (e.g. 'Highest', 'High', 'Medium'). |
+| `assignee_column` | `str` | — | Column holding each issue's assignee: an Atlassian accountId (with assignee_lookup='account_id'), or an email address / display name (with assignee_lookup='search'). Empty cells leave the assignee untouched. Default None… _(full docs in schema.json + component README)_ |
+| `assignee_lookup` | `Literal['account_id', 'search']` | `"account_id"` | How to read `assignee_column`: 'account_id' uses the value as the accountId directly; 'search' resolves it via Jira's user search API (/rest/api/3/user/search?query=) and assigns only on an exact, unique, case-insensitiv… _(full docs in schema.json + component README)_ |
 | `issue_type` | `str` | `"Task"` | Issue type to use for new issues. |
 | `default_labels` | `List[str]` | `list()` | Labels always applied on top of `labels_column` (plus the auto-added dagsterkey-* marker). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -110,6 +116,25 @@ attributes:
   transition_column: status
   issue_type: Task
   default_labels: [auto-synced]
+```
+
+## Assignee
+
+Set `assignee_column` to assign issues on create and update. By default
+(`assignee_lookup: account_id`) the cell is used as the Atlassian accountId as-is.
+With `assignee_lookup: search` the cell may hold an email address or display name;
+it's resolved through Jira's user search API (`GET /rest/api/3/user/search?query=`)
+and assigned only when exactly one active user's `displayName` or `emailAddress`
+matches it (case-insensitive). No match, several matches, or a failed lookup leaves
+the issue unassigned (an existing assignee is not touched) and records
+`{key, assignee, reason}` in the `assignee_unresolved` output metadata, alongside a
+`rows_assigned` count. Each distinct value is looked up once per run. Empty cells
+leave the assignee untouched. Note: Jira's user search may hide `emailAddress` for
+users whose profile visibility restricts it; matching on display name still works.
+
+```yaml
+  assignee_column: owner_email
+  assignee_lookup: search
 ```
 
 ## Partitioning

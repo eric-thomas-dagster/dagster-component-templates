@@ -19,7 +19,7 @@
       "type": "string",
       "label": "Code",
       "required": true,
-      "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned).",
+      "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned). Optionally assign a `metadata` dict -- it's attached to the materialization as output metadata (str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict `metadata` is ignored).",
       "ui:widget": "textarea"
     },
     "inputs": {

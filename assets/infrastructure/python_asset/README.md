@@ -107,6 +107,23 @@ execution namespace under its own name as well as under `inputs[name]`.
   never assigns `result`, the asset materializes `None` -- useful for a purely side-effecting
   script (e.g. one that only calls out to an external API) that doesn't need to produce a
   value.
+- Optionally assign a `metadata` dict to attach **materialization metadata** (row counts,
+  totals, a preview, a URL...) without writing a separate module. It crosses the subprocess
+  boundary alongside `result` and is passed to Dagster as output metadata, so it shows up on
+  the materialization in the UI:
+
+  ```python
+  result = df
+  metadata = {"row_count": len(df), "columns": list(df.columns), "max_price": df["price"].max()}
+  ```
+
+  Values are coerced to Dagster-compatible metadata: `str`/`int`/`float`/`bool` pass through,
+  numpy scalars are unwrapped, JSON-serializable dicts/lists become JSON metadata, `None`
+  becomes null metadata, `dagster.MetadataValue` objects (e.g. `MetadataValue.md(...)`) are
+  kept as-is, and anything else is converted with `str()`. If `code` never assigns
+  `metadata`, or assigns something that isn't a dict, no metadata is attached (existing code
+  is unaffected). An input named `metadata` is not treated as output metadata unless `code`
+  reassigns it.
 - `inputs` (a dict) and `params` (a dict) are already bound in scope before `code` runs.
 - A runtime exception in `code` fails the run with a clear `RuntimeError` naming the original
   exception type and message. A syntax error in `code` is caught and reported the same way

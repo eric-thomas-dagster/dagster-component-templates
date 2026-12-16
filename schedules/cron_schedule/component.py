@@ -1028,7 +1028,10 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         """Union of the asset selection and the check selection -- confirmed
         via dg.AssetSelection.checks(...) that a check-only selection runs
         just the check, with zero re-materialization of its parent asset."""
-        selection = AssetSelection.assets(*targets) if targets else None
+        # required_multi_asset_neighbors(): a multi-asset that can't be subset (e.g. context_engineering_pipeline
+        # with per_step_ops builds its step assets together) must be selected whole, or Dagster refuses to
+        # build the job. Adds nothing for ordinary assets, so selections that worked before are unchanged.
+        selection = AssetSelection.assets(*targets).required_multi_asset_neighbors() if targets else None
         if self.asset_check_keys:
             check_keys = [self._parse_check_key(k) for k in self.asset_check_keys]
             check_selection = AssetSelection.checks(*check_keys)

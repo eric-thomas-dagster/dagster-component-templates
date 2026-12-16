@@ -756,6 +756,17 @@ group_name=group_name,
                     "row_count": len(upstream),
                     "dagster/row_count": MetadataValue.int(len(upstream)),
                 })
+            if len(upstream) == 0 and (operation != "insert" or operation_column or delete_column):
+                # update/delete/upsert (or per-row CDC) on no rows is a no-op. An empty upstream
+                # often has none of the key/flag columns either, which used to raise here.
+                _mode = operation if not (operation_column or delete_column) else "per_row"
+                context.log.info(f"operation={_mode}: upstream DataFrame is empty; nothing to write to {table_name}.")
+                return MaterializeResult(metadata={
+                    "row_count": 0,
+                    "dagster/row_count": MetadataValue.int(0),
+                    "operation": _mode,
+                    "rows_updated": 0, "rows_inserted": 0, "rows_deleted": 0,
+                })
             try:
                 import sqlalchemy
             except ImportError:

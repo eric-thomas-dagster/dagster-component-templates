@@ -125,7 +125,9 @@ attributes:
 `operation: update | delete | upsert` applies every row by `key_columns` in one transaction
 (portable UPDATE / DELETE / INSERT, no MERGE). `key_columns: auto` reads the destination
 table's primary key at run time, like a StreamSets JDBC Producer; the table must exist and
-have one.
+have one. An empty upstream DataFrame is a no-op for these operations (and for
+`operation_column` / `delete_column`): the run logs it and succeeds with zero counts, even
+when the empty frame has none of the key columns.
 
 For a CDC feed, `operation_column` names a per-row code column (StreamSets
 `sdc.operation.type`: 1=insert, 2=delete, 3=update, 4=upsert; also the names and I/D/U).

@@ -287,7 +287,22 @@ class DataframeJoin(Component, Model, Resolvable):
             "match. Maps to Azure Data Factory's 'Exists' data flow transform."
         ),
     )
-    on: Optional[_StrList] = Field(default=None, description="Column(s) to join on (same name in both DataFrames)")
+    on: Optional[_StrList] = Field(
+        default=None,
+        description=(
+            "Column(s) to join on (same name in both DataFrames). Quote the key in YAML "
+            "(`\"on\": id`) or use the `join_on` alias: YAML 1.1 reads a bare `on:` key as "
+            "boolean true, which Dagster's component-file loader rejects before this component "
+            "sees it."
+        ),
+    )
+    join_on: Optional[_StrList] = Field(
+        default=None,
+        description=(
+            "Alias for `on` that needs no YAML quoting. Used when `on` is not set; "
+            "setting both to different values is an error."
+        ),
+    )
     left_on: Optional[_StrList] = Field(default=None, description="Left join columns (when column names differ)")
     right_on: Optional[_StrList] = Field(default=None, description="Right join columns (when column names differ)")
     suffixes: List[str] = Field(default=["_x", "_y"], description="Suffixes for overlapping column names")
@@ -485,6 +500,11 @@ class DataframeJoin(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
+        if isinstance(data, dict) and data.get("join_on") is not None:
+            if data.get("on") is None:
+                data = {**data, "on": data["join_on"]}
+            elif _str_list_item(data["on"]) != _str_list_item(data["join_on"]):
+                raise ValueError("Set either `on` or `join_on`, not both with different values.")
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
 
     @classmethod

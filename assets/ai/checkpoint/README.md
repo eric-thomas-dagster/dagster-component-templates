@@ -27,7 +27,7 @@ attributes:
 
 | Output | |
 |---|---|
-| `{asset_name}_artifact` asset | one `DynamicPartitionsDefinition` partition per submitted artifact; `deps=[upstream_asset_key]`; one blocking `AssetCheckSpec` per verifier. Re-verifies against the live current context on every materialization and emits a markdown artifact. |
+| `{asset_name}_artifact` asset | one `DynamicPartitionsDefinition` partition per submitted artifact; `deps` = every key in `upstream_asset_key`/`upstream_asset_keys` (a string or a list); one blocking `AssetCheckSpec` per verifier. Re-verifies against the live current context on every materialization and emits a markdown artifact. |
 | `{asset_name}_accepted` asset | same partitions, `deps=[{asset_name}_artifact]`, no checks of its own — Dagster's own blocking-check semantics (not logic in this component) are what keep a rejected artifact's downstream from ever materializing. |
 | Sensor (`default_status=RUNNING`) | diffs every ledger artifact_id against `instance.get_dynamic_partitions(...)`; for each new id, issues both an `AddDynamicPartitionsRequest` and a `RunRequest(partition_key=i)` in the same `SensorResult`. |
 | Blocking gate check (`{asset_name}_checkpoint_gate`) | attaches to `gated_asset_key` (e.g. a `litellm_agent` asset). Reads that asset's latest materialization's `tool_calls` metadata; if any call's namespaced tool name (`{server}__{tool}`) ends with a configured `gated_tool_patterns` entry, the run must have an accepted checkpoint artifact or the check fails. |
@@ -45,6 +45,41 @@ attributes:
 
 Plus any number of pluggable `judge_verifiers`: a free-text `criterion` + `minimum_score`, scored by any litellm-supported model (`model`,
 `api_key_env_var` — this repo's standard litellm shape).
+
+## Reproducing numbers (`reproduction_source`)
+
+**`kind: sql`** (the default) runs your own SQL template against `database_url_env_var`'s SQLAlchemy URL. Its `{placeholders}` (`metric`,
+`context_commit`, `question`, plus the artifact's `group_by_filters` keys) come from the agent's submission, so they are never pasted into the
+SQL as raw text:
+
+- a placeholder in single quotes is sent as a bound parameter: `WHERE metric_name = '{metric}'` runs as `WHERE metric_name = :cp_0`;
+- an unquoted placeholder (`SELECT {metric} FROM ...`) is filled in only when its value is a plain number or identifier
+  (`[A-Za-z_][A-Za-z0-9_]*`, dots allowed). Anything else fails `numbers_reproduce` instead of reaching the database.
+
+```yaml
+reproduction_source:
+  database_url_env_var: WAREHOUSE_URL
+  sql: "SELECT value FROM metric_values WHERE metric_name = '{metric}' AND region = '{region}'"
+```
+
+**`kind: context_sql_tool_server`** runs the context repo's own metric SQL (`run_metric`) in a `context_sql_tool_server` subprocess, so the
+metric is defined in one place. Set exactly one backend: `duckdb_path`, or `warehouse` plus that warehouse's fields, using the same names as on
+`context_sql_tool_server`. Credentials are env var names, read by the subprocess when it connects:
+
+```yaml
+reproduction_source:
+  kind: context_sql_tool_server
+  context_repo: my-org/business-context
+  context_github_token_env_var: GITHUB_TOKEN
+  warehouse: snowflake
+  snowflake_account_env_var: SNOWFLAKE_ACCOUNT
+  snowflake_user_env_var: SNOWFLAKE_USER
+  snowflake_password_env_var: SNOWFLAKE_PASSWORD
+  snowflake_database: ANALYTICS
+  snowflake_schema: MARTS
+```
+
+`sql_resource_key` is not supported here: the subprocess has no Dagster resources to look it up in.
 
 ## The judge verifier: scoring, columns, ordering, caching, fail-closed, off-switch
 
@@ -76,7 +111,10 @@ A judge verifier is an LLM call, not a deterministic check — it's hardened acc
 - **Off-switch.** `judge_enabled: false` (component field, default `true`) disables every judge verifier entirely — each one's own check passes
   trivially and no litellm call is ever made; the 5 deterministic verifiers always still run regardless. The `CHECKPOINT_JUDGE_ENABLED` env var
   (`false`/`off`/`0`/`no` disables; anything else, or unset, leaves the field's own value in effect) is checked at verify-time as an additional
-  ops-level kill-switch, for quick disabling without redeploying the component's own YAML config.
+  ops-level kill-switch, for quick disabling without redeploying the component's own YAML config. Judges run only when BOTH allow it: the env
+  var can turn judges off but never back on over `judge_enabled: false`. With `mcp_server_resource_key` set, the spawned `submit_artifact`
+  server inherits the deployment's `CHECKPOINT_JUDGE_ENABLED` (the component only writes the key into the server's env when
+  `judge_enabled: false`), so the off switch applies at submission time too, not just on the artifact asset.
 
 ## Severity and outcome flavor
 
@@ -138,7 +176,6 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Base name; produces '{asset_name}_artifact' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys. |
-| `upstream_asset_key` | `Union[str, List[str]]` | The corpus/upstream asset this answer is gated on -- a lineage-only dep of the artifact asset. String (not AssetKey); slash notation for multi-part keys. |
 | `ledger` | `str` | fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path). |
 
 ### Catalog metadata
@@ -155,6 +192,8 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `upstream_asset_key` | `Union[str, List[str]]` | — | The corpus/upstream asset(s) this answer is gated on -- lineage-only dep(s) of the artifact asset. A string, or a list of strings (each becomes its own dep). Slash notation for multi-part keys. Merged with upstream_asset… _(full docs in schema.json + component README)_ |
+| `upstream_asset_keys` | `Union[str, List[str]]` | — | Plural spelling of upstream_asset_key: a list of upstream asset keys, each a lineage-only dep of the artifact asset. Merged with upstream_asset_key (duplicates dropped). |
 | `gated_asset_key` | `str` | — | Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs. |
 | `gated_asset_keys` | `List[str]` | `list()` | The agent asset(s) the blocking checkpoint-gate check attaches to -- one shared ledger/metric registry gates every asset listed here (e.g. two front ends to the same answering agent, such as an analyst UI and a Slack rou… _(full docs in schema.json + component README)_ |
 | `gate_mode_overrides` | `Dict[str, Literal['tool_calls', 'always_require_artifact']]` | — | {gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted artifact if that asset's LATEST materializa… _(full docs in schema.json + component README)_ |
@@ -163,7 +202,7 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 | `ledger_options` | `Dict[str, Any]` | — | Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a… _(full docs in schema.json + component README)_ |
 | `metric_definitions` | `Dict[str, str]` | — | metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both ar… _(full docs in schema.json + component README)_ |
 | `metric_definitions_source` | `Dict[str, Any]` | — | Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (defa… _(full docs in schema.json + component README)_ |
-| `reproduction_source` | `Dict[str, Any]` | — | {kind: sql\|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed with the artifact's metric/context_commit/question… _(full docs in schema.json + component README)_ |
+| `reproduction_source` | `Dict[str, Any]` | — | {kind: sql\|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the `kind` key can be omitted entirely): {database_url_env_var, sql}. sql's {placeholders} are filled from the artifact's metric/context_comm… _(full docs in schema.json + component README)_ |
 | `context_sha_source` | `Dict[str, Any]` | — | {kind: file\|env\|command\|github, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. github: {repo ('owner/name'), ref? (branch/tag/s… _(full docs in schema.json + component README)_ |
 | `judge_verifiers` | `List[JudgeVerifierSpec]` | — | Extra pluggable judge verifiers alongside the 5 built-in deterministic ones. |
 | `judge_enabled` | `bool` | `true` | Off-switch for ALL judge_verifiers (deterministic verifiers always still run). false: every judge verifier's own check passes trivially (detail notes it was disabled) and no litellm call is ever made -- useful for debugg… _(full docs in schema.json + component README)_ |

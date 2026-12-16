@@ -255,8 +255,10 @@ def test_effective_judge_enabled_env_var_values(monkeypatch):
     for off_value in ("false", "OFF", "0", "no"):
         monkeypatch.setenv("CHECKPOINT_JUDGE_ENABLED", off_value)
         assert mod._effective_judge_enabled(True) is False
+    # The env var is an OFF switch only: it never re-enables judges the YAML field turned off.
     monkeypatch.setenv("CHECKPOINT_JUDGE_ENABLED", "true")
-    assert mod._effective_judge_enabled(False) is True
+    assert mod._effective_judge_enabled(False) is False
+    assert mod._effective_judge_enabled(True) is True
 
 
 def test_component_judge_enabled_field_defaults_true_and_can_be_configured_off():

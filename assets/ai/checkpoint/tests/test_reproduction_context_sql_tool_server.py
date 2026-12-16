@@ -144,7 +144,7 @@ def test_missing_metric_raises_a_clear_error(warehouse_and_context):
 def test_missing_duckdb_path_raises_a_clear_error(warehouse_and_context):
     cfg = _reproduction_source(warehouse_and_context)
     del cfg["duckdb_path"]
-    with pytest.raises(ValueError, match="duckdb_path is required"):
+    with pytest.raises(ValueError, match="exactly one of duckdb_path or warehouse"):
         mod._run_context_sql_tool_server_metric(cfg)
 
 

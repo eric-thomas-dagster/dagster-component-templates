@@ -96,7 +96,7 @@ import time
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Union
 
 import dagster as dg
 from pydantic import Field
@@ -2010,7 +2010,10 @@ except ImportError as _dagster_dbt_import_error:
         Install with: pip install dagster-dbt
         """
 
-        project: Optional[str] = Field(default=None)
+        # Same accepted shapes as DbtProjectComponent.project: a path string, or a mapping
+        # ({project_dir, profiles_dir, target, ...} or a remote-git spec). A str-only field here
+        # turned a mapping into a pydantic error that hid the real "install dagster-dbt" hint.
+        project: Optional[Union[str, Dict[str, Any]]] = Field(default=None)
         cli_args: Optional[Any] = Field(default=None)
         translation: Optional[Any] = Field(default=None)
         select: Optional[str] = Field(default=None)

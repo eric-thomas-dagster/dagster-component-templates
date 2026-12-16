@@ -47,6 +47,20 @@
       "required": false,
       "default": false
     },
+    "include_check_details": {
+      "type": "boolean",
+      "label": "Include Check Details",
+      "description": "Add the check name, the partition key and the first check_details_max_metadata entries of the check evaluation's metadata to each message (assets get the partition key).",
+      "required": false,
+      "default": false
+    },
+    "check_details_max_metadata": {
+      "type": "integer",
+      "label": "Check Details Max Metadata",
+      "description": "With include_check_details: how many metadata entries of the check evaluation to show.",
+      "required": false,
+      "default": 5
+    },
     "notify_on_recovery": {
       "type": "boolean",
       "label": "Notify On Recovery",

@@ -32,6 +32,38 @@ from pydantic import Field
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+
+
+def _import_dlt_verified_source(module: str, *names: str):
+    """Load objects from one of dlt's verified sources.
+
+    Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
+    project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
+    Try both, and fail with the command to run when neither is there.
+    """
+    import importlib
+    import os
+    import sys
+
+    if os.getcwd() not in sys.path:
+        sys.path.append(os.getcwd())
+    for path in (f"dlt.sources.{module}", module):
+        try:
+            mod = importlib.import_module(path)
+        except ModuleNotFoundError as e:
+            # Only "this source isn't there" falls through; a missing dependency inside the source is real.
+            if e.name and not (path == e.name or path.startswith(e.name + ".")):
+                raise
+            continue
+        return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    raise ModuleNotFoundError(
+        f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
+        f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
+        f"`uv add -r {module}/requirements.txt` (or pip install -r).",
+        name=module,
+    )
+
+
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
         return hash_salt
@@ -979,8 +1011,7 @@ class FacebookAdsIngestionComponent(Component, Model, Resolvable):
             """Runs whichever of the two underlying dlt sources (standard / insights) are needed
             for `wanted_resources`, applying table_name_map overrides to each. Returns the list of
             resources actually loaded (a resource not recognized by either source is skipped)."""
-            from dlt.sources.facebook_ads import facebook_ads_source, facebook_insights_source
-
+            facebook_ads_source, facebook_insights_source = _import_dlt_verified_source("facebook_ads", "facebook_ads_source", "facebook_insights_source")
             standard_resources = [r for r in wanted_resources if r != "insights"]
             loaded_resources = []
 

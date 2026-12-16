@@ -32,6 +32,36 @@ from dagster import (
 from pydantic import Field
 
 
+def _import_dlt_verified_source(module: str, *names: str):
+    """Load objects from one of dlt's verified sources.
+
+    Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
+    project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
+    Try both, and fail with the command to run when neither is there.
+    """
+    import importlib
+    import os
+    import sys
+
+    if os.getcwd() not in sys.path:
+        sys.path.append(os.getcwd())
+    for path in (f"dlt.sources.{module}", module):
+        try:
+            mod = importlib.import_module(path)
+        except ModuleNotFoundError as e:
+            # Only "this source isn't there" falls through; a missing dependency inside the source is real.
+            if e.name and not (path == e.name or path.startswith(e.name + ".")):
+                raise
+            continue
+        return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    raise ModuleNotFoundError(
+        f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
+        f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
+        f"`uv add -r {module}/requirements.txt` (or pip install -r).",
+        name=module,
+    )
+
+
 def _fetch_table_with_children(client, dataset_name, table_name, context) -> pd.DataFrame:
     """Query `table_name` and merge any nested child tables dlt created for its array fields
     (e.g. 'issues' -> 'issues__labels', 'issues__assignees') back onto the parent rows as
@@ -1047,8 +1077,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                from dlt.sources.github import github_reactions
-
+                github_reactions = _import_dlt_verified_source("github", "github_reactions")
                 access_token = _resolve_access_token(component, context)
 
                 context.log.info(
@@ -1204,8 +1233,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                 context.log.info("github_ingestion: no resources selected; skipping.")
                 return
 
-            from dlt.sources.github import github_reactions
-
+            github_reactions = _import_dlt_verified_source("github", "github_reactions")
             access_token = _resolve_access_token(component, context)
 
             context.log.info(

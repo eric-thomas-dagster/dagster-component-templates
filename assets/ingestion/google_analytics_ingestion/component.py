@@ -32,6 +32,38 @@ from pydantic import Field
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
+
+
+def _import_dlt_verified_source(module: str, *names: str):
+    """Load objects from one of dlt's verified sources.
+
+    Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
+    project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
+    Try both, and fail with the command to run when neither is there.
+    """
+    import importlib
+    import os
+    import sys
+
+    if os.getcwd() not in sys.path:
+        sys.path.append(os.getcwd())
+    for path in (f"dlt.sources.{module}", module):
+        try:
+            mod = importlib.import_module(path)
+        except ModuleNotFoundError as e:
+            # Only "this source isn't there" falls through; a missing dependency inside the source is real.
+            if e.name and not (path == e.name or path.startswith(e.name + ".")):
+                raise
+            continue
+        return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    raise ModuleNotFoundError(
+        f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
+        f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
+        f"`uv add -r {module}/requirements.txt` (or pip install -r).",
+        name=module,
+    )
+
+
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
         return hash_salt
@@ -947,8 +979,7 @@ class GoogleAnalyticsIngestionComponent(Component, Model, Resolvable):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             import json
-            from dlt.sources.google_analytics import google_analytics
-
+            google_analytics = _import_dlt_verified_source("google_analytics", "google_analytics")
             if component.resource_key:
                 _res = getattr(context.resources, component.resource_key)
                 property_id = _res.property_id

@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-15",
+  "last_updated": "2026-12-16",
   "components": [
     {
       "id": "ab_controls",
@@ -5432,7 +5432,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[airtable,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -7258,7 +7258,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[asana,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -32716,7 +32716,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[facebook_ads,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -35074,7 +35074,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[freshdesk,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -37486,7 +37486,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[github,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -38339,7 +38339,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[google_ads,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -38447,7 +38447,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[google_analytics,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -41724,7 +41724,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[hubspot,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -44946,7 +44946,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[jira,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -44992,7 +44992,7 @@
       "component_type": "dagster_community_components.JiraIssueSensorComponent",
       "name": "JiraIssueSensor",
       "category": "sensor",
-      "description": "Trigger a run when Jira has new or updated issues matching a JQL query.",
+      "description": "Trigger a run when Jira has new or updated issues matching a JQL query. Each run is tagged jira/issue_key, jira/url, jira/summary, jira/status and jira/priority, so an agent prompt can say which ticket to work with {tag.jira/issue_key}.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "sensors/jira_issue_sensor",
@@ -51708,7 +51708,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[matomo,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -56733,7 +56733,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[notion,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -61186,7 +61186,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[personio,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -61984,7 +61984,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[pipedrive,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -73711,7 +73711,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[shopify,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -74742,7 +74742,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[slack,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -80181,7 +80181,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[stripe,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -80904,7 +80904,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[zendesk,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -89286,7 +89286,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[workable,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },
@@ -90063,7 +90063,7 @@
       ],
       "dependencies": {
         "pip": [
-          "dlt[zendesk,duckdb]>=0.4.0",
+          "dlt[duckdb]>=0.4.0",
           "pandas>=1.5.0"
         ]
       },

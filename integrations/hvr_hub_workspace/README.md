@@ -130,6 +130,7 @@ GET   /api/{ver}/hubs/{hub}/definition/channels/{c}/tables    — tables per cha
 GET   /api/{ver}/hubs/{hub}/definition/channels/{c}/loc_groups — locations per channel
 GET   /api/{ver}/hubs/{hub}/jobs?fetch=latency                — integrate lag per job
 POST  /api/{ver}/hubs/{hub}/channels/{c}/refresh              — only when action=refresh
+GET   /api/{ver}/hubs/{hub}/events?ev_id={id}                 — refresh outcome, only when action=refresh
 ```
 
 ## Testing locally without a real Hub
@@ -175,8 +176,11 @@ tied to the container's machine fingerprint. This is the genuine stopping
 point for this particular eval image; there's no public trial key or
 license-free path found. If you have a real license key, `hvrlicense` is
 the tool to apply it, then hub/channel/refresh testing can proceed from
-here -- confirming the real job `state` enum values (see the known gap
-above) would be the next real step.
+here -- confirming the `/events?ev_id={id}` correlation (see "Fixed in
+independent review" item 4 above) against a real refresh would be the
+next real step; the documented `state` enum itself (`ACTIVE`/`DONE`/
+`CANCELED`/`FAILED`) is already confirmed from HVR's own REST API
+reference, no live hub needed for that part.
 
 Dead end, noted so nobody re-walks it: creating a LOCAL user via
 `hvruserconfig -c -A local <user>` (password has to be piped via stdin
@@ -234,19 +238,23 @@ reference (`fivetran.com/docs/hvr6/rest-api/rest-api-reference/635/6358`):
 3. Not a code bug, but worth stating plainly: **this component had zero automated tests before
    this review** — both fixes above now have real, committed tests (`tests/`), but this is a
    young test suite, not a long-proven one.
+4. **A failed refresh used to report as successful.** The completion check only asked "is the
+   job still running" — once it cleared the running-jobs list, it was reported as success
+   unconditionally, even if the refresh itself errored. Fixed: the refresh POST's own
+   `posted_ev_id` response field is now used to poll `GET /events?ev_id={id}` (confirmed
+   against HVR 6.3.5's real REST API reference) and check the event's real `state` —
+   `DONE` is success, `FAILED`/`CANCELED` raise a real failure with whatever detail the
+   event's `response` field carries, an unrecognized state fails closed rather than assuming
+   success. **Honest limitation:** HVR's docs document `ev_id` as an `/events` filter of the
+   identical type to `posted_ev_id`, but don't spell out in prose that the two are meant to be
+   queried together — this is the strongest correlation signal available without a live
+   licensed hub (which stayed unreachable both times this session; see "Testing locally
+   without a real Hub" below), not an explicit worked example from Fivetran. If the refresh
+   response is ever missing `posted_ev_id`, this degrades to the old, less-reliable
+   jobs-list check, logged loudly as a fallback so it's never silently mistaken for the fix.
 
 ## What this doesn't do (yet)
 
-- **Distinguish a failed refresh from a successful one.** `action: refresh`'s
-  completion check only asks "is the job still running" — once it clears the
-  running-jobs list, it's reported as success unconditionally, even if the
-  refresh itself errored. Confirmed against the real HVR 6.3.5 REST API docs
-  that the job object returned by `GET .../jobs?fetch=latency` does carry a
-  `state` field and a `log_job_err_tstamp` (set when an error was logged for
-  that job) — the right signals to check instead — but the exact `state`
-  enum values aren't documented publicly and haven't been verified against a
-  live hub. Not guessed at rather than shipped wrong; see the `TODO` at the
-  completion-check in `component.py`.
 - **Snapshot channel config for drift detection.** Roadmap: `hvr_definition_snapshot`
   materializes the full channel-definition JSON as a versioned asset for
   diffing config changes over time.

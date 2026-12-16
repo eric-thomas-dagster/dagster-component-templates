@@ -9,8 +9,8 @@ session, in a customer-facing technical due-diligence context where precision ma
    (`POST /channels/{c}/refresh`) documents `source_loc`/`target_loc` as REQUIRED fields with no
    default -- confirmed directly against that reference this session, not guessed.
 3. (Covered by this file's `_source_location`/`_asset`-failure tests; the polling-completion gap
-   documented inline in component.py as a pre-existing KNOWN GAP is NOT addressed here -- it was
-   already honestly flagged before this session and remains a separate, open item.)
+   documented inline in component.py as a pre-existing KNOWN GAP is now fixed -- see
+   `test_refresh_completion_state.py`, not this file.)
 
 Mocks only the one unavoidable boundary: the real HTTP call a live HVR Hub would answer.
 Everything else (resource wiring, Definitions construction, the asset's own failure path) runs

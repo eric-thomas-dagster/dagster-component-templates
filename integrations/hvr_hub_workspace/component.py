@@ -30,6 +30,7 @@ Endpoints exercised:
     GET  /api/{ver}/hubs/{hub}/definition/channels/{c}/loc_groups   — locations
     GET  /api/{ver}/hubs/{hub}/jobs?fetch=latency         — integrate lag per job
     POST /api/{ver}/hubs/{hub}/channels/{c}/refresh       — optional trigger (action=refresh)
+    GET  /api/{ver}/hubs/{hub}/events?ev_id={id}          — refresh outcome (DONE/FAILED/CANCELED/ACTIVE)
 """
 import fnmatch
 import hashlib
@@ -668,42 +669,79 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                         f"this component's discovery state."
                     )
                 )
-            client.trigger_refresh(channel, source_loc=source_loc, target_loc=target_loc)
+            refresh_response = client.trigger_refresh(channel, source_loc=source_loc, target_loc=target_loc) or {}
+            posted_ev_id = refresh_response.get("posted_ev_id")
             if self.wait_for_completion:
                 deadline = time.time() + self.timeout_seconds
                 while time.time() < deadline:
                     time.sleep(self.poll_interval_seconds)
-                    # Simple completion signal: the refresh job clears from `jobs`
-                    # once it finishes. Better signals exist in stats/metrics; keep
-                    # this coarse for v1.
-                    #
-                    # KNOWN GAP, confirmed against the real HVR 6.3.5 REST API
-                    # docs (GET .../jobs?fetch=latency job object fields:
-                    # `state`, `num_retries`, `log_job_err_tstamp`,
-                    # `latency`, `next_run`): this treats "no longer running"
-                    # as unconditional success. A refresh that HVR accepted
-                    # but that itself errored (F2.1: "Replication API call
-                    # succeeds but the refresh itself fails") clears from this
-                    # list the same way a genuinely successful one does, and
-                    # is reported as success here. The real per-job `state`
-                    # value and `log_job_err_tstamp` (set when an error was
-                    # logged for that job) are the right signals to check
-                    # instead, but the exact `state` enum values aren't
-                    # documented publicly and weren't verified against a live
-                    # hub before shipping this -- deliberately not guessed.
-                    # TODO: verify the real `state` values against a live HVR
-                    # hub, then check the completed job's own dict (not just
-                    # its absence from the running list) for a failure state
-                    # or a `log_job_err_tstamp` newer than this refresh's
-                    # start time before returning success.
+                    # FIXED, confirmed against HVR 6.3.5's real REST API reference
+                    # (`GET .../events`): the refresh POST's own response carries
+                    # `posted_ev_id`, and `/events` documents an `ev_id` filter of
+                    # the SAME type (`<date_str_usecs_z>`) as the response-body map
+                    # key -- the strongest correlation signal available (the docs
+                    # don't spell out "query the refresh by posted_ev_id" in prose,
+                    # but the identical, otherwise-unused type match is as close to
+                    # confirmed as this gets without a live licensed hub, which
+                    # stayed unreachable both times this session -- see the
+                    # module's own "Testing locally without a real Hub" README
+                    # section). An event's real `state` is one of `ACTIVE` |
+                    # `DONE` | `CANCELED` | `FAILED` (all four documented, not
+                    # guessed) -- this replaces the old "job no longer appears in
+                    # the running-jobs list" heuristic, which could not tell an
+                    # errored refresh from a successful one.
+                    if posted_ev_id:
+                        event = client.get_event(posted_ev_id)
+                        if event is None:
+                            continue  # not yet queryable -- keep polling
+                        state = event.get("state")
+                        if state == "ACTIVE":
+                            continue
+                        if state == "DONE":
+                            context.log.info(
+                                f"[hvr_hub] refresh for {channel!r} completed (event {posted_ev_id} state=DONE)"
+                            )
+                            return dg.MaterializeResult(
+                                metadata={"channel": channel, "action": action, "event_state": state}
+                            )
+                        if state in ("FAILED", "CANCELED"):
+                            # `response` is the nearest documented field to an error message on
+                            # an event -- HVR's docs don't specify its exact content format for
+                            # a failure, so it's surfaced as-is rather than parsed.
+                            raise dg.Failure(
+                                description=(
+                                    f"HVR refresh for channel {channel!r} {state.lower()} "
+                                    f"(event {posted_ev_id}): "
+                                    f"{event.get('response') or 'no further detail in the event response'}"
+                                )
+                            )
+                        # An undocumented/unrecognized state value -- fail closed rather than
+                        # silently treat anything-not-ACTIVE as success.
+                        raise dg.Failure(
+                            description=(
+                                f"HVR refresh for {channel!r}: event {posted_ev_id} returned an "
+                                f"unrecognized state {state!r}; refusing to assume success"
+                            )
+                        )
+                    # Degraded fallback: the refresh POST response didn't include
+                    # `posted_ev_id` (shouldn't happen per HVR's documented response
+                    # shape, but handled defensively rather than crashing) -- falls
+                    # back to the OLD, less-reliable "cleared from the running-jobs
+                    # list" signal, which genuinely cannot distinguish an errored
+                    # refresh from a successful one. Logged loudly so this degraded
+                    # path is never silently mistaken for the real fix above.
                     jobs = client.list_jobs_with_latency()
                     refresh_running = any(
                         (j.get("name") or "").startswith(f"{channel}-refr") for j in jobs
                     )
                     if not refresh_running:
-                        context.log.info(f"[hvr_hub] refresh for {channel!r} completed")
+                        context.log.warning(
+                            f"[hvr_hub] refresh for {channel!r}: no posted_ev_id on the refresh "
+                            f"response to confirm outcome via /events; falling back to the "
+                            f"less-reliable jobs-list signal, which cannot detect a failed refresh"
+                        )
                         return dg.MaterializeResult(
-                            metadata={"channel": channel, "action": action}
+                            metadata={"channel": channel, "action": action, "event_state": "unknown (fallback)"}
                         )
                 raise dg.Failure(description=f"HVR refresh for {channel!r} timed out after {self.timeout_seconds}s")
             return dg.MaterializeResult(metadata={"channel": channel, "action": action, "waited": False})
@@ -948,6 +986,22 @@ class HvrHubClient:
         if isinstance(body, list):
             return body
         return []
+
+    def get_event(self, ev_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch one event by id via `GET /events?ev_id=<ev_id>`. Confirmed against HVR
+        6.3.5's real REST API reference: `/events` documents an `ev_id` filter param
+        (`?: (<date_str_usecs_z>+)`) of the identical type to the refresh POST's own
+        `posted_ev_id` response field, and the response body is keyed by event id. Returns
+        the single matching event dict, or `None` if the id isn't present in the response
+        (e.g. not yet indexed, or genuinely not found)."""
+        body = self._get(self._hub_path("/events"), params={"ev_id": [ev_id]})
+        if isinstance(body, dict):
+            if ev_id in body:
+                return body[ev_id]
+            if len(body) == 1:
+                return next(iter(body.values()))
+            return None
+        return None
 
     def trigger_refresh(self, channel: str, *, source_loc: str, target_loc: str) -> Any:
         """POST /channels/{c}/refresh. `source_loc`/`target_loc` are REQUIRED body

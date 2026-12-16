@@ -7,3 +7,10 @@ attributes:
   api_token_env_var: JIRA_API_TOKEN
   jql: "project = OPS AND priority = Highest"
   minimum_interval_seconds: 300
+  # Optional, per-event mode: one run per issue, carrying the issue to an agentic_pipeline.
+  # The issue JSON lands in the `agentic/input` run tag -> `{input}` in the pipeline's prompts.
+  # fields: [summary, status, priority, assignee, description]
+  # per_event_runs: true
+  # event_payload_target: [tag]          # also: run_config (+ event_payload_op), dynamic_partition (+ dynamic_partition_name)
+  # payload_fields: [key, fields.summary, fields.description, fields.priority.name]
+  # retrigger_on_update: false           # one run per issue ever (default: again on every update)

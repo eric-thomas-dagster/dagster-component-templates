@@ -90,6 +90,13 @@ you -- see **Alternative: already on AWS** below.
 | `partition_mode` | `str` | `"run_config"` | `'run_config'` or `'dynamic_partition'` |
 | `dynamic_partitions_name` | `str` | — | Required when `partition_mode='dynamic_partition'` |
 | `event_id_field` | `str` | `"id"` | Dotted-path key into each payload used as a dedupe/partition key |
+| `per_event_runs` | `bool` | `false` | Per-event mode: each run is tagged with the webhook event's identifiers and carries the webhook event as `event_payload_target` says. See **Per-event runs** below. |
+| `event_payload_target` | `List[str]` | `[]` | Any of `tag`, `run_config`, `dynamic_partition` -- where the webhook event goes on its run. Needs `per_event_runs`. |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag for target `tag`; the default is what agentic_pipeline reads as `{input}`. |
+| `event_payload_op` | `str` | — | Op that gets `config: {event_id, event}` for target `run_config`. |
+| `dynamic_partition_name` | `str` | — | Dynamic partitions definition for target `dynamic_partition`; the webhook event id becomes the partition key. |
+| `payload_fields` | `List[str]` | — | Dotted paths of the webhook event to keep in the payload; unset = the whole webhook event. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest tag value (min 256); a larger webhook event becomes a JSON envelope pointing at the whole one. |
 
 [//]: # (FIELDS:END)
 
@@ -99,6 +106,68 @@ you -- see **Alternative: already on AWS** below.
 > `op_name` explicitly to match the real op in your `job_name` job that should receive the
 > payload. This mirrors `s3_monitor`'s own `op_name` field/default for consistency across this
 > repo's sensors; it is called out explicitly here rather than silently relied upon.
+
+## Per-event runs (opt-in)
+
+With no per-event fields set the sensor behaves exactly as before. `per_event_runs: true` makes each
+run carry the webhook event it was started for, so the work (typically an `agentic_pipeline`) can handle one
+webhook event per run:
+
+- **One RunRequest per webhook event**, run_key = the event id (`event_id_field`, or the `sha256:` fallback).
+- **Identifier tags** on every run:
+
+| Tag | Value |
+|---|---|
+| `webhook/event_id` | the event id |
+| `webhook/inbox_line` | the event's 1-based line in `inbox_path` |
+| `webhook/received_at`, `webhook/path` | from the inbox record |
+
+- **The webhook event itself**, per `event_payload_target` (any combination):
+  - `tag` -- the webhook event as compact JSON in the `event_payload_tag` run tag. The default,
+    `agentic/input`, is agentic_pipeline's `run_input_tag`, so `{input}` in its prompts (or
+    `source: {kind: literal, text: "{input}"}`) becomes the webhook event. A webhook event longer than
+    `max_payload_tag_chars` is replaced by a valid JSON envelope
+    `{"event_id", "truncated": true, "original_chars", "full_event_at", "preview"}`, where
+    `full_event_at` is `{inbox_path, inbox_line, event_id}`. Trim with `payload_fields` to stay under the limit.
+  - `run_config` -- `{"ops": {<event_payload_op>: {"config": {"event_id": ..., "event": {...}}}}}`
+    (not truncated). The op must declare those config fields.
+  - `dynamic_partition` -- the webhook event id is added to `dynamic_partition_name` and that partition is
+    requested (agentic_pipeline: `partition_type: dynamic` + the same `dynamic_partition_name`;
+    `{partition_key}` is then the id).
+
+The event is `{event_id, received_at, remote_addr, path, body}`; `payload_fields` paths are relative to
+it (`body.data.id`). In per-event mode the older `run_config` delivery under `op_name` happens only if
+`run_config` is a target (`event_payload_op` falls back to `op_name`); `partition_mode:
+dynamic_partition` still partitions, and either `dynamic_partitions_name` or `dynamic_partition_name`
+names the definition.
+
+**Reading the event back from the shared inbox.** `webhook_inbox_receiver` writes every webhook to one
+JSONL file. Instead of (or as well as) a tag, an agentic_pipeline can read its run's own event out of
+that file by id with the `jsonl_lookup` source -- no tag size limit:
+
+```yaml
+  source:
+    kind: jsonl_lookup
+    path: /var/lib/webhooks/inbox.jsonl
+    key: "{tag.webhook/event_id}"     # or "{partition_key}" with target dynamic_partition
+    match_field: body.job_id          # body.<event_id_field>
+    hash_field: body                  # also match the sha256: fallback ids
+    select: body                      # optional: just the payload
+```
+
+```yaml
+  per_event_runs: true
+  event_payload_target: [tag]
+```
+
+and in the agentic_pipeline:
+
+```yaml
+  steps:
+    - id: triage
+      op: llm_call
+      prompt_template: "Triage this webhook event:\n{input}"
+```
 
 ## Cursor behavior
 

@@ -9,3 +9,10 @@ attributes:
   minimum_interval_seconds: 15
   max_events_per_tick: 50
   event_id_field: job_id
+  # Optional, per-event mode: one run per webhook, carrying the event to an agentic_pipeline.
+  # Each run is tagged webhook/event_id + webhook/inbox_line; with target `tag` the event JSON lands in
+  # `agentic/input` (-> `{input}`). For big payloads, skip the tag and let the pipeline read the event
+  # back with `source: {kind: jsonl_lookup, path: <inbox>, key: "{tag.webhook/event_id}", match_field: body.job_id}`.
+  # per_event_runs: true
+  # event_payload_target: [tag]          # also: run_config (+ event_payload_op), dynamic_partition (+ dynamic_partition_name)
+  # payload_fields: [event_id, body.job_id, body.status]

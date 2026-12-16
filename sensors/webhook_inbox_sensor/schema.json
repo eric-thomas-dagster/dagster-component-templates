@@ -86,6 +86,64 @@
         "running"
       ],
       "ui:widget": "select"
+    },
+    "per_event_runs": {
+      "description": "Turn on per-event mode: one RunRequest per webhook event, run_key = its stable id, tagged with the webhook event's identifiers, and carrying the webhook event itself as event_payload_target says. Needed for event_payload_target.",
+      "type": "boolean",
+      "label": "Per Event Runs",
+      "required": false,
+      "default": false
+    },
+    "event_payload_target": {
+      "description": "Where the full webhook event goes on its run (any combination; needs per_event_runs): 'tag' -- as JSON in the event_payload_tag run tag (default 'agentic/input', which agentic_pipeline reads as {input}); 'run_config' -- as {'ops': {event_payload_op: {'config': {'event_id', 'event'}}}}; 'dynamic_partition' -- the webhook event id is added to dynamic_partition_name and that partition is requested.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "tag",
+          "run_config",
+          "dynamic_partition"
+        ]
+      },
+      "label": "Event Payload Target",
+      "required": false,
+      "default": []
+    },
+    "event_payload_tag": {
+      "description": "Run tag that holds the webhook event JSON for target 'tag'. The default is agentic_pipeline's run_input_tag default, so `{input}` in that pipeline's prompts becomes the webhook event.",
+      "type": "string",
+      "label": "Event Payload Tag",
+      "required": false,
+      "default": "agentic/input"
+    },
+    "event_payload_op": {
+      "description": "Op name (an asset's op name) that receives the webhook event as config for target 'run_config'. That op must declare config fields event_id and event, or the run is rejected.",
+      "type": "string",
+      "label": "Event Payload Op",
+      "required": false
+    },
+    "dynamic_partition_name": {
+      "description": "DynamicPartitionsDefinition name for target 'dynamic_partition' -- the same name as the target asset's (agentic_pipeline: partition_type dynamic + dynamic_partition_name).",
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false
+    },
+    "payload_fields": {
+      "description": "Dotted paths of the webhook event to keep in the payload (e.g. ['event_id', 'body.type', 'body.data.id']; the event is {event_id, received_at, remote_addr, path, body}); others are dropped. Unset = the whole webhook event. Use it to stay under max_payload_tag_chars.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Payload Fields",
+      "required": false
+    },
+    "max_payload_tag_chars": {
+      "description": "Longest event_payload_tag value. A larger webhook event is replaced by a valid JSON envelope {event_id, truncated: true, original_chars, full_event_at, preview} pointing at the whole webhook event (inbox_path + 1-based inbox_line + event_id). Minimum 256. run_config is not truncated.",
+      "type": "integer",
+      "label": "Max Payload Tag Chars",
+      "required": false,
+      "default": 4000,
+      "minimum": 256
     }
   },
   "tags": [

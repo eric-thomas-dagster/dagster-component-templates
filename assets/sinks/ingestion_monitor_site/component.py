@@ -17,10 +17,14 @@ is written into the files, and none reaches the browser. Deploy it behind Vercel
 import json
 import os
 import re
+# A setup placeholder such as __ASK_DAGSTER_GRAPHQL_URL__ (left by the DCC agent, listed in SETUP_TODO.md)
+# passes load-time format checks so the project loads; the real value is needed before the asset runs.
+_ASK_TOKEN = re.compile(r"__ASK_[A-Za-z0-9_]+__")
 from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
 from pydantic import Field, model_validator
+
 
 SNAPSHOT_MAX_BYTES = 20 * 1024 * 1024
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -156,7 +160,7 @@ SECRET_KEYS = re.compile(r"(^|_)(url|token|password|secret|key|webhook)$", re.I)
 
 
 def check_subscriptions(sc: "SubscriptionsConfig") -> None:
-    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo):
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.fullmatch(sc.repo):
         raise ValueError(f"subscriptions.repo must be owner/name, got {sc.repo!r}")
     if not ENV_NAME.match(sc.github_token_env_var):
         raise ValueError("subscriptions.github_token_env_var must name an environment variable, not hold a token")
@@ -229,7 +233,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         b = self.expected_band
         if b and not (2 <= b.window <= 100 and 0 < b.sigmas <= 10 and 2 <= b.min_points <= 100):
             raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
-        if not re.match(r"^https?://", self.graphql_url):
+        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.fullmatch(self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
         f = self.freshness
         if f and not (1 <= f.tolerance <= 10 and 2 <= f.min_history <= 100 and 10 <= f.events <= 1000):
@@ -241,7 +245,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                             ("new_pipeline.anthropic_api_key_env_var", self.new_pipeline and self.new_pipeline.anthropic_api_key_env_var)):
             if value and not ENV_NAME.match(value):
                 raise ValueError(f"{name} must name an environment variable (letters, digits, _), not hold a secret: got {value[:4]}...")
-        if self.new_pipeline and not REPO.match(self.new_pipeline.repo):
+        if self.new_pipeline and not REPO.match(self.new_pipeline.repo) and not _ASK_TOKEN.fullmatch(self.new_pipeline.repo):
             raise ValueError("new_pipeline.repo must be owner/name")
         np = self.new_pipeline
         if np and np.destinations is not None and not [d for d in np.destinations if d]:

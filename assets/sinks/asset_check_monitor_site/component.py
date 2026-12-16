@@ -15,10 +15,14 @@ No token is written into the files, and none reaches the browser. Deploy it behi
 import json
 import os
 import re
+# A setup placeholder such as __ASK_DAGSTER_GRAPHQL_URL__ (left by the DCC agent, listed in SETUP_TODO.md)
+# passes load-time format checks so the project loads; the real value is needed before the asset runs.
+_ASK_TOKEN = re.compile(r"__ASK_[A-Za-z0-9_]+__")
 from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
 from pydantic import Field, model_validator
+
 
 SNAPSHOT_MAX_BYTES = 20 * 1024 * 1024
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -131,7 +135,7 @@ SECRET_KEYS = re.compile(r"(^|_)(url|token|password|secret|key|webhook)$", re.I)
 
 
 def check_subscriptions(sc: "SubscriptionsConfig") -> None:
-    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo):
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.fullmatch(sc.repo):
         raise ValueError(f"subscriptions.repo must be owner/name, got {sc.repo!r}")
     if not ENV_NAME.match(sc.github_token_env_var):
         raise ValueError("subscriptions.github_token_env_var must name an environment variable, not hold a token")
@@ -198,7 +202,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         b = self.expected_band
         if b and not (2 <= b.window <= 100 and 0 < b.sigmas <= 10 and 2 <= b.min_points <= 100):
             raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
-        if not re.match(r"^https?://", self.graphql_url):
+        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.fullmatch(self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
         if not ENV_NAME.match(self.token_env_var):
             raise ValueError(f"token_env_var must name an environment variable (letters, digits, _), not hold a secret: got {self.token_env_var[:4]}...")
@@ -210,7 +214,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("incidents.gap_minutes is 1 to 1440")
         nc = self.new_check
         if nc:
-            if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo):
+            if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo) and not _ASK_TOKEN.fullmatch(nc.repo):
                 raise ValueError(f"new_check.repo must be owner/name, got {nc.repo!r}")
             if not ENV_NAME.match(nc.github_token_env_var):
                 raise ValueError("new_check.github_token_env_var must name an environment variable, not hold a token")

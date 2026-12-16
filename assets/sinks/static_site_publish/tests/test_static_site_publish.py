@@ -597,3 +597,13 @@ def test_vercel_uploads_big_files_by_sha(mod, tmp_path, monkeypatch):
     files = {f["file"]: f for f in next(c[2]["json"] for c in calls if c[1].endswith("/v13/deployments"))["files"]}
     assert files["index.html"] == {"file": "index.html", "sha": hashlib.sha1(big).hexdigest(), "size": len(big)}
     assert files["workbook/data.parquet"]["encoding"] == "base64" and files["small.json"]["encoding"] == "base64"
+
+
+def test_vercel_signin_accepts_setup_placeholder(mod):
+    # The DCC agent leaves __ASK_*__ for values only the customer knows (listed in SETUP_TODO.md); the project must still load.
+    c = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
+                                       vercel_signin={"allowed_email_domains": ["__ASK_COMPANY_DOMAIN__"]})
+    assert c.vercel_signin.allowed_email_domains == ["__ASK_COMPANY_DOMAIN__"]
+    with pytest.raises(Exception, match="bare domains"):
+        mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
+                                       vercel_signin={"allowed_email_domains": ["__ASK_nope"]})

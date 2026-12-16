@@ -953,3 +953,10 @@ def test_notify_me_validates_and_refuses_cross_origin(mod, tmp_path):
     assert got["badUser"]["code"] == 400
     assert got["taken"]["code"] == 409 and "Already subscribed" in got["taken"]["body"]["error"]
     assert got["put"]["code"] == 405
+
+
+def test_setup_placeholders_load(mod, tmp_path):
+    # __ASK_*__ placeholders (listed in SETUP_TODO.md by the DCC agent) pass load-time format checks.
+    _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_GRAPHQL_URL__")
+    with pytest.raises(Exception, match="graphql_url must be an http"):
+        _site(mod, tmp_path, graphql_url="acme.dagster.cloud")

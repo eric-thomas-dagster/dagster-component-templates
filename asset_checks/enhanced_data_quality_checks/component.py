@@ -9,7 +9,7 @@ Simplified API:
 from typing import Optional, List, Dict, Any, Union, Literal
 import dagster as dg
 from dagster import AssetKey, asset_check, AssetCheckResult, AssetCheckExecutionContext, MetadataValue, DagsterEventType, EventRecordsFilter
-from pydantic import BaseModel, Field, model_validator, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, model_validator, ValidationError
 import pandas as pd
 import numpy as np
 import os
@@ -1525,8 +1525,32 @@ class RowCountCheckConfig(BaseCheckConfig):
     max_rows: Optional[int] = Field(None, description="Maximum number of rows expected")
 
 
+def _allow_flat_column_shorthand(schema: dict) -> None:
+    """JSON-schema counterpart of the `_coerce_shapes` validators on NullCheckConfig,
+    RangeCheckConfig and UniquenessCheckConfig. Those validators accept a flat
+    `column: x` entry as sugar for `columns: [...]`, but `columns` stays `required`
+    in the generated JSON schema, and `dg check defs` validates the YAML against that
+    schema BEFORE pydantic runs -- so the documented flat shape was rejected with
+    "is not valid under any of the given schemas". Here: an entry must set
+    `columns` OR `column` (anyOf), and `column` is declared as a property."""
+    required = [r for r in (schema.get("required") or []) if r != "columns"]
+    if required:
+        schema["required"] = required
+    else:
+        schema.pop("required", None)
+    schema.setdefault("properties", {}).setdefault(
+        "column",
+        {
+            "anyOf": [{"type": "string"}, {"type": "integer"}],
+            "description": "Single-column shorthand for `columns: [...]` (auto-wrapped into a one-element list).",
+        },
+    )
+    schema["anyOf"] = [{"required": ["columns"]}, {"required": ["column"]}]
+
+
 class NullCheckConfig(BaseCheckConfig):
     """Configuration for null value checks."""
+    model_config = ConfigDict(json_schema_extra=_allow_flat_column_shorthand)
     columns: List[Union[str, int]] = Field(
         ...,
         description=(
@@ -1652,6 +1676,7 @@ _RANGE_CHECK_SPEC_KEYS = ("column", "min_value", "max_value", "target_value", "t
 
 class RangeCheckConfig(BaseCheckConfig):
     """Configuration for range validation checks."""
+    model_config = ConfigDict(json_schema_extra=_allow_flat_column_shorthand)
     columns: List[RangeCheckColumnSpec] = Field(..., description=(
         "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. "
         "As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/"
@@ -1732,6 +1757,7 @@ _UNIQUENESS_CHECK_SPEC_KEYS = ("column", "max_duplicates", "max_duplicate_pct")
 
 class UniquenessCheckConfig(BaseCheckConfig):
     """Configuration for uniqueness validation checks."""
+    model_config = ConfigDict(json_schema_extra=_allow_flat_column_shorthand)
     columns: List[UniquenessCheckColumnSpec] = Field(
         ...,
         description=(

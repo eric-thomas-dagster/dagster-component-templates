@@ -208891,6 +208891,18 @@
           "type": "object"
         },
         "NullCheckConfig": {
+          "anyOf": [
+            {
+              "required": [
+                "columns"
+              ]
+            },
+            {
+              "required": [
+                "column"
+              ]
+            }
+          ],
           "description": "Configuration for null value checks.",
           "properties": {
             "allowed_failures": {
@@ -208904,6 +208916,17 @@
               "description": "Whether this check is blocking (fails the pipeline)",
               "title": "Blocking",
               "type": "boolean"
+            },
+            "column": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "description": "Single-column shorthand for `columns: [...]` (auto-wrapped into a one-element list)."
             },
             "columns": {
               "description": "Columns to check for null values. Also accepts the singular-sugar shapes a flat `column: <name>` entry (instead of `columns: [<name>]`), or a bare `columns: <name>` string/int (instead of a one-element list) -- both are auto-wrapped into a list.",
@@ -208959,9 +208982,6 @@
               "description": "Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted)."
             }
           },
-          "required": [
-            "columns"
-          ],
           "title": "NullCheckConfig",
           "type": "object"
         },
@@ -209331,6 +209351,18 @@
           "type": "object"
         },
         "RangeCheckConfig": {
+          "anyOf": [
+            {
+              "required": [
+                "columns"
+              ]
+            },
+            {
+              "required": [
+                "column"
+              ]
+            }
+          ],
           "description": "Configuration for range validation checks.",
           "properties": {
             "allowed_failures": {
@@ -209344,6 +209376,17 @@
               "description": "Whether this check is blocking (fails the pipeline)",
               "title": "Blocking",
               "type": "boolean"
+            },
+            "column": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "description": "Single-column shorthand for `columns: [...]` (auto-wrapped into a one-element list)."
             },
             "columns": {
               "description": "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/leq_to + tolerance), set {column, target_value, tolerance_pct, tolerance_check_type?} instead -- min_value/max_value are derived from target_value +/- abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set min_value/max_value always wins over a derived one. Also accepts a flat single-column shorthand at this check's top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} without the `columns: [...]` wrapper, or a bare `columns: {...}` single dict instead of a one-element list -- both auto-wrapped.",
@@ -209392,9 +209435,6 @@
               "description": "Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted)."
             }
           },
-          "required": [
-            "columns"
-          ],
           "title": "RangeCheckConfig",
           "type": "object"
         },
@@ -209637,6 +209677,18 @@
           "type": "object"
         },
         "UniquenessCheckConfig": {
+          "anyOf": [
+            {
+              "required": [
+                "columns"
+              ]
+            },
+            {
+              "required": [
+                "column"
+              ]
+            }
+          ],
           "description": "Configuration for uniqueness validation checks.",
           "properties": {
             "allowed_failures": {
@@ -209650,6 +209702,17 @@
               "description": "Whether this check is blocking (fails the pipeline)",
               "title": "Blocking",
               "type": "boolean"
+            },
+            "column": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "description": "Single-column shorthand for `columns: [...]` (auto-wrapped into a one-element list)."
             },
             "columns": {
               "description": "Column configurations for uniqueness checks. Each entry may set 'max_duplicates' (int, default 0) and/or 'max_duplicate_pct' (float 0-100, default None) to tolerate some duplication instead of requiring zero duplicates. Also accepts a flat single-column shorthand at this check's top level -- {column, max_duplicates?, max_duplicate_pct?} without the `columns: [...]` wrapper, or a bare `columns: {...}` single dict instead of a one-element list -- both auto-wrapped.",
@@ -209698,9 +209761,6 @@
               "description": "Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted)."
             }
           },
-          "required": [
-            "columns"
-          ],
           "title": "UniquenessCheckConfig",
           "type": "object"
         },
@@ -582382,6 +582442,12 @@
                   "type": "string"
                 },
                 {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
                   "type": "null"
                 }
               ],
@@ -584477,6 +584543,12 @@
                   "type": "string"
                 },
                 {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
                   "type": "null"
                 }
               ],
@@ -585138,6 +585210,12 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"

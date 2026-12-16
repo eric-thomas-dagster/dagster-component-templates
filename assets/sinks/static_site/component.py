@@ -25,7 +25,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -37,6 +37,27 @@ DEFAULT_COLUMNS = {
     "lat": "lat", "lon": "lon", "color": "color", "version": "version", "type": "type", "text": "text",
 }
 
+
+
+def _one_sort_column(v: Any) -> Any:
+    """sort_by on a tile / workbook / workbook view is one column. A one-item list (sort_by: [started_at]), the shape the
+    component-level sort_by list suggests, means that column; a longer list is an error, since only one sort column is used."""
+    if isinstance(v, (list, tuple)):
+        if len(v) > 1:
+            raise ValueError(f"sort_by takes one column, got {list(v)!r} (use sort: asc|desc for the direction)")
+        return v[0] if v else None
+    return v
+
+
+def _unwrap_sort_by(data: Any) -> Any:
+    if isinstance(data, dict) and isinstance(data.get("sort_by"), (list, tuple)):
+        data = {**data, "sort_by": _one_sort_column(data["sort_by"])}
+    return data
+
+
+# One column. The list half only lets `dg check defs`' JSON-schema pass accept a one-item list; each model's
+# _one_sort_by validator unwraps it, so sort_by is always a str (or None) after load.
+SortColumn = Union[str, List[str]]
 
 
 SNAPSHOT_MAX_BYTES = 25_000_000
@@ -640,6 +661,11 @@ def make_env():
 
 
 class DashboardTile(dg.Model):
+    @model_validator(mode="before")
+    @classmethod
+    def _one_sort_by(cls, data: Any) -> Any:
+        return _unwrap_sort_by(data)
+
     title: str = Field(description="Tile heading.")
     kind: Literal["line", "bar", "area", "pie", "scatter", "bubble", "heatmap", "number", "table", "pivot", "map", "sankey", "graph",
                   "chord", "tree", "treemap", "sunburst", "rose", "polar", "radar", "gauge", "bullet", "spiral", "windrose", "venn",
@@ -729,7 +755,7 @@ class DashboardTile(dg.Model):
                                             "uses a column of full URLs as they are. Also e.g. "
                                             "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}. Raw rows can use any column; "
                                             "with x only {x's column}. http(s) only; opens in a new tab.")
-    sort_by: Optional[str] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
+    sort_by: Optional[SortColumn] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
                                                              "(sort: asc for oldest first).")
     columns: Optional[List[str]] = Field(default=None, description="table: columns to show; map: columns in each point's popup.")
     format: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(
@@ -947,6 +973,11 @@ class WorkbookJoin(dg.Model):
 
 
 class WorkbookView(dg.Model):
+    @model_validator(mode="before")
+    @classmethod
+    def _one_sort_by(cls, data: Any) -> Any:
+        return _unwrap_sort_by(data)
+
     name: str = Field(description="The view's name in the Views menu (unique).")
     description: Optional[str] = Field(default=None, description="One line under its name.")
     mode: Optional[Literal["grid", "pivot", "sql"]] = Field(default=None, description="grid, pivot (needs workbook.pivot) or sql (needs workbook.sql).")
@@ -958,7 +989,7 @@ class WorkbookView(dg.Model):
     formulas: Optional[List[WorkbookFormula]] = Field(default=None, description="Formula columns, added to workbook.formulas.")
     group_by: Optional[List[str]] = Field(default=None, description="Grouping levels.")
     summarize: Optional[Dict[str, Literal["count_distinct", "sum", "avg", "min", "max"]]] = Field(default=None, description="Group aggregates.")
-    sort_by: Optional[str] = Field(default=None, description="Sort column.")
+    sort_by: Optional[SortColumn] = Field(default=None, description="Sort column.")
     sort: Literal["asc", "desc"] = Field(default="desc", description="Sort direction.")
     chart: Optional[WorkbookChart] = Field(default=None, description="The chart.")
     pivot: Optional[WorkbookPivot] = Field(default=None, description="The pivot layout (mode pivot).")
@@ -968,6 +999,11 @@ class WorkbookView(dg.Model):
 
 
 class WorkbookConfig(dg.Model):
+    @model_validator(mode="before")
+    @classmethod
+    def _one_sort_by(cls, data: Any) -> Any:
+        return _unwrap_sort_by(data)
+
     columns: Optional[List[str]] = Field(default=None, description="Column order (others follow). All upstream columns are in the data "
                                                                  "unless listed in exclude.")
     exclude: Optional[List[str]] = Field(default=None, description="Upstream columns left out of data.parquet (long text, secrets).")
@@ -979,7 +1015,7 @@ class WorkbookConfig(dg.Model):
                                                                     "column takes a period: 'started_at:month' (default day).")
     summarize: Optional[Dict[str, Literal["count_distinct", "sum", "avg", "min", "max"]]] = Field(
         default=None, description="Grouped view: aggregate shown for a column, {column: sum}. Row counts always show.")
-    sort_by: Optional[str] = Field(default=None, description="Column to sort rows by.")
+    sort_by: Optional[SortColumn] = Field(default=None, description="Column to sort rows by.")
     sort: Literal["asc", "desc"] = Field(default="desc", description="Sort direction.")
     chart: Optional[WorkbookChart] = Field(default=None, description="A chart above the table, from the same filtered rows.")
     links: Optional[Dict[str, str]] = Field(default=None, description="Make a column's cells links, {column: URL template}; {name} is that "

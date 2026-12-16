@@ -285,3 +285,20 @@ def test_table_links(mod, tmp_path):
     with pytest.raises(ValueError, match="only use"):
         mod.StaticSiteComponent(asset_name="d", site_type="dashboard", upstream_asset_key="runs", output_dir=str(tmp_path / "y"),
                                 dashboard={"tiles": [{"title": "T", "kind": "table", "x": "jobName", "links": {"jobName": "https://h/{runId}"}}]})
+
+
+def test_table_sort_by_accepts_a_one_item_list(mod, tmp_path):
+    """sort_by is one column; `sort_by: [started_at]` (the shape the component-level sort_by list suggests) means that column,
+    both in `dg check defs`' JSON-schema pass and at load. A longer list is still an error."""
+    from jsonschema import Draft202012Validator
+    tile = {"title": "Failing", "kind": "table", "columns": ["run_id", "started_at"], "sort_by": ["started_at"]}
+    attrs = {"asset_name": "ops", "site_type": "dashboard", "upstream_asset_key": "runs", "output_dir": str(tmp_path / "site"),
+             "dashboard": {"tiles": [tile]}}
+    assert list(Draft202012Validator(mod.StaticSiteComponent.get_model_cls().model_json_schema()).iter_errors(attrs)) == []
+    _dash(mod, tmp_path, tiles=[tile]).write(_runs())
+    _, cfg, _ = _page(tmp_path)
+    assert cfg["tiles"][0]["sort_by"] == "started_at"
+    wb = mod.WorkbookConfig(sort_by=["started_at"])
+    assert wb.sort_by == "started_at"
+    with pytest.raises(Exception, match="one column"):
+        _dash(mod, tmp_path, tiles=[{**tile, "sort_by": ["started_at", "run_id"]}])

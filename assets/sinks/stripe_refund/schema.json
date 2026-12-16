@@ -1,0 +1,151 @@
+{
+  "name": "Stripe Refund",
+  "component_type": "dagster_community_components.StripeRefundComponent",
+  "description": "Issue Stripe refunds for the rows of an upstream DataFrame: one refund per row against a charge or PaymentIntent, full or partial (minor units), with reason and metadata. Every refund carries an idempotency key (from a column or derived from charge id + amount) and, by default, the charge's existing refunds are checked first, so retries and re-runs never refund twice. Dry run, per-row error capture and fail_on_error. Outputs one row per input row with refund id and status.",
+  "summary": "Issue Stripe refunds for DataFrame rows.",
+  "category": "sink",
+  "icon": "si:stripe",
+  "tags": [
+    "stripe",
+    "refund",
+    "payments",
+    "finance",
+    "sink"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "pandas DataFrame, one row per refund: a charge or PaymentIntent id column, plus optional amount, reason, metadata and idempotency key columns."
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per input row: row_index, charge_id, payment_intent_id, refund_id, status (refunded / skipped_already_refunded / dry_run / error), refund_status, amount, currency, idempotency_key, error."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Name of the asset this component creates (one row per input row: refund id, status, amount, error).",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "Upstream asset providing the DataFrame of refunds to issue, one row per refund.",
+      "required": true
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var holding the Stripe secret (sk_...) or restricted (rk_...) key. Not needed for dry_run.",
+      "required": false,
+      "default": "STRIPE_API_KEY",
+      "ui:widget": "env_var"
+    },
+    "charge_id_column": {
+      "type": "string",
+      "label": "Charge Id Column",
+      "description": "Column holding the Stripe charge id (ch_...) to refund. Set exactly one of charge_id_column / payment_intent_id_column.",
+      "required": false
+    },
+    "payment_intent_id_column": {
+      "type": "string",
+      "label": "Payment Intent Id Column",
+      "description": "Column holding the Stripe PaymentIntent id (pi_...) to refund. Set exactly one of charge_id_column / payment_intent_id_column.",
+      "required": false
+    },
+    "amount_column": {
+      "type": "string",
+      "label": "Amount Column",
+      "description": "Column holding the amount to refund in the currency's minor units (e.g. 500 = $5.00). Unset, or a blank value, refunds the full remaining amount.",
+      "required": false
+    },
+    "reason_column": {
+      "type": "string",
+      "label": "Reason Column",
+      "description": "Column holding the refund reason: duplicate, fraudulent or requested_by_customer. Blank values send no reason; any other value is an error row.",
+      "required": false
+    },
+    "metadata_columns": {
+      "type": "array",
+      "label": "Metadata Columns",
+      "description": "Columns copied into the refund's Stripe metadata (column name as the key). Blank values are left out.",
+      "required": false,
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "idempotency_key_column": {
+      "type": "string",
+      "label": "Idempotency Key Column",
+      "description": "Column holding a per-row idempotency key. Unset (or blank) derives one from the charge/PaymentIntent id + amount, so a retry never refunds the same row twice. Use your own key to issue two identical partial refunds on one charge.",
+      "required": false
+    },
+    "skip_already_refunded": {
+      "type": "boolean",
+      "label": "Skip Already Refunded",
+      "description": "Before creating, check the charge's existing refunds via the Stripe API and skip the row if the charge is fully refunded or already has a refund with this row's idempotency key.",
+      "required": false,
+      "default": true
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Validate and log every row but make no Stripe API calls; rows get status dry_run.",
+      "required": false,
+      "default": false
+    },
+    "fail_on_error": {
+      "type": "boolean",
+      "label": "Fail On Error",
+      "description": "Fail the run if any row errors (after trying the rest). Set false to finish and keep error rows in the output.",
+      "required": false,
+      "default": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "stripe"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "description": "Catalog tags.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (auto-includes 'stripe').",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    }
+  },
+  "vertical": "finance-hr"
+}

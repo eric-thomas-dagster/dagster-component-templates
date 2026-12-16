@@ -1,0 +1,12 @@
+type: dagster_community_components.StripeRefundComponent
+attributes:
+  asset_name: stripe_refunds_issued
+  upstream_asset_key: approved_refunds        # one row per refund to issue
+  api_key_env_var: STRIPE_API_KEY             # sk_... or a restricted key with Refunds write
+  charge_id_column: charge_id                 # or payment_intent_id_column: payment_intent_id
+  amount_column: refund_amount_cents          # minor units; blank = full refund
+  reason_column: refund_reason                # duplicate / fraudulent / requested_by_customer
+  metadata_columns: [ticket_id, approved_by]
+  skip_already_refunded: true
+  fail_on_error: true
+  dry_run: true                               # flip to false to issue refunds

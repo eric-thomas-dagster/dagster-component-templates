@@ -1592,6 +1592,7 @@ _CLASS_PATHS: dict[str, str] = {
     "StripeEventSensorComponent": "sensors/stripe_event_sensor/component.py",
     "StripeIngestionComponent": "assets/ingestion/stripe_ingestion/component.py",
     "StripeMcpServerComponent": "assets/ai/stripe_mcp_server/component.py",
+    "StripeRefundComponent": "assets/sinks/stripe_refund/component.py",
     "StripeResource": "resources/stripe_resource/component.py",
     "StripeResourceComponent": "resources/stripe_resource/component.py",
     "StructuredDocumentExtractorComponent": "assets/ai/structured_document_extractor/component.py",

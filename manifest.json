@@ -80278,6 +80278,35 @@
       "first_added": "2026-11-25T12:54:31+00:00"
     },
     {
+      "id": "stripe_refund",
+      "name": "Stripe Refund",
+      "category": "sink",
+      "description": "Issue Stripe refunds for the rows of an upstream DataFrame: one refund per row against a charge or PaymentIntent, full or partial (minor units), with reason and metadata. Every refund carries an idempotency key (from a column or derived from charge id + amount) and, by default, the charge's existing refunds are checked first, so retries and re-runs never refund twice. Dry run, per-row error capture and fail_on_error. Outputs one row per input row with refund id and status.",
+      "path": "assets/sinks/stripe_refund",
+      "tags": [
+        "stripe",
+        "refund",
+        "payments",
+        "finance",
+        "sink"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/stripe_refund/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/stripe_refund/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/stripe_refund/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/stripe_refund/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/stripe_refund/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas",
+          "stripe"
+        ]
+      },
+      "first_added": "2026-12-16T14:43:39+00:00"
+    },
+    {
       "id": "stripe_resource",
       "component_type": "dagster_community_components.StripeResourceComponent",
       "name": "Stripe Resource",
@@ -91059,5 +91088,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1631
+  "total": 1632
 }

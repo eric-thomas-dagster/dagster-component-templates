@@ -22,14 +22,14 @@
       "type": "string",
       "label": "Bootstrap Servers Env Var",
       "description": "Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers.",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "topic": {

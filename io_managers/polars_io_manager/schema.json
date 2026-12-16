@@ -16,7 +16,7 @@
       "description": "Local directory under which to store Parquet files.",
       "type": "string",
       "label": "Base Dir",
-      "required": true
+      "required": false
     }
   },
   "tags": [

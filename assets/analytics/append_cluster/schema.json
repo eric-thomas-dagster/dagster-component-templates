@@ -41,26 +41,26 @@
       "description": "Number of clusters.",
       "type": "integer",
       "label": "N Clusters",
-      "required": true
+      "required": false
     },
     "output_column": {
       "description": "Output column for cluster ID.",
       "type": "string",
       "label": "Output Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "random_state": {
       "description": "Random seed.",
       "type": "integer",
       "label": "Random State",
-      "required": true
+      "required": false
     },
     "normalize": {
       "description": "StandardScaler features before clustering.",
       "type": "boolean",
       "label": "Normalize",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

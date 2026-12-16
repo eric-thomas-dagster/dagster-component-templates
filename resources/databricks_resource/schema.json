@@ -25,7 +25,7 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Environment variable holding the Databricks personal access token",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "cluster_id": {

@@ -31,34 +31,34 @@
       "description": "Latitude column name.",
       "type": "string",
       "label": "Lat Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "lng_column": {
       "description": "Longitude column name.",
       "type": "string",
       "label": "Lng Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "crs": {
       "description": "Coordinate reference system.",
       "type": "string",
       "label": "Crs",
-      "required": true
+      "required": false
     },
     "output_column": {
       "description": "Output geometry column name.",
       "type": "string",
       "label": "Output Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "drop_invalid": {
       "description": "Drop rows where lat/lng is NaN/invalid.",
       "type": "boolean",
       "label": "Drop Invalid",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

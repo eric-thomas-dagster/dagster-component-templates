@@ -724,6 +724,28 @@ def _views_fixtures():
 
 
 @needs_node
+def test_fixed_freshness_targets_override_the_derived_cadence(mod, tmp_path):
+    _site(mod, tmp_path, selection={"groups": ["ingestion"]},
+          freshness={"target_minutes": 30, "targets": {"raw/zendesk": 600}}).write()
+    got = _node(tmp_path / "site", EXTRA_GQL_JS + f"""
+      require("./_dagster.js").loadState({NOW}).then((s) => out(s));""", _views_fixtures())
+    by = {a["key"]: a["freshness"] for a in got["assets"]}
+    st, hub, zen = by["raw/stripe"], by["raw/hubspot"], by["raw/zendesk"]
+    # global 30 min wins over stripe's schedule and hubspot's 1 h policy; zendesk's own 600 min wins over the global one
+    assert st["cadence"] == {"source": "target", "expected": 1800, "allowed": 1800} and st["status"] == "on_time"
+    assert hub["cadence"]["source"] == "target" and hub["status"] == "late" and abs(hub["late_by"] - 5400) < 1
+    assert zen["cadence"] == {"source": "target", "expected": 36000, "allowed": 36000} and zen["status"] == "on_time"
+
+
+def test_fixed_freshness_targets_are_off_by_default_and_validated(mod, tmp_path):
+    cfg = _site(mod, tmp_path).freshness
+    assert cfg.target_minutes is None and cfg.targets is None
+    for bad in ({"target_minutes": 0}, {"targets": {"raw/x": -5}}):
+        with pytest.raises(Exception):
+            _site(mod, tmp_path, freshness=bad)
+
+
+@needs_node
 def test_freshness_incidents_and_volume_from_live_shapes(mod, tmp_path):
     _site(mod, tmp_path, selection={"groups": ["ingestion"]}).write()
     fx = _views_fixtures()
@@ -958,5 +980,8 @@ def test_notify_me_validates_and_refuses_cross_origin(mod, tmp_path):
 def test_setup_placeholders_load(mod, tmp_path):
     # __ASK_*__ placeholders (listed in SETUP_TODO.md by the DCC agent) pass load-time format checks.
     _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_GRAPHQL_URL__")
+    # ... also when the placeholder is only part of the value
+    _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_UI_URL__/graphql")
+    _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_UI_URL__/prod/graphql", ui_url="__ASK_DAGSTER_UI_URL__/prod")
     with pytest.raises(Exception, match="graphql_url must be an http"):
         _site(mod, tmp_path, graphql_url="acme.dagster.cloud")

@@ -60,7 +60,7 @@
       "type": "string",
       "label": "Database",
       "description": "Which MySQL schema/database to track. This sensor tracks exactly ONE schema -- declare one sensor per schema if you need more than one. (MySQL's own binlog-protocol table/schema filters match on bare names, not schema-qualified ones, so tracking several schemas from one sensor risks a table-name collision silently matching the wrong schema's table.)",
-      "required": true
+      "required": false
     },
     "table_patterns": {
       "type": "array",

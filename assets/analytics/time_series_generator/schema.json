@@ -58,13 +58,13 @@
       "type": "string",
       "label": "Start Date",
       "description": "Start date (YYYY-MM-DD format)",
-      "required": true
+      "required": false
     },
     "end_date": {
       "type": "string",
       "label": "End Date",
       "description": "End date (YYYY-MM-DD format)",
-      "required": true
+      "required": false
     },
     "base_value": {
       "type": "number",

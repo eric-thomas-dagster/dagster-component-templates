@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Connection Url",
       "description": "MongoDB connection URL (e.g., mongodb://localhost:27017)",
-      "required": true
+      "required": false
     },
     "database": {
       "type": "string",

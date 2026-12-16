@@ -52,7 +52,7 @@
       "description": "'day', 'week', or 'month'",
       "type": "string",
       "label": "Bucket",
-      "required": true,
+      "required": false,
       "enum": [
         "day",
         "week",

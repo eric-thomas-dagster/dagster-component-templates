@@ -45,19 +45,19 @@
       "description": "Minimum support threshold.",
       "type": "number",
       "label": "Min Support",
-      "required": true
+      "required": false
     },
     "min_confidence": {
       "description": "Minimum confidence for rules.",
       "type": "number",
       "label": "Min Confidence",
-      "required": true
+      "required": false
     },
     "metric": {
       "description": "Sort metric: confidence, lift, support, etc.",
       "type": "string",
       "label": "Metric",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

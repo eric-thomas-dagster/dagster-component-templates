@@ -36,7 +36,7 @@
       "description": "If True, fail blocks downstream assets.",
       "type": "boolean",
       "label": "Blocking",
-      "required": true
+      "required": false
     },
     "partition_type": {
       "type": "string",

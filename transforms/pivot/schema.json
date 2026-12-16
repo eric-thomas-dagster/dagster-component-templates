@@ -58,7 +58,7 @@
       "type": "string",
       "label": "Value Column",
       "description": "Column whose values fill the pivoted cells",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "agg_func": {

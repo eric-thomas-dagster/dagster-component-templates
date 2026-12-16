@@ -35,7 +35,7 @@
       "description": "Kubernetes namespace.",
       "type": "string",
       "label": "Namespace",
-      "required": true
+      "required": false
     },
     "env_vars": {
       "description": "Env vars to inject.",
@@ -71,7 +71,7 @@
       "description": "Asset group.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     },
     "deps": {
       "description": "Upstream asset keys.",

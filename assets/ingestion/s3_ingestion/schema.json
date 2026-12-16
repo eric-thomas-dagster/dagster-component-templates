@@ -455,7 +455,7 @@
       ],
       "label": "Repeat files",
       "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 's3://bucket/key' URI), `_source_modified` (the object's LastModified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the object's full identity (not key alone), so an object that reuses a key (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (key alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination. Required here so a new component always picks one explicitly; a pre-existing YAML config that omits this field keeps running with the Python default ('skip_if_loaded'), unaffected by this form-level change.",
-      "required": true
+      "required": false
     },
     "on_schema_change": {
       "type": "string",
@@ -484,7 +484,7 @@
       "type": "string",
       "label": "Archive Prefix",
       "description": "Required when on_success='archive'. Key prefix to copy successfully-loaded objects under (same bucket).",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_success",
         "values": [
@@ -507,7 +507,7 @@
       "type": "string",
       "label": "Quarantine Prefix",
       "description": "Required when on_failure='quarantine'. Key prefix to copy failed objects under (same bucket).",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_failure",
         "values": [

@@ -14,7 +14,7 @@
       "description": "Required when NOT using `wraps:`.",
       "type": "string",
       "label": "Asset Name",
-      "required": true
+      "required": false
     },
     "upstream_asset_key": {
       "type": "string",
@@ -25,13 +25,13 @@
     "compute": {
       "type": "object",
       "label": "Primary Compute",
-      "required": true,
+      "required": false,
       "description": "{kind: python, python: 'mod:fn'} — production impl."
     },
     "shadow_compute": {
       "type": "object",
       "label": "Shadow Compute",
-      "required": true,
+      "required": false,
       "description": "{kind: python, python: 'mod:fn'} — candidate impl (same signature)."
     },
     "enforce_match": {

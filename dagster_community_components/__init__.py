@@ -391,6 +391,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DagsterInstanceToolsComponent": "assets/ai/dagster_instance_tools/component.py",
     "DagsterMaterializationsToPrometheusSensorComponent": "sensors/dagster_materializations_to_prometheus_sensor/component.py",
     "DagsterPlusAssetEventsIngestionComponent": "ingestion/dagster_plus_asset_events_ingestion/component.py",
+    "DagsterPlusAssetCheckEventsIngestionComponent": "ingestion/dagster_plus_asset_check_events_ingestion/component.py",
     "DagsterPlusAuditLogIngestionComponent": "ingestion/dagster_plus_audit_log_ingestion/component.py",
     "DagsterPlusRunEventsIngestionComponent": "ingestion/dagster_plus_run_events_ingestion/component.py",
     "DagsterPlusToSiemJobComponent": "jobs/dagster_plus_to_siem_job/component.py",

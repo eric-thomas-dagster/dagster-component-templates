@@ -57,7 +57,7 @@
       "description": "'independent' or 'paired'",
       "type": "string",
       "label": "Test Type",
-      "required": true,
+      "required": false,
       "enum": [
         "independent",
         "paired"
@@ -68,13 +68,13 @@
       "description": "Significance threshold",
       "type": "number",
       "label": "Alpha",
-      "required": true
+      "required": false
     },
     "equal_var": {
       "description": "Welch's t-test if False (default)",
       "type": "boolean",
       "label": "Equal Var",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

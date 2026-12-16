@@ -23,7 +23,7 @@
     "upstream_asset_key": {
       "type": "string",
       "label": "Upstream Asset Key",
-      "required": true,
+      "required": false,
       "description": "Asset providing the DataFrame."
     },
     "resource_key": {

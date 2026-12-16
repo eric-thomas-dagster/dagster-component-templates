@@ -9,20 +9,20 @@
       "description": "Env var with the incoming-webhook URL.",
       "type": "string",
       "label": "Webhook Url Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "timeout_seconds": {
       "description": "HTTP timeout.",
       "type": "integer",
       "label": "Timeout Seconds",
-      "required": true
+      "required": false
     },
     "resource_key": {
       "description": "Dagster resource key.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     },
     "resource_type": {
       "description": "dagster_msteams (default): dagster-msteams's MSTeamsResource. webhook: TeamsWebhookResource, whose post_message(text, title=..., theme_color=..., payload=...) posts one message with requests alone (dagster-msteams not needed).",

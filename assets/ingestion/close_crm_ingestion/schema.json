@@ -23,7 +23,7 @@
       "type": "string",
       "label": "Api Key",
       "description": "Close API key (used as HTTP Basic username, blank password). Use ${CLOSE_API_KEY} for env vars.",
-      "required": true
+      "required": false
     },
     "resources": {
       "type": "string",

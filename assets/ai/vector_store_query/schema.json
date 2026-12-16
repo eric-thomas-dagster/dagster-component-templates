@@ -216,7 +216,7 @@
       "type": "string",
       "label": "Upstream Asset Key",
       "description": "Upstream asset key providing a DataFrame with query embeddings",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs.",

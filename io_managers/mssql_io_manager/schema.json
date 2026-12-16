@@ -16,20 +16,20 @@
       "description": "Env var holding the SQLAlchemy URL.",
       "type": "string",
       "label": "Connection Url Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "schema_name": {
       "description": "SQL Server schema name.",
       "type": "string",
       "label": "Schema Name",
-      "required": true
+      "required": false
     },
     "if_exists": {
       "description": "'replace', 'append', or 'fail'.",
       "type": "string",
       "label": "If Exists",
-      "required": true,
+      "required": false,
       "enum": [
         "fail",
         "replace",

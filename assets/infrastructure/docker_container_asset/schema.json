@@ -47,7 +47,7 @@
       "description": "Asset group.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     },
     "deps": {
       "description": "Upstream asset keys.",

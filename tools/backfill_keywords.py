@@ -251,6 +251,15 @@ CONCEPT_ALIASES: dict[str, list[str]] = {
     "merge gate": [
         "provider_ab_evaluator",
     ],
+    # Data quality check types people search for by name; enhanced_data_quality_checks implements them all.
+    **{concept: ["enhanced_data_quality_checks"] for concept in (
+        "data quality checks", "data validation", "row count", "row count check", "volume anomaly", "null check",
+        "not null", "uniqueness", "duplicate check", "referential integrity", "accepted values", "range check",
+        "regex check", "anomaly detection", "freshness", "custom sql check", "snowflake table check",
+        "great expectations", "soda",
+    )},
+    "check history": ["dagster_plus_asset_check_events_ingestion"],
+    "data quality history": ["dagster_plus_asset_check_events_ingestion"],
     "freight carrier": [
         "rest_api_ingestion",  # documented use case in the walkthrough
     ],

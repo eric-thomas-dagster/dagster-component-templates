@@ -59,7 +59,7 @@
       "description": "Env var with the Zendesk API token.",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "statuses": {

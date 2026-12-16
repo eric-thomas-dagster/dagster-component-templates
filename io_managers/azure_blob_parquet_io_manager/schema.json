@@ -28,7 +28,7 @@
       "description": "Blob key prefix.",
       "type": "string",
       "label": "Prefix",
-      "required": true
+      "required": false
     },
     "connection_string_env_var": {
       "description": "Env var with the connection string (else uses DefaultAzureCredential).",

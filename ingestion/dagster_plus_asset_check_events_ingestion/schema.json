@@ -1,0 +1,160 @@
+{
+  "name": "Dagster+ Asset Check Events Ingestion",
+  "component_type": "dagster_community_components.DagsterPlusAssetCheckEventsIngestionComponent",
+  "description": "Pull asset check executions from the Dagster+ GraphQL API (assetCheckExecutions, the query asset_check_monitor_site uses) into a DataFrame asset: one row per execution with asset_key, check_name, status, success, severity, timestamp (UTC), run_id, partition, description, execution_id, target_materialization_run_id and the evaluation's metadata as JSON. Filter by asset keys, groups and check names; keeps the last lookback_days. Land it in a warehouse table to keep data quality history (e.g. from enhanced_data_quality_checks), chart pass rates or alert on trends. The Dagster+ token is read from an env var.",
+  "summary": "Dagster+ asset check executions (status, severity, metadata) as a DataFrame, one row per execution.",
+  "category": "ingestion",
+  "vertical": "internal",
+  "icon": "lu:list-checks",
+  "tags": [
+    "dagster plus",
+    "asset checks",
+    "data quality",
+    "check history",
+    "graphql",
+    "observability",
+    "ingestion"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per asset check execution"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset name of the output DataFrame.",
+      "required": true
+    },
+    "graphql_url": {
+      "type": "string",
+      "label": "Graphql Url",
+      "description": "Dagster+ GraphQL endpoint, e.g. https://acme.dagster.cloud/prod/graphql. Set this, or organization (+ deployment).",
+      "required": false,
+      "default": null
+    },
+    "organization": {
+      "type": "string",
+      "label": "Organization",
+      "description": "Dagster+ organization: the endpoint becomes https://<organization>.dagster.cloud/<deployment>/graphql. Ignored when graphql_url is set.",
+      "required": false,
+      "default": null
+    },
+    "deployment": {
+      "type": "string",
+      "label": "Deployment",
+      "description": "Dagster+ deployment, used with organization.",
+      "required": false,
+      "default": "prod"
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Token Env Var",
+      "description": "Env var holding a Dagster+ user token (the name, not the token).",
+      "required": false,
+      "default": "DAGSTER_CLOUD_API_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "lookback_days": {
+      "type": "integer",
+      "label": "Lookback Days",
+      "description": "Keep executions from the last this many days.",
+      "required": false,
+      "default": 7
+    },
+    "limit_per_check": {
+      "type": "integer",
+      "label": "Limit Per Check",
+      "description": "Most recent executions read per check.",
+      "required": false,
+      "default": 100
+    },
+    "asset_keys": {
+      "type": "array",
+      "label": "Asset Keys",
+      "description": "Only these assets, as slash-separated keys ('raw/orders'). Default: all.",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "label": "Groups",
+      "description": "Only assets in these groups. Default: all.",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "check_names": {
+      "type": "array",
+      "label": "Check Names",
+      "description": "Only checks with these names. Default: all.",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "default": "dagster_plus"
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners.",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Asset tags.",
+      "required": false,
+      "default": null
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds (default: dagster-plus, asset-checks).",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Attach a markdown preview of the rows to the materialization.",
+      "required": false,
+      "default": true
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "Rows in the preview.",
+      "required": false,
+      "default": 20
+    }
+  }
+}

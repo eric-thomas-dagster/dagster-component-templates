@@ -317,6 +317,17 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# The YAML field is `model` (kept for compatibility), which shadows dg.Resolvable.model(), a classmethod. Pydantic warns
+# about that on every class creation, so every `dg` command printed it. The component never calls cls.model() on itself
+# with the field's meaning, so the shadowing is harmless: ignore exactly that one warning for this class.
+import warnings as _warnings  # noqa: E402
+_warnings.filterwarnings(
+    "ignore",
+    message=r'Field name "model" in "OllamaInferenceAssetComponent" shadows an attribute in parent "Resolvable"',
+    category=UserWarning,
+)
+
+
 class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Read rows from an upstream asset DataFrame, enrich via local Ollama, return enriched DataFrame.
 

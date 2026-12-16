@@ -45,7 +45,7 @@
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with SFTP username",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "password_env_var": {

@@ -9,13 +9,13 @@
       "description": "Dagster resource key.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     },
     "database": {
       "description": "DuckDB file path.",
       "type": "string",
       "label": "Database",
-      "required": true
+      "required": false
     },
     "schema_name": {
       "description": "Schema.",

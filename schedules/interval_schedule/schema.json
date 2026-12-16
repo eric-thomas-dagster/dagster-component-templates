@@ -14,7 +14,7 @@
     "every": {
       "type": "string",
       "label": "Every",
-      "required": true,
+      "required": false,
       "description": "Interval value + unit: e.g. '15m', '2h', '1d', '1w', '1mo'. In partitioned mode, must be exactly '1<unit>' where unit matches the partition cadence."
     },
     "asset_keys": {

@@ -31,7 +31,7 @@
       "type": "string",
       "label": "Right Asset Key",
       "description": "Right DataFrame asset key",
-      "required": true
+      "required": false
     },
     "how": {
       "type": "string",

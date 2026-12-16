@@ -47,14 +47,14 @@
       "description": "Output column for predictions.",
       "type": "string",
       "label": "Output Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "include_proba": {
       "description": "For classifiers: also emit predict_proba columns.",
       "type": "boolean",
       "label": "Include Proba",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

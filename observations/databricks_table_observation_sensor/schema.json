@@ -51,14 +51,14 @@
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var with Databricks personal access token",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "http_path": {
       "type": "string",
       "label": "Http Path",
       "description": "SQL warehouse HTTP path (from connection details)",
-      "required": true
+      "required": false
     },
     "check_interval_seconds": {
       "type": "integer",

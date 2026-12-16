@@ -21,7 +21,7 @@
     "instance_env_var": {
       "type": "string",
       "label": "Instance Env Var",
-      "required": true,
+      "required": false,
       "description": "Env var with the ServiceNow instance subdomain (e.g. 'mycompany' or 'dev123456'). Subdomain only — no https:// or .service-now.com.",
       "ui:widget": "env_var"
     },

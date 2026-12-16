@@ -550,7 +550,7 @@
       ],
       "label": "Repeat files",
       "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists -- keyed on the file's full identity (not path alone), so a file that reuses a path (e.g. a daily `orders.csv`) still loads each day's genuinely new content. 'replace_file': delete any existing rows for `_source_file` (path alone) first, then insert. 'none': always append (duplicate-prone). Only enforceable against a SQL-backed destination. Required here so a new component always picks one explicitly; a pre-existing YAML config that omits this field keeps running with the Python default ('skip_if_loaded'), unaffected by this form-level change.",
-      "required": true
+      "required": false
     },
     "on_schema_change": {
       "type": "string",
@@ -666,7 +666,7 @@
       "type": "string",
       "label": "Archive Path",
       "description": "Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. The rename this performs needs a hierarchical namespace (HNS/ADLS Gen2) enabled on the storage account -- already a requirement for this whole component (it uses the ADLS Gen2-specific DataLakeServiceClient throughout, not the plain Blob SDK), so any account reachable by this component can already use 'archive' safely.",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_success",
         "values": [
@@ -689,7 +689,7 @@
       "type": "string",
       "label": "Quarantine Path",
       "description": "Required when on_failure='quarantine'. Directory path (within the same container) to move failed files under.",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_failure",
         "values": [

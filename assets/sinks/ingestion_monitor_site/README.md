@@ -8,7 +8,7 @@ Vercel functions, and they read the Dagster GraphQL API on every load. Nothing i
 | **Overview** | Ingestion assets, healthy and failing assets, last sync, rows from the latest syncs, run success rate, runs per day, what needs attention, recent syncs and the next scheduled syncs |
 | **Connectors** | Every ingestion asset with its status, its schedule or sensor (running or paused), last sync, rows, success rate and next tick, with a filter |
 | **Asset detail** | Runs and their durations, failures with the root-cause error (the innermost `cause` of the step failure), metadata of the latest materialization, upstream and downstream lineage, and a **Run now** button. After Run now, a **live log** streams the run's events (no DEBUG) until it finishes, read through `api/run.js` with the token on the server |
-| **Freshness** | Per asset: expected cadence (freshness policy, else running schedule, else its own history), last success, when it is due, late or not, breaches per day over the window and the share of syncs on time |
+| **Freshness** | Per asset: expected cadence (a fixed target if set, else freshness policy, else running schedule, else its own history), last success, when it is due, late or not, breaches per day over the window and the share of syncs on time |
 | **Incidents** | Failed runs grouped into incidents with start, end, duration, failures, what fixed it (retry, schedule, sensor or manual, and who) and links to the runs |
 | **New pipeline** | A wizard over the registry's `assets/ingestion/*` components that is schema-driven and validated. It can also take a short request in plain words, which an agent turns into a proposal. Either way it writes `defs.yaml` and opens a pull request on your repository |
 
@@ -142,6 +142,7 @@ Ingestion: the asset list has a row count sparkline per asset, the overview has 
 
 Each ingestion asset gets an **expected cadence**, from the first of:
 
+0. a fixed target you set, when set: `freshness.targets` (minutes per asset key) or `freshness.target_minutes` (every asset), used as is;
 1. its freshness policy (`internalFreshnessPolicy` fail window, or the legacy `maximumLagMinutes`), used as is;
 2. a running schedule that targets it: the gap between its next ticks × `tolerance`;
 3. its own history: the median gap between its syncs × `tolerance`, once there are `min_history` gaps.
@@ -154,6 +155,8 @@ Needs attention; each asset page has a Freshness card.
 
 ```yaml
   freshness: {tolerance: 1.5, min_history: 3, events: 200}   # the defaults; null turns the tab off
+  # Optional fixed targets (off by default): late 2 h after the last sync, Stripe after 1 h.
+  # freshness: {target_minutes: 120, targets: {"raw/stripe": 60}}
 ```
 
 ## Incidents
@@ -225,7 +228,7 @@ deployment that runs the sensor, not on the site.
 | `run_now` | `true` | |
 | `lookback_days` / `max_runs` | `7` / `500` | Window and cap for run statistics |
 | `refresh_seconds` | `60` | Auto refresh while open (0 = off) |
-| `freshness` | on | `tolerance` (1.5), `min_history` (3), `events` (200); `null` = off |
+| `freshness` | on | `tolerance` (1.5), `min_history` (3), `events` (200), `target_minutes` / `targets` (fixed targets in minutes, off); `null` = off |
 | `incidents` | on | `gap_minutes` (30); `null` = off |
 | `volume` | on | `cost_keys`, `cost_label`; `null` = off. Hidden when nothing reports rows or cost |
 | `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `destinations` (allow-list), `defaults`, `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |

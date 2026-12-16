@@ -53,7 +53,7 @@
       ],
       "default": "regex",
       "label": "Provider",
-      "required": true
+      "required": false
     },
     "api_key_env_var": {
       "description": "Env var for the provider's API key (geoapify). Ignored for libpostal / regex.",

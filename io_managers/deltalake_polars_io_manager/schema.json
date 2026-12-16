@@ -9,7 +9,7 @@
       "description": "Dagster resource key for this IO manager. Use 'io_manager' to make it the default.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     },
     "root_uri": {
       "description": "Root path for Delta tables, e.g. '/data/delta', 's3://bucket/delta', 'az://container/delta'",

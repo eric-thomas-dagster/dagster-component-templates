@@ -23,7 +23,7 @@
       "type": "string",
       "label": "Api Key",
       "description": "Copper API key. Use ${COPPER_API_KEY} for env vars.",
-      "required": true
+      "required": false
     },
     "user_email": {
       "type": "string",

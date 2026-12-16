@@ -165,8 +165,9 @@ Set `new_check` to add a **New check** tab. It's a five-step wizard, modeled on 
 2. **Target**: the asset, and how the check reads it. *Load the asset's value* hands the check whatever the asset's IO manager
    loads (a DataFrame). *Query a table* runs SQL on the table the asset writes, through a database resource from the asset's code
    location. Assets of warehouse kinds (duckdb, snowflake, postgres, dbt…) default to querying a table. With no fitting resource,
-   **New connection** adds one: Postgres (and Postgres-compatible hosts) through `postgres_resource`, or DuckDB through
-   `duckdb_resource`. You give the host, database and user, and the *name* of the env var holding the password. The resource goes
+   **New connection** adds one: Postgres (and Postgres-compatible hosts) through `postgres_resource`, DuckDB through
+   `duckdb_resource`, or Snowflake through `snowflake_resource`. You give the host (Snowflake: account, warehouse), database
+   and user, and the *name* of the env var holding the password (Snowflake: env var names for both user and password or token). The resource goes
    in the same defs.yaml, and later checks can pick it by name. `enhanced_data_quality_checks` itself never takes credentials.
 3. **Configure**: that kind's fields, with column pickers fed by the asset's column schema metadata, and what a failure does: warn,
    error, or error and block downstream assets.
@@ -222,7 +223,7 @@ Two optional lists narrow the wizard. The functions enforce them too, so a reque
 ```
 
 `checks` takes wizard ids or `enhanced_data_quality_checks` list names (`range_check` offers both `range` and `near_target`).
-Leave it out to offer all 23. `connections` takes `postgres` and `duckdb`; `[]` offers none. An unknown name fails when the
+Leave it out to offer all 23. `connections` takes `postgres`, `duckdb` and `snowflake`; `[]` offers none. An unknown name fails when the
 definitions load.
 
 ## Pairs with

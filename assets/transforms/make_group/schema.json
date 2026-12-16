@@ -49,14 +49,14 @@
       "description": "Output column for the group ID.",
       "type": "string",
       "label": "Output Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "sort": {
       "description": "Sort by key columns before assigning IDs (so IDs are deterministic).",
       "type": "boolean",
       "label": "Sort",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

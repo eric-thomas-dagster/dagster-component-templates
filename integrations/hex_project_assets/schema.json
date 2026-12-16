@@ -14,7 +14,7 @@
       "description": "Env var with the Hex API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "project_id": {
@@ -33,7 +33,7 @@
       "description": "Asset group name.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     },
     "hex_instance_url": {
       "description": "Hex instance base URL (self-hosted/EU instances differ from the default).",

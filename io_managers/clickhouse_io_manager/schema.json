@@ -9,7 +9,7 @@
       "description": "Dagster resource key.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     },
     "host": {
       "description": "ClickHouse host (no protocol).",
@@ -21,33 +21,33 @@
       "description": "ClickHouse port (8443 HTTPS, 8123 HTTP).",
       "type": "integer",
       "label": "Port",
-      "required": true
+      "required": false
     },
     "username_env_var": {
       "description": "Env var with username.",
       "type": "string",
       "label": "Username Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "password_env_var": {
       "description": "Env var with password.",
       "type": "string",
       "label": "Password Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "database": {
       "description": "ClickHouse database.",
       "type": "string",
       "label": "Database",
-      "required": true
+      "required": false
     },
     "secure": {
       "description": "Use HTTPS.",
       "type": "boolean",
       "label": "Secure",
-      "required": true
+      "required": false
     }
   },
   "tags": [

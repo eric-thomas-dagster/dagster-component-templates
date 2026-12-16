@@ -32,7 +32,7 @@
       "description": "If True, schema failures block downstream materializations.",
       "type": "boolean",
       "label": "Blocking",
-      "required": true
+      "required": false
     },
     "description": {
       "description": "Asset-check description.",

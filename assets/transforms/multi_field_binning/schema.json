@@ -49,13 +49,13 @@
       "description": "Number of bins per column.",
       "type": "integer",
       "label": "N Bins",
-      "required": true
+      "required": false
     },
     "method": {
       "description": "'quantile' (qcut) or 'width' (cut)",
       "type": "string",
       "label": "Method",
-      "required": true,
+      "required": false,
       "enum": [
         "quantile",
         "width"
@@ -66,7 +66,7 @@
       "description": "Suffix for the new bin columns.",
       "type": "string",
       "label": "Suffix",
-      "required": true
+      "required": false
     },
     "labels": {
       "description": "Custom bin labels. None = integer 0..n-1.",

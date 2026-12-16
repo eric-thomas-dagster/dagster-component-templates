@@ -442,8 +442,8 @@ class VercelSignIn(dg.Model):
     def _check(self):
         if not self.allowed_email_domains and not self.allowed_emails:
             raise ValueError("vercel_signin needs allowed_email_domains or allowed_emails")
-        self.allowed_email_domains = [d.strip() if _ASK_TOKEN.fullmatch(d.strip()) else d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
-        if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains if not _ASK_TOKEN.fullmatch(d)):
+        self.allowed_email_domains = [d.strip() if _ASK_TOKEN.search(d.strip()) else d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
+        if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains if not _ASK_TOKEN.search(d)):
             raise ValueError("allowed_email_domains are bare domains, e.g. example.com")
         if not self.issuer.startswith("https://"):
             raise ValueError("issuer must be an https:// URL")
@@ -1316,7 +1316,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     branch: str = Field(default="gh-pages", description="github_pages: branch Pages serves from.")
     github_token_env_var: str = Field(default="GITHUB_TOKEN", description="github_pages: env var with a token that can write contents.", json_schema_extra={"ui:widget": "env_var"})
     commit_message: str = Field(default="Update dashboard", description="github_pages: commit message.")
-    create_repo: bool = Field(default=True, description="github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories.")
+    create_repo: bool = Field(default=True, description="github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories (fine-grained: Administration: write); without it the run fails asking you to create the repo by hand.")
     # netlify
     site_id: Optional[str] = Field(default=None, description="netlify: site ID (or name.netlify.app).")
     netlify_token_env_var: str = Field(default="NETLIFY_AUTH_TOKEN", description="netlify: env var with a personal access token.", json_schema_extra={"ui:widget": "env_var"})
@@ -1578,6 +1578,10 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         url = "https://api.github.com/user/repos" if owner.lower() == login.lower() else f"https://api.github.com/orgs/{owner}/repos"
         r = _http("POST", url, headers=headers, json={"name": name, "private": False, "auto_init": False,
                                                       "description": f"Published by Dagster ({self.asset_name})"})
+        if r.status_code == 403:  # e.g. "Resource not accessible by personal access token": no Administration permission
+            raise RuntimeError(
+                f"Create the repo {self.repo} by hand (or give the token Administration: write), then re-run; "
+                f"Pages will be enabled on the branch. (GitHub refused to create it: HTTP 403 {r.text[:200]})")
         if r.status_code not in (201, 422):  # 422: created meanwhile
             raise RuntimeError(f"Creating GitHub repository {self.repo} failed: HTTP {r.status_code} {r.text[:300]}")
 

@@ -144,6 +144,11 @@ def parse_fields(py_path: Path) -> list[dict]:
     # "...Component"-named ones yield anything (shouldn't normally be reached).
     component_named = [n for n in candidates if n.name.endswith("Component")]
     others = [n for n in candidates if not n.name.endswith("Component")]
+    # A few component classes don't carry the suffix (EnhancedDataQualityChecks): a class that
+    # subclasses Component itself beats a same-file config sub-model (BaseCheckConfig(BaseModel)).
+    subclasses_component = [n for n in others
+                            if any(ast.unparse(b).rsplit(".", 1)[-1] == "Component" for b in n.bases)]
+    others = subclasses_component + [n for n in others if n not in subclasses_component]
     for cls_node in component_named + others:
         fields = _extract_fields_from_class(cls_node)
         if fields:
@@ -175,6 +180,10 @@ def _extract_fields_from_class(target: ast.ClassDef) -> list[dict]:
             name = internal_name
         # Default
         default_node = field_kwargs.get("default")
+        if default_node is None and item.value.args:  # Field(<default>, ...) positionally; Field(...) = required
+            first = item.value.args[0]
+            if not (isinstance(first, ast.Constant) and first.value is Ellipsis):
+                default_node = first
         default_factory = field_kwargs.get("default_factory")
         if default_node is not None:
             default_str = _literal_str(default_node)

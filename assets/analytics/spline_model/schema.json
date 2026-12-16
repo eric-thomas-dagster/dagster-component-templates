@@ -48,13 +48,13 @@
       "description": "Number of spline knots per feature.",
       "type": "integer",
       "label": "N Knots",
-      "required": true
+      "required": false
     },
     "degree": {
       "description": "Spline degree (3 = cubic).",
       "type": "integer",
       "label": "Degree",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

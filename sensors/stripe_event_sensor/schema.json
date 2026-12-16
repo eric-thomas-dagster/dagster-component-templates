@@ -47,20 +47,20 @@
       "description": "Env var with the Stripe secret key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "event_types": {
       "description": "Stripe event types to listen for.",
       "type": "array",
       "label": "Event Types",
-      "required": true
+      "required": false
     },
     "limit_per_tick": {
       "description": "Max events per evaluation.",
       "type": "integer",
       "label": "Limit Per Tick",
-      "required": true
+      "required": false
     }
   },
   "tags": [

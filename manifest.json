@@ -18965,6 +18965,57 @@
       "first_added": "2026-05-28T18:47:40+00:00"
     },
     {
+      "id": "dagster_plus_asset_check_events_ingestion",
+      "name": "Dagster+ Asset Check Events Ingestion",
+      "category": "ingestion",
+      "description": "Pull asset check executions from the Dagster+ GraphQL API (assetCheckExecutions, the query asset_check_monitor_site uses) into a DataFrame asset: one row per execution with asset_key, check_name, status, success, severity, timestamp (UTC), run_id, partition, description, execution_id, target_materialization_run_id and the evaluation's metadata as JSON. Filter by asset keys, groups and check names; keeps the last lookback_days. Land it in a warehouse table to keep data quality history (e.g. from enhanced_data_quality_checks), chart pass rates or alert on trends. The Dagster+ token is read from an env var.",
+      "path": "ingestion/dagster_plus_asset_check_events_ingestion",
+      "tags": [
+        "dagster plus",
+        "asset checks",
+        "data quality",
+        "check history",
+        "graphql",
+        "observability",
+        "ingestion"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/ingestion/dagster_plus_asset_check_events_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/ingestion/dagster_plus_asset_check_events_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/ingestion/dagster_plus_asset_check_events_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/ingestion/dagster_plus_asset_check_events_ingestion/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/ingestion/dagster_plus_asset_check_events_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas",
+          "requests"
+        ]
+      },
+      "first_added": "2026-12-16T22:32:02+00:00",
+      "keywords": [
+        "ingest",
+        "extract load",
+        "el",
+        "check history",
+        "data quality history",
+        "read from"
+      ],
+      "icon": "lu:list-checks",
+      "agent_hints": {
+        "input_type": null,
+        "output_type": "dataframe",
+        "outputs": "One row per Dagster+ asset check execution: asset_key, check_name, status, success, severity, timestamp, run_id, partition, metadata (JSON).",
+        "requires_pip": [
+          "pandas",
+          "requests"
+        ]
+      },
+      "validation": {
+        "level": "unit"
+      }
+    },
+    {
       "id": "dagster_plus_asset_events_ingestion",
       "component_type": "dagster_community_components.DagsterPlusAssetEventsIngestionComponent",
       "name": "Dagster Plus Asset Events Ingestion",
@@ -29506,7 +29557,7 @@
       "component_type": "dagster_community_components.EnhancedDataQualityChecks",
       "name": "Enhanced Data Quality Checks",
       "category": "check",
-      "description": "Comparison operators for validation checks.",
+      "description": "Asset checks for data quality on any Dagster asset, declared in YAML: one component adds as many checks as you list, each reported as its own Dagster asset check with pass/fail, the observed value and its thresholds as metadata. Check types: row_count_check (row count / volume min-max), null_check (null counts or percentages per column), uniqueness_check (duplicates, single or composite keys), distinct_check, range_check, value_set_validation (accepted values), pattern_matching (regex or presets like email), data_type_check, static_threshold (any metric: mean, sum, null_pct, ...), correlation_check, entropy_analysis, benford_law, anomaly_detection and predicted_range (volume and metric anomalies against history), percent_delta (change vs previous runs), distribution_change, cross_table_validation (source vs target: row counts, aggregates, or join-column values present on both sides for referential integrity), custom_sql_check, dataframe_query_check, custom_dataframe_check and duration_anomaly_check (materialization runtime). Every check takes blocking (fail the run and stop downstream assets), severity (WARN or ERROR), group_by and allowed_failures. Data comes from the asset's materialized DataFrame (pandas or polars) or straight from a warehouse table through a database resource (data_source_type: database with table_name and database_resource_key naming any SQL resource with a connection, cursor, execute or query method, e.g. Snowflake, Postgres, DuckDB), with per-environment table names, sampling and WHERE / time-window filters. Apply the same checks to many assets with assets or selections (keys, globs, group:<name>).",
       "version": "1.1.0",
       "author": "Eric Thomas",
       "path": "asset_checks/enhanced_data_quality_checks",
@@ -29515,7 +29566,22 @@
         "enhanced",
         "data",
         "quality",
-        "checks"
+        "checks",
+        "data quality",
+        "asset checks",
+        "data validation",
+        "row count check",
+        "null check",
+        "uniqueness",
+        "referential integrity",
+        "volume anomaly",
+        "anomaly detection",
+        "accepted values",
+        "schema validation",
+        "snowflake",
+        "sql checks",
+        "great expectations alternative",
+        "soda alternative"
       ],
       "dependencies": {
         "pip": [
@@ -29541,7 +29607,7 @@
       "agent_hints": {
         "input_type": "pd.DataFrame",
         "output_type": "AssetCheckResult",
-        "outputs": "Comparison operators for validation checks.",
+        "outputs": "One Dagster asset check per configured check (row count, nulls, uniqueness, ranges, accepted values, patterns, anomalies, cross-table, custom SQL), each with pass/fail, observed value and thresholds as metadata.",
         "requires_pip": [
           "pandas>=1.3.0",
           "numpy>=1.21.0",
@@ -29550,7 +29616,26 @@
       },
       "keywords": [
         "data quality",
-        "assertion"
+        "assertion",
+        "data quality checks",
+        "data validation",
+        "row count",
+        "row count check",
+        "volume anomaly",
+        "null check",
+        "not null",
+        "uniqueness",
+        "duplicate check",
+        "referential integrity",
+        "accepted values",
+        "range check",
+        "regex check",
+        "anomaly detection",
+        "freshness",
+        "custom sql check",
+        "snowflake table check",
+        "great expectations",
+        "soda"
       ],
       "first_added": "2025-11-10T17:56:34+00:00"
     },
@@ -91335,5 +91420,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1637
+  "total": 1638
 }

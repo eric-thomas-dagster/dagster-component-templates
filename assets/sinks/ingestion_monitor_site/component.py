@@ -18,7 +18,8 @@ import json
 import os
 import re
 # A setup placeholder such as __ASK_DAGSTER_GRAPHQL_URL__ (left by the DCC agent, listed in SETUP_TODO.md)
-# passes load-time format checks so the project loads; the real value is needed before the asset runs.
+# passes load-time format checks so the project loads; the real value is needed before the asset runs. Validators
+# search for it (not fullmatch): it may sit inside a larger value, e.g. __ASK_DAGSTER_UI_URL__/graphql.
 _ASK_TOKEN = re.compile(r"__ASK_[A-Za-z0-9_]+__")
 from typing import Any, Dict, List, Literal, Optional
 
@@ -110,11 +111,17 @@ class ExpectedBand(dg.Model):
 
 class FreshnessConfig(dg.Model):
     """The Freshness tab: each asset's expected cadence, whether it is late, its breaches over lookback_days and its share of
-    syncs on time. The cadence comes from the asset's freshness policy, else its running schedule, else its own history."""
+    syncs on time. The cadence comes from a fixed target when set (targets, target_minutes), else the asset's freshness
+    policy, else its running schedule, else its own history."""
     tolerance: float = Field(default=1.5, description="How late a sync may be before it counts as a breach, as a multiple of "
                              "the cadence from a schedule or from history (a freshness policy's window is used as is).")
     min_history: int = Field(default=3, description="Gaps between syncs needed before history alone sets a cadence.")
     events: int = Field(default=200, description="Most recent materializations read per asset (sync times, rows and cost per run).")
+    target_minutes: Optional[int] = Field(default=None, description="A fixed freshness target for every asset: a sync is due this "
+                                          "many minutes after the last one and late past it (used as is, no tolerance). Overrides "
+                                          "policy, schedule and history. null (the default): derive the cadence as before.")
+    targets: Optional[Dict[str, int]] = Field(default=None, description="Fixed freshness targets per asset, in minutes, by asset "
+                                              "key ('raw/stripe': 60). Wins over target_minutes for those assets.")
 
 
 class IncidentsConfig(dg.Model):
@@ -160,7 +167,7 @@ SECRET_KEYS = re.compile(r"(^|_)(url|token|password|secret|key|webhook)$", re.I)
 
 
 def check_subscriptions(sc: "SubscriptionsConfig") -> None:
-    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.fullmatch(sc.repo):
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.search(sc.repo):
         raise ValueError(f"subscriptions.repo must be owner/name, got {sc.repo!r}")
     if not ENV_NAME.match(sc.github_token_env_var):
         raise ValueError("subscriptions.github_token_env_var must name an environment variable, not hold a token")
@@ -233,11 +240,13 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         b = self.expected_band
         if b and not (2 <= b.window <= 100 and 0 < b.sigmas <= 10 and 2 <= b.min_points <= 100):
             raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
-        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.fullmatch(self.graphql_url):
+        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.search(self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
         f = self.freshness
         if f and not (1 <= f.tolerance <= 10 and 2 <= f.min_history <= 100 and 10 <= f.events <= 1000):
             raise ValueError("freshness: tolerance is 1 to 10, min_history 2 to 100, events 10 to 1000")
+        if f and any(m is not None and not 1 <= m <= 525600 for m in [f.target_minutes, *(f.targets or {}).values()]):
+            raise ValueError("freshness: target_minutes and targets are 1 to 525600 minutes")
         if self.incidents and not 1 <= self.incidents.gap_minutes <= 1440:
             raise ValueError("incidents.gap_minutes is 1 to 1440")
         for name, value in (("token_env_var", self.token_env_var),
@@ -245,7 +254,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                             ("new_pipeline.anthropic_api_key_env_var", self.new_pipeline and self.new_pipeline.anthropic_api_key_env_var)):
             if value and not ENV_NAME.match(value):
                 raise ValueError(f"{name} must name an environment variable (letters, digits, _), not hold a secret: got {value[:4]}...")
-        if self.new_pipeline and not REPO.match(self.new_pipeline.repo) and not _ASK_TOKEN.fullmatch(self.new_pipeline.repo):
+        if self.new_pipeline and not REPO.match(self.new_pipeline.repo) and not _ASK_TOKEN.search(self.new_pipeline.repo):
             raise ValueError("new_pipeline.repo must be owner/name")
         np = self.new_pipeline
         if np and np.destinations is not None and not [d for d in np.destinations if d]:
@@ -578,7 +587,7 @@ function summarize(nodes, picked, latestBy, runs, now, extra) {
       const times = allMats.map(matTs);
       const lastT = (latest && latest.latestMaterialization && matTs(latest.latestMaterialization)) || null;
       if (lastT != null) times.push(lastT);
-      const cad = cadenceOf((extra.policies || {})[key], ins, times, CFG.freshness);
+      const cad = cadenceOf((extra.policies || {})[key], ins, times, CFG.freshness, key);
       freshness = freshnessOf(cad, times, now, since, CFG.lookback_days);
     }
     if (CFG.volume && allMats) {
@@ -929,9 +938,12 @@ const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.le
 
 // The cadence an asset is expected to keep, in seconds, and where it comes from: its freshness policy, its running
 // schedule (the gap between its next two ticks), or its own history (the median gap between its last syncs).
-function cadenceOf(policy, instigatorsList, matTimes, opts) {
+function cadenceOf(policy, instigatorsList, matTimes, opts, key) {
   opts = opts || {};
   const tol = opts.tolerance || 1.5;
+  // A fixed target from the config (per asset, else global) wins when set; otherwise policy, schedule, history.
+  const target = (opts.targets && key != null && opts.targets[key]) || opts.target_minutes;
+  if (target) return { source: "target", expected: target * 60, allowed: target * 60, warn: null };
   if (policy && policy.fail_seconds) return { source: "freshness policy", expected: policy.fail_seconds, allowed: policy.fail_seconds, warn: policy.warn_seconds || null };
   if (policy && policy.max_lag_minutes) return { source: "freshness policy", expected: policy.max_lag_minutes * 60, allowed: policy.max_lag_minutes * 60, warn: null };
   const sched = (instigatorsList || []).filter((i) => i.type === "schedule" && i.status === "RUNNING" && i.interval);

@@ -26,7 +26,7 @@
       "description": "'job' (run as Dagster job) or 'asset' (assets per task).",
       "type": "string",
       "label": "Target",
-      "required": true,
+      "required": false,
       "enum": [
         "job",
         "asset"

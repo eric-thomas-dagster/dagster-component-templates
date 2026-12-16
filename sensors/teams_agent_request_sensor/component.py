@@ -63,6 +63,38 @@ _MAX_LAUNCHED_RUN_KEYS = 1000  # bounds the persisted run_key dedup set -- see _
 # DCC's self-contained convention -- same shape as teams_run_request_sensor's/
 # teams_approval_gate's own copy, not a shared import. Only used to persist a rotated OAuth
 # refresh token. ──
+# BEGIN sibling defs (skip self)
+def _build_sibling_defs(context, search_path):
+    """Build the components in `search_path` except the one being built now (and any folder that
+    contains it). `context.build_defs(parent)` would build this component again from inside its
+    own build and recurse until RecursionError, which surfaced only as "matched no assets"."""
+    from pathlib import Path as _P
+    import dagster as _dg
+    import logging as _logging
+    search_path = _P(search_path)
+    if not search_path.is_dir():
+        return context.build_defs(search_path)
+    own = _P(context.path).resolve()
+    parts = []
+    for child in sorted(search_path.iterdir()):
+        if child.name.startswith(("_", ".")) or child.name in ("defs.yaml", "component.yaml"):
+            continue
+        if not (child.is_dir() or child.suffix in (".py", ".yaml", ".yml")):
+            continue
+        r = child.resolve()
+        if r == own or r in own.parents:
+            continue
+        try:
+            d = context.build_defs(child)
+        except Exception as _exc:  # one broken sibling must not hide the others
+            _logging.getLogger(__name__).warning(f"Skipping sibling {child.name} during asset discovery ({type(_exc).__name__}: {_exc})")
+            continue
+        if d is not None:
+            parts.append(d)
+    return _dg.Definitions.merge(*parts) if parts else None
+# END sibling defs (skip self)
+
+
 class _StateFS:
     def __init__(self, root: str):
         if "://" in root:
@@ -279,7 +311,7 @@ def _discover_sibling_assets(context):
     try:
         parent_path = context.path.parent if hasattr(context, "path") and hasattr(context.path, "parent") else None
         if parent_path:
-            sibling_defs = context.build_defs(parent_path)
+            sibling_defs = _build_sibling_defs(context, parent_path)
             if sibling_defs and sibling_defs.assets:
                 for assets_def in sibling_defs.assets:
                     for key in assets_def.keys:

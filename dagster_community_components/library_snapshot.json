@@ -21502,7 +21502,7 @@
               "type": "string"
             }
           ],
-          "description": "Data source. Shapes: {kind: literal, text: '...'} | {kind: file, path: '...'} | {kind: url, url: '...'} | {kind: database, query: 'SELECT ...', database_url: '...' or database_url_env_var: '...', row_limit: 500} (query result rendered as a markdown table) | {kind: upstream_asset, upstream_asset_key: '...'}. All string fields are {partition_key}-templated.",
+          "description": "Data source. Shapes: {kind: literal, text: '...'} | {kind: file, path: '...'} | {kind: url, url: '...'} | {kind: database, query: 'SELECT ...', database_url: '...' or database_url_env_var: '...', row_limit: 500} (query result rendered as a markdown table) | {kind: upstream_asset, upstream_asset_key: '...'} | {kind: jsonl_lookup, path: '...', key: '{tag.webhook/event_id}', match_field: 'body.id', hash_field: 'body', select: 'body'} (one record of a JSONL file found by id -- e.g. the event a webhook_inbox_sensor run was started for). All string fields are {partition_key}-templated.",
           "title": "Source"
         },
         "steps": {
@@ -40476,6 +40476,472 @@
         "kinds"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "AssetCheckAlertSensorComponent": {
+    "deps_missing": false,
+    "doc": "A sensor that alerts on individual asset checks, picked by name (globs allowed), routing each rule's checks to Slack,\n    Microsoft Teams, PagerDuty or a webhook -- with state-change dedupe, optional re-alerts and recoveries, and\n    per-partition or rolled-up handling. Fills the gap left by asset-level alert policies.",
+    "module": "dagster_community_components.sensors.asset_check_alert_sensor.component",
+    "schema": {
+      "$defs": {
+        "CheckAlertRule": {
+          "additionalProperties": false,
+          "properties": {
+            "alert_on": {
+              "description": "What counts as failing: failed_error (failed, severity ERROR), failed_warn (failed, severity WARN), execution_failure (planned in a run that failed without evaluating it). Anything else is OK.",
+              "items": {
+                "enum": [
+                  "failed_error",
+                  "failed_warn",
+                  "execution_failure"
+                ],
+                "type": "string"
+              },
+              "title": "Alert On",
+              "type": "array"
+            },
+            "checks": {
+              "description": "Check selectors, <asset key>:<check name>, globs allowed: raw/orders:revenue_reconciliation, orders:revenue_*, *:not_null_*. The asset key is slash-separated.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Checks",
+              "type": "array"
+            },
+            "exclude_checks": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Selectors to leave out of this rule (e.g. a catch-all rule that skips the checks another rule pages on).",
+              "title": "Exclude Checks"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rule name, shown in messages. Also keys the rule's state in the cursor: unset uses a hash of `checks`, so editing `checks` of an unnamed rule starts its state over.",
+              "title": "Name"
+            },
+            "notify_on_recovery": {
+              "default": false,
+              "description": "Send a recovery message to Slack / Teams / webhook when a failing check passes again. (PagerDuty resolves per its own resolve_on_recovery.)",
+              "title": "Notify On Recovery",
+              "type": "boolean"
+            },
+            "pagerduty": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PagerDutyTarget"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Trigger (and resolve) PagerDuty incidents via Events API v2."
+            },
+            "partition_mode": {
+              "default": "per_partition",
+              "description": "per_partition: each partition fails, alerts and recovers on its own (PagerDuty dedup_key per partition). rollup: one alert per check while any partition fails; recovers when all failing partitions pass.",
+              "enum": [
+                "per_partition",
+                "rollup"
+              ],
+              "title": "Partition Mode",
+              "type": "string"
+            },
+            "realert_after_minutes": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "While a check keeps failing, alert again on the next failing evaluation once this many minutes passed since the last alert. Unset: alert once.",
+              "title": "Realert After Minutes"
+            },
+            "slack": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SlackTarget"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Post to Slack (webhook, or bot token + channel)."
+            },
+            "teams": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TeamsTarget"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Post to a Microsoft Teams channel."
+            },
+            "webhook": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WebhookTarget"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "POST a JSON event to a URL."
+            }
+          },
+          "required": [
+            "checks"
+          ],
+          "title": "CheckAlertRule",
+          "type": "object"
+        },
+        "PagerDutyTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "resolve_on_recovery": {
+              "default": true,
+              "description": "Resolve the incident (same dedup_key) when the check passes again.",
+              "title": "Resolve On Recovery",
+              "type": "boolean"
+            },
+            "routing_key_env_var": {
+              "description": "Env var with the PagerDuty Events API v2 routing (integration) key.",
+              "title": "Routing Key Env Var",
+              "type": "string",
+              "ui:widget": "env_var"
+            },
+            "severity": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "critical",
+                    "error",
+                    "warning",
+                    "info"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "PagerDuty severity. Unset: error for ERROR failures and execution failures, warning for WARN failures.",
+              "title": "Severity"
+            },
+            "source": {
+              "default": "dagster",
+              "description": "The payload's source field.",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "routing_key_env_var"
+          ],
+          "title": "PagerDutyTarget",
+          "type": "object"
+        },
+        "SlackTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "bot_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or: env var with a bot token (chat:write) to post to channel.",
+              "title": "Bot Token Env Var",
+              "ui:widget": "env_var"
+            },
+            "channel": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Bot token: channel ID.",
+              "title": "Channel"
+            },
+            "mention": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Prefix alerts (not recoveries) with a mention, e.g. <!here> or <@U0123>.",
+              "title": "Mention"
+            },
+            "webhook_url_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var with an incoming-webhook URL.",
+              "title": "Webhook Url Env Var",
+              "ui:widget": "env_var"
+            }
+          },
+          "title": "SlackTarget",
+          "type": "object"
+        },
+        "TeamsTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "webhook_url_env_var": {
+              "description": "Env var with a Teams Workflows / incoming-webhook URL.",
+              "title": "Webhook Url Env Var",
+              "type": "string",
+              "ui:widget": "env_var"
+            }
+          },
+          "required": [
+            "webhook_url_env_var"
+          ],
+          "title": "TeamsTarget",
+          "type": "object"
+        },
+        "WebhookTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "authorization_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var whose value is sent as the Authorization header (e.g. 'Bearer ...').",
+              "title": "Authorization Env Var",
+              "ui:widget": "env_var"
+            },
+            "url_env_var": {
+              "description": "Env var with the URL to POST a JSON event to.",
+              "title": "Url Env Var",
+              "type": "string",
+              "ui:widget": "env_var"
+            }
+          },
+          "required": [
+            "url_env_var"
+          ],
+          "title": "WebhookTarget",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "default_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "running",
+                "stopped"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "stopped",
+          "title": "Default Status"
+        },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
+        "max_events_per_tick": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 10,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1000,
+          "ge": 10,
+          "le": 10000,
+          "title": "Max Events Per Tick"
+        },
+        "max_tracked_failures": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 10,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 2000,
+          "ge": 10,
+          "le": 20000,
+          "title": "Max Tracked Failures"
+        },
+        "metadata_max_chars": {
+          "anyOf": [
+            {
+              "maximum": 2000,
+              "minimum": 20,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 200,
+          "ge": 20,
+          "le": 2000,
+          "title": "Metadata Max Chars"
+        },
+        "metadata_max_entries": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 0,
+          "le": 20,
+          "title": "Metadata Max Entries"
+        },
+        "minimum_interval_seconds": {
+          "anyOf": [
+            {
+              "minimum": 30,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 60,
+          "ge": 30,
+          "title": "Minimum Interval Seconds"
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/CheckAlertRule"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Alert rules. Each picks checks by <asset key>:<check name> (globs allowed), says what counts as failing, and where to send. A check matching several rules alerts once per rule.",
+          "title": "Rules"
+        },
+        "sensor_name": {
+          "description": "Unique sensor name, e.g. page_on_revenue_reconciliation.",
+          "title": "Sensor Name",
+          "type": "string"
+        },
+        "ui_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "auto",
+          "title": "Ui Url"
+        }
+      },
+      "required": [
+        "sensor_name",
+        "rules"
+      ],
+      "title": "Asset Check Alert Sensor Component",
+      "type": "object",
+      "ui:order": [
+        "sensor_name",
+        "rules",
+        "ui_url",
+        "metadata_max_entries",
+        "metadata_max_chars",
+        "max_events_per_tick",
+        "max_tracked_failures",
+        "dry_run",
+        "minimum_interval_seconds",
+        "default_status"
+      ]
     },
     "spec": {
       "description": null,
@@ -105674,6 +106140,756 @@
       "tags": []
     }
   },
+  "ContextImprovementReportComponent": {
+    "deps_missing": false,
+    "doc": "Report what the context-receipt loop improved: per-source/document/chunk outcome deltas, cost per answer and per\n    positive answer, the answer-quality trend and an A/B verdict, read from a context_receipt_store resource.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.ContextImprovementReportComponent\n        attributes:\n          asset_name: context_improvement_report\n          store_resource_key: context_receipts\n          window_days: 7\n          knowledge_asset_keys: [support_kb]\n          summary_asset_name: context_improvement_summary\n        ```\n    ",
+    "module": "dagster_community_components.assets.ai.context_improvement_report.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "ab_arm_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ab Arm Column"
+        },
+        "ab_arm_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ab Arm Source"
+        },
+        "ab_confidence_level": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.95,
+          "title": "Ab Confidence Level"
+        },
+        "ab_control_arm": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ab Control Arm"
+        },
+        "ab_experiment_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ab Experiment Id"
+        },
+        "ab_minimum_detectable_effect": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.05,
+          "title": "Ab Minimum Detectable Effect"
+        },
+        "ab_minimum_sample_size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 100,
+          "title": "Ab Minimum Sample Size"
+        },
+        "ab_user_column": {
+          "default": "caller_id",
+          "title": "Ab User Column",
+          "type": "string"
+        },
+        "ab_variants": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Ab Variants"
+        },
+        "ab_weights": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ab Weights"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
+        "asset_name": {
+          "default": "context_improvement_report",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "cost_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Asset Key"
+        },
+        "cost_column": {
+          "default": "cost_usd",
+          "title": "Cost Column",
+          "type": "string"
+        },
+        "cost_receipt_id_column": {
+          "default": "receipt_id",
+          "title": "Cost Receipt Id Column",
+          "type": "string"
+        },
+        "cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cron Schedule"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "document_id_regex": {
+          "default": "^(?P<document>.+)_[^_]+$",
+          "title": "Document Id Regex",
+          "type": "string"
+        },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "context_receipts",
+          "title": "Group Name"
+        },
+        "highlight_level": {
+          "default": "document",
+          "title": "Highlight Level",
+          "type": "string"
+        },
+        "include_markdown_summary": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Markdown Summary"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Preview Metadata"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "knowledge_asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knowledge Asset Keys"
+        },
+        "levels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Levels"
+        },
+        "min_change": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.05,
+          "title": "Min Change"
+        },
+        "min_rated": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "title": "Min Rated"
+        },
+        "model_cost_per_answer_usd": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Cost Per Answer Usd"
+        },
+        "negative_below": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "title": "Negative Below"
+        },
+        "output_ab_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Ab Table"
+        },
+        "output_connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Connection String Env Var",
+          "ui:widget": "env_var"
+        },
+        "output_cost_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Cost Table"
+        },
+        "output_if_exists": {
+          "default": "replace",
+          "title": "Output If Exists",
+          "type": "string"
+        },
+        "output_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Schema"
+        },
+        "output_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Table"
+        },
+        "output_trend_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Trend Table"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "positive_above": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "title": "Positive Above"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 25,
+          "title": "Preview Rows"
+        },
+        "prompt_version_column": {
+          "default": "policy_version",
+          "title": "Prompt Version Column",
+          "type": "string"
+        },
+        "quarantine_mean_outcome_below": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": -0.3,
+          "title": "Quarantine Mean Outcome Below"
+        },
+        "quarantine_min_outcomes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "title": "Quarantine Min Outcomes"
+        },
+        "quarantine_min_retrievals": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "title": "Quarantine Min Retrievals"
+        },
+        "read_batch_size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5000,
+          "title": "Read Batch Size"
+        },
+        "retry_policy_backoff": {
+          "default": "exponential",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "store_resource_key": {
+          "default": "context_receipts",
+          "title": "Store Resource Key",
+          "type": "string"
+        },
+        "summary_asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary Asset Name"
+        },
+        "tokens_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "tokens_total",
+          "title": "Tokens Column"
+        },
+        "top_n": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "title": "Top N"
+        },
+        "trend_grain": {
+          "default": "day",
+          "title": "Trend Grain",
+          "type": "string"
+        },
+        "trend_metric": {
+          "default": "positive_rate",
+          "title": "Trend Metric",
+          "type": "string"
+        },
+        "window_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 7.0,
+          "title": "Window Days"
+        }
+      },
+      "title": "Context Improvement Report",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "store_resource_key",
+        "window_days",
+        "as_of",
+        "levels",
+        "document_id_regex",
+        "positive_above",
+        "negative_below",
+        "trend_metric",
+        "min_rated",
+        "min_change",
+        "trend_grain",
+        "knowledge_asset_keys",
+        "quarantine_mean_outcome_below",
+        "quarantine_min_retrievals",
+        "quarantine_min_outcomes",
+        "prompt_version_column",
+        "cost_asset_key",
+        "cost_receipt_id_column",
+        "cost_column",
+        "tokens_column",
+        "model_cost_per_answer_usd",
+        "ab_arm_source",
+        "ab_arm_column",
+        "ab_control_arm",
+        "ab_experiment_id",
+        "ab_variants",
+        "ab_weights",
+        "ab_user_column",
+        "ab_confidence_level",
+        "ab_minimum_sample_size",
+        "ab_minimum_detectable_effect",
+        "include_markdown_summary",
+        "summary_asset_name",
+        "top_n",
+        "highlight_level",
+        "read_batch_size",
+        "output_connection_string_env_var",
+        "output_schema",
+        "output_table",
+        "output_cost_table",
+        "output_trend_table",
+        "output_ab_table",
+        "output_if_exists",
+        "include_preview_metadata",
+        "preview_rows",
+        "cron_schedule",
+        "group_name",
+        "description",
+        "owners",
+        "kinds",
+        "asset_tags",
+        "deps",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "ContextPolicy": {
     "deps_missing": false,
     "doc": "Policy declared on a context asset (see ``context_asset``) and enforced at the gateway.\n\n    ``scope`` names the chunk-metadata field that identifies a tenant (e.g. \"account_id\"); callers only see\n    chunks whose value equals their ``scope_value`` (fail closed when they have none). ``access_tags`` means\n    the caller must hold at least one. ``sensitivity`` is the asset's level versus the caller's clearance;\n    chunk-level ``sensitivity_field == \"pii\"`` (set by the pipeline's sensitivity op) additionally needs\n    ``allow_pii``. Freshness comes from ``valid_until_field`` (a bare date is valid through that day) and\n    ``max_age_hours`` against ``updated_field``. ``token_budget`` caps what one retrieval may return.\n    ``retention_days`` is DECLARED metadata only: nothing purges receipts or chunks on it yet.\n    ",
@@ -170012,6 +171228,518 @@
         "exclude",
         "full_refresh",
         "vars"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "DbtSemanticLayerQueryComponent": {
+    "deps_missing": false,
+    "doc": "Query dbt's Semantic Layer (governed metrics) and materialize the result as a pandas DataFrame.\n\n    Example -- monthly revenue by region for EMEA (note the {% raw %} around dbt's own Jinja):\n\n        ```yaml\n        type: dagster_community_components.DbtSemanticLayerQueryComponent\n        attributes:\n          asset_name: revenue_by_region_monthly\n          metrics: [revenue, order_count]\n          group_by:\n            - metric_time__month\n            - customer__region\n          where:\n            - \"{% raw %}{{ Dimension('customer__region') }}{% endraw %} = 'EMEA'\"\n          order_by: [-revenue]\n          limit: 100\n          environment_id_env_var: DBT_CLOUD_ENVIRONMENT_ID\n          service_token_env_var: DBT_CLOUD_SERVICE_TOKEN\n        ```\n    ",
+    "module": "dagster_community_components.assets.analytics.dbt_semantic_layer_query.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Name of the asset this component creates (a DataFrame of the query result).",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "environment_id_env_var": {
+          "default": "DBT_CLOUD_ENVIRONMENT_ID",
+          "title": "Environment Id Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Group By"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "dbt_semantic_layer",
+          "title": "Group Name"
+        },
+        "host": {
+          "default": "semantic-layer.cloud.getdbt.com",
+          "title": "Host",
+          "type": "string"
+        },
+        "include_compiled_sql": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Compiled Sql"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Preview Metadata"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 1,
+          "title": "Limit"
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Semantic Layer metric names to query, e.g. [revenue, order_count]. At least one.",
+          "title": "Metrics"
+        },
+        "order_by": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Order By"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "poll_interval_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.0,
+          "gt": 0,
+          "title": "Poll Interval Seconds"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 25,
+          "ge": 1,
+          "le": 500,
+          "title": "Preview Rows"
+        },
+        "result_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "json",
+                "arrow"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "json",
+          "title": "Result Format"
+        },
+        "service_token_env_var": {
+          "default": "DBT_CLOUD_SERVICE_TOKEN",
+          "title": "Service Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "ge": 1,
+          "title": "Timeout Seconds"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Where"
+        }
+      },
+      "required": [
+        "asset_name",
+        "metrics"
+      ],
+      "title": "dbt Semantic Layer Query",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "metrics",
+        "group_by",
+        "where",
+        "order_by",
+        "limit",
+        "environment_id_env_var",
+        "service_token_env_var",
+        "host",
+        "timeout_seconds",
+        "poll_interval_seconds",
+        "result_format",
+        "include_compiled_sql",
+        "include_preview_metadata",
+        "preview_rows",
+        "group_name",
+        "description",
+        "owners",
+        "tags",
+        "kinds",
+        "deps",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run"
       ],
       "x-app-managed": true
     },
@@ -328226,7 +329954,7 @@
   },
   "JiraIssueSensorComponent": {
     "deps_missing": false,
-    "doc": "Trigger a run when Jira has new or updated issues matching a JQL query. Each run is tagged jira/issue_key, jira/url, jira/summary, jira/status and jira/priority, so an agent prompt can say which ticket to work with {tag.jira/issue_key}.",
+    "doc": "Trigger a run when Jira has new or updated issues matching a JQL query. Each run is tagged jira/issue_key, jira/url, jira/summary, jira/status and jira/priority, so an agent prompt can say which ticket to work with {tag.jira/issue_key}. With per_event_runs, the run also carries the issue itself (event_payload_target).",
     "module": "dagster_community_components.sensors.jira_issue_sensor.component",
     "schema": {
       "additionalProperties": false,
@@ -328262,10 +329990,59 @@
           "title": "Default Status",
           "type": "string"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "email": {
           "description": "Atlassian email.",
           "title": "Email",
           "type": "string"
+        },
+        "event_payload_op": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Op"
+        },
+        "event_payload_tag": {
+          "default": "agentic/input",
+          "title": "Event Payload Tag",
+          "type": "string"
+        },
+        "event_payload_target": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "tag",
+                  "run_config",
+                  "dynamic_partition"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Event Payload Target"
         },
         "fields": {
           "anyOf": [
@@ -328287,6 +330064,18 @@
           "title": "Jql",
           "type": "string"
         },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "title": "Max Payload Tag Chars"
+        },
         "minimum_interval_seconds": {
           "anyOf": [
             {
@@ -328298,6 +330087,51 @@
           ],
           "default": 60,
           "title": "Minimum Interval Seconds"
+        },
+        "payload_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payload Fields"
+        },
+        "per_event_runs": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Per Event Runs"
+        },
+        "retrigger_on_update": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retrigger On Update"
         },
         "sensor_name": {
           "description": "Unique sensor name.",
@@ -328323,7 +330157,15 @@
         "email",
         "api_token_env_var",
         "jql",
-        "fields"
+        "fields",
+        "retrigger_on_update",
+        "per_event_runs",
+        "event_payload_target",
+        "event_payload_tag",
+        "event_payload_op",
+        "dynamic_partition_name",
+        "payload_fields",
+        "max_payload_tag_chars"
       ],
       "x-app-managed": true
     },
@@ -328337,7 +330179,7 @@
   },
   "JiraIssueUpsertComponent": {
     "deps_missing": false,
-    "doc": "Upsert rows from an upstream DataFrame into Jira issues.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.JiraIssueUpsertComponent\n        attributes:\n          asset_name: jira_incidents_mirror\n          upstream_asset_key: incidents_seed\n          project_key: SCRATCH\n          resource_key: jira\n          key_column: incident_id\n          summary_column: name\n          description_column: description\n          labels_column: labels\n          transition_column: status         # optional: e.g. 'Done', 'In Progress'\n          issue_type: Task\n          default_labels: [auto-synced]\n          assignee_column: owner_email      # optional\n          assignee_lookup: search           # 'account_id' (default) or 'search'\n        ```\n    ",
+    "doc": "Upsert rows from an upstream DataFrame into Jira issues.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.JiraIssueUpsertComponent\n        attributes:\n          asset_name: jira_incidents_mirror\n          upstream_asset_key: incidents_seed\n          project_key: SCRATCH\n          resource_key: jira\n          key_column: incident_id\n          summary_column: name\n          description_column: description\n          labels_column: labels\n          transition_column: status         # optional: e.g. 'Done', 'In Progress'\n          issue_type: Task\n          default_labels: [auto-synced]\n          assignee_column: owner_email      # optional\n          assignee_lookup: search           # 'account_id' (default) or 'search'\n          due_date_column: due_date         # optional: any date pandas can parse\n        ```\n    ",
     "module": "dagster_community_components.assets.reverse_etl.jira_issue_upsert.component",
     "schema": {
       "additionalProperties": false,
@@ -328425,6 +330267,18 @@
           ],
           "default": null,
           "title": "Description Column"
+        },
+        "due_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due Date Column"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -328765,6 +330619,7 @@
         "priority_column",
         "assignee_column",
         "assignee_lookup",
+        "due_date_column",
         "issue_type",
         "default_labels",
         "batch_size",
@@ -580696,6 +582551,363 @@
       "tags": []
     }
   },
+  "StalePartitionRerunComponent": {
+    "deps_missing": false,
+    "doc": "Sensor that reruns only the partitions whose latest materialization recorded a different\n    prompt version / model / config hash (or code / data version) than the current one.",
+    "module": "dagster_community_components.sensors.stale_partition_rerun.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Asset key(s) (slash-delimited) whose materializations are checked and rerun. Partitioned or not: a non-partitioned asset gets one RunRequest when its value differs.",
+          "title": "Asset Keys"
+        },
+        "asset_selection": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Selection"
+        },
+        "current_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Value"
+        },
+        "current_value_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Value Asset Key"
+        },
+        "current_value_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Value Env Var"
+        },
+        "current_value_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Value File"
+        },
+        "current_value_json_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Value Json Key"
+        },
+        "current_value_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "value",
+                "env_var",
+                "file",
+                "asset_code_version",
+                "asset_data_version"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "value",
+          "title": "Current Value Source"
+        },
+        "default_status": {
+          "default": "stopped",
+          "title": "Default Status",
+          "type": "string"
+        },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
+        "include_missing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Missing"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
+        },
+        "materialized_within_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Materialized Within Days"
+        },
+        "max_partitions_per_tick": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 100,
+          "title": "Max Partitions Per Tick"
+        },
+        "metadata_keys": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Metadata Keys"
+        },
+        "minimum_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "title": "Minimum Interval Seconds"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "runs",
+                "backfill"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "runs",
+          "title": "Mode"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "enum": [
+                "newest_first",
+                "oldest_first"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "newest_first",
+          "title": "Order"
+        },
+        "partition_range_end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Range End"
+        },
+        "partition_range_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Range Start"
+        },
+        "run_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Tags"
+        },
+        "sensor_name": {
+          "description": "Unique sensor name.",
+          "title": "Sensor Name",
+          "type": "string"
+        },
+        "treat_missing_metadata_as_stale": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Treat Missing Metadata As Stale"
+        }
+      },
+      "required": [
+        "sensor_name",
+        "asset_keys"
+      ],
+      "title": "Stale Partition Rerun",
+      "type": "object",
+      "ui:order": [
+        "sensor_name",
+        "asset_keys",
+        "metadata_keys",
+        "current_value_source",
+        "current_value",
+        "current_value_env_var",
+        "current_value_file",
+        "current_value_json_key",
+        "current_value_asset_key",
+        "treat_missing_metadata_as_stale",
+        "include_missing",
+        "partition_range_start",
+        "partition_range_end",
+        "materialized_within_days",
+        "max_partitions_per_tick",
+        "order",
+        "mode",
+        "dry_run",
+        "job_name",
+        "asset_selection",
+        "run_tags",
+        "minimum_interval_seconds",
+        "default_status"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "StarRocksResource": {
     "deps_missing": false,
     "doc": "Provides a StarRocks connection string + connection factory.\n\n    StarRocks speaks MySQL wire protocol on the query port (default\n    9030 \u2014 same as Doris). The HTTP port (default 8030) handles Stream\n    Load + admin REST.\n    ",
@@ -661722,6 +663934,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "dynamic_partitions_name": {
           "anyOf": [
             {
@@ -661738,6 +663962,43 @@
           "default": "id",
           "title": "Event Id Field",
           "type": "string"
+        },
+        "event_payload_op": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Op"
+        },
+        "event_payload_tag": {
+          "default": "agentic/input",
+          "title": "Event Payload Tag",
+          "type": "string"
+        },
+        "event_payload_target": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "tag",
+                  "run_config",
+                  "dynamic_partition"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Event Payload Target"
         },
         "inbox_path": {
           "description": "Path to the JSONL inbox file written by webhook_inbox_receiver. Must be the same path/filesystem the receiver's --inbox-path points at.",
@@ -661760,6 +664021,18 @@
           ],
           "default": 100,
           "title": "Max Events Per Tick"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -661790,6 +664063,36 @@
           "title": "Partition Mode",
           "type": "string"
         },
+        "payload_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payload Fields"
+        },
+        "per_event_runs": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Per Event Runs"
+        },
         "sensor_name": {
           "description": "Unique name for this sensor",
           "title": "Sensor Name",
@@ -661813,7 +664116,14 @@
         "partition_mode",
         "dynamic_partitions_name",
         "event_id_field",
-        "default_status"
+        "default_status",
+        "per_event_runs",
+        "event_payload_target",
+        "event_payload_tag",
+        "event_payload_op",
+        "dynamic_partition_name",
+        "payload_fields",
+        "max_payload_tag_chars"
       ],
       "x-app-managed": true
     },
@@ -672126,7 +674436,7 @@
   },
   "ZendeskTicketSensorComponent": {
     "deps_missing": false,
-    "doc": "Trigger a run when Zendesk has new or updated tickets matching a query.",
+    "doc": "Trigger a run when Zendesk has new or updated tickets matching a query. With per_event_runs, each run is tagged zendesk/ticket_id, zendesk/url, zendesk/subject, zendesk/status, zendesk/priority and carries the ticket itself (event_payload_target).",
     "module": "dagster_community_components.sensors.zendesk_ticket_sensor.component",
     "schema": {
       "additionalProperties": false,
@@ -672157,10 +674467,71 @@
           "title": "Default Status",
           "type": "string"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "email": {
           "description": "Zendesk user email used with the API token.",
           "title": "Email",
           "type": "string"
+        },
+        "event_payload_op": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Op"
+        },
+        "event_payload_tag": {
+          "default": "agentic/input",
+          "title": "Event Payload Tag",
+          "type": "string"
+        },
+        "event_payload_target": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "tag",
+                  "run_config",
+                  "dynamic_partition"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Event Payload Target"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -672173,6 +674544,51 @@
           ],
           "default": 60,
           "title": "Minimum Interval Seconds"
+        },
+        "payload_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payload Fields"
+        },
+        "per_event_runs": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Per Event Runs"
+        },
+        "retrigger_on_update": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retrigger On Update"
         },
         "sensor_name": {
           "description": "Unique sensor name.",
@@ -672219,7 +674635,322 @@
         "subdomain",
         "email",
         "api_token_env_var",
-        "statuses"
+        "statuses",
+        "retrigger_on_update",
+        "per_event_runs",
+        "event_payload_target",
+        "event_payload_tag",
+        "event_payload_op",
+        "dynamic_partition_name",
+        "payload_fields",
+        "max_payload_tag_chars"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "ZendeskTicketUpdateComponent": {
+    "deps_missing": false,
+    "doc": "Update Zendesk tickets from the rows of an upstream DataFrame (one update per row).\n\n    Example:\n        ```yaml\n        type: dagster_community_components.ZendeskTicketUpdateComponent\n        attributes:\n          asset_name: zendesk_replies_posted\n          upstream_asset_key: drafted_replies\n          subdomain: mycompany\n          email: support-bot@mycompany.com\n          api_token_env_var: ZENDESK_API_TOKEN\n          ticket_id_column: ticket_id\n          comment_column: reply_text\n          public_column: send_publicly\n          status_column: new_status\n          add_tags_column: tags_to_add\n          dry_run: true\n        ```\n    ",
+    "module": "dagster_community_components.assets.sinks.zendesk_ticket_update.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "add_tags_column": {
+          "default": "add_tags",
+          "title": "Add Tags Column",
+          "type": "string"
+        },
+        "api_token_env_var": {
+          "default": "ZENDESK_API_TOKEN",
+          "title": "Api Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Name of the asset this component creates (one row per input row: ticket id, action, status, error).",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "assignee_id_column": {
+          "default": "assignee_id",
+          "title": "Assignee Id Column",
+          "type": "string"
+        },
+        "comment_column": {
+          "default": "comment",
+          "title": "Comment Column",
+          "type": "string"
+        },
+        "custom_fields_column": {
+          "default": "custom_fields",
+          "title": "Custom Fields Column",
+          "type": "string"
+        },
+        "default_public": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Default Public"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
+        },
+        "email_env_var": {
+          "default": "ZENDESK_EMAIL",
+          "title": "Email Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "fail_on_error": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Fail On Error"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "zendesk",
+          "title": "Group Name"
+        },
+        "idempotency_key_column": {
+          "default": "idempotency_key",
+          "title": "Idempotency Key Column",
+          "type": "string"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "title": "Max Retries"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "priority_column": {
+          "default": "priority",
+          "title": "Priority Column",
+          "type": "string"
+        },
+        "public_column": {
+          "default": "public",
+          "title": "Public Column",
+          "type": "string"
+        },
+        "record_idempotency_tag": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Record Idempotency Tag"
+        },
+        "remove_tags_column": {
+          "default": "remove_tags",
+          "title": "Remove Tags Column",
+          "type": "string"
+        },
+        "status_column": {
+          "default": "status",
+          "title": "Status Column",
+          "type": "string"
+        },
+        "subdomain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subdomain"
+        },
+        "subdomain_env_var": {
+          "default": "ZENDESK_SUBDOMAIN",
+          "title": "Subdomain Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        },
+        "ticket_id_column": {
+          "default": "ticket_id",
+          "title": "Ticket Id Column",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Upstream asset providing the DataFrame of ticket updates, one row per update.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key"
+      ],
+      "title": "Zendesk Ticket Update",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "subdomain",
+        "subdomain_env_var",
+        "email",
+        "email_env_var",
+        "api_token_env_var",
+        "ticket_id_column",
+        "comment_column",
+        "public_column",
+        "default_public",
+        "status_column",
+        "priority_column",
+        "add_tags_column",
+        "remove_tags_column",
+        "assignee_id_column",
+        "custom_fields_column",
+        "idempotency_key_column",
+        "record_idempotency_tag",
+        "max_retries",
+        "dry_run",
+        "fail_on_error",
+        "group_name",
+        "description",
+        "owners",
+        "tags",
+        "kinds"
       ],
       "x-app-managed": true
     },

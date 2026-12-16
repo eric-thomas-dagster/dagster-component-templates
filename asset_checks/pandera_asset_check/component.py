@@ -17,6 +17,11 @@ class PanderaAssetCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     blocking: bool = Field(default=True, description="If True, schema failures block downstream materializations.")
     description: Optional[str] = Field(default=None, description="Asset-check description.")
 
+    check_name: Optional[str] = Field(
+        default=None,
+        description="Name of the asset check (default '_pandera_check'). Set it to put two of these checks on one asset.",
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -30,6 +35,7 @@ class PanderaAssetCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         asset_key = dg.AssetKey.from_user_string(self.asset_key)
 
         @dg.asset_check(
+            name=self.check_name or "_pandera_check",
             asset=asset_key,
             blocking=self.blocking,
             description=self.description or f"Pandera validation: {self.schema_module}.{self.schema_name}",

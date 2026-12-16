@@ -39,6 +39,12 @@
       "type": "string",
       "label": "Description",
       "required": false
+    },
+    "check_name": {
+      "type": "string",
+      "label": "Check Name",
+      "description": "Name of the asset check (default '_pandera_check'). Set it to put two of these checks on one asset.",
+      "required": false
     }
   },
   "tags": [

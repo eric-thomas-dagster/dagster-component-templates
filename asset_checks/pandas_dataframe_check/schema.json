@@ -111,6 +111,12 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "check_name": {
+      "type": "string",
+      "label": "Check Name",
+      "description": "Name of the asset check (default '_pandas_check'). Set it to put two of these checks on one asset.",
+      "required": false
     }
   },
   "tags": [

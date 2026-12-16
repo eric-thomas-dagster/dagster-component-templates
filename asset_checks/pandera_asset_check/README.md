@@ -27,6 +27,7 @@ Wraps the official `dagster-pandera` package.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `blocking` | `bool` | `true` | If True, schema failures block downstream materializations. |
+| `check_name` | `str` | — | Name of the asset check (default '_pandera_check'). Set it to put two of these checks on one asset. |
 
 [//]: # (FIELDS:END)
 

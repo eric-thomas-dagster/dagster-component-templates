@@ -35,6 +35,7 @@ pycarlo
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
+| `check_name` | `str` | — | Name of the asset check (default 'monte_carlo_check'). Set it to put two of these checks on one asset. |
 
 [//]: # (FIELDS:END)
 

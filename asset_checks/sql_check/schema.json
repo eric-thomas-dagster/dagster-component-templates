@@ -40,7 +40,16 @@
       "label": "Severity Override",
       "description": "Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
       "required": false,
-      "enum": ["WARN", "ERROR"]
+      "enum": [
+        "WARN",
+        "ERROR"
+      ]
+    },
+    "check_name": {
+      "type": "string",
+      "label": "Check Name",
+      "description": "Name of the asset check (default 'sql_check'). Set it to put two of these checks on one asset.",
+      "required": false
     }
   },
   "tags": [

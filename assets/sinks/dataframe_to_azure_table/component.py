@@ -30,7 +30,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 
@@ -156,7 +156,6 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
     )
     table: str = Field(
         description="Table name (created if it doesn't exist)",
-        validation_alias=AliasChoices("table", "table_name"),
     )
 
     partition_key_column: Union[str, int] = Field(

@@ -2,7 +2,7 @@
 
 This document defines the canonical field names used across components in the registry. The goal: a Dagster engineer should be able to write `defs.yaml` without having to look up "is it `upstream_asset_key` or `source_asset`? `n_bins` or `n_tiles`? `random_state` or `random_seed`?"
 
-If you're authoring a new component, use these names. If you're updating an existing component and the rename is mechanical (no logic change), prefer the canonical name and add the old name as a Pydantic `validation_alias` so existing YAML keeps working.
+If you're authoring a new component, use these names. Each field has one name: don't add `validation_alias` / `AliasChoices` spellings. `dg check defs` validates YAML against the component's JSON schema, which lists only the field name, so an alias is rejected there anyway (see "Renaming fields" below).
 
 ---
 
@@ -315,7 +315,7 @@ Literal-value credential fields turn out to be common, not rare, across this rep
 widespread), so applying this marker properly is a repo-wide sweep on the same scale as the
 `_env_var` one, not a small addition — not done as part of this pass.)
 
-**Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var`, then to `connection_string_env_var` (both old spellings kept as `validation_alias` fallbacks) — this specific concept (an env var holding a full SQLAlchemy/DBAPI connection URL, as opposed to e.g. a single API key or username) is canonically `connection_string_env_var` everywhere, matching `sql_monitor` and `external_sql_asset`. Don't shorten it to bare `connection_env_var` on a new component.
+**Avoid:** `<thing>_env` (ambiguous — looks like it could hold the value itself rather than an env var *name*). `sql_asset`/`task_chain_asset` used `connection_env` historically; renamed to `connection_env_var`, then to `connection_string_env_var` — this specific concept (an env var holding a full SQLAlchemy/DBAPI connection URL, as opposed to e.g. a single API key or username) is canonically `connection_string_env_var` everywhere, matching `sql_monitor` and `external_sql_asset`. Don't shorten it to bare `connection_env_var` on a new component.
 
 **Out of scope for this marker:** fields that hold a *dict* of env-var names rather than a single one (`headers_env: Dict[str, str]`, `mcp_env: Dict[str, str]` — widely used across the `assets/ai/*` MCP-server/agent components to pass several named headers/env vars through to a subprocess or HTTP call). These are a different shape than a single secret reference and aren't part of this convention; don't rename or re-mark them as part of a credential-naming pass.
 
@@ -330,14 +330,12 @@ prefix/directory (file-arrival and cloud-storage monitors):
 
 `key_pattern` (`s3_monitor`, S3's own "key" terminology) and `blob_pattern` (`gcs_monitor`,
 `firebase_storage_monitor`, GCS/Firebase's own "blob" terminology) are existing, unchanged field
-names — each also accepts `file_pattern` as a config key via `validation_alias=AliasChoices(...)`,
-so a form/mapper can always write `file_pattern` and have it resolve correctly regardless of which
-backend the component targets.
+names. New components use `file_pattern`; the existing fields are not aliased.
 
 **Not unified (different concept, despite overlapping names elsewhere in the registry):**
 - `sftp_monitor`'s `file_pattern` is **glob**-style (`'*.csv'`), not regex, despite the identical
-  field name — a pre-existing same-name-different-semantics inconsistency, not something this
-  alias should paper over. Flagged for a future fix (change `sftp_monitor` to regex, or rename its
+  field name — a pre-existing same-name-different-semantics inconsistency, not something to
+  paper over. Flagged for a future fix (change `sftp_monitor` to regex, or rename its
   field to something like `file_glob`), not resolved here.
 
 ## Asset selection (list vs. single vs. selector DSL) -- NOT unified, by design
@@ -386,7 +384,7 @@ different concept (not an AWS region) and should never be folded into this group
 
 ## Renaming fields
 
-Just rename. The registry isn't widely deployed yet, so YAML in the wild is rare. If a renamed field needs backward compatibility later (e.g. after public launch), add `validation_alias=AliasChoices(new, old)` then — but keep the surface clean for now.
+Just rename. The registry isn't widely deployed yet, so YAML in the wild is rare. Don't add `validation_alias=AliasChoices(new, old)`: `dg check defs` validates YAML against the JSON schema, which only lists the field name, so the old spelling fails there even though Python construction accepts it. The aliases that used to exist (`asset_selection`, `file_pattern`, `table_name`, `aws_region`, `timestamp_column`, `connection_env_var`/`connection_env`) were removed for that reason.
 
 ---
 

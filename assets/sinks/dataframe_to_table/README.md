@@ -23,7 +23,6 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Env var containing the SQLAlchemy database URL. Defaults to DATABASE_URL. Set this OR database_url. |
 | `schema` | `str` | — | Database schema |
 | `resource_key` | `str` | — | Optional key of a registered SQL resource component exposing get_engine() or a SQLAlchemy-URL connection_string (e.g. PostgresResourceComponent, MssqlResourceComponent, ClickHouseResourceComponent). When set, connection… _(full docs in schema.json + component README)_ |
-| `dry_run` | `bool` | `false` | Log the target table and what would be written (row count, columns, operation / if_exists) and write nothing. No resource lookup, no engine, and `database_url_env_var` is never read. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 
@@ -89,6 +88,7 @@ Writes a Pandas DataFrame to a relational database table. This is a terminal sin
 | `drop_timezone` | `bool` | `true` | Drop tz from tz-aware datetime columns before INSERT. Default True because SQLite has no native tz, MySQL silently truncates, and even Postgres-bound users often want a normalized UTC. Set False to keep tz info (works on… _(full docs in schema.json + component README)_ |
 | `chunksize` | `int` | — | Rows per batch when writing to the database |
 | `match_table_columns` | `bool` | `false` | Auto-detect the destination table's REAL columns via SQLAlchemy reflection (sqlalchemy.inspect(engine).get_columns) and write only the DataFrame columns that already exist there, dropping the rest -- matching how a Strea… _(full docs in schema.json + component README)_ |
+| `dry_run` | `bool` | `false` | Log the target table and what would be written (row count, columns, operation / if_exists) and write nothing -- no resource is looked up, no SQLAlchemy engine is created, no connection is opened, and database_url / datab… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 

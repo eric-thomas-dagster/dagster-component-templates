@@ -36,7 +36,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 def _resolve_env_vars(d: Optional[Dict[str, str]]) -> Dict[str, str]:
@@ -301,7 +301,6 @@ class DataframeToIcebergTableComponent(Component, Model, Resolvable):
     namespace: str = Field(description="Iceberg namespace")
     table: str = Field(
         description="Iceberg table name",
-        validation_alias=AliasChoices("table", "table_name"),
     )
 
     # --- Write options -----------------------------------------------------

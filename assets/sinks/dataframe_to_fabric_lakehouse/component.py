@@ -27,7 +27,7 @@ from dagster import (
     Resolvable,
     asset,
 )
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 
 
@@ -132,7 +132,6 @@ class DataframeToFabricLakehouseComponent(Component, Model, Resolvable):
     lakehouse_name: str = Field(description="Lakehouse name (the .Lakehouse item in the workspace)")
     table: str = Field(
         description="Target Delta table name (created if missing)",
-        validation_alias=AliasChoices("table", "table_name"),
     )
     write_mode: str = Field(
         default="overwrite",

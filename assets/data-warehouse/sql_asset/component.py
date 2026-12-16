@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import Field, model_validator
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -1022,7 +1022,6 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     connection_string_env_var: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("connection_string_env_var", "connection_env_var", "connection_env"),
         description=(
             "Env var holding a SQLAlchemy connection URL (e.g. "
             "'postgresql://user:pass@host/db'), read at RUN time and connected via "

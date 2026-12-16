@@ -574,6 +574,7 @@ class Neo4jReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        _query_template = query  # unsubstituted value; the asset body rebinds query per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or ("Neo4j Cypher query results"),
@@ -590,7 +591,7 @@ group_name=group_name,
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            query = _substitute_partition(query, tokens)
+            query = _substitute_partition(_query_template, tokens)  # from the template, every call
             """Execute Cypher query against Neo4j and return results as DataFrame."""
             if resource_key:
                 # Credentials/uri come from the registered Neo4jResource; its

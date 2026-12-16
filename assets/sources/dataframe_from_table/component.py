@@ -568,6 +568,7 @@ class DataframeFromTableComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        _where_clause_template = where_clause  # unsubstituted value; the asset body rebinds where_clause per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             deps=[AssetKey.from_user_string(d) for d in (deps or [])],
@@ -583,7 +584,7 @@ group_name=group_name,
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            where_clause = _substitute_partition(where_clause, tokens)
+            where_clause = _substitute_partition(_where_clause_template, tokens)  # from the template, every call
             try:
                 import sqlalchemy
             except ImportError:

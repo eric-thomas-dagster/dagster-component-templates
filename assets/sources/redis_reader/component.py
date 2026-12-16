@@ -629,6 +629,7 @@ class RedisReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        _key_pattern_template = key_pattern  # unsubstituted value; the asset body rebinds key_pattern per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"Redis reader for pattern {key_pattern}"),
@@ -645,7 +646,7 @@ group_name=group_name,
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            key_pattern = _substitute_partition(key_pattern, tokens)
+            key_pattern = _substitute_partition(_key_pattern_template, tokens)  # from the template, every call
             """Read Redis keys matching pattern and return as DataFrame."""
             if resource_key:
                 # Credentials/host/port come from the registered RedisResource;

@@ -78,3 +78,16 @@ def test_non_partitioned_run_leaves_query_token_untouched_and_unmatched():
     comp = mod.DuckDBQueryReaderComponent(asset_name="x", query="SELECT '{partition_date}' AS v")
     asset = comp.build_defs(None).assets[0]
     assert asset.partitions_def is None
+
+
+def test_second_partition_in_same_process_gets_its_own_value(db_path):
+    """The asset body used to overwrite its closure's query with the first partition's substituted SQL,
+    so a second partition in the same process re-ran the first partition's query."""
+    mod = _load()
+    asset = _component(mod, db_path).build_defs(None).assets[0]
+    values = []
+    for pk in ("2026-01-01", "2026-01-03"):
+        result = dg.materialize([asset], partition_key=pk)
+        assert result.success
+        values.append(int(result.output_for_node(asset.node_def.name).iloc[0]["v"]))
+    assert values == [1, 3]

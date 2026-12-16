@@ -6,7 +6,8 @@ code that already lives in an importable module) and no upstream-DataFrame-trans
 shape (that's `transforms/script_evaluator`, which runs a script per record/batch
 against one input DataFrame). This component is the plain case: `code` IS the asset's
 whole body, takes zero or more named upstream values, and assigns a `result` variable
-that becomes the asset's materialized value.
+that becomes the asset's materialized value. It may also assign a `metadata` dict,
+which is attached to the materialization as output metadata (see `_coerce_metadata`).
 
 SECURITY MODEL -- read this before pointing this component at untrusted code. This
 component executes ARBITRARY Python a user wrote. It is NOT a security sandbox against
@@ -40,9 +41,11 @@ Example:
       code: |
         total = orders["price"].sum() * (1 + params["tax_rate"])
         result = {"total_with_tax": total}
+        metadata = {"row_count": len(orders), "tax_rate": params["tax_rate"]}
       timeout_seconds: 60
     ```
 """
+import json
 import os
 import pickle
 import subprocess
@@ -91,7 +94,63 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
-def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any], timeout_seconds: float, log: Any = None):
+_UNSET = object()
+
+
+def _coerce_metadata_value(value: Any) -> Any:
+    """Make one user-supplied `metadata` value safe to pickle back to the parent and to
+    hand to Dagster: str/int/float/bool/None pass through, a Dagster `MetadataValue`
+    passes through unchanged, numpy-style scalars are unwrapped via `.item()`,
+    dicts/lists/tuples are kept only if JSON-serializable (attached as JSON metadata),
+    and anything else becomes `str(value)`."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, dg.MetadataValue):
+        try:
+            pickle.dumps(value)
+            return value
+        except Exception:  # noqa: BLE001
+            return str(value)
+    item = getattr(value, "item", None)
+    if callable(item) and type(value).__module__.split(".")[0] == "numpy" and getattr(value, "ndim", 0) == 0:
+        try:
+            return _coerce_metadata_value(item())
+        except Exception:  # noqa: BLE001
+            return str(value)
+    if isinstance(value, (dict, list, tuple)):
+        try:
+            return json.loads(json.dumps(value))
+        except (TypeError, ValueError):
+            return str(value)
+    return str(value)
+
+
+def _coerce_metadata(raw: Any) -> Dict[str, Any]:
+    """Validate and coerce the `metadata` variable the user code assigned. Anything that
+    isn't a dict is ignored (returns {}) -- a pre-existing `metadata` variable used for
+    something else must not break code written before this feature existed."""
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): _coerce_metadata_value(v) for k, v in raw.items()}
+
+
+def _to_dagster_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
+    """Map coerced values onto Dagster metadata: dict/list -> MetadataValue.json,
+    None -> MetadataValue.null(), everything else as-is (str/int/float/bool and
+    MetadataValue instances are all accepted by Dagster directly)."""
+    out: Dict[str, Any] = {}
+    for k, v in metadata.items():
+        if isinstance(v, (dict, list)):
+            out[k] = dg.MetadataValue.json(v)
+        elif v is None:
+            out[k] = dg.MetadataValue.null()
+        else:
+            out[k] = v
+    return out
+
+
+def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any], timeout_seconds: float, log: Any = None,
+                      return_metadata: bool = False):
     """Runs `code` in ONE real OS subprocess -- invokes THIS SAME FILE as a standalone
     script (`python3 <this file> --python-asset-worker`), feeding the payload as pickle
     bytes over stdin and reading the result as pickle bytes from stdout. Mirrors
@@ -101,7 +160,12 @@ def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any],
 
     Anything the user code prints (print(), or a library writing to fd 1) goes to the
     worker's stderr, never into the pickled result; on success it is passed to
-    `log.info` when a logger is given."""
+    `log.info` when a logger is given.
+
+    Returns the code's `result`. With `return_metadata=True`, returns
+    `(result, metadata)` where `metadata` is the coerced dict the code assigned to a
+    `metadata` variable ({} if it didn't assign one), passed back through the same
+    pickled channel as the result."""
     payload = pickle.dumps({"code": code, "inputs": inputs, "params": params})
     try:
         proc = subprocess.run(
@@ -125,6 +189,8 @@ def _execute_isolated(code: str, inputs: Dict[str, Any], params: Dict[str, Any],
     printed = proc.stderr.decode("utf-8", errors="replace").strip()
     if printed and log is not None:
         log.info(f"python_asset: code output:\n{printed[-8000:]}")
+    if return_metadata:
+        return out["result"], out.get("metadata") or {}
     return out["result"]
 
 
@@ -132,7 +198,7 @@ def _worker_main():
     """Entry point when this file is invoked directly as a subprocess (see
     `_execute_isolated` above) -- reads the execution payload as pickle bytes from
     stdin, execs `code` against a fresh globals namespace seeded with `inputs` and
-    `params`, and writes `{ok, result}` (or `{ok: False, error}`) as pickle bytes to
+    `params`, and writes `{ok, result, metadata}` (or `{ok: False, error}`) as pickle bytes to
     stdout. Never imported for this path; only reached via
     `python3 component.py --python-asset-worker`."""
     payload = pickle.loads(sys.stdin.buffer.read())
@@ -147,8 +213,12 @@ def _worker_main():
         # shadow inputs/params/result.
         globals_ns: Dict[str, Any] = {k: v for k, v in (payload["inputs"] or {}).items() if k not in ("inputs", "params", "result")}
         globals_ns.update({"inputs": payload["inputs"], "params": payload["params"], "result": None})
+        bound_metadata_input = globals_ns.get("metadata", _UNSET)  # an input named `metadata` is not output metadata
         exec(compile(payload["code"], "<python_asset>", "exec"), globals_ns)  # noqa: S102 -- see module docstring security model
-        out = pickle.dumps({"ok": True, "result": globals_ns.get("result")})
+        raw_metadata = globals_ns.get("metadata")
+        if raw_metadata is bound_metadata_input:
+            raw_metadata = None
+        out = pickle.dumps({"ok": True, "result": globals_ns.get("result"), "metadata": _coerce_metadata(raw_metadata)})
     except Exception as e:  # noqa: BLE001
         out = pickle.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"})
     sys.stderr.flush()
@@ -170,7 +240,11 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Python source executed as the asset's whole body. Runs with `inputs` "
                     "(dict of named upstream values) and `params` (static dict) already bound "
                     "in scope. Assign a `result` variable -- its value becomes the asset's "
-                    "materialized output (defaults to None if never assigned)."
+                    "materialized output (defaults to None if never assigned). Optionally assign a "
+                    "`metadata` dict -- it's attached to the materialization as output metadata "
+                    "(str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster "
+                    "MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict "
+                    "`metadata` is ignored)."
     )
     inputs: Optional[Dict[str, str]] = Field(
         default=None,
@@ -234,8 +308,12 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(self.kinds) if self.kinds else {"python"},
         )
         def _python_asset(context: dg.AssetExecutionContext, **upstream_kwargs) -> Any:
-            result = _execute_isolated(code, upstream_kwargs, params, timeout_seconds, log=context.log)
+            result, metadata = _execute_isolated(
+                code, upstream_kwargs, params, timeout_seconds, log=context.log, return_metadata=True,
+            )
             context.log.info("python_asset: code executed successfully")
+            if metadata:
+                context.add_output_metadata(_to_dagster_metadata(metadata))
             return result
 
         return dg.Definitions(assets=[_python_asset])

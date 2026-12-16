@@ -8,11 +8,17 @@ by label server-side, so this scales cleanly.
 Matches → updated (summary, description, labels, status transition).
 Misses → created.
 
+Optional assignee: `assignee_column` holds an Atlassian accountId (default
+`assignee_lookup: account_id`) or an email/display name resolved via Jira's
+user search API (`assignee_lookup: search`; exact, unique, case-insensitive
+match only -- otherwise the issue is left unassigned and the reason recorded
+in the `assignee_unresolved` output metadata).
+
 Pairs with:
   - ``jira_resource`` — connection (required)
 """
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field
@@ -26,6 +32,35 @@ _UNSAFE_LABEL_CHARS = re.compile(r"[^a-zA-Z0-9_./\-]")
 def _sanitize_key(raw) -> str:
     """Normalize any value to a Jira-label-safe string."""
     return _UNSAFE_LABEL_CHARS.sub("_", str(raw))
+
+
+def _resolve_assignee_by_search(jira, query: str) -> Tuple[Optional[str], Optional[str]]:
+    """Resolve an email / display name to an Atlassian accountId via
+    `GET /rest/api/3/user/search?query=`. Returns `(account_id, None)` on an exact,
+    unique, case-insensitive match on `displayName` or `emailAddress` (inactive users
+    excluded), else `(None, reason)`. Never raises -- a failed lookup is a reason."""
+    try:
+        users = jira._get("/rest/api/3/user/search", query=query)
+    except Exception as e:  # noqa: BLE001
+        return None, f"user search failed: {e}"
+    if not isinstance(users, list):
+        return None, "user search returned an unexpected response"
+    q = query.strip().lower()
+    matches = {}
+    for u in users:
+        if not isinstance(u, dict) or not u.get("accountId"):
+            continue
+        names = {str(u.get("displayName") or "").strip().lower(), str(u.get("emailAddress") or "").strip().lower()}
+        if q in names:
+            matches[u["accountId"]] = u
+    active = {aid: u for aid, u in matches.items() if u.get("active", True) is not False}
+    if len(active) == 1:
+        return next(iter(active)), None
+    if len(active) > 1:
+        return None, f"ambiguous: {len(active)} users exactly match {query!r}"
+    if matches:
+        return None, f"only inactive users match {query!r}"
+    return None, f"no user exactly matches {query!r} ({len(users)} search result(s))"
 
 
 def _extract_key(labels: Optional[list]) -> Optional[str]:
@@ -146,6 +181,8 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
           transition_column: status         # optional: e.g. 'Done', 'In Progress'
           issue_type: Task
           default_labels: [auto-synced]
+          assignee_column: owner_email      # optional
+          assignee_lookup: search           # 'account_id' (default) or 'search'
         ```
     """
 
@@ -195,6 +232,27 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
     priority_column: Optional[str] = Field(
         default=None,
         description="Column holding priority name (e.g. 'Highest', 'High', 'Medium').",
+    )
+
+    assignee_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column holding each issue's assignee: an Atlassian accountId (with "
+            "assignee_lookup='account_id'), or an email address / display name (with "
+            "assignee_lookup='search'). Empty cells leave the assignee untouched. "
+            "Default None = assignee never set."
+        ),
+    )
+    assignee_lookup: Literal["account_id", "search"] = Field(
+        default="account_id",
+        description=(
+            "How to read `assignee_column`: 'account_id' uses the value as the accountId "
+            "directly; 'search' resolves it via Jira's user search API "
+            "(/rest/api/3/user/search?query=) and assigns only on an exact, unique, "
+            "case-insensitive match on displayName or emailAddress -- otherwise the issue "
+            "is left unassigned and the reason is recorded in the `assignee_unresolved` "
+            "output metadata. Lookups are cached per run."
+        ),
     )
 
     issue_type: str = Field(default="Task", description="Issue type to use for new issues.")
@@ -365,7 +423,7 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
             # Column existence checks
             required_cols = {_self.key_column, _self.summary_column}
-            for c in (_self.description_column, _self.labels_column, _self.transition_column, _self.priority_column):
+            for c in (_self.description_column, _self.labels_column, _self.transition_column, _self.priority_column, _self.assignee_column):
                 if c:
                     required_cols.add(c)
             missing_cols = [c for c in required_cols if c not in df.columns]
@@ -396,6 +454,23 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             created = 0
             updated = 0
             transitioned = 0
+            assigned = 0
+            assignee_unresolved: List[Dict[str, str]] = []
+            assignee_cache: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
+
+            def _resolve_assignee(raw) -> Tuple[Optional[str], Optional[str]]:
+                """-> (account_id, reason). (None, None) means "no assignee requested"."""
+                if raw is None or (isinstance(raw, float) and pd.isna(raw)):
+                    return None, None
+                value = str(raw).strip()
+                if not value:
+                    return None, None
+                if _self.assignee_lookup == "account_id":
+                    return value, None
+                cache_key = value.lower()
+                if cache_key not in assignee_cache:
+                    assignee_cache[cache_key] = _resolve_assignee_by_search(jira, value)
+                return assignee_cache[cache_key]
             for _, row in df.iterrows():
                 key_val = row[_self.key_column]
                 if isinstance(key_val, float) and pd.isna(key_val):
@@ -418,6 +493,20 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 priority = str(row[_self.priority_column]) if _self.priority_column else None
                 transition = str(row[_self.transition_column]) if _self.transition_column else None
 
+                assignee_id = None
+                if _self.assignee_column:
+                    assignee_id, unresolved_reason = _resolve_assignee(row[_self.assignee_column])
+                    if unresolved_reason:
+                        assignee_unresolved.append({
+                            "key": key_str,
+                            "assignee": str(row[_self.assignee_column]),
+                            "reason": unresolved_reason,
+                        })
+                        context.log.warning(
+                            f"Row {key_str}: leaving assignee unset -- {unresolved_reason}"
+                        )
+                assignee_kwargs = {"assignee_account_id": assignee_id} if assignee_id else {}
+
                 existing = existing_by_key.get(key_str)
                 if existing:
                     issue_key = existing["key"]
@@ -427,6 +516,7 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         description=description if description else None,
                         labels=labels,
                         priority=priority,
+                        **assignee_kwargs,
                     )
                     updated += 1
                 else:
@@ -437,10 +527,13 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                         issue_type=_self.issue_type,
                         labels=labels,
                         priority=priority,
+                        **assignee_kwargs,
                     )
                     existing_by_key[key_str] = issue
                     issue_key = issue["key"]
                     created += 1
+                if assignee_id:
+                    assigned += 1
 
                 # Transition if requested (best-effort — skip if not valid from current state)
                 if transition:
@@ -455,15 +548,17 @@ class JiraIssueUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(
                 f"Jira upsert complete: {created} created, {updated} updated, {transitioned} transitioned."
             )
-            return dg.MaterializeResult(
-                metadata={
-                    "jira_project_key": dg.MetadataValue.text(_self.project_key),
-                    "rows_created": dg.MetadataValue.int(created),
-                    "rows_updated": dg.MetadataValue.int(updated),
-                    "rows_transitioned": dg.MetadataValue.int(transitioned),
-                    "rows_upserted": dg.MetadataValue.int(created + updated),
-                }
-            )
+            metadata = {
+                "jira_project_key": dg.MetadataValue.text(_self.project_key),
+                "rows_created": dg.MetadataValue.int(created),
+                "rows_updated": dg.MetadataValue.int(updated),
+                "rows_transitioned": dg.MetadataValue.int(transitioned),
+                "rows_upserted": dg.MetadataValue.int(created + updated),
+            }
+            if _self.assignee_column:
+                metadata["rows_assigned"] = dg.MetadataValue.int(assigned)
+                metadata["assignee_unresolved"] = dg.MetadataValue.json(assignee_unresolved)
+            return dg.MaterializeResult(metadata=metadata)
 
         common_kwargs = dict(
             key=dg.AssetKey.from_user_string(_self.asset_name),

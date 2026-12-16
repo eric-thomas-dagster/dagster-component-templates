@@ -85,6 +85,24 @@
       "default": null,
       "description": "Column holding priority name (e.g. 'Highest', 'High', 'Medium')."
     },
+    "assignee_column": {
+      "type": "string",
+      "label": "Assignee Column",
+      "required": false,
+      "default": null,
+      "description": "Column holding each issue's assignee: an Atlassian accountId (with assignee_lookup='account_id'), or an email address / display name (with assignee_lookup='search'). Empty cells leave the assignee untouched. Default None = assignee never set."
+    },
+    "assignee_lookup": {
+      "type": "string",
+      "label": "Assignee Lookup",
+      "required": false,
+      "default": "account_id",
+      "enum": [
+        "account_id",
+        "search"
+      ],
+      "description": "How to read `assignee_column`: 'account_id' uses the value as the accountId directly; 'search' resolves it via Jira's user search API (/rest/api/3/user/search?query=) and assigns only on an exact, unique, case-insensitive match on displayName or emailAddress -- otherwise the issue is left unassigned and the reason is recorded in the `assignee_unresolved` output metadata. Lookups are cached per run."
+    },
     "issue_type": {
       "type": "string",
       "label": "Issue Type",

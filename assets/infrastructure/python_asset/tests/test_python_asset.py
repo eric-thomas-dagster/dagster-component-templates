@@ -117,3 +117,73 @@ def test_print_in_user_code_does_not_corrupt_the_result(mod):
 def test_print_then_error_still_reports_the_error(mod):
     with pytest.raises(RuntimeError, match="ZeroDivisionError"):
         mod._execute_isolated("print('before')\nresult = 1 / 0", {}, {}, 30)
+
+
+# --- `metadata` variable -> materialization metadata --------------------------
+
+def test_metadata_variable_round_trips_and_is_coerced(mod):
+    code = (
+        "class Thing:\n"
+        "    def __str__(self):\n"
+        "        return 'a-thing'\n"
+        "result = 1\n"
+        "metadata = {'n': 3, 'ratio': 0.5, 'ok': True, 'name': 'x', 'cols': ['a', 'b'],\n"
+        "            'nested': {'k': [1, 2]}, 'obj': Thing(), 'bad_list': [Thing()], 'none': None, 7: 'int key'}\n"
+    )
+    result, metadata = mod._execute_isolated(code, {}, {}, 30, return_metadata=True)
+    assert result == 1
+    bad_list = metadata.pop("bad_list")
+    assert isinstance(bad_list, str) and "Thing" in bad_list  # not JSON-serializable -> str()
+    assert metadata == {
+        "n": 3, "ratio": 0.5, "ok": True, "name": "x", "cols": ["a", "b"],
+        "nested": {"k": [1, 2]}, "obj": "a-thing", "none": None, "7": "int key",
+    }
+
+
+def test_no_metadata_assigned_returns_empty_dict(mod):
+    assert mod._execute_isolated("result = 5", {}, {}, 30, return_metadata=True) == (5, {})
+
+
+def test_non_dict_metadata_is_ignored(mod):
+    assert mod._execute_isolated("result = 5\nmetadata = 'not a dict'", {}, {}, 30, return_metadata=True) == (5, {})
+
+
+def test_default_return_shape_unchanged_when_metadata_assigned(mod):
+    assert mod._execute_isolated("result = 5\nmetadata = {'a': 1}", {}, {}, 30) == 5
+
+
+def test_input_named_metadata_is_not_output_metadata(mod):
+    out = mod._execute_isolated("result = metadata['v']", {"metadata": {"v": 9}}, {}, 30, return_metadata=True)
+    assert out == (9, {})
+
+
+def test_metadata_value_objects_pass_through(mod):
+    code = "import dagster as dg\nresult = 1\nmetadata = {'doc': dg.MetadataValue.md('# hi'), 'link': dg.MetadataValue.url('https://example.com')}"
+    _, metadata = mod._execute_isolated(code, {}, {}, 30, return_metadata=True)
+    assert metadata["doc"].value == "# hi"
+    assert metadata["link"].value == "https://example.com"
+
+
+def test_metadata_attached_to_materialization(mod):
+    component = mod.PythonAssetComponent(
+        asset_name="with_meta",
+        code="result = [1, 2, 3]\nmetadata = {'row_count': len(result), 'label': 'demo', 'cols': ['a'], 'empty': None}",
+    )
+    result = materialize(component)
+    assert result.success
+    (mat,) = result.asset_materializations_for_node("with_meta")
+    md = mat.metadata
+    assert md["row_count"].value == 3
+    assert md["label"].value == "demo"
+    assert md["cols"].value == ["a"]
+    assert md["empty"].value is None
+    assert result.output_for_node("with_meta") == [1, 2, 3]
+
+
+def test_no_metadata_materialization_still_works(mod):
+    component = mod.PythonAssetComponent(asset_name="no_meta", code="result = 'v'")
+    result = materialize(component)
+    assert result.success
+    assert result.output_for_node("no_meta") == "v"
+    (mat,) = result.asset_materializations_for_node("no_meta")
+    assert "row_count" not in mat.metadata

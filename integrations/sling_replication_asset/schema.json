@@ -20,13 +20,13 @@
       "description": "Asset group applied to every stream in the replication.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     },
     "name": {
       "description": "Op name for the replication run.",
       "type": "string",
       "label": "Name",
-      "required": true
+      "required": false
     },
     "emit_incremental_watermarks": {
       "type": "boolean",

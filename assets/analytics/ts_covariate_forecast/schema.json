@@ -55,12 +55,12 @@
       "description": "Forecast horizon (number of future periods to predict).",
       "type": "integer",
       "label": "N Periods",
-      "required": true
+      "required": false
     },
     "order": {
       "type": "array",
       "label": "Order",
-      "required": true,
+      "required": false,
       "items": {
         "type": "integer"
       },

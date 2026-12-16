@@ -16,7 +16,8 @@ import json
 import os
 import re
 # A setup placeholder such as __ASK_DAGSTER_GRAPHQL_URL__ (left by the DCC agent, listed in SETUP_TODO.md)
-# passes load-time format checks so the project loads; the real value is needed before the asset runs.
+# passes load-time format checks so the project loads; the real value is needed before the asset runs. Validators
+# search for it (not fullmatch): it may sit inside a larger value, e.g. __ASK_DAGSTER_UI_URL__/graphql.
 _ASK_TOKEN = re.compile(r"__ASK_[A-Za-z0-9_]+__")
 from typing import Any, Dict, List, Literal, Optional
 
@@ -84,7 +85,7 @@ class NewCheckConfig(dg.Model):
                                         "enhanced_data_quality_checks list name (null_check, range_check, ...), which offers every "
                                         "wizard type built on it. See the README for the list.")
     connections: Optional[List[str]] = Field(default=None, description="New-connection types the wizard can add for checks that "
-                                             "query a table: postgres, duckdb (default: both). [] adds none, so checks use only the "
+                                             "query a table: postgres, duckdb, snowflake (default: all). [] adds none, so checks use only the "
                                              "code location's own resources.")
 
 
@@ -135,7 +136,7 @@ SECRET_KEYS = re.compile(r"(^|_)(url|token|password|secret|key|webhook)$", re.I)
 
 
 def check_subscriptions(sc: "SubscriptionsConfig") -> None:
-    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.fullmatch(sc.repo):
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", sc.repo) and not _ASK_TOKEN.search(sc.repo):
         raise ValueError(f"subscriptions.repo must be owner/name, got {sc.repo!r}")
     if not ENV_NAME.match(sc.github_token_env_var):
         raise ValueError("subscriptions.github_token_env_var must name an environment variable, not hold a token")
@@ -202,7 +203,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         b = self.expected_band
         if b and not (2 <= b.window <= 100 and 0 < b.sigmas <= 10 and 2 <= b.min_points <= 100):
             raise ValueError("expected_band: window and min_points are 2 to 100, sigmas is above 0 and at most 10")
-        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.fullmatch(self.graphql_url):
+        if not re.match(r"^https?://", self.graphql_url) and not _ASK_TOKEN.search(self.graphql_url):
             raise ValueError("graphql_url must be an http(s) URL, e.g. https://my-org.dagster.cloud/prod/graphql")
         if not ENV_NAME.match(self.token_env_var):
             raise ValueError(f"token_env_var must name an environment variable (letters, digits, _), not hold a secret: got {self.token_env_var[:4]}...")
@@ -214,7 +215,7 @@ class AssetCheckMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("incidents.gap_minutes is 1 to 1440")
         nc = self.new_check
         if nc:
-            if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo) and not _ASK_TOKEN.fullmatch(nc.repo):
+            if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", nc.repo) and not _ASK_TOKEN.search(nc.repo):
                 raise ValueError(f"new_check.repo must be owner/name, got {nc.repo!r}")
             if not ENV_NAME.match(nc.github_token_env_var):
                 raise ValueError("new_check.github_token_env_var must name an environment variable, not hold a token")
@@ -901,7 +902,7 @@ const kindsForPage = () => OFFERED.map(({ build, check, ...k }) => k);
 
 // New connections: a resource component from the registry, added to the same defs.yaml, for checks that query a table
 // when the code location has no database resource yet. Only databases whose resource has run every check kind here
-// (Postgres through psycopg2, DuckDB). Secrets are env var names, never values.
+// (Postgres through psycopg2, DuckDB, Snowflake through its connector's cursor). Secrets are env var names, never values.
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const CONNECTIONS = [
   { id: "postgres", registry: "postgres_resource", label: "Postgres", hint: "Also Postgres-compatible: Neon, Supabase, RDS, Cloud SQL…",
@@ -913,6 +914,14 @@ const CONNECTIONS = [
              { name: "sslmode", label: "SSL", type: "select", options: ["prefer", "require", "verify-full", "disable"], default: "prefer" }] },
   { id: "duckdb", registry: "duckdb_resource", label: "DuckDB", hint: "A DuckDB file the code location can read.",
     fields: [{ name: "database", label: "Database file", type: "text", required: true, placeholder: "/data/warehouse.duckdb" }] },
+  { id: "snowflake", registry: "snowflake_resource", label: "Snowflake", hint: "dagster-snowflake's resource; user and password (or a programmatic access token) from env vars.",
+    fields: [{ name: "account", label: "Account", type: "text", required: true, placeholder: "xy12345.us-east-1" },
+             { name: "user_env_var", label: "User env var", type: "env", required: true, placeholder: "SNOWFLAKE_USER", help: "Name of the env var in Dagster+ that holds the user name." },
+             { name: "password_env_var", label: "Password env var", type: "env", required: true, placeholder: "SNOWFLAKE_PASSWORD", help: "Name of the env var in Dagster+ that holds the password or a programmatic access token." },
+             { name: "warehouse", label: "Warehouse", type: "text", required: true, placeholder: "COMPUTE_WH" },
+             { name: "database", label: "Database", type: "text", required: true },
+             { name: "schema_name", label: "Schema", type: "text", placeholder: "PUBLIC" },
+             { name: "role", label: "Role", type: "text" }] },
 ];
 // new_check.connections narrows the new-connection types offered ([] offers none: only the code location's own resources).
 const CONNS = Array.isArray(NC.connections) ? CONNECTIONS.filter((c) => NC.connections.includes(c.id)) : CONNECTIONS;

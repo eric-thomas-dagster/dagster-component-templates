@@ -23,7 +23,7 @@
       "type": "string",
       "label": "Api Token",
       "description": "Deel API bearer token. Use ${DEEL_API_TOKEN} for env vars.",
-      "required": true
+      "required": false
     },
     "client_id": {
       "type": "string",

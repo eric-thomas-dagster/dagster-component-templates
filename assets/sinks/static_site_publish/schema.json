@@ -139,7 +139,7 @@
     "create_repo": {
       "type": "boolean",
       "label": "Create Repo",
-      "description": "github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories.",
+      "description": "github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories (fine-grained: Administration: write); without it the run fails asking you to create the repo by hand.",
       "default": true,
       "required": false
     },

@@ -31,7 +31,7 @@
       "description": "WKT geometry column to derive bbox from.",
       "type": "string",
       "label": "Geometry Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "cell_size_meters": {
@@ -44,13 +44,13 @@
       "description": "Metric projection used for cell generation.",
       "type": "string",
       "label": "Metric Crs",
-      "required": true
+      "required": false
     },
     "src_crs": {
       "description": "Source CRS of input geometries.",
       "type": "string",
       "label": "Src Crs",
-      "required": true
+      "required": false
     },
     "bbox": {
       "type": "array",

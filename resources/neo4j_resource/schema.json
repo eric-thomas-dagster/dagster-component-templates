@@ -70,7 +70,7 @@
       "description": "Env var holding the Neo4j password. Set this OR password.",
       "type": "string",
       "label": "Password Env Var",
-      "required": true
+      "required": false
     },
     "database": {
       "description": "Default database name",

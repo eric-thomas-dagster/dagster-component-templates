@@ -64,7 +64,7 @@
       "description": "Column with Mixpanel distinct_id. Required for both modes.",
       "label": "Distinct ID Column",
       "type": "string",
-      "required": true
+      "required": false
     },
     "time_column": {
       "label": "Time Column",

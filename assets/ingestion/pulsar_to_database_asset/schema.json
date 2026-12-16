@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Service Url Env Var",
       "description": "Env var with Pulsar service URL. Set this OR service_url.",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "topic": {
@@ -65,7 +65,7 @@
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "table_name": {

@@ -202,7 +202,8 @@ global.fetch = async (url, opts) => {
   if (url === "https://reg.example/manifest.json") return json(200, { components: [
     { id: "enhanced_data_quality_checks", component_type: "dagster_community_components.EnhancedDataQualityChecks", path: "asset_checks/enhanced_data_quality_checks" },
     { id: "cron_schedule", component_type: "dagster_community_components.CronScheduleComponent", path: "schedules/cron_schedule" },
-    { id: "postgres_resource", component_type: "dagster_community_components.PostgresResourceComponent", path: "resources/postgres_resource", dependencies: { pip: ["psycopg2-binary"] } }] });
+    { id: "postgres_resource", component_type: "dagster_community_components.PostgresResourceComponent", path: "resources/postgres_resource", dependencies: { pip: ["psycopg2-binary"] } },
+    { id: "snowflake_resource", component_type: "dagster_community_components.SnowflakeResourceComponent", path: "resources/snowflake_resource", dependencies: { pip: ["dagster-snowflake"] } }] });
   if (url.startsWith("https://reg.example/")) return { ok: true, status: 200, text: async () => "# " + url.split("/").pop() + "\n" };
   if (url.startsWith("https://api.github.com")) {
     const p = url.replace("https://api.github.com/repos/acme/data", "");
@@ -387,6 +388,40 @@ def test_new_check_can_add_a_connection(mod, tmp_path):
     assert got["r"]["code"] == 200, got["r"]
     assert "src/acme/components/postgres_resource/component.py" in got["files"]
     assert "- `WAREHOUSE_PASSWORD`" in got["pr"]["body"] and "`psycopg2-binary`" in got["pr"]["body"]
+
+
+def test_new_check_can_add_a_snowflake_connection(mod, tmp_path):
+    import importlib.util
+    import yaml
+    from pathlib import Path
+    _site(mod, tmp_path, new_check=NEW_CHECK).write()
+    got = _nc_node(tmp_path / "site", """
+      const N = require("./new_check.js");
+      const conn = (f) => ({ type: "snowflake", resource_key: "warehouse", fields: Object.assign({ account: "xy12345.us-east-1",
+        user_env_var: "SNOWFLAKE_USER", password_env_var: "SNOWFLAKE_PASSWORD", warehouse: "COMPUTE_WH", database: "ANALYTICS",
+        schema_name: "PUBLIC" }, f) });
+      const req = (c) => ({ asset_key: "raw/orders", kind: "not_null", preview: true, params: { columns: ["email"] },
+                            source: { type: "database", table_name: "PUBLIC.ORDERS", new_connection: c } });
+      (async () => {
+        out({ ok: await N.handle(req(conn({}))), secret: await N.handle(req(conn({ password_env_var: "p@ss w0rd" }))),
+              missing: await N.handle(req(conn({ warehouse: "" }))) });
+      })();""", env={"GITHUB_TOKEN": "ghp-test"})
+    code, body = got["ok"]
+    assert code == 200, body
+    docs = list(yaml.safe_load_all(body["yaml"]))
+    assert docs[0]["attributes"]["assets"]["raw/orders"]["database_resource_key"] == "warehouse"
+    assert docs[1]["type"] == "acme.components.SnowflakeResourceComponent"
+    attrs = docs[1]["attributes"]
+    assert attrs == {"resource_key": "warehouse", "account": "xy12345.us-east-1", "user_env_var": "SNOWFLAKE_USER",
+                     "password_env_var": "SNOWFLAKE_PASSWORD", "warehouse": "COMPUTE_WH", "database": "ANALYTICS", "schema_name": "PUBLIC"}
+    assert got["secret"][0] == 400 and "not the password" in got["secret"][1]["error"]
+    assert got["missing"][0] == 400 and "Warehouse is required" in got["missing"][1]["error"]
+    # The attributes the wizard writes are ones snowflake_resource accepts.
+    path = Path(mod.__file__).resolve().parents[3] / "resources" / "snowflake_resource" / "component.py"
+    spec = importlib.util.spec_from_file_location("_sf_res_for_wizard", path)
+    sf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sf)
+    sf.SnowflakeResourceComponent(**attrs)
 
 
 # One filled-in form per check type. A new type needs an entry here: the test below checks the YAML it writes against
@@ -849,5 +884,8 @@ def test_notify_me_validates_and_refuses_cross_origin(mod, tmp_path):
 def test_setup_placeholders_load(mod, tmp_path):
     # __ASK_*__ placeholders (listed in SETUP_TODO.md by the DCC agent) pass load-time format checks.
     _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_GRAPHQL_URL__")
+    # ... also when the placeholder is only part of the value
+    _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_UI_URL__/graphql")
+    _site(mod, tmp_path, graphql_url="__ASK_DAGSTER_UI_URL__/prod/graphql", ui_url="__ASK_DAGSTER_UI_URL__/prod")
     with pytest.raises(Exception, match="graphql_url must be an http"):
         _site(mod, tmp_path, graphql_url="acme.dagster.cloud")

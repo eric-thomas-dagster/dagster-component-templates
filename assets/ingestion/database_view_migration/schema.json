@@ -25,14 +25,14 @@
       "description": "Env var with source SQLAlchemy URL. Set this OR source_connection.",
       "type": "string",
       "label": "Source Connection Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "target_connection_env_var": {
       "description": "Env var with target SQLAlchemy URL. Set this OR target_connection.",
       "type": "string",
       "label": "Target Connection Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "source_type": {

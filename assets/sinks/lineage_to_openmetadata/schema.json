@@ -33,7 +33,7 @@
       "type": "string",
       "label": "Catalog URL",
       "description": "OpenMetadata host (e.g. https://openmetadata.acme.com).",
-      "required": true
+      "required": false
     },
     "api_token_env": {
       "type": "string",

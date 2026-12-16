@@ -273,12 +273,9 @@
     "new_check": {
       "type": "object",
       "label": "New check",
-      "required": [
-        "repo",
-        "defs_path"
-      ],
+      "required": false,
       "default": null,
-      "description": "Turn on the New check tab: a wizard (kind, target, configure, schedule, review) that writes a defs.yaml for one enhanced_data_quality_checks check and opens a pull request.",
+      "description": "Turn on the New check tab: a wizard (kind, target, configure, schedule, review) that writes a defs.yaml for one enhanced_data_quality_checks check and opens a pull request. When set, it needs repo, defs_path.",
       "properties": {
         "repo": {
           "type": "string",
@@ -383,10 +380,11 @@
             "type": "string",
             "enum": [
               "postgres",
-              "duckdb"
+              "duckdb",
+              "snowflake"
             ]
           },
-          "description": "New-connection types the wizard can add for checks that query a table: postgres, duckdb (default: both). [] adds none, so checks use only the code location's own resources."
+          "description": "New-connection types the wizard can add for checks that query a table: postgres, duckdb, snowflake (default: all). [] adds none, so checks use only the code location's own resources."
         }
       }
     },
@@ -475,14 +473,10 @@
           "description": "With ask_email: only addresses at these domains."
         }
       },
-      "required": [
-        "repo",
-        "defs_path",
-        "channels"
-      ],
+      "required": false,
       "label": "Subscriptions",
       "default": null,
-      "description": "Notify me: a button on each check page that opens a pull request adding a failure_alert_sensor that tells the picked channel when it fails. null (the default): off."
+      "description": "Notify me: a button on each check page that opens a pull request adding a failure_alert_sensor that tells the picked channel when it fails. null (the default): off. When set, it needs repo, defs_path, channels."
     },
     "max_duration_seconds": {
       "type": "integer",

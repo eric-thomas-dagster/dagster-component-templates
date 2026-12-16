@@ -189,9 +189,28 @@
           "type": "integer",
           "default": 200,
           "description": "Materializations read per asset for the breach history (10 to 1000)."
+        },
+        "target_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "description": "A fixed freshness target for every asset, in minutes: late once this long has passed since the last sync (used as is, no tolerance). Overrides policy, schedule and history. null (the default): derive the cadence."
+        },
+        "targets": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": null,
+          "description": "Fixed freshness targets per asset, in minutes, by asset key, e.g. {\"raw/stripe\": 60}. Wins over target_minutes for those assets."
         }
       },
-      "description": "The Freshness tab: per asset the expected cadence (freshness policy, else running schedule, else its own history), last success, late or not, breaches over the lookback window and the share of syncs on time. null: off.",
+      "description": "The Freshness tab: per asset the expected cadence (a fixed target from target_minutes / targets when set, else freshness policy, else running schedule, else its own history), last success, late or not, breaches over the lookback window and the share of syncs on time. null: off.",
       "default": {
         "tolerance": 1.5,
         "min_history": 3,
@@ -406,14 +425,10 @@
           "description": "With ask_email: only addresses at these domains."
         }
       },
-      "required": [
-        "repo",
-        "defs_path",
-        "channels"
-      ],
+      "required": false,
       "label": "Subscriptions",
       "default": null,
-      "description": "Notify me: a button on each asset page that opens a pull request adding a failure_alert_sensor that tells the picked channel when it fails. null (the default): off."
+      "description": "Notify me: a button on each asset page that opens a pull request adding a failure_alert_sensor that tells the picked channel when it fails. null (the default): off. When set, it needs repo, defs_path, channels."
     },
     "site_title": {
       "type": "string",

@@ -38,7 +38,7 @@
       "description": "Asset group.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     },
     "description": {
       "description": "Asset description.",

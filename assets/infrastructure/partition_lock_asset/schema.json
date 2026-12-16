@@ -14,7 +14,7 @@
       "description": "Dagster asset name. Required when NOT using `wraps:` (inherited from inner in wraps mode).",
       "type": "string",
       "label": "Asset Name",
-      "required": true
+      "required": false
     },
     "upstream_asset_key": {
       "type": "string",
@@ -25,7 +25,7 @@
     "compute": {
       "type": "object",
       "label": "Compute",
-      "required": true,
+      "required": false,
       "description": "{kind: python, python: 'mod:fn'}."
     },
     "ttl_seconds": {

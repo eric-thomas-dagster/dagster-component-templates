@@ -48,7 +48,7 @@
       "description": "'ols' or 'logistic'",
       "type": "string",
       "label": "Model Kind",
-      "required": true,
+      "required": false,
       "enum": [
         "ols",
         "logistic"

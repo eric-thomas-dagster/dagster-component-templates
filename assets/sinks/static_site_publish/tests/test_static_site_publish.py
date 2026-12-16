@@ -277,6 +277,26 @@ def test_github_pages_creates_missing_repo_and_branch(mod, site, monkeypatch):
                                        create_repo=False).publish(site)
 
 
+def test_github_pages_create_repo_403_says_create_it_by_hand(mod, site, monkeypatch):
+    class NoAdmin(FakeGitHub):
+        def __call__(self, method, url, **kw):
+            if method == "POST" and url.endswith("/repos"):
+                self.calls.append((method, url, kw.get("json")))
+                return self.R(403, {"message": "Resource not accessible by personal access token"})
+            return super().__call__(method, url, **kw)
+
+    gh = NoAdmin(repo_exists=False)
+    monkeypatch.setattr(mod, "_http", gh)
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    with pytest.raises(RuntimeError) as e:
+        mod.StaticSitePublishComponent(asset_name="p", target="github_pages", upstream_asset_key="d", repo="acme/site").publish(site)
+    msg = str(e.value)
+    assert msg.startswith("Create the repo acme/site by hand (or give the token Administration: write), then re-run; "
+                          "Pages will be enabled on the branch.")
+    assert "Resource not accessible" in msg
+    assert not any(c[0] == "PUT" for c in gh.calls)  # stopped before any upload
+
+
 def test_github_pages_binary_files_go_as_blobs_and_big_sites_chunk(mod, tmp_path, monkeypatch):
     folder = tmp_path / "big"
     (folder / "items").mkdir(parents=True)
@@ -604,6 +624,10 @@ def test_vercel_signin_accepts_setup_placeholder(mod):
     c = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
                                        vercel_signin={"allowed_email_domains": ["__ASK_COMPANY_DOMAIN__"]})
     assert c.vercel_signin.allowed_email_domains == ["__ASK_COMPANY_DOMAIN__"]
+    # A placeholder inside a larger value is kept as written too (not lowercased into a different token).
+    c = mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
+                                       vercel_signin={"allowed_email_domains": ["__ASK_COMPANY__.com"]})
+    assert c.vercel_signin.allowed_email_domains == ["__ASK_COMPANY__.com"]
     with pytest.raises(Exception, match="bare domains"):
         mod.StaticSitePublishComponent(asset_name="p", target="vercel", source_dir="x", vercel_project="m",
                                        vercel_signin={"allowed_email_domains": ["__ASK_nope"]})

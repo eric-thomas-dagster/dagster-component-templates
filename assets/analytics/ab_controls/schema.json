@@ -43,19 +43,19 @@
       "description": "Significance level.",
       "type": "number",
       "label": "Alpha",
-      "required": true
+      "required": false
     },
     "power": {
       "description": "Desired statistical power.",
       "type": "number",
       "label": "Power",
-      "required": true
+      "required": false
     },
     "test_type": {
       "description": "'two_sided' or 'one_sided'",
       "type": "string",
       "label": "Test Type",
-      "required": true,
+      "required": false,
       "enum": [
         "two_sided",
         "one_sided"

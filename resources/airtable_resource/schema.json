@@ -19,7 +19,7 @@
       "type": "string",
       "label": "API Key Env Var",
       "description": "Env var holding Airtable personal access token",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "verify_ssl": {

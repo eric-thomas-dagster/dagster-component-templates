@@ -15,13 +15,13 @@
       "description": "Push timeout in seconds.",
       "type": "integer",
       "label": "Timeout",
-      "required": true
+      "required": false
     },
     "resource_key": {
       "description": "Dagster resource key.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     }
   },
   "tags": [

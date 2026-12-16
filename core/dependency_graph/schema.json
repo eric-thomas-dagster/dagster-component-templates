@@ -13,7 +13,7 @@
   "attributes": {
     "edges": {
       "type": "array",
-      "required": true,
+      "required": false,
       "label": "Dependency Edges",
       "description": "List of edges defining dependencies between assets",
       "default": null,

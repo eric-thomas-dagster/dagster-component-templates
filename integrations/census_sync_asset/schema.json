@@ -14,7 +14,7 @@
       "description": "Env var with the Census API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "sync_id": {
@@ -33,7 +33,7 @@
       "description": "Asset group.",
       "type": "string",
       "label": "Group Name",
-      "required": true
+      "required": false
     }
   },
   "tags": [

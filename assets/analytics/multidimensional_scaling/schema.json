@@ -41,19 +41,19 @@
       "description": "Output dimensions (2 or 3).",
       "type": "integer",
       "label": "N Components",
-      "required": true
+      "required": false
     },
     "random_state": {
       "description": "Random seed.",
       "type": "integer",
       "label": "Random State",
-      "required": true
+      "required": false
     },
     "metric": {
       "description": "True = metric MDS, False = non-metric.",
       "type": "boolean",
       "label": "Metric",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

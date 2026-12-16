@@ -48,7 +48,7 @@
       "description": "'classification' or 'regression'",
       "type": "string",
       "label": "Task Type",
-      "required": true,
+      "required": false,
       "enum": [
         "classification",
         "regression"
@@ -59,7 +59,7 @@
       "description": "'linear', 'poly', 'rbf', or 'sigmoid'",
       "type": "string",
       "label": "Kernel",
-      "required": true,
+      "required": false,
       "enum": [
         "linear",
         "poly",
@@ -72,25 +72,25 @@
       "description": "Regularization parameter",
       "type": "number",
       "label": "C",
-      "required": true
+      "required": false
     },
     "gamma": {
       "description": "'scale', 'auto', or a float",
       "type": "string",
       "label": "Gamma",
-      "required": true
+      "required": false
     },
     "test_size": {
       "description": "Holdout fraction for evaluation.",
       "type": "number",
       "label": "Test Size",
-      "required": true
+      "required": false
     },
     "random_state": {
       "description": "Random seed.",
       "type": "integer",
       "label": "Random State",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

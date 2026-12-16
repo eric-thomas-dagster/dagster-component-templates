@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EnhancedDataQualityChecks",
-  "description": "Comparison operators for validation checks.",
+  "description": "Asset checks for data quality on any Dagster asset, declared in YAML: one component adds as many checks as you list, each reported as its own Dagster asset check with pass/fail, the observed value and its thresholds as metadata. Check types: row_count_check (row count / volume min-max), null_check (null counts or percentages per column), uniqueness_check (duplicates, single or composite keys), distinct_check, range_check, value_set_validation (accepted values), pattern_matching (regex or presets like email), data_type_check, static_threshold (any metric: mean, sum, null_pct, ...), correlation_check, entropy_analysis, benford_law, anomaly_detection and predicted_range (volume and metric anomalies against history), percent_delta (change vs previous runs), distribution_change, cross_table_validation (source vs target: row counts, aggregates, or join-column values present on both sides for referential integrity), custom_sql_check, dataframe_query_check, custom_dataframe_check and duration_anomaly_check (materialization runtime). Every check takes blocking (fail the run and stop downstream assets), severity (WARN or ERROR), group_by and allowed_failures. Data comes from the asset's materialized DataFrame (pandas or polars) or straight from a warehouse table through a database resource (data_source_type: database with table_name and database_resource_key naming any SQL resource with a connection, cursor, execute or query method, e.g. Snowflake, Postgres, DuckDB), with per-environment table names, sampling and WHERE / time-window filters. Apply the same checks to many assets with assets or selections (keys, globs, group:<name>).",
+  "summary": "Data quality asset checks in YAML: row count, nulls, uniqueness, ranges, accepted values, regex, anomalies, cross-table and custom SQL; blocking or warn.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {
@@ -428,7 +429,22 @@
     "enhanced",
     "data",
     "quality",
-    "checks"
+    "checks",
+    "data quality",
+    "asset checks",
+    "data validation",
+    "row count check",
+    "null check",
+    "uniqueness",
+    "referential integrity",
+    "volume anomaly",
+    "anomaly detection",
+    "accepted values",
+    "schema validation",
+    "snowflake",
+    "sql checks",
+    "great expectations alternative",
+    "soda alternative"
   ],
   "name": "Enhanced Data Quality Checks"
 }

@@ -45,7 +45,7 @@
       "type": "string",
       "label": "Pattern",
       "description": "Regex pattern",
-      "required": true
+      "required": false
     },
     "mode": {
       "type": "string",

@@ -29,7 +29,7 @@
       "type": "string",
       "label": "Api Token",
       "description": "ClickUp personal API token or OAuth2 token. Use ${CLICKUP_API_TOKEN} for env vars.",
-      "required": true
+      "required": false
     },
     "resources": {
       "type": "string",

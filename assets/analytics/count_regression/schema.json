@@ -48,7 +48,7 @@
       "description": "'predictions' or 'coefficients'",
       "type": "string",
       "label": "Output Mode",
-      "required": true,
+      "required": false,
       "enum": [
         "predictions",
         "coefficients"

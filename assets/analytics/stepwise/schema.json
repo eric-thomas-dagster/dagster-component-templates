@@ -48,13 +48,13 @@
       "description": "Number of features to keep.",
       "type": "integer",
       "label": "N Features To Select",
-      "required": true
+      "required": false
     },
     "task_type": {
       "description": "'classification' or 'regression'",
       "type": "string",
       "label": "Task Type",
-      "required": true,
+      "required": false,
       "enum": [
         "classification",
         "regression"
@@ -65,7 +65,7 @@
       "description": "'forward' or 'backward'",
       "type": "string",
       "label": "Direction",
-      "required": true,
+      "required": false,
       "enum": [
         "forward",
         "backward"
@@ -76,7 +76,7 @@
       "description": "Cross-validation folds.",
       "type": "integer",
       "label": "Cv",
-      "required": true
+      "required": false
     },
     "scoring": {
       "description": "sklearn scoring string (e.g. 'r2', 'accuracy').",

@@ -30,7 +30,7 @@
       "type": "object",
       "label": "Vector Store",
       "description": "Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadata_key, vector_bucket_name, aws_region, demo_mode, lancedb_storage_options).",
-      "required": true,
+      "required": false,
       "ui:widget": "key-value"
     },
     "graph": {

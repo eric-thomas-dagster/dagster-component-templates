@@ -26,7 +26,7 @@
       "type": "string",
       "label": "Oauth Dir",
       "description": "Directory holding tokens.json + client_info.json from `python -m dagster_community_components.resources.mcp_oauth_login`. Treat as a secret.",
-      "required": true
+      "required": false
     },
     "allow": {
       "type": "array",

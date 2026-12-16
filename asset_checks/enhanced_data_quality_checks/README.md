@@ -1,6 +1,6 @@
 # Enhanced Data Quality Checks Component
 
-A comprehensive data quality validation framework with 15+ check types, automatic processing mode selection, and support for multi-asset configuration.
+Data quality asset checks for any Dagster asset, declared in YAML. One component adds as many checks as you list (row counts and volume, nulls, uniqueness, ranges, accepted values, regex patterns, data types, statistical thresholds, anomalies against history, cross-table comparisons for referential integrity, custom SQL and Python), each reported as its own Dagster asset check with the observed value and thresholds as metadata. Checks run on the asset's DataFrame or directly against a warehouse table (Snowflake, Postgres, DuckDB, ...) through a database resource, and each one can be blocking or a warning.
 
 ## Purpose
 
@@ -10,22 +10,76 @@ The Enhanced Data Quality Checks component provides a powerful, flexible system 
 
 ## Fields
 
-### Required
+### Source / target
 
-| Field | Type | Description |
-|---|---|---|
-| `allowed_failures` | `int` | Number of groups allowed to fail |
-| `blocking` | `bool` | Whether this check is blocking (fails the pipeline) |
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `selections` | `List[Dict[str, Any]]` | — | List of selection-based check configs that apply checks across multiple assets |
+| `table_name` | `str` | — | Database table name to query (e.g., 'schema.table_name') |
+| `table_name_targets` | `Dict[str, str]` | — | Environment-specific table names (e.g., {'dev': 'dev_table', 'prod': 'prod_table'}) |
+| `where_clause` | `str` | — | Custom SQL WHERE clause to filter data before analysis |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `group_by` | `str` | — | Column to group by for analysis |
-| `name` | `str` | — | Custom name for this check |
-| `severity` | `CheckSeverity` | — | Severity level for the check: 'WARN' or 'ERROR' (case-insensitive -- 'warn'/'Warn'/'WARN' all accepted). |
+| `assets` | `Dict[str, Any]` | — | Multi-asset configuration dictionary |
+| `data_source_type` | `DataSourceType` | — | Source of data: 'database' for SQL queries or 'dataframe' for pandas/polars dataframes |
+| `database_resource_key` | `str` | — | Dagster resource key for database connection (e.g., 'duckdb', 'postgres') |
+| `database_resource_key_targets` | `Dict[str, str]` | — | Environment-specific database resource keys (e.g., {'dev': 'dev_db', 'prod': 'prod_db'}) |
+| `sample_size` | `int` | — | Number of rows to sample for analysis (improves performance on large datasets) |
+| `sample_method` | `SampleMethod` | `SampleMethod.RANDOM` | Sampling method: 'random' for random sampling or 'top' for first N rows |
+| `time_filter_column` | `Union[str, int]` | — | Column name for time-based filtering (used with hours_back/days_back) |
+| `hours_back` | `int` | — | Filter data to last N hours (requires time_filter_column) |
+| `days_back` | `int` | — | Filter data to last N days (requires time_filter_column) |
+| `custom_sql_check` | `List[CustomSqlCheckConfig]` | — | List of custom SQL checks to execute against the database |
+| `dataframe_query_check` | `List[DataframeQueryCheckConfig]` | — | List of dataframe query checks to execute on pandas/polars dataframes |
+| `custom_dataframe_check` | `List[CustomDataframeCheckConfig]` | — | List of custom Python code checks to execute on dataframes |
+| `row_count_check` | `List[RowCountCheckConfig]` | — | List of row count validation checks (min/max rows, grouping) |
+| `null_check` | `List[NullCheckConfig]` | — | List of null value checks for specified columns |
+| `static_threshold` | `List[StaticThresholdConfig]` | — | List of static threshold checks for metrics (min/max values) |
+| `benford_law` | `List[BenfordLawConfig]` | — | List of Benford's Law analysis checks for numerical distributions |
+| `entropy_analysis` | `List[EntropyAnalysisConfig]` | — | List of Shannon entropy analysis checks for data diversity |
+| `correlation_check` | `List[CorrelationCheckConfig]` | — | List of correlation analysis checks between column pairs |
+| `value_set_validation` | `List[ValueSetValidationConfig]` | — | List of value set validation checks (allowed values for columns) |
+| `pattern_matching` | `List[PatternMatchingConfig]` | — | List of regex pattern matching checks for text columns |
+| `data_type_check` | `List[DataTypeCheckConfig]` | — | List of data type validation checks for columns |
+| `range_check` | `List[RangeCheckConfig]` | — | List of range validation checks (min/max values for columns) |
+| `uniqueness_check` | `List[UniquenessCheckConfig]` | — | List of uniqueness validation checks for column combinations |
+| `distinct_check` | `List[DistinctCheckConfig]` | — | List of distinct-value-count/ratio checks (how many/what proportion of distinct values a column has) |
+| `predicted_range` | `List[PredictedRangeConfig]` | — | List of predicted range checks using historical data |
+| `percent_delta` | `List[PercentDeltaConfig]` | — | List of percent delta checks comparing current vs historical values |
+| `distribution_change` | `List[DistributionChangeConfig]` | — | List of distribution change checks using statistical tests |
+| `anomaly_detection` | `List[AnomalyDetectionConfig]` | — | List of anomaly detection checks using various algorithms |
+| `cross_table_validation` | `List[CrossTableValidationConfig]` | — | List of cross-table validation checks between source and destination tables |
+| `duration_anomaly_check` | `List[DurationAnomalyCheckConfig]` | — | List of materialization duration anomaly checks — flags assets whose step took significantly longer than historical baseline |
 
 [//]: # (FIELDS:END)
+
+### Check-type fields
+
+Each `*_check` / check-type field above (`row_count_check`, `null_check`, `uniqueness_check`, `range_check`,
+`value_set_validation`, `pattern_matching`, `data_type_check`, `static_threshold`, `distinct_check`, `correlation_check`,
+`entropy_analysis`, `benford_law`, `anomaly_detection`, `predicted_range`, `percent_delta`, `distribution_change`,
+`cross_table_validation`, `custom_sql_check`, `dataframe_query_check`, `custom_dataframe_check`, `duration_anomaly_check`)
+takes a list of checks. Besides its own settings (see [Check Types](#check-types)), every check accepts:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `name` | `str` | generated | Name of the Dagster asset check. |
+| `blocking` | `bool` | `false` | Fail the run and stop downstream assets when the check fails. See [Blocking checks and severity](#blocking-checks-and-severity). |
+| `severity` | `WARN` \| `ERROR` | `WARN` | Severity recorded on the check result (case-insensitive). |
+| `group_by` | `str` | — | Evaluate the check per group (e.g. per date or region). |
+| `allowed_failures` | `int` | `0` | With `group_by`: how many groups may fail before the check fails. |
+
+### Data sources
+
+- `data_source_type: dataframe` (or unset): the check loads the asset's materialized value (pandas or polars) through its IO manager.
+- `data_source_type: database`: the check queries `table_name` through the resource named by `database_resource_key`
+  (any resource exposing a connection, cursor, `execute` or `query` method: Snowflake, Postgres, DuckDB, ...).
+  `table_name_targets` / `database_resource_key_targets` pick per-environment values; `sample_size`, `where_clause` and
+  `time_filter_column` with `hours_back` / `days_back` narrow what is read.
+- `assets` (several assets in one component) and `selections` (asset keys, globs or `group:<name>`) apply checks to many assets at once.
 
 ## Key Features
 

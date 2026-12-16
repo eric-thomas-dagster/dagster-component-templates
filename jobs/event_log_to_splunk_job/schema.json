@@ -8,7 +8,7 @@
     "schedule": {"description": "Cron schedule; default every 5min.", "label": "Schedule", "type": "string", "required": false, "default": "*/5 * * * *", "x-dagster-widget": "cron"},
     "default_status": {"description": "STOPPED \\| RUNNING", "label": "Default Status", "type": "string", "required": false, "default": "stopped", "enum": ["stopped", "running"]},
     "tags": {"description": "Dagster job tags", "label": "Tags", "type": "object", "required": false, "default": null},
-    "hec_url": {"description": "Splunk HEC endpoint URL.", "type": "string", "label": "Splunk HEC URL", "required": true, "default": "https://splunk.example.com:8088/services/collector/event"},
+    "hec_url": {"description": "Splunk HEC endpoint URL.", "type": "string", "label": "Splunk HEC URL", "required": false, "default": "https://splunk.example.com:8088/services/collector/event"},
     "hec_token_env": {"description": "Env var holding the HEC token (sent as 'Authorization: Splunk <token>').", "label": "Hec Token Env", "type": "string", "required": false, "default": "SPLUNK_HEC_TOKEN"},
     "sourcetype": {"description": "Splunk sourcetype for indexed events.", "label": "Sourcetype", "type": "string", "required": false, "default": "dagster:event"},
     "index": {"description": "Optional Splunk index (falls back to HEC default).", "label": "Index", "type": "string", "required": false, "default": null},

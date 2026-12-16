@@ -31,7 +31,7 @@
       "description": "WKT geometry column name.",
       "type": "string",
       "label": "Geometry Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "radius_meters": {
@@ -44,13 +44,13 @@
       "description": "Metric projection used for the buffer (Web Mercator by default).",
       "type": "string",
       "label": "Metric Crs",
-      "required": true
+      "required": false
     },
     "src_crs": {
       "description": "Source CRS of the input geometries.",
       "type": "string",
       "label": "Src Crs",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

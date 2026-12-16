@@ -19,7 +19,7 @@
       "type": "string",
       "label": "Model",
       "description": "Ollama model name (e.g. llama3.2, mistral, gemma2, phi3)",
-      "required": true
+      "required": false
     },
     "temperature": {
       "type": "number",

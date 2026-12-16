@@ -52,7 +52,7 @@
       "description": "Env var with the MongoDB connection string. Set this OR connection_string.",
       "type": "string",
       "label": "Connection String Env Var",
-      "required": true
+      "required": false
     },
     "database": {
       "description": "Default database name (optional)",

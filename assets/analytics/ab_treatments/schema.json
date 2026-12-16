@@ -44,7 +44,7 @@
       "description": "Variant labels.",
       "type": "array",
       "label": "Variants",
-      "required": true,
+      "required": false,
       "items": {
         "type": "string"
       }
@@ -63,7 +63,7 @@
       "description": "Output column for the variant label.",
       "type": "string",
       "label": "Output Column",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "include_preview_metadata": {

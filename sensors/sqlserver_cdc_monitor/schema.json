@@ -72,7 +72,7 @@
       "type": "string",
       "label": "Database",
       "description": "Which SQL Server database to track. CDC must already be enabled on it (sys.sp_cdc_enable_db).",
-      "required": true
+      "required": false
     },
     "table_patterns": {
       "type": "array",

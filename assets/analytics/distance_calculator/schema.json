@@ -45,14 +45,14 @@
       "type": "string",
       "label": "Lat2 Column",
       "description": "Column name containing the destination latitude",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "lng2_column": {
       "type": "string",
       "label": "Lng2 Column",
       "description": "Column name containing the destination longitude",
-      "required": true,
+      "required": false,
       "x-dagster-widget": "column"
     },
     "output_column": {

@@ -64,7 +64,7 @@
       },
       "label": "Models",
       "description": "Models to compare: 'logistic_regression', 'random_forest', 'gradient_boosting', 'decision_tree', 'naive_bayes'",
-      "required": true,
+      "required": false,
       "ui:widget": "list"
     },
     "test_size": {

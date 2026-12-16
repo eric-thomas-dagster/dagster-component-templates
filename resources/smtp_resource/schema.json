@@ -19,7 +19,7 @@
       "type": "string",
       "label": "Host",
       "description": "SMTP server host, e.g. 'smtp.gmail.com'",
-      "required": true
+      "required": false
     },
     "port": {
       "type": "integer",

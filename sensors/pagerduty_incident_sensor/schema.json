@@ -47,20 +47,20 @@
       "description": "Env var with the PagerDuty REST API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "statuses": {
       "description": "Incident statuses to listen for.",
       "type": "array",
       "label": "Statuses",
-      "required": true
+      "required": false
     },
     "urgencies": {
       "description": "Incident urgencies to listen for.",
       "type": "array",
       "label": "Urgencies",
-      "required": true
+      "required": false
     },
     "dynamic_partitions_name": {
       "description": "Opt-in. Name of a dynamic partitions definition. When set, each new incident ID is added as a partition and its run targets that partition, so every incident gets its own partition. The target assets must be partitioned by this same dynamic partitions definition.",

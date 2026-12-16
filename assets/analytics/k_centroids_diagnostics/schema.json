@@ -41,25 +41,25 @@
       "description": "Minimum k to try.",
       "type": "integer",
       "label": "K Min",
-      "required": true
+      "required": false
     },
     "k_max": {
       "description": "Maximum k to try.",
       "type": "integer",
       "label": "K Max",
-      "required": true
+      "required": false
     },
     "random_state": {
       "description": "Random seed.",
       "type": "integer",
       "label": "Random State",
-      "required": true
+      "required": false
     },
     "normalize": {
       "description": "StandardScaler features before clustering.",
       "type": "boolean",
       "label": "Normalize",
-      "required": true
+      "required": false
     },
     "include_preview_metadata": {
       "description": "Include a preview of the output DataFrame in metadata (for builder UIs).",

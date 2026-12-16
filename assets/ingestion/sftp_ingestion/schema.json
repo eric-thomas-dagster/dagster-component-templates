@@ -497,7 +497,7 @@
       ],
       "label": "Repeat files",
       "description": "Rerun/duplicate safety. Every row is stamped with `_source_file` (the full remote path), `_source_modified` (the file's modified-time, epoch seconds), `_source_size` (bytes), and `_loaded_at` (load timestamp). 'skip_if_loaded' (default): before loading, check whether a row with the SAME `_source_file` AND `_source_modified` AND `_source_size` already exists in the destination table -- keyed on the file's full identity (not path alone), so a feed that re-uses a filename (e.g. a daily `orders.csv`) still loads each day's genuinely new content instead of treating 'same path' as 'already loaded'. 'replace_file': delete any existing rows for `_source_file` (path alone -- an explicit 'replace this path's data' action) first, then insert. 'none': always append (today's old, duplicate-prone behavior -- opt in only if you really want every rerun to duplicate). Only enforceable against a SQL-backed destination -- for a non-SQL destination (filesystem, weaviate, ...) this is skipped with a warning regardless of this setting, since the loaded rows can't be queried back. Required here so a new component always picks one explicitly; a pre-existing YAML config that omits this field keeps running with the Python default ('skip_if_loaded'), unaffected by this form-level change.",
-      "required": true
+      "required": false
     },
     "on_schema_change": {
       "type": "string",
@@ -526,7 +526,7 @@
       "type": "string",
       "label": "Archive Path",
       "description": "Required when on_success='archive'. Remote directory to move successfully-loaded files into.",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_success",
         "values": [
@@ -549,7 +549,7 @@
       "type": "string",
       "label": "Quarantine Path",
       "description": "Required when on_failure='quarantine'. Remote directory to move failed files into.",
-      "required": true,
+      "required": false,
       "x-dagster-visible-when": {
         "field": "on_failure",
         "values": [

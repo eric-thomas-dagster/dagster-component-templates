@@ -19,7 +19,7 @@
       "type": "string",
       "label": "API Token Env Var",
       "description": "Env var holding Jira API token",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "email_env_var": {

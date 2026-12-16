@@ -22,7 +22,7 @@
       "description": "Key prefix.",
       "type": "string",
       "label": "Prefix",
-      "required": true
+      "required": false
     },
     "region_name": {
       "description": "AWS region.",

@@ -53,14 +53,14 @@
       "description": "Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).",
       "type": "string",
       "label": "Token Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "event_types": {
       "description": "GitHub event_type names to listen for.",
       "type": "array",
       "label": "Event Types",
-      "required": true
+      "required": false
     }
   },
   "tags": [

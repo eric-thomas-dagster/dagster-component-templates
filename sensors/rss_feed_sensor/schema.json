@@ -53,7 +53,7 @@
       "description": "Cap entries emitted per evaluation.",
       "type": "integer",
       "label": "Max Entries Per Tick",
-      "required": true
+      "required": false
     }
   },
   "tags": [

@@ -24,7 +24,7 @@
       "type": "string",
       "label": "Connection Env Var",
       "description": "Env var with SQLAlchemy URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "database_type": {

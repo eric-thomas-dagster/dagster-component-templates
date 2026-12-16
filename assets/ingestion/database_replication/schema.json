@@ -26,14 +26,14 @@
       "type": "string",
       "label": "Source Connection Env Var",
       "description": "Env var with Sling-compatible source connection URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "target_connection_env_var": {
       "type": "string",
       "label": "Target Connection Env Var",
       "description": "Env var with Sling-compatible target connection URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "source_type": {

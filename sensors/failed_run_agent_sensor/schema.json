@@ -74,7 +74,7 @@
       "type": "string",
       "label": "Evidence Dir",
       "description": "Directory the cooldown rate-limiter's small per-event files live under (local or NFS-shared path -- not a cloud URI; exclusive-create needs a real filesystem).",
-      "required": true
+      "required": false
     },
     "max_triage_per_hour": {
       "type": "integer",

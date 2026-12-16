@@ -41209,7 +41209,7 @@
                 }
               ],
               "default": null,
-              "description": "New-connection types the wizard can add for checks that query a table: postgres, duckdb (default: both). [] adds none, so checks use only the code location's own resources.",
+              "description": "New-connection types the wizard can add for checks that query a table: postgres, duckdb, snowflake (default: all). [] adds none, so checks use only the code location's own resources.",
               "title": "Connections"
             },
             "database_resource_key": {
@@ -128687,6 +128687,273 @@
         "default_status",
         "interval_seconds",
         "request_timeout_seconds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "DagsterPlusAssetCheckEventsIngestionComponent": {
+    "deps_missing": false,
+    "doc": "Pull asset check executions from Dagster+ (GraphQL assetCheckExecutions) into a DataFrame, one row per execution.",
+    "module": "dagster_community_components.ingestion.dagster_plus_asset_check_events_ingestion.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
+        "asset_name": {
+          "description": "Dagster asset name of the output DataFrame.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "check_names": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Names"
+        },
+        "deployment": {
+          "default": "prod",
+          "title": "Deployment",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "graphql_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Graphql Url"
+        },
+        "group_name": {
+          "default": "dagster_plus",
+          "title": "Group Name",
+          "type": "string"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Preview Metadata"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "limit_per_check": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 100,
+          "ge": 1,
+          "le": 1000,
+          "title": "Limit Per Check"
+        },
+        "lookback_days": {
+          "anyOf": [
+            {
+              "maximum": 365,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 7,
+          "ge": 1,
+          "le": 365,
+          "title": "Lookback Days"
+        },
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20,
+          "title": "Preview Rows"
+        },
+        "token_env_var": {
+          "default": "DAGSTER_CLOUD_API_TOKEN",
+          "title": "Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "asset_name"
+      ],
+      "title": "Dagster Plus Asset Check Events Ingestion",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "graphql_url",
+        "organization",
+        "deployment",
+        "token_env_var",
+        "lookback_days",
+        "limit_per_check",
+        "asset_keys",
+        "groups",
+        "check_names",
+        "description",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "include_preview_metadata",
+        "preview_rows"
       ],
       "x-app-managed": true
     },
@@ -319359,7 +319626,7 @@
         },
         "FreshnessConfig": {
           "additionalProperties": false,
-          "description": "The Freshness tab: each asset's expected cadence, whether it is late, its breaches over lookback_days and its share of\nsyncs on time. The cadence comes from the asset's freshness policy, else its running schedule, else its own history.",
+          "description": "The Freshness tab: each asset's expected cadence, whether it is late, its breaches over lookback_days and its share of\nsyncs on time. The cadence comes from a fixed target when set (targets, target_minutes), else the asset's freshness\npolicy, else its running schedule, else its own history.",
           "properties": {
             "events": {
               "default": 200,
@@ -319372,6 +319639,35 @@
               "description": "Gaps between syncs needed before history alone sets a cadence.",
               "title": "Min History",
               "type": "integer"
+            },
+            "target_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A fixed freshness target for every asset: a sync is due this many minutes after the last one and late past it (used as is, no tolerance). Overrides policy, schedule and history. null (the default): derive the cadence as before.",
+              "title": "Target Minutes"
+            },
+            "targets": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fixed freshness targets per asset, in minutes, by asset key ('raw/stripe': 60). Wins over target_minutes for those assets.",
+              "title": "Targets"
             },
             "tolerance": {
               "default": 1.5,

@@ -21,7 +21,7 @@
       "description": "Dagster resource key.",
       "type": "string",
       "label": "Resource Key",
-      "required": true
+      "required": false
     }
   },
   "tags": [

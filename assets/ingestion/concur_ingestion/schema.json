@@ -23,7 +23,7 @@
       "type": "string",
       "label": "Access Token",
       "description": "SAP Concur OAuth2 access token. Use ${CONCUR_ACCESS_TOKEN} for env vars.",
-      "required": true
+      "required": false
     },
     "datacenter_url": {
       "type": "string",

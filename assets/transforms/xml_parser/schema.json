@@ -38,7 +38,7 @@
       "type": "object",
       "label": "Xpath Expressions",
       "description": "Mapping of {output_column_name: xpath_expression}",
-      "required": true,
+      "required": false,
       "ui:widget": "key-value"
     },
     "namespace": {

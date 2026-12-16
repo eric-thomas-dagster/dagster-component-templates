@@ -39,7 +39,7 @@
       "description": "'range', 'head', 'tail', 'indices', or 'expression'",
       "type": "string",
       "label": "Mode",
-      "required": true,
+      "required": false,
       "enum": [
         "range",
         "head",
@@ -53,7 +53,7 @@
       "description": "Starting row index for 'range' mode.",
       "type": "integer",
       "label": "Start",
-      "required": true
+      "required": false
     },
     "end": {
       "description": "Ending row index (exclusive) for 'range' mode.",
@@ -65,7 +65,7 @@
       "description": "Row count for 'head' or 'tail' mode.",
       "type": "integer",
       "label": "N",
-      "required": true
+      "required": false
     },
     "indices": {
       "type": "array",

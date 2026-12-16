@@ -199,7 +199,7 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `branch` | `str` | `"gh-pages"` | github_pages: branch Pages serves from. |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | github_pages: env var with a token that can write contents. |
 | `commit_message` | `str` | `"Update dashboard"` | github_pages: commit message. |
-| `create_repo` | `bool` | `true` | github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories. |
+| `create_repo` | `bool` | `true` | github_pages: create the repository (public, empty) when it doesn't exist yet; the token then needs permission to create repositories (fine-grained: Administration: write); without it the run fails asking you to create the repo by hand. |
 | `site_id` | `str` | — | netlify: site ID (or name.netlify.app). |
 | `netlify_token_env_var` | `str` | `"NETLIFY_AUTH_TOKEN"` | netlify: env var with a personal access token. |
 | `vercel_project` | `str` | — | vercel: project name (created on first deploy if it doesn't exist). |

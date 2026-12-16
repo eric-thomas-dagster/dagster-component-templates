@@ -33,7 +33,7 @@
       "description": "Dagster asset name. Required when NOT using `wraps:` (inherited from inner in wraps mode).",
       "type": "string",
       "label": "Asset Name",
-      "required": true
+      "required": false
     },
     "upstream_asset_key": {
       "type": "string",
@@ -45,7 +45,7 @@
     "compute": {
       "type": "object",
       "label": "Compute",
-      "required": true,
+      "required": false,
       "description": "Compute config: {kind: python|shell|http, ...kind-specific}. python: python='mod:fn'. shell: cmd=[...] or 'cmd string' + timeout_seconds. http: method/url/headers/body/params."
     },
     "retry_rules": {

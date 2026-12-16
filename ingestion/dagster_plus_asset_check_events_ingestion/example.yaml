@@ -1,0 +1,8 @@
+type: dagster_community_components.DagsterPlusAssetCheckEventsIngestionComponent
+attributes:
+  asset_name: dagster_plus_asset_check_events
+  graphql_url: https://my-org.dagster.cloud/prod/graphql
+  token_env_var: DAGSTER_CLOUD_API_TOKEN
+  lookback_days: 7
+  limit_per_check: 100
+  group_name: dagster_plus

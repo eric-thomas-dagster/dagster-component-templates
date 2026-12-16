@@ -49,7 +49,7 @@
       ],
       "default": "centroid",
       "label": "Method",
-      "required": true
+      "required": false
     },
     "geometry_column": {
       "description": "Input geometry column. Accepts Shapely objects or WKT/GeoJSON strings.",

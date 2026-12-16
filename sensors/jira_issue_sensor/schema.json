@@ -59,7 +59,7 @@
       "description": "Env var with the Atlassian API token.",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "jql": {
@@ -72,7 +72,7 @@
       "description": "Fields to fetch per issue.",
       "type": "array",
       "label": "Fields",
-      "required": true
+      "required": false
     },
     "retrigger_on_update": {
       "description": "Whether an issue updated later launches again. true / unset (this sensor's existing behavior): run_key = issue key + its `updated` stamp. false: run_key = issue key only, one run per issue ever.",

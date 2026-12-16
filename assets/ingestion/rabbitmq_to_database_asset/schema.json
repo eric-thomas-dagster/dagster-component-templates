@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Amqp Url Env Var",
       "description": "Env var with AMQP URL. Set this OR amqp_url.",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "queue_name": {
@@ -35,7 +35,7 @@
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var with SQLAlchemy database URL",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "table_name": {

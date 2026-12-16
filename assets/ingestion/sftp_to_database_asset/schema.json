@@ -22,14 +22,14 @@
       "type": "string",
       "label": "Host Env Var",
       "description": "Env var with SFTP host",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
       "description": "Env var with SFTP username",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "password_env_var": {

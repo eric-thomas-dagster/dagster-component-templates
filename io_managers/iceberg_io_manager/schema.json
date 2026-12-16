@@ -16,7 +16,7 @@
       "description": "Catalog name to load.",
       "type": "string",
       "label": "Catalog Name",
-      "required": true
+      "required": false
     },
     "namespace": {
       "description": "Iceberg namespace (e.g. 'analytics').",

@@ -63,7 +63,7 @@
       },
       "label": "Order",
       "description": "ARIMA (p, d, q) order",
-      "required": true,
+      "required": false,
       "ui:widget": "list"
     },
     "seasonal_order": {

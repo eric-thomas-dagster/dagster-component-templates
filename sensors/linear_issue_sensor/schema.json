@@ -47,7 +47,7 @@
       "description": "Env var with the Linear API key.",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "team_id": {
@@ -60,7 +60,7 @@
       "description": "Workflow state types to listen for.",
       "type": "array",
       "label": "State Types",
-      "required": true
+      "required": false
     }
   },
   "tags": [

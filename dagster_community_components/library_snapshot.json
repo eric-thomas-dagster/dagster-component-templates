@@ -7212,6 +7212,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "poll_interval_seconds": {
           "anyOf": [
             {
@@ -7269,7 +7281,8 @@
         "rule_id",
         "poll_interval_seconds",
         "timeout_seconds",
-        "severity_override"
+        "severity_override",
+        "check_name"
       ],
       "x-app-managed": true
     },
@@ -399272,6 +399285,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "mcd_id_env_var": {
           "description": "Env var with Monte Carlo API key ID",
           "title": "Mcd Id Env Var",
@@ -399341,7 +399366,8 @@
         "rule_uuid",
         "poll_interval_seconds",
         "timeout_seconds",
-        "severity_override"
+        "severity_override",
+        "check_name"
       ],
       "x-app-managed": true
     },
@@ -438196,6 +438222,18 @@
           "default": true,
           "title": "Blocking"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "column_types": {
           "anyOf": [
             {
@@ -438370,7 +438408,8 @@
         "partition_start",
         "partition_values",
         "dynamic_partition_name",
-        "partition_dimensions"
+        "partition_dimensions",
+        "check_name"
       ],
       "x-app-managed": true
     },
@@ -438924,6 +438963,18 @@
           "default": true,
           "title": "Blocking"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "description": {
           "anyOf": [
             {
@@ -438959,7 +439010,8 @@
         "schema_module",
         "schema_name",
         "blocking",
-        "description"
+        "description",
+        "check_name"
       ],
       "x-app-managed": true
     },
@@ -544336,6 +544388,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "monitor_id": {
           "description": "UUID of the Sifflet monitor to run. Find in Sifflet UI: Monitor \u2192 Details \u2192 ID.",
           "title": "Monitor Id",
@@ -544399,7 +544463,8 @@
         "monitor_id",
         "poll_interval_seconds",
         "timeout_seconds",
-        "severity_override"
+        "severity_override",
+        "check_name"
       ],
       "x-app-managed": true
     },
@@ -574847,6 +574912,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "check_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Name"
+        },
         "connection_string_env_var": {
           "anyOf": [
             {
@@ -574901,7 +574978,8 @@
         "sql",
         "connection_string_env_var",
         "resource_key",
-        "severity_override"
+        "severity_override",
+        "check_name"
       ],
       "x-app-managed": true
     },

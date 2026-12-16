@@ -76,7 +76,15 @@
     Object.keys(S.q).forEach(function (c) { if (S.q[c]) q[c] = {s: S.q[c]}; });
     Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) q[c] = {lo: r[0] == null ? "" : r[0], hi: r[1] == null ? "" : r[1]}; });
     if (C.time_column && (S.from || S.to)) q[C.time_column] = {from: S.from || "", to: S.to || ""};
-    Object.keys(where || {}).forEach(function (c) { if (col[c] === undefined) return; var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    Object.keys(where || {}).forEach(function (c) {
+      if (col[c] === undefined) return; var v = where[c];
+      if (v && typeof v === "object" && !Array.isArray(v)) {  // a comparison: its bounds as the workbook's range (!= isn't carried)
+        var lo = v[">="] != null ? v[">="] : v[">"], hi = v["<="] != null ? v["<="] : v["<"];
+        if (lo != null || hi != null) q[c] = T[c] === "time" ? {from: lo == null ? "" : String(lo).slice(0, 10), to: hi == null ? "" : String(hi).slice(0, 10)} : {lo: lo == null ? "" : lo, hi: hi == null ? "" : hi};
+        return;
+      }
+      q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })};
+    });
     Object.keys(ranges || {}).forEach(function (c) { q[c] = {from: ranges[c][0], to: ranges[c][1]}; });
     var v = btoa(unescape(encodeURIComponent(JSON.stringify({q: q})))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     return String(C.workbook_url).replace(/#.*$/, "") + "#v=" + v;
@@ -177,31 +185,45 @@
     flush(); return out.join("");
   }
 
-  // ---- aggregation: count, count_distinct, sum, avg, min, max
+  // ---- aggregation: count, count_distinct, sum, avg, min, max, median and percentiles (p90: the 90th, linear between the
+  // two nearest values like pandas' quantile; those keep every value in v)
+  var QUANT = {};
+  function quant(agg) {
+    if (!(agg in QUANT)) { var m = /^p(\d{1,2})$/.exec(agg || ""); QUANT[agg] = agg === "median" ? 0.5 : m ? Number(m[1]) / 100 : null; }
+    return QUANT[agg];
+  }
+  function pctl(v, q) {
+    var a = v.slice().sort(function (x, y) { return x - y; }), p = (a.length - 1) * q, lo = Math.floor(p);
+    return lo + 1 < a.length ? a[lo] + (a[lo + 1] - a[lo]) * (p - lo) : a[lo];
+  }
   function acc() { return {n: 0, s: 0, lo: Infinity, hi: -Infinity, d: null}; }
   function add(a, v, agg) {
     if (agg === "count") { a.n++; return; }
     if (agg === "count_distinct") { (a.d = a.d || {})[key(v)] = 1; return; }
     var x = Number(v); if (v == null || v === "" || isNaN(x)) return;
     a.n++; a.s += x; if (x < a.lo) a.lo = x; if (x > a.hi) a.hi = x;
+    if (quant(agg) !== null) (a.v = a.v || []).push(x);
   }
-  function merge(a, b) { a.n += b.n; a.s += b.s; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi); if (b.d) { a.d = a.d || {}; for (var k in b.d) a.d[k] = 1; } return a; }
+  function merge(a, b) { a.n += b.n; a.s += b.s; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi); if (b.d) { a.d = a.d || {}; for (var k in b.d) a.d[k] = 1; } if (b.v) a.v = (a.v || []).concat(b.v); return a; }
   function result(a, agg) {
     if (!a) return agg === "count" || agg === "count_distinct" || agg === "sum" ? 0 : null;
     if (agg === "count") return a.n;
     if (agg === "count_distinct") return a.d ? Object.keys(a.d).length : 0;
     if (agg === "sum") return a.s;
     if (!a.n) return null;
+    if (quant(agg) !== null) return a.v ? pctl(a.v, quant(agg)) : null;
     return agg === "avg" ? a.s / a.n : agg === "min" ? a.lo : a.hi;
   }
+  var MINUTES = {minute: 1, "5min": 5, "15min": 15};  // sub-hour buckets
   function floorT(t, b) {
+    if (MINUTES[b]) { var ms = MINUTES[b] * 60e3; return Math.floor(t / ms) * ms; }
     var d = new Date(t); d.setUTCMinutes(0, 0, 0);
     if (b !== "hour") d.setUTCHours(0);
     if (b === "week") d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     if (b === "month") d.setUTCDate(1);
     return d.getTime();
   }
-  function nextT(t, b) { var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
+  function nextT(t, b) { if (MINUTES[b]) return t + MINUTES[b] * 60e3; var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
   // a row's value of column c as a category: time columns are bucketed (by period, or folded into weekday/hour/month)
   function axisKey(i, c, b) {
     if (T[c] !== "time") return key(cell(i, c));
@@ -213,13 +235,24 @@
     return fmtT(floorT(t, b || "day"), b || "day");
   }
   // order of an axis's categories: fixed for weekday/hour/month, ascending for time and numbers, biggest first otherwise
-  function axisOrder(c, b, keys, total) {
+  function axisOrder(c, b, keys, total, s) {  // s: the tile, for x_sort / sort (keys then come in first-seen order)
+    var how = s && s.x_sort;
+    if (how === "label") return labelSort(keys, s.sort);
+    if (how === "none") return keys.slice();
+    if (how === "value") return keys.slice().sort(function (a, z) { return ((total[z] || 0) - (total[a] || 0)) * (s.sort === "asc" ? -1 : 1) || (a < z ? -1 : 1); });
     if (T[c] === "time" && DERIVED[b]) return DERIVED[b].filter(function (k) { return keys.indexOf(k) >= 0; });
     if (T[c] === "time") return keys.slice().sort();
     if (T[c] === "number") return keys.slice().sort(function (a, z) { return Number(a) - Number(z); });
     return keys.slice().sort(function (a, z) { return (total[z] || 0) - (total[a] || 0) || (a < z ? -1 : 1); });
   }
-  function fmtT(t, b) { var s = new Date(t).toISOString(); return b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
+  // x_sort label: A to Z with digit runs compared as numbers (09:00 < 10:00, 2-Med < 10-Low); sort desc reverses
+  var COLLATE = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, {numeric: true, sensitivity: "base"}) : null;
+  function labelCmp(a, z) { a = String(a); z = String(z); return COLLATE ? COLLATE.compare(a, z) : a < z ? -1 : a > z ? 1 : 0; }
+  function labelSort(keys, dir) {
+    var out = keys.slice().sort(labelCmp);
+    return dir === "desc" ? out.reverse() : out;
+  }
+  function fmtT(t, b) { var s = new Date(t).toISOString(); return MINUTES[b] ? s.slice(0, 16).replace("T", " ") : b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
 
   // A tile's spec with its URL overrides applied (and its drill-by steps: each narrows to what was clicked and re-splits by a column).
   function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2];
@@ -237,12 +270,40 @@
       if ((s.kind === "line" || s.kind === "area") && T[st.x] !== "time") s.kind = "bar";
     });
   }
-  // rows whose column equals a value or one of a list ({status: FAILURE}); a "col@bucket" key matches a time bucket's label
+  // rows whose column equals a value or one of a list ({status: FAILURE}); a "col@bucket" key matches a time bucket's label.
+  // {col: {">=": 60, "<": 300}} compares (numbers, or dates on a time column); {col: {"!=": x or [x, y]}} leaves those out.
+  // On a time column an ISO string matches that instant and a date alone (2026-12-01) the whole UTC day.
+  var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+  function timeMatcher(want) {
+    var spans = want.map(function (w) { var t = Date.parse(w); return isNaN(t) ? null : [t, t + (DATE_ONLY.test(w) ? 86400e3 : 1)]; }).filter(Boolean);
+    return function (t) { return !isNaN(t) && spans.some(function (r) { return t >= r[0] && t < r[1]; }); };
+  }
   function whereFilter(idx, where) {
+    function strs(v) { return [].concat(v).map(function (x) { return x === true ? "true" : x === false ? "false" : String(x); }); }
+    function matcher(cc, bk, want) {  // row n -> whether column cc equals one of want
+      if (bk) return function (n) { return want.indexOf(axisKey(n, cc, bk)) >= 0; };
+      var tm = T[cc] === "time" && times[cc] ? timeMatcher(want) : null;
+      return function (n) { return want.indexOf(key(cell(n, cc))) >= 0 || (tm !== null && tm(times[cc][n])); };
+    }
     Object.keys(where || {}).forEach(function (c) {
       var at = c.lastIndexOf("@"), bk = col[c] === undefined && at > 0 && col[c.slice(0, at)] !== undefined ? c.slice(at + 1) : null, cc = bk ? c.slice(0, at) : c;
-      var want = [].concat(where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
-      idx = idx.filter(function (n) { return want.indexOf(bk ? axisKey(n, cc, bk) : key(cell(n, cc))) >= 0; });
+      var w = where[c];
+      if (w && typeof w === "object" && !Array.isArray(w)) {
+        if (col[cc] === undefined) return;
+        Object.keys(w).forEach(function (op) {
+          if (op === "!=") { var is = matcher(cc, null, strs(w[op])); idx = idx.filter(function (n) { return !is(n); }); return; }
+          var tm = T[cc] === "time", ref = tm ? Date.parse(w[op]) : Number(w[op]);
+          if (isNaN(ref) || [">", ">=", "<", "<="].indexOf(op) < 0) return;
+          if (tm && DATE_ONLY.test(String(w[op])) && (op === "<=" || op === ">")) { ref += 86400e3; op = op === "<=" ? "<" : ">="; }  // a date alone is its whole day
+          idx = idx.filter(function (n) {
+            var raw = tm ? null : cell(n, cc), x = tm ? times[cc][n] : (raw == null || raw === "" ? NaN : Number(raw));
+            return !isNaN(x) && (op === ">" ? x > ref : op === ">=" ? x >= ref : op === "<" ? x < ref : x <= ref);
+          });
+        });
+        return;
+      }
+      var is = matcher(cc, bk, strs(w));
+      idx = idx.filter(is);
     });
     return idx;
   }
@@ -253,7 +314,7 @@
   function series(s, idx, shift) {  // shift(t): move each row's time first (an earlier period laid over this one)
     var b = s.bucket || "day", derived = s.x && T[s.x] === "time" && DERIVED[b];
     var agg = aggOf(s), isTime = s.x && T[s.x] === "time" && !derived;
-    var groups = {}, totals = {}, xs = {}, lo = Infinity, hi = -Infinity;
+    var groups = {}, totals = {}, xs = {}, seen = [], lo = Infinity, hi = -Infinity;
     for (var n = 0; n < idx.length; n++) {
       var i = idx[n], x;
       if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(shift ? shift(t) : t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
@@ -261,27 +322,34 @@
       var g = s.group ? key(cell(i, s.group)) : (s.value ? s.value : "count");
       var gm = groups[g] || (groups[g] = {}), a = gm[x] || (gm[x] = acc());
       add(a, s.value ? cell(i, s.value) : (agg === "count_distinct" ? cell(i, s.x) : 1), agg);
-      xs[x] = 1;
+      if (!xs[x]) { xs[x] = 1; seen.push(x); }
     }
     var keys;
     if (isTime) {
       if (lo === Infinity) return {labels: [], keys: [], series: []};
       if (S.from && C.time_column === s.x) lo = Math.min(lo, floorT(Date.parse(S.from), b));
       if (S.to && C.time_column === s.x && Date.parse(S.to) <= Date.now()) hi = Math.max(hi, floorT(Date.parse(S.to), b));
-      keys = []; for (var k = lo; k <= hi && keys.length < 1000; k = nextT(k, b)) keys.push(k);
+      var cap = MINUTES[b] ? 1440 : 1000;  // a day of minutes
+      keys = []; for (var k = lo; k <= hi && keys.length < cap; k = nextT(k, b)) keys.push(k);
     } else if (derived) {
       keys = derived.slice();
     } else {
       var tot = {};
       Object.keys(groups).forEach(function (g) { Object.keys(groups[g]).forEach(function (x) { var a = tot[x] || (tot[x] = acc()); merge(a, groups[g][x]); }); });
       keys = Object.keys(xs);
-      if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
-      else keys.sort(function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; });
+      var byValue = function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; };
+      if (s.x_sort === "value") keys.sort(byValue);
+      else if (s.x_sort === "label" || s.x_sort === "none") keys = seen.slice();
+      else if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
+      else keys.sort(byValue);
       var topN = Number(s.top_n) || 0;
       if (topN && keys.length > topN) {
-        var rest = keys.slice(topN), ol = otherLabel(rest.length); keys = keys.slice(0, topN).concat([ol]);
+        var big = s.x_sort === "label" || s.x_sort === "none" ? keys.slice().sort(byValue) : keys, keep = {};
+        big.slice(0, topN).forEach(function (x) { keep[x] = 1; });
+        var rest = keys.filter(function (x) { return !keep[x]; }), ol = otherLabel(rest.length);
+        keys = keys.filter(function (x) { return keep[x]; }); if (s.x_sort === "label") keys = labelSort(keys, s.sort); keys = keys.concat([ol]);
         Object.keys(groups).forEach(function (g) { var o = null; rest.forEach(function (x) { if (groups[g][x]) o = merge(o || acc(), groups[g][x]); }); if (o) groups[g][ol] = o; });
-      } else keys = keys.slice(0, Number(s.limit) || 25);
+      } else { if (s.x_sort === "label") keys = labelSort(keys, s.sort); keys = keys.slice(0, Number(s.limit) || 25); }
     }
     var names = Object.keys(groups);
     names.forEach(function (g) { totals[g] = 0; keys.forEach(function (x) { totals[g] += Math.abs(result(groups[g][x], agg) || 0); }); });
@@ -657,12 +725,14 @@
       ctl.appendChild(p);
     }
     function measure(s) {
-      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]], aggOf(s));
+      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"],
+        ["median", "median"], ["p5", "5th percentile"], ["p10", "10th percentile"], ["p25", "25th percentile"], ["p75", "75th percentile"], ["p90", "90th percentile"], ["p95", "95th percentile"], ["p99", "99th percentile"]], aggOf(s));
       var nums = D.columns.filter(function (c) { return T[c] === "number"; });
       if (aggOf(s) !== "count") sel("of", "value", [["", "(none)"]].concat(D.columns.filter(function (c) { return aggOf(s) === "count_distinct" || nums.indexOf(c) >= 0; }).map(function (c) { return [c, c]; })), s.value);
     }
     function colOpts(filter, none) { return (none ? [["", none]] : []).concat(D.columns.filter(filter || function () { return true; }).map(function (c) { return [c, c + (T[c] === "time" ? " (time)" : "")]; })); }
-    var BUCKETS = [["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"], ["weekday", "day of week"], ["hour_of_day", "hour of day"], ["month_of_year", "month of year"]];
+    var PERIODS = [["minute", "minute"], ["5min", "5 minutes"], ["15min", "15 minutes"], ["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"]];
+    var BUCKETS = PERIODS.concat([["weekday", "day of week"], ["hour_of_day", "hour of day"], ["month_of_year", "month of year"]]);
     function rebuild() {
       ctl.innerHTML = "";
       var s = spec(i), k = s.kind, isNum = function (c) { return T[c] === "number"; };
@@ -712,7 +782,7 @@
       } else if (k === "spiral") {
         sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x);
         sel("One turn per", "cycle", [["day", "day"], ["week", "week"], ["year", "year"]], s.cycle || "week");
-        sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || (s.cycle === "day" ? "hour" : "day"));
+        sel("Per", "bucket", PERIODS, s.bucket || (s.cycle === "day" ? "hour" : "day"));
         measure(s);
       } else if (k === "windrose") {
         sel("Direction", "x", colOpts(null, "(pick)"), s.x); sel("Stack by", "group", colOpts(null, "nothing"), s.group); measure(s);
@@ -723,7 +793,7 @@
         sel("Start", "x", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.x); sel("End", "end", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.end);
         sel("Row", "y", colOpts(null, "(pick)"), s.y); sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
       } else if (k === "fan") {
-        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(pick)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(pick)"), s.x); sel("Per", "bucket", PERIODS, s.bucket || "day");
         sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
       } else if (k === "histogram" || k === "density" || k === "box" || k === "violin") {
         sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value || (k === "histogram" || k === "density" ? s.x : null));
@@ -731,7 +801,7 @@
         else sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
         if (k === "histogram") sel("Bins", "bins", [["", "auto"], ["10", "10"], ["20", "20"], ["40", "40"], ["80", "80"]], s.bins);
       } else if (k === "candlestick" || k === "stream") {
-        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x); sel("Per", "bucket", PERIODS, s.bucket || "day");
         if (k === "stream") { sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "(pick)"), s.group); measure(s); }
         else sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
       } else if (k === "waterfall" || k === "funnel" || k === "waffle" || k === "marimekko") {
@@ -776,6 +846,7 @@
       var o = [["", "all"], ["5", "top 5 + Other"], ["10", "top 10 + Other"], ["20", "top 20 + Other"]];
       if (s.top_n && !o.some(function (x) { return x[0] === String(s.top_n); })) o.push([String(s.top_n), "top " + s.top_n + " + Other"]);
       sel("Show", "top_n", o, s.top_n);
+      sel("Order", "x_sort", [["", "default"], ["value", "biggest first"], ["label", "by label (A to Z)"], ["none", "as in the data"]], s.x_sort);
     }
     function compareSel(s) {
       var o = [["", "off"], ["previous_period", "previous period"], ["7d", "a week earlier"], ["1m", "a month earlier"], ["1y", "a year earlier"]];
@@ -901,6 +972,15 @@
         var r = series(s, idx); clickCol = T[s.x] === "time" ? null : s.x;
         head = [s.x].concat(r.series.map(function (x) { return x.name; }));
         rows = r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); });
+        var sc = s.sort_by ? head.indexOf(s.sort_by) : -1;  // sort_by: the x column or a measure column; sort asc|desc (desc)
+        if (sc >= 0) {
+          var dir = s.sort === "asc" ? 1 : -1;
+          rows.sort(function (a, z) {
+            if (sc === 0) return labelCmp(a[0], z[0]) * dir;
+            var x = a[sc], y = z[sc]; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;  // empty last
+            return (x - y) * dir;
+          });
+        }
       } else {
         var cols = s.columns && s.columns.length ? listOf(s.columns) : D.columns, sortCol = s.sort_by, desc = s.sort !== "asc";
         var sorted = idx.slice();
@@ -1100,7 +1180,7 @@
             var b = cur.bucket || "day";
             var narrow = cur.x !== C.time_column || DERIVED[b] ? null : function () {
               S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
-              if (b === "hour") S.to = S.from;
+              if (b === "hour" || MINUTES[b]) S.to = S.from;
               refresh();
             };
             if (C.drill && clickTile >= 0) return drillMenu(clickTile, [[cur.x, chart.data.labels[els[0].index], b, DERIVED[b] ? null : k]], narrow);
@@ -1190,16 +1270,17 @@
     var tipFmt = function (s) { return function (v) { return fmtNum(v, s.format); }; };
     function heatmap(s, idx) {
       if (!s.x || !s.y) return empty("Pick X and Y in this tile's settings (⋯).");
-      var agg = aggOf(s), cells = {}, xt = {}, yt = {};
+      var agg = aggOf(s), cells = {}, xt = {}, yt = {}, xo = [];
       idx.forEach(function (n) {
         var xk = axisKey(n, s.x, s.bucket), yk = axisKey(n, s.y, s.y_bucket); if (xk == null || yk == null) return;
+        if (!xt[xk]) xo.push(xk);
         var v = measureOf(s, n, s.x);
         add(cells[xk + "\u0001" + yk] = cells[xk + "\u0001" + yk] || acc(), v, agg);
         add(xt[xk] = xt[xk] || acc(), v, agg); add(yt[yk] = yt[yk] || acc(), v, agg);
       });
       var tot = function (m) { var o = {}; for (var k in m) o[k] = result(m[k], agg) || 0; return o; };
       var lim = Number(s.limit) || 40;
-      var xs = axisOrder(s.x, s.bucket, Object.keys(xt), tot(xt)).slice(0, lim), ys = axisOrder(s.y, s.y_bucket, Object.keys(yt), tot(yt)).slice(0, lim);
+      var xs = axisOrder(s.x, s.bucket, xo, tot(xt), s).slice(0, lim), ys = axisOrder(s.y, s.y_bucket, Object.keys(yt), tot(yt)).slice(0, lim);
       if (!xs.length) return empty("No rows match the filters.");
       if (T[s.y] !== "time" && T[s.y] !== "number") ys.reverse();  // biggest at the top
       var data = [], lo = Infinity, hi = -Infinity;
@@ -1332,10 +1413,10 @@
 
     // ---- one category axis aggregated: [{k, v}] biggest first (or natural order), for rose / polar / radar / bullet
     function cats(s, idx, valueCol, agg) {
-      var m = {}, b = s.bucket || "day";
-      idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
+      var m = {}, b = s.bucket || "day", order = [];
+      idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; if (!m[k]) order.push(k); add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
       var tot = {}; for (var k in m) tot[k] = result(m[k], agg) || 0;
-      var keys = s.x ? axisOrder(s.x, b, Object.keys(m), tot) : Object.keys(m), topN = Number(s.top_n) || 0;
+      var keys = s.x ? axisOrder(s.x, b, order, tot, s) : order, topN = Number(s.top_n) || 0;
       if (topN && s.x && keys.length > topN) { var rest = keys.slice(topN), o = acc(), ol = otherLabel(rest.length); rest.forEach(function (k) { merge(o, m[k]); }); m[ol] = o; keys = keys.slice(0, topN).concat([ol]); }
       else keys = keys.slice(0, Number(s.limit) || 25);
       return keys.map(function (k) { return {k: k, v: result(m[k], agg)}; });
@@ -1414,8 +1495,10 @@
     }
     function bullet(s, idx) {
       var agg = aggOf(s), r = cats(s, idx, s.value, agg), goals = {}, bands = (s.bands || []).map(Number);
-      if (s.goal_value) { var g = cats(s, idx, s.goal_value, s.agg2 || agg); g.forEach(function (d) { goals[d.k] = d.v; }); }
-      r.forEach(function (d) { d.g = s.goal_value ? goals[d.k] : s.goal != null ? Number(s.goal) : null; });
+      var goalCol = s.goal_value != null && s.goal_value !== "" && col[s.goal_value] !== undefined ? s.goal_value : null;
+      var goal = s.goal != null && s.goal !== "" ? Number(s.goal) : !goalCol && s.goal_value != null && s.goal_value !== "" && !isNaN(Number(s.goal_value)) ? Number(s.goal_value) : null;  // goal_value: 200 is a fixed goal
+      if (goalCol) { var g = cats(s, idx, goalCol, s.agg2 || agg); g.forEach(function (d) { goals[d.k] = d.v; }); }
+      r.forEach(function (d) { d.g = goalCol ? goals[d.k] : goal; });
       if (!r.length) return empty("No rows match the filters.");
       last = {head: [s.x || "", s.value ? agg + " of " + s.value : agg, "goal"], rows: r.map(function (d) { return [d.k, d.v, d.g]; })};
       var mx = Math.max.apply(null, r.map(function (d) { return Math.max(d.v || 0, d.g || 0); }).concat(bands)) * 1.08 || 1;

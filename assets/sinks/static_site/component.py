@@ -49,6 +49,67 @@ def _one_sort_column(v: Any) -> Any:
     return v
 
 
+def _where_mask(df: Any, where: Optional[Dict[str, Any]], time_columns: Tuple[str, ...] = ()) -> Any:
+    """Rows a where keeps (the page's whereFilter, for summaries and build-time checks): equal to a value or one of a list,
+    or {op: value} comparisons. On a date column an ISO string matches that instant and a date alone (2026-12-01) that day."""
+    import pandas as pd
+    mask = pd.Series(True, index=df.index)
+    day = pd.Timedelta(days=1)
+
+    def utc(x):
+        t = pd.Timestamp(x)
+        return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+    def date_only(x):
+        return isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) is not None
+
+    for c, v in (where or {}).items():
+        if c not in df.columns:
+            continue
+        sr = df[c]
+        is_time = pd.api.types.is_datetime64_any_dtype(sr) or c in time_columns
+        ts = pd.to_datetime(sr, errors="coerce", utc=True) if is_time else None
+
+        def equal(vals):
+            vals = vals if isinstance(vals, list) else [vals]
+            m = sr.isin(vals) | sr.astype(str).isin([str(x).lower() if isinstance(x, bool) else str(x) for x in vals])
+            if is_time:
+                for x in vals:
+                    try:
+                        t = utc(x)
+                    except (ValueError, TypeError):
+                        continue
+                    m |= ((ts >= t) & (ts < t + (day if date_only(x) else pd.Timedelta(microseconds=1)))).fillna(False)
+            return m.fillna(False).astype(bool)
+
+        if not isinstance(v, dict):
+            mask &= equal(v)
+            continue
+        for op, x in v.items():  # a comparison: {">=": 60}; != takes a value or a list
+            if op == "!=":
+                mask &= ~equal(x)
+                continue
+            if is_time:
+                col, ref = ts, utc(x)
+                if date_only(x) and op in ("<=", ">"):  # a date alone is its whole day
+                    ref, op = ref + day, ("<" if op == "<=" else ">=")
+            else:
+                col, ref = pd.to_numeric(sr, errors="coerce"), float(x)
+            mask &= {">": col > ref, ">=": col >= ref, "<": col < ref, "<=": col <= ref}[op].fillna(False).astype(bool)
+    return mask
+
+
+def _goal_number(data: Any) -> Any:
+    """bullet: goal_value names a column; a number there (goal_value: 200) means a fixed goal, so it moves to goal."""
+    if isinstance(data, dict) and isinstance(data.get("goal_value"), (int, float)) and not isinstance(data.get("goal_value"), bool):
+        if data.get("goal") is not None:
+            raise ValueError(f"dashboard tile {data.get('title')!r}: goal_value {data['goal_value']!r} is a number; a fixed goal goes in "
+                             "goal (goal_value names a column whose aggregate is each bar's goal). Set one of them.")
+        data = {**data, "goal": data["goal_value"]}
+        data.pop("goal_value")
+    return data
+
+
 def _unwrap_sort_by(data: Any) -> Any:
     if isinstance(data, dict) and isinstance(data.get("sort_by"), (list, tuple)):
         data = {**data, "sort_by": _one_sort_column(data["sort_by"])}
@@ -58,6 +119,37 @@ def _unwrap_sort_by(data: Any) -> Any:
 # One column. The list half only lets `dg check defs`' JSON-schema pass accept a one-item list; each model's
 # _one_sort_by validator unwraps it, so sort_by is always a str (or None) after load.
 SortColumn = Union[str, List[str]]
+
+
+# How a dashboard tile or summary metric aggregates value. median and pNN (the NNth percentile) interpolate linearly
+# between the two nearest values, like pandas' quantile and numpy's percentile.
+Agg = Literal["count", "count_distinct", "sum", "avg", "min", "max", "median", "p5", "p10", "p25", "p75", "p90", "p95", "p99"]
+_AGG_HELP = "count, count_distinct, sum, avg, min, max, median, or a percentile p5 / p10 / p25 / p75 / p90 / p95 / p99"
+
+
+def _quantile_of(how: str) -> Optional[float]:
+    """median -> 0.5, p90 -> 0.9; None for the other aggregates."""
+    if how == "median":
+        return 0.5
+    m = re.fullmatch(r"p(\d{1,2})", how or "")
+    return int(m.group(1)) / 100 if m else None
+
+
+# A tile / summary where: {column: value}, {column: [values]} (IN), or {column: {op: value, ...}} with op one of
+# > >= < <= (numbers or dates) and != (a value or a list: NOT IN).
+_WHERE_OPS = (">", ">=", "<", "<=", "!=")
+
+
+def _check_where(where: Optional[Dict[str, Any]], what: str) -> None:
+    for c, v in (where or {}).items():
+        if isinstance(v, dict):
+            bad = [k for k in v if k not in _WHERE_OPS]
+            if bad or not v:
+                raise ValueError(f"{what}: where.{c} {v!r}: a comparison is {{op: value}} with op one of {', '.join(_WHERE_OPS)} "
+                                 "(a plain value or a list matches equal values)")
+            for k, x in v.items():
+                if k != "!=" and (isinstance(x, (list, dict, bool)) or x is None):
+                    raise ValueError(f"{what}: where.{c} {k} needs one number or date, got {x!r}")
 
 
 SNAPSHOT_MAX_BYTES = 25_000_000
@@ -586,7 +678,9 @@ def _parquet_bytes(df: Any) -> bytes:
     try:
         import pyarrow  # noqa: F401
     except ImportError as exc:
-        raise ImportError("site_type workbook writes data.parquet and needs pyarrow: pip install pyarrow") from exc
+        raise ImportError("site_type workbook (and a workbook page in site_type pages) writes data.parquet, which needs pyarrow. "
+                          "It is in static_site's requirements.txt but not installed by dagster-community-components: add it to "
+                          "your project with `uv add pyarrow` (or `pip install pyarrow`), then rerun.") from exc
     buf = io.BytesIO()
     df.to_parquet(buf, index=False, compression="zstd")
     return buf.getvalue()
@@ -664,7 +758,7 @@ class DashboardTile(dg.Model):
     @model_validator(mode="before")
     @classmethod
     def _one_sort_by(cls, data: Any) -> Any:
-        return _unwrap_sort_by(data)
+        return _goal_number(_unwrap_sort_by(data))
 
     title: str = Field(description="Tile heading.")
     kind: Literal["line", "bar", "area", "pie", "scatter", "bubble", "heatmap", "number", "table", "pivot", "map", "sankey", "graph",
@@ -685,11 +779,11 @@ class DashboardTile(dg.Model):
                                                          "on every tab (a KPI row, say). Filters apply across tabs.")
     x: Optional[str] = Field(default=None, description="Column on the x axis: a time column (bucketed by `bucket`) or a category. "
                                                      "table: group rows by it (leave unset for raw rows).")
-    bucket: Literal["hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"] = Field(
-        default="day", description="Period for a time x axis (and number trends). weekday, hour_of_day and month_of_year fold time into "
-                                   "a repeating category, e.g. runs by hour of day.")
+    bucket: Literal["minute", "5min", "15min", "hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"] = Field(
+        default="day", description="Period for a time x axis (and number trends): minute, 5min, 15min, hour, day, week or month. "
+                                   "weekday, hour_of_day and month_of_year fold time into a repeating category, e.g. runs by hour of day.")
     y: Optional[str] = Field(default=None, description="scatter / bubble: numeric y column. heatmap: the vertical category.")
-    y_bucket: Optional[Literal["hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"]] = Field(
+    y_bucket: Optional[Literal["minute", "5min", "15min", "hour", "day", "week", "month", "weekday", "hour_of_day", "month_of_year"]] = Field(
         default=None, description="heatmap: period for a time y column, e.g. weekday with x bucketed by hour_of_day.")
     size: Optional[str] = Field(default=None, description="bubble: numeric column for the bubble size.")
     source: Optional[str] = Field(default=None, description="graph / chord (and sankey): the from column of each connection.")
@@ -700,13 +794,14 @@ class DashboardTile(dg.Model):
     cols: Optional[List[str]] = Field(default=None, description="pivot: columns across the top (one or more levels).")
     totals: bool = Field(default=True, description="pivot: show row and column totals.")
     value2: Optional[str] = Field(default=None, description="line / bar / area: a second measure, drawn as a line on a right-hand axis.")
-    agg2: Optional[Literal["count", "count_distinct", "sum", "avg", "min", "max"]] = Field(default=None, description="How to aggregate value2 (sum); bullet: goal_value.")
+    agg2: Optional[Agg] = Field(default=None, description="How to aggregate value2 (sum); bullet: goal_value. Same choices as agg.")
     format2: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(default=None, description="Number format of the right-hand axis.")
     label2: Optional[str] = Field(default=None, description="Legend name of the value2 line.")
     horizontal: bool = Field(default=False, description="bar: horizontal bars (long category names read better).")
     donut: bool = Field(default=False, description="pie: a donut (ring) instead of a full pie.")
     goal: Optional[float] = Field(default=None, description="bullet: one goal for every bar.")
-    goal_value: Optional[str] = Field(default=None, description="bullet: a column whose aggregate (agg2) is each bar's goal.")
+    goal_value: Optional[Union[str, float]] = Field(default=None, description="bullet: a column whose aggregate (agg2) is each bar's "
+                                                    "goal. A number here (goal_value: 200) is read as goal: one fixed goal.")
     bands: Optional[List[float]] = Field(default=None, description="gauge / bullet: thresholds for the colored or shaded ranges, e.g. [0.5, 0.8]. "
                                                                    "windrose: bins for a numeric group, e.g. speeds [2, 5, 10].")
     min: Optional[float] = Field(default=None, description="gauge: the dial's low end (0).")
@@ -742,13 +837,21 @@ class DashboardTile(dg.Model):
                                                              "any name or code property).")
     group: Optional[str] = Field(default=None, description="Split into one series per value of this column (12 at most; the rest is 'other').")
     value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
-    agg: Optional[Literal["count", "count_distinct", "sum", "avg", "min", "max"]] = Field(
-        default=None, description="How to aggregate `value` (default sum when value is set, else count).")
+    agg: Optional[Agg] = Field(
+        default=None, description="How to aggregate `value` (default sum when value is set, else count): " + _AGG_HELP + ". "
+                                  "median and pNN read the middle / NNth-percentile value, e.g. p95 latency.")
     where: Optional[Dict[str, Any]] = Field(default=None, description="This tile only: keep rows whose column equals a value or one of "
-                                                                     "a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}.")
+                                                                     "a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}, or "
+                                                                     "compares: {duration_s: {'>=': 60, '<': 300}} (ops > >= < <= on "
+                                                                     "numbers or dates, != with a value or a list). Columns AND together.")
     stacked: bool = Field(default=False, description="bar/area: stack the series.")
     limit: Optional[int] = Field(default=None, description="Categories shown (25), table rows (100) or map points (5000).")
     sort: Optional[Literal["asc", "desc"]] = Field(default=None, description="Category / table order (default: biggest first).")
+    x_sort: Optional[Literal["value", "label", "none"]] = Field(
+        default=None, description="Order of a category x axis: value (biggest first; sort: asc for smallest), label (A to Z with numbers "
+                                  "in number order, so 09:00 < 10:00 and 2-Med < 10-Low; sort: desc reverses) or none (the order rows "
+                                  "first appear in). Default: value, or number order for a numeric x. With label or none, limit keeps "
+                                  "the first categories in that order; top_n still keeps the biggest.")
     links: Optional[Dict[str, str]] = Field(default=None, description="table: make a column's cells links, {column: URL template}. "
                                             "{name} is replaced with that row's value of column name (URL-encoded), e.g. "
                                             "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}; a template that is only {url} "
@@ -756,7 +859,9 @@ class DashboardTile(dg.Model):
                                             "{runId: 'https://acme.dagster.cloud/prod/runs/{runId}'}. Raw rows can use any column; "
                                             "with x only {x's column}. http(s) only; opens in a new tab.")
     sort_by: Optional[SortColumn] = Field(default=None, description="table without x: column to sort raw rows by, highest / newest first "
-                                                             "(sort: asc for oldest first).")
+                                                             "(sort: asc for oldest first). table with x: the x column (by label) or a "
+                                                             "measure column (count, the value column, or a group's name), high to low "
+                                                             "(sort: asc for low to high).")
     columns: Optional[List[str]] = Field(default=None, description="table: columns to show; map: columns in each point's popup.")
     format: Optional[Literal["number", "compact", "percent", "currency", "duration"]] = Field(
         default=None, description="How numbers read: percent expects a ratio (0.42), duration expects seconds.")
@@ -880,21 +985,33 @@ class DashboardLive(dg.Model):
 class SummaryMetric(dg.Model):
     label: str = Field(description="Card title, e.g. 'Failure rate'.")
     value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
-    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
-    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}.")
+    agg: Agg = Field(default="count", description="Aggregate of value: " + _AGG_HELP + ".")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}, or a comparison "
+                                                                     "{column: {'>=': 60}} (> >= < <= !=), as in dashboard tiles.")
     format: Literal["number", "compact", "percent", "currency", "duration"] = Field(
         default="number", description="percent: 0.12 shows as 12%; duration: seconds as 1h 5m.")
     good: Literal["up", "down", "none"] = Field(default="up", description="Which direction is good (colors the change).")
+
+    @model_validator(mode="after")
+    def _where_ok(self):
+        _check_where(self.where, f"summary metric {self.label!r}")
+        return self
 
 
 class SummaryTop(dg.Model):
     title: str = Field(description="List title, e.g. 'Jobs with the most failures'.")
     by: str = Field(description="Column to rank.")
     value: Optional[str] = Field(default=None, description="Column to aggregate. Unset: count rows.")
-    agg: Literal["count", "count_distinct", "sum", "avg", "min", "max"] = Field(default="count", description="Aggregate of value.")
-    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}.")
+    agg: Agg = Field(default="count", description="Aggregate of value: " + _AGG_HELP + ".")
+    where: Optional[Dict[str, Any]] = Field(default=None, description="Only rows matching {column: value or [values]}, or a comparison "
+                                                                     "{column: {'>=': 60}} (> >= < <= !=), as in dashboard tiles.")
     format: Literal["number", "compact", "percent", "currency", "duration"] = Field(default="number", description="Value format.")
     limit: int = Field(default=5, description="Rows in the list.")
+
+    @model_validator(mode="after")
+    def _where_ok(self):
+        _check_where(self.where, f"summary top {self.title!r}")
+        return self
 
 
 class SummaryConfig(dg.Model):
@@ -1077,6 +1194,10 @@ class DashboardConfig(dg.Model):
                                         "month\") becomes a tile, added in edit mode (turns editable on). Claude writes it through a "
                                         "serverless function next to the page (api/dash_ask.js for Vercel, netlify/functions/dash_ask.mjs "
                                         "for Netlify) with the host's Anthropic key; the key never reaches the page. Off when unset.")
+    timezone: Optional[str] = Field(default=None, description="IANA timezone (UTC, America/New_York...) that day / hour / minute buckets, "
+                                    "weekday and hour_of_day, and the times shown, follow. Timestamps without a zone are read as UTC. "
+                                    "Unset: times with a zone are bucketed in UTC and zone-less date strings are passed to the browser "
+                                    "as they are. Embedded rows only (not live).")
     currency: str = Field(default="USD", description="Currency for format: currency.")
     max_rows: int = Field(default=200000, description="Most rows written into the page; pre-aggregate upstream for more.")
     live: Optional[DashboardLive] = Field(default=None, description="Query Postgres (Neon, Supabase, RDS...) when the page opens, "
@@ -1091,8 +1212,10 @@ class SitePage(dg.Model):
     label: str = Field(description="Its name in the header nav.")
     site_type: Literal["summary", "dashboard", "workbook", "directory", "map"] = Field(description="What the page is.")
     description: Optional[str] = Field(default=None, description="One line for the link cards on a summary page.")
-    page_title: Optional[str] = Field(default=None, description="Heading (defaults to label).")
-    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown).")
+    page_title: Optional[str] = Field(default=None, description="Heading (defaults to label; on the home page, to the site's page_title "
+                                                               "when that is set).")
+    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown). Unset on the home page (path '', "
+                                                          "else the first page): the site-level intro shows there.")
     summary: Optional[SummaryConfig] = Field(default=None, description="site_type summary.")
     dashboard: Optional[DashboardConfig] = Field(default=None, description="site_type dashboard.")
     workbook: Optional[WorkbookConfig] = Field(default=None, description="site_type workbook.")
@@ -1140,17 +1263,22 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text.")
     site_title: str = Field(default="My site", description="Site name in the header and browser tab.")
     tagline: Optional[str] = Field(default=None, description="Small line above page titles.")
-    page_title: Optional[str] = Field(default=None, description="Heading of the main page (defaults to the site title).")
-    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown; the document's intro wins).")
+    page_title: Optional[str] = Field(default=None, description="Heading of the main page (defaults to the site title). site_type "
+                                                               "pages: the home page's heading when its page sets none.")
+    intro: Optional[str] = Field(default=None, description="Intro text under the heading (markdown; the document's intro wins). "
+                                                          "site_type pages: shown on the home page (path '', else the first page) "
+                                                          "when that page sets no intro of its own.")
     nav: Optional[List[NavLink]] = Field(default=None, description="Header links: [{label, href}].")
     footer: Optional[str] = Field(default=None, description="Footer text (markdown links allowed).")
     logo_url: Optional[str] = Field(default=None, description="Logo image URL shown next to the site title.")
     base_url: Optional[str] = Field(
         default=None, description="Public URL of the site, e.g. https://acme.github.io/news/ -- used for absolute links in feed.xml and sitemap.xml.")
     noun: Optional[str] = Field(default=None, description="directory: what the items are, e.g. 'camps' ('Search 42 camps…').")
-    filters: Optional[List[str]] = Field(default=None, description="directory: columns to offer as filter chips, e.g. [category, city].")
-    sort_by: Optional[List[str]] = Field(default=None, description="directory: columns offered in the sort menu (numbers sort high to low).")
-    fields: Optional[List[str]] = Field(default=None, description="directory/map: extra columns shown on each card as label/value.")
+    # A list of columns; one column alone (sort_by: score) is accepted too: _one_column_lists wraps it.
+    filters: Optional[Union[str, List[str]]] = Field(default=None, description="directory: columns to offer as filter chips, e.g. [category, city].")
+    sort_by: Optional[Union[str, List[str]]] = Field(default=None, description="directory: columns offered in the sort menu (numbers sort high to "
+                                                                              "low); one column alone (sort_by: score) works too.")
+    fields: Optional[Union[str, List[str]]] = Field(default=None, description="directory/map: extra columns shown on each card as label/value.")
     rank_by: Optional[str] = Field(default=None, description="directory: rank items by this column, highest first, and show #1, #2 ... (leaderboards).")
     detail_pages: bool = Field(default=False, description="directory: write a page per item (items/<slug>.html) and link cards to it.")
     max_items: int = Field(default=500, description="Most rows / posts / points rendered.")
@@ -1176,6 +1304,16 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def _coerce_upstream_asset_keys(cls, data):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_column_lists(cls, data):
+        """directory filters / sort_by / fields are lists of columns; a single column name (sort_by: score) means [score]."""
+        if isinstance(data, dict):
+            for k in ("filters", "sort_by", "fields"):
+                if isinstance(data.get(k), str):
+                    data = {**data, k: [data[k]]}
+        return data
 
     @model_validator(mode="after")
     def _check(self):
@@ -1413,9 +1551,18 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     raise ValueError(f"dashboard filter {f.column!r}: depends_on {bad} must name other filters' columns or the time_column")
             if db.default_range and not re.match(r"^\d+[dwmy]$", db.default_range):
                 raise ValueError("dashboard.default_range must look like 30d, 12w, 6m or 1y")
+            if db.timezone:
+                if db.live:
+                    raise ValueError("dashboard.timezone works on rows embedded at build time; with live, convert times in live.query")
+                try:
+                    from zoneinfo import ZoneInfo
+                    ZoneInfo(db.timezone)
+                except Exception:
+                    raise ValueError(f"dashboard.timezone {db.timezone!r} isn't an IANA timezone like UTC or America/New_York") from None
             for t in db.tiles:
                 if not 1 <= t.width <= 4:
                     raise ValueError(f"dashboard tile {t.title!r}: width is in quarters of the page, 1-4")
+                _check_where(t.where, f"dashboard tile {t.title!r}")
                 need = {"scatter": ("x", "y"), "bubble": ("x", "y", "size"), "heatmap": ("x", "y"), "graph": ("source", "target"),
                         "chord": ("source", "target"), "rose": ("x",), "polar": ("x",), "windrose": ("x",), "gantt": ("x", "end", "y"),
                         "fan": ("x", "value"), "box": ("value",), "violin": ("value",), "stream": ("group",), "waterfall": ("x",),
@@ -1528,7 +1675,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         title = str(self._get(row, "title") or "Untitled")
         slug = slugify(self._get(row, "slug") or title, taken)
         url = _safe_url(self._get(row, "url"))
-        score = self._get(row, "score")
+        score, badge = self._get(row, "score"), self._get(row, "badge")
+        mapped = self.columns or {}
+        # The card's corner shows the score, else the badge; a badge mapped in columns wins over a column that is only
+        # named score (auto-detected), unless score is mapped too.
+        corner_badge = badge is not None and "badge" in mapped and "score" not in mapped
         tags = _tags(self._get(row, "tags"))
         fields = [{"label": c.replace("_", " ").title(), "value": _fmt(row.get(c))} for c in (self.fields or []) if not _blank(row.get(c))]
         for f in fields:  # a long value (an install command, a URL) gets the card's full width instead of wrapping per word
@@ -1539,8 +1690,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                                           " ".join(f["value"] for f in fields)]).lower()
         return {"title": title, "slug": slug, "subtitle": self._get(row, "subtitle"), "summary": self._get(row, "summary"),
                 "body": self._get(row, "body") or self._get(row, "summary") or "", "image": _safe_url(self._get(row, "image")),
-                "url": url, "href": f"items/{slug}.html" if self.detail_pages else url, "badge": self._get(row, "badge"),
-                "score": score, "score_label": _fmt(score), "tags": tags, "fields": fields, "facets": facets, "sort": sort,
+                "url": url, "href": f"items/{slug}.html" if self.detail_pages else url, "badge": badge,
+                "score": score, "score_label": "" if corner_badge else _fmt(score), "tags": tags, "fields": fields, "facets": facets, "sort": sort,
                 "search_text": text}
 
     def _point(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -2053,7 +2204,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "Rules:\n- title: short, like a chart heading.\n- Every setting that names a column uses one of the Columns below, "
                 "spelled exactly.\n- Prefer the simple kinds (bar, line, area, number, table, pie) unless the question asks for another.\n"
                 "- A measure is value (a numeric column) with agg; without value a tile counts rows.\n"
-                "- where: {column: value or [values]} narrows the tile to those rows; use the listed values.\n"
+                "- where: {column: value or [values]} narrows the tile to those rows; use the listed values. Numbers and dates also "
+                "compare: {column: {\">=\": 60}} (> >= < <= !=).\n"
                 "- Leave out every setting you don't need; width 2 unless it is a number (1) or a wide table (4).\n"
                 "- If these columns can't answer the question, reply {\"error\": \"<one short sentence why>\"}.\n"
                 + tc + "\nColumns:\n" + "\n".join(lines) + "\n\nSettings:\n" + "\n".join(settings) + "\n")
@@ -2090,13 +2242,16 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         def rel(frm: str, to: str) -> str:
             r = posixpath.relpath(to or ".", frm or ".")
             return "./" if r == "." else r + "/"
+        # The site-level intro and page_title belong to the home page (path '', else the first page), filling what it leaves unset.
+        home = next((pg for pg in pages if not pg.path.strip("/")), pages[0] if pages else None)
         out = []
         for pg in pages:
             here = pg.path.strip("/")
             nav = [{"label": o.label, "href": rel(here, o.path.strip("/")), "active": o is pg} for o in pages] + \
                 [n.model_dump() for n in (self.nav or [])]
             attrs = dict(base, site_type=pg.site_type, output_dir=os.path.join(self.output_dir, *here.split("/")) if here else self.output_dir,
-                         page_title=pg.page_title or pg.label, intro=pg.intro, nav=nav)
+                         page_title=pg.page_title or (pg is home and self.page_title) or pg.label,
+                         intro=pg.intro if pg.intro is not None or pg is not home else self.intro, nav=nav)
             if pg.upstream_asset_key:
                 attrs["upstream_asset_key"] = pg.upstream_asset_key
             if pg.columns:
@@ -2135,10 +2290,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             end = t.max() + pd.Timedelta(microseconds=1)
 
         def pick(where):
-            mask = pd.Series(True, index=df.index)
-            for c, v in (where or {}).items():
-                mask &= df[c].isin(v if isinstance(v, list) else [v])
-            return mask
+            return _where_mask(df, where, (sm.time_column,))
 
         def agg(frame, value, how):
             if how == "count":
@@ -2149,6 +2301,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             sr = pd.to_numeric(sr, errors="coerce").dropna()
             if sr.empty:
                 return None
+            q = _quantile_of(how)
+            if q is not None:
+                return float(sr.quantile(q))
             return float({"sum": sr.sum, "avg": sr.mean, "min": sr.min, "max": sr.max}[how]())
 
         def window(k):  # rows in the k-th period back (0 = current)
@@ -2215,8 +2370,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 if fr.empty:
                     return {}
                 g = fr.groupby(fr[tp.by].astype(str), dropna=True)
-                vals = g.size() if tp.agg == "count" else (g[tp.value].nunique() if tp.agg == "count_distinct" else
-                                                           getattr(g[tp.value].apply(lambda x: pd.to_numeric(x, errors="coerce")), {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}[tp.agg])())
+                q = _quantile_of(tp.agg)
+                if tp.agg == "count":
+                    vals = g.size()
+                elif tp.agg == "count_distinct":
+                    vals = g[tp.value].nunique()
+                else:
+                    num = pd.to_numeric(fr[tp.value], errors="coerce").groupby(fr[tp.by].astype(str), dropna=True)
+                    vals = num.quantile(q) if q is not None else getattr(num, {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}[tp.agg])()
                 return {k2: float(v) for k2, v in vals.items() if v == v}
             cur, prev = ranked(0), ranked(1)
             order = sorted(cur, key=lambda k2: -cur[k2])[: tp.limit]
@@ -2372,6 +2533,22 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     sub[c] = s.map(lambda v: None if v is None or (isinstance(v, float) and v != v) else str(v))
         if db.time_column and types.get(db.time_column) != "time":
             raise ValueError(f"dashboard.time_column {db.time_column!r} isn't a date/time column")
+        if db.timezone:  # wall-clock time in that zone, written as if UTC: the page buckets and labels in UTC, so in this zone
+            for c in cols:
+                if types[str(c)] == "time":
+                    ts = pd.to_datetime(df[c], errors="coerce", utc=True, format="mixed") if not pd.api.types.is_datetime64_any_dtype(df[c]) \
+                        else (df[c].dt.tz_convert("UTC") if getattr(df[c].dt, "tz", None) is not None else df[c].dt.tz_localize("UTC"))
+                    wall = ts.dt.tz_convert(db.timezone)
+                    sub[c] = wall.dt.strftime("%Y-%m-%dT%H:%M:%SZ").where(ts.notna(), None)
+        warn: List[str] = []
+        if len(df):  # a where that keeps no rows leaves its tile at 0 / empty with no hint why: say so in the run's log
+            tcols = tuple(str(c) for c, t in types.items() if t == "time")
+            for t in db.tiles:
+                if t.where and not bool(_where_mask(df, t.where, tcols).any()):
+                    warn.append(f"dashboard tile {t.title!r}: where {t.where!r} matches none of the {len(df):,} rows, so it shows "
+                                "nothing; check the values (a date column matches an ISO date like 2026-12-01 or a timestamp)")
+                    dg.get_dagster_logger().warning(warn[-1])
+        object.__setattr__(self, "_where_warnings", warn)
         sub = sub.astype(object).where(pd.notna(sub), None)
         payload = {"columns": [str(c) for c in cols], "types": types,
                    "rows": [[v.item() if hasattr(v, "item") else v for v in r] for r in sub.itertuples(index=False, name=None)]}
@@ -2515,6 +2692,7 @@ a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 3
 .f .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.f .v{font-weight:650;font-size:14.5px}
 .empty{display:none;color:var(--muted);padding:30px 0 70px}
 .detail{display:grid;grid-template-columns:1.2fr 1fr;gap:36px;padding:44px 0 70px}.detail img{border-radius:16px}
+.detail.noimg{grid-template-columns:1fr;max-width:760px}
 @media (max-width:820px){.detail{grid-template-columns:1fr}}
 .hero{padding:84px 0 64px;text-align:center}.hero .lede{margin:0 auto}.hero h1{font-size:clamp(34px,5.4vw,60px);max-width:900px;margin:0 auto 16px}
 .hero .ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:28px}.hero img{margin:48px auto 0;border-radius:18px;box-shadow:0 20px 60px rgba(15,23,42,.18)}
@@ -2745,8 +2923,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   <p class="empty" id="empty">Nothing matches those filters.</p>
 </div>
 {% elif kind == "detail" %}
-<div class="wrap"><div class="detail">
-  <div>{% if item.image %}<img src="{{ item.image }}" alt="">{% endif %}<div class="prose" style="margin-top:22px">{{ item.body|md }}</div></div>
+<div class="wrap"><div class="detail{% if not item.image %} noimg{% endif %}">
+  {% if item.image %}<div><img src="{{ item.image }}" alt=""><div class="prose" style="margin-top:22px">{{ item.body|md }}</div></div>{% endif %}
   <div><div class="muted small"><a href="{{ r }}index.html">&larr; All {{ noun or 'items' }}</a></div>
     <h1 style="margin-top:14px">{% if item.rank %}<span class="rank">#{{ item.rank }}</span>{% endif %}{{ item.title }}</h1>
     {% if item.subtitle %}<p class="lede">{{ item.subtitle }}</p>{% endif %}
@@ -2754,6 +2932,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     {{ tags_list(item.tags) }}
     {% if item.fields %}<div class="fields" style="margin-top:20px">{% for f in item.fields %}<div class="f{% if f.wide %} wide{% endif %}"><div class="l">{{ f.label }}</div><div class="v">{{ f.value }}</div></div>{% endfor %}</div>{% endif %}
     {% if item.url %}<p style="margin-top:24px"><a class="btn" href="{{ item.url }}" rel="noopener">Visit &rarr;</a></p>{% endif %}
+    {% if not item.image %}<div class="prose" style="margin-top:28px">{{ item.body|md }}</div>{% endif %}
   </div>
 </div></div>
 {% elif kind == "landing" %}
@@ -4176,7 +4355,15 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     Object.keys(S.q).forEach(function (c) { if (S.q[c]) q[c] = {s: S.q[c]}; });
     Object.keys(S.r).forEach(function (c) { var r = S.r[c]; if (r && (r[0] != null || r[1] != null)) q[c] = {lo: r[0] == null ? "" : r[0], hi: r[1] == null ? "" : r[1]}; });
     if (C.time_column && (S.from || S.to)) q[C.time_column] = {from: S.from || "", to: S.to || ""};
-    Object.keys(where || {}).forEach(function (c) { if (col[c] === undefined) return; var v = where[c]; q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })}; });
+    Object.keys(where || {}).forEach(function (c) {
+      if (col[c] === undefined) return; var v = where[c];
+      if (v && typeof v === "object" && !Array.isArray(v)) {  // a comparison: its bounds as the workbook's range (!= isn't carried)
+        var lo = v[">="] != null ? v[">="] : v[">"], hi = v["<="] != null ? v["<="] : v["<"];
+        if (lo != null || hi != null) q[c] = T[c] === "time" ? {from: lo == null ? "" : String(lo).slice(0, 10), to: hi == null ? "" : String(hi).slice(0, 10)} : {lo: lo == null ? "" : lo, hi: hi == null ? "" : hi};
+        return;
+      }
+      q[c] = {v: (Array.isArray(v) ? v : [v]).map(function (x) { return x == null ? null : String(x); })};
+    });
     Object.keys(ranges || {}).forEach(function (c) { q[c] = {from: ranges[c][0], to: ranges[c][1]}; });
     var v = btoa(unescape(encodeURIComponent(JSON.stringify({q: q})))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     return String(C.workbook_url).replace(/#.*$/, "") + "#v=" + v;
@@ -4277,31 +4464,45 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     flush(); return out.join("");
   }
 
-  // ---- aggregation: count, count_distinct, sum, avg, min, max
+  // ---- aggregation: count, count_distinct, sum, avg, min, max, median and percentiles (p90: the 90th, linear between the
+  // two nearest values like pandas' quantile; those keep every value in v)
+  var QUANT = {};
+  function quant(agg) {
+    if (!(agg in QUANT)) { var m = /^p(\d{1,2})$/.exec(agg || ""); QUANT[agg] = agg === "median" ? 0.5 : m ? Number(m[1]) / 100 : null; }
+    return QUANT[agg];
+  }
+  function pctl(v, q) {
+    var a = v.slice().sort(function (x, y) { return x - y; }), p = (a.length - 1) * q, lo = Math.floor(p);
+    return lo + 1 < a.length ? a[lo] + (a[lo + 1] - a[lo]) * (p - lo) : a[lo];
+  }
   function acc() { return {n: 0, s: 0, lo: Infinity, hi: -Infinity, d: null}; }
   function add(a, v, agg) {
     if (agg === "count") { a.n++; return; }
     if (agg === "count_distinct") { (a.d = a.d || {})[key(v)] = 1; return; }
     var x = Number(v); if (v == null || v === "" || isNaN(x)) return;
     a.n++; a.s += x; if (x < a.lo) a.lo = x; if (x > a.hi) a.hi = x;
+    if (quant(agg) !== null) (a.v = a.v || []).push(x);
   }
-  function merge(a, b) { a.n += b.n; a.s += b.s; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi); if (b.d) { a.d = a.d || {}; for (var k in b.d) a.d[k] = 1; } return a; }
+  function merge(a, b) { a.n += b.n; a.s += b.s; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi); if (b.d) { a.d = a.d || {}; for (var k in b.d) a.d[k] = 1; } if (b.v) a.v = (a.v || []).concat(b.v); return a; }
   function result(a, agg) {
     if (!a) return agg === "count" || agg === "count_distinct" || agg === "sum" ? 0 : null;
     if (agg === "count") return a.n;
     if (agg === "count_distinct") return a.d ? Object.keys(a.d).length : 0;
     if (agg === "sum") return a.s;
     if (!a.n) return null;
+    if (quant(agg) !== null) return a.v ? pctl(a.v, quant(agg)) : null;
     return agg === "avg" ? a.s / a.n : agg === "min" ? a.lo : a.hi;
   }
+  var MINUTES = {minute: 1, "5min": 5, "15min": 15};  // sub-hour buckets
   function floorT(t, b) {
+    if (MINUTES[b]) { var ms = MINUTES[b] * 60e3; return Math.floor(t / ms) * ms; }
     var d = new Date(t); d.setUTCMinutes(0, 0, 0);
     if (b !== "hour") d.setUTCHours(0);
     if (b === "week") d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     if (b === "month") d.setUTCDate(1);
     return d.getTime();
   }
-  function nextT(t, b) { var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
+  function nextT(t, b) { if (MINUTES[b]) return t + MINUTES[b] * 60e3; var d = new Date(t); if (b === "month") { d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); } return t + (b === "hour" ? 3600e3 : b === "week" ? 7 * 86400e3 : 86400e3); }
   // a row's value of column c as a category: time columns are bucketed (by period, or folded into weekday/hour/month)
   function axisKey(i, c, b) {
     if (T[c] !== "time") return key(cell(i, c));
@@ -4313,13 +4514,24 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     return fmtT(floorT(t, b || "day"), b || "day");
   }
   // order of an axis's categories: fixed for weekday/hour/month, ascending for time and numbers, biggest first otherwise
-  function axisOrder(c, b, keys, total) {
+  function axisOrder(c, b, keys, total, s) {  // s: the tile, for x_sort / sort (keys then come in first-seen order)
+    var how = s && s.x_sort;
+    if (how === "label") return labelSort(keys, s.sort);
+    if (how === "none") return keys.slice();
+    if (how === "value") return keys.slice().sort(function (a, z) { return ((total[z] || 0) - (total[a] || 0)) * (s.sort === "asc" ? -1 : 1) || (a < z ? -1 : 1); });
     if (T[c] === "time" && DERIVED[b]) return DERIVED[b].filter(function (k) { return keys.indexOf(k) >= 0; });
     if (T[c] === "time") return keys.slice().sort();
     if (T[c] === "number") return keys.slice().sort(function (a, z) { return Number(a) - Number(z); });
     return keys.slice().sort(function (a, z) { return (total[z] || 0) - (total[a] || 0) || (a < z ? -1 : 1); });
   }
-  function fmtT(t, b) { var s = new Date(t).toISOString(); return b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
+  // x_sort label: A to Z with digit runs compared as numbers (09:00 < 10:00, 2-Med < 10-Low); sort desc reverses
+  var COLLATE = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, {numeric: true, sensitivity: "base"}) : null;
+  function labelCmp(a, z) { a = String(a); z = String(z); return COLLATE ? COLLATE.compare(a, z) : a < z ? -1 : a > z ? 1 : 0; }
+  function labelSort(keys, dir) {
+    var out = keys.slice().sort(labelCmp);
+    return dir === "desc" ? out.reverse() : out;
+  }
+  function fmtT(t, b) { var s = new Date(t).toISOString(); return MINUTES[b] ? s.slice(0, 16).replace("T", " ") : b === "hour" ? s.slice(0, 13).replace("T", " ") + ":00" : b === "month" ? s.slice(0, 7) : s.slice(0, 10); }
 
   // A tile's spec with its URL overrides applied (and its drill-by steps: each narrows to what was clicked and re-splits by a column).
   function spec(i) { var t = C.tiles[i], o = S.tiles[i] || {}, s = {}; for (var k in t) s[k] = t[k]; for (var k2 in o) s[k2] = o[k2] === "" ? null : o[k2];
@@ -4337,12 +4549,40 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       if ((s.kind === "line" || s.kind === "area") && T[st.x] !== "time") s.kind = "bar";
     });
   }
-  // rows whose column equals a value or one of a list ({status: FAILURE}); a "col@bucket" key matches a time bucket's label
+  // rows whose column equals a value or one of a list ({status: FAILURE}); a "col@bucket" key matches a time bucket's label.
+  // {col: {">=": 60, "<": 300}} compares (numbers, or dates on a time column); {col: {"!=": x or [x, y]}} leaves those out.
+  // On a time column an ISO string matches that instant and a date alone (2026-12-01) the whole UTC day.
+  var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+  function timeMatcher(want) {
+    var spans = want.map(function (w) { var t = Date.parse(w); return isNaN(t) ? null : [t, t + (DATE_ONLY.test(w) ? 86400e3 : 1)]; }).filter(Boolean);
+    return function (t) { return !isNaN(t) && spans.some(function (r) { return t >= r[0] && t < r[1]; }); };
+  }
   function whereFilter(idx, where) {
+    function strs(v) { return [].concat(v).map(function (x) { return x === true ? "true" : x === false ? "false" : String(x); }); }
+    function matcher(cc, bk, want) {  // row n -> whether column cc equals one of want
+      if (bk) return function (n) { return want.indexOf(axisKey(n, cc, bk)) >= 0; };
+      var tm = T[cc] === "time" && times[cc] ? timeMatcher(want) : null;
+      return function (n) { return want.indexOf(key(cell(n, cc))) >= 0 || (tm !== null && tm(times[cc][n])); };
+    }
     Object.keys(where || {}).forEach(function (c) {
       var at = c.lastIndexOf("@"), bk = col[c] === undefined && at > 0 && col[c.slice(0, at)] !== undefined ? c.slice(at + 1) : null, cc = bk ? c.slice(0, at) : c;
-      var want = [].concat(where[c]).map(function (v) { return v === true ? "true" : v === false ? "false" : String(v); });
-      idx = idx.filter(function (n) { return want.indexOf(bk ? axisKey(n, cc, bk) : key(cell(n, cc))) >= 0; });
+      var w = where[c];
+      if (w && typeof w === "object" && !Array.isArray(w)) {
+        if (col[cc] === undefined) return;
+        Object.keys(w).forEach(function (op) {
+          if (op === "!=") { var is = matcher(cc, null, strs(w[op])); idx = idx.filter(function (n) { return !is(n); }); return; }
+          var tm = T[cc] === "time", ref = tm ? Date.parse(w[op]) : Number(w[op]);
+          if (isNaN(ref) || [">", ">=", "<", "<="].indexOf(op) < 0) return;
+          if (tm && DATE_ONLY.test(String(w[op])) && (op === "<=" || op === ">")) { ref += 86400e3; op = op === "<=" ? "<" : ">="; }  // a date alone is its whole day
+          idx = idx.filter(function (n) {
+            var raw = tm ? null : cell(n, cc), x = tm ? times[cc][n] : (raw == null || raw === "" ? NaN : Number(raw));
+            return !isNaN(x) && (op === ">" ? x > ref : op === ">=" ? x >= ref : op === "<" ? x < ref : x <= ref);
+          });
+        });
+        return;
+      }
+      var is = matcher(cc, bk, strs(w));
+      idx = idx.filter(is);
     });
     return idx;
   }
@@ -4353,7 +4593,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   function series(s, idx, shift) {  // shift(t): move each row's time first (an earlier period laid over this one)
     var b = s.bucket || "day", derived = s.x && T[s.x] === "time" && DERIVED[b];
     var agg = aggOf(s), isTime = s.x && T[s.x] === "time" && !derived;
-    var groups = {}, totals = {}, xs = {}, lo = Infinity, hi = -Infinity;
+    var groups = {}, totals = {}, xs = {}, seen = [], lo = Infinity, hi = -Infinity;
     for (var n = 0; n < idx.length; n++) {
       var i = idx[n], x;
       if (isTime) { var t = times[s.x][i]; if (isNaN(t)) continue; x = floorT(shift ? shift(t) : t, b); if (x < lo) lo = x; if (x > hi) hi = x; }
@@ -4361,27 +4601,34 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       var g = s.group ? key(cell(i, s.group)) : (s.value ? s.value : "count");
       var gm = groups[g] || (groups[g] = {}), a = gm[x] || (gm[x] = acc());
       add(a, s.value ? cell(i, s.value) : (agg === "count_distinct" ? cell(i, s.x) : 1), agg);
-      xs[x] = 1;
+      if (!xs[x]) { xs[x] = 1; seen.push(x); }
     }
     var keys;
     if (isTime) {
       if (lo === Infinity) return {labels: [], keys: [], series: []};
       if (S.from && C.time_column === s.x) lo = Math.min(lo, floorT(Date.parse(S.from), b));
       if (S.to && C.time_column === s.x && Date.parse(S.to) <= Date.now()) hi = Math.max(hi, floorT(Date.parse(S.to), b));
-      keys = []; for (var k = lo; k <= hi && keys.length < 1000; k = nextT(k, b)) keys.push(k);
+      var cap = MINUTES[b] ? 1440 : 1000;  // a day of minutes
+      keys = []; for (var k = lo; k <= hi && keys.length < cap; k = nextT(k, b)) keys.push(k);
     } else if (derived) {
       keys = derived.slice();
     } else {
       var tot = {};
       Object.keys(groups).forEach(function (g) { Object.keys(groups[g]).forEach(function (x) { var a = tot[x] || (tot[x] = acc()); merge(a, groups[g][x]); }); });
       keys = Object.keys(xs);
-      if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
-      else keys.sort(function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; });
+      var byValue = function (a, c) { var d = (result(tot[c], agg) || 0) - (result(tot[a], agg) || 0); return s.sort === "asc" ? -d : d; };
+      if (s.x_sort === "value") keys.sort(byValue);
+      else if (s.x_sort === "label" || s.x_sort === "none") keys = seen.slice();
+      else if (T[s.x] === "number" && !s.sort) keys.sort(function (a, c) { return Number(a) - Number(c); });
+      else keys.sort(byValue);
       var topN = Number(s.top_n) || 0;
       if (topN && keys.length > topN) {
-        var rest = keys.slice(topN), ol = otherLabel(rest.length); keys = keys.slice(0, topN).concat([ol]);
+        var big = s.x_sort === "label" || s.x_sort === "none" ? keys.slice().sort(byValue) : keys, keep = {};
+        big.slice(0, topN).forEach(function (x) { keep[x] = 1; });
+        var rest = keys.filter(function (x) { return !keep[x]; }), ol = otherLabel(rest.length);
+        keys = keys.filter(function (x) { return keep[x]; }); if (s.x_sort === "label") keys = labelSort(keys, s.sort); keys = keys.concat([ol]);
         Object.keys(groups).forEach(function (g) { var o = null; rest.forEach(function (x) { if (groups[g][x]) o = merge(o || acc(), groups[g][x]); }); if (o) groups[g][ol] = o; });
-      } else keys = keys.slice(0, Number(s.limit) || 25);
+      } else { if (s.x_sort === "label") keys = labelSort(keys, s.sort); keys = keys.slice(0, Number(s.limit) || 25); }
     }
     var names = Object.keys(groups);
     names.forEach(function (g) { totals[g] = 0; keys.forEach(function (x) { totals[g] += Math.abs(result(groups[g][x], agg) || 0); }); });
@@ -4757,12 +5004,14 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       ctl.appendChild(p);
     }
     function measure(s) {
-      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]], aggOf(s));
+      sel("Measure", "agg", [["count", "count of rows"], ["count_distinct", "distinct " + (s.value || s.x || "values")], ["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"],
+        ["median", "median"], ["p5", "5th percentile"], ["p10", "10th percentile"], ["p25", "25th percentile"], ["p75", "75th percentile"], ["p90", "90th percentile"], ["p95", "95th percentile"], ["p99", "99th percentile"]], aggOf(s));
       var nums = D.columns.filter(function (c) { return T[c] === "number"; });
       if (aggOf(s) !== "count") sel("of", "value", [["", "(none)"]].concat(D.columns.filter(function (c) { return aggOf(s) === "count_distinct" || nums.indexOf(c) >= 0; }).map(function (c) { return [c, c]; })), s.value);
     }
     function colOpts(filter, none) { return (none ? [["", none]] : []).concat(D.columns.filter(filter || function () { return true; }).map(function (c) { return [c, c + (T[c] === "time" ? " (time)" : "")]; })); }
-    var BUCKETS = [["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"], ["weekday", "day of week"], ["hour_of_day", "hour of day"], ["month_of_year", "month of year"]];
+    var PERIODS = [["minute", "minute"], ["5min", "5 minutes"], ["15min", "15 minutes"], ["hour", "hour"], ["day", "day"], ["week", "week"], ["month", "month"]];
+    var BUCKETS = PERIODS.concat([["weekday", "day of week"], ["hour_of_day", "hour of day"], ["month_of_year", "month of year"]]);
     function rebuild() {
       ctl.innerHTML = "";
       var s = spec(i), k = s.kind, isNum = function (c) { return T[c] === "number"; };
@@ -4812,7 +5061,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       } else if (k === "spiral") {
         sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x);
         sel("One turn per", "cycle", [["day", "day"], ["week", "week"], ["year", "year"]], s.cycle || "week");
-        sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || (s.cycle === "day" ? "hour" : "day"));
+        sel("Per", "bucket", PERIODS, s.bucket || (s.cycle === "day" ? "hour" : "day"));
         measure(s);
       } else if (k === "windrose") {
         sel("Direction", "x", colOpts(null, "(pick)"), s.x); sel("Stack by", "group", colOpts(null, "nothing"), s.group); measure(s);
@@ -4823,7 +5072,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         sel("Start", "x", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.x); sel("End", "end", colOpts(function (c) { return T[c] !== "text"; }, "(pick)"), s.end);
         sel("Row", "y", colOpts(null, "(pick)"), s.y); sel("Color by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
       } else if (k === "fan") {
-        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(pick)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(pick)"), s.x); sel("Per", "bucket", PERIODS, s.bucket || "day");
         sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
       } else if (k === "histogram" || k === "density" || k === "box" || k === "violin") {
         sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value || (k === "histogram" || k === "density" ? s.x : null));
@@ -4831,7 +5080,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         else sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "nothing"), s.group);
         if (k === "histogram") sel("Bins", "bins", [["", "auto"], ["10", "10"], ["20", "20"], ["40", "40"], ["80", "80"]], s.bins);
       } else if (k === "candlestick" || k === "stream") {
-        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x); sel("Per", "bucket", BUCKETS.slice(0, 4), s.bucket || "day");
+        sel("Time", "x", colOpts(function (c) { return T[c] === "time"; }, "(dashboard time)"), s.x); sel("Per", "bucket", PERIODS, s.bucket || "day");
         if (k === "stream") { sel("Split by", "group", colOpts(function (c) { return T[c] === "text"; }, "(pick)"), s.group); measure(s); }
         else sel("Value", "value", colOpts(function (c) { return T[c] === "number"; }, "(pick)"), s.value);
       } else if (k === "waterfall" || k === "funnel" || k === "waffle" || k === "marimekko") {
@@ -4876,6 +5125,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
       var o = [["", "all"], ["5", "top 5 + Other"], ["10", "top 10 + Other"], ["20", "top 20 + Other"]];
       if (s.top_n && !o.some(function (x) { return x[0] === String(s.top_n); })) o.push([String(s.top_n), "top " + s.top_n + " + Other"]);
       sel("Show", "top_n", o, s.top_n);
+      sel("Order", "x_sort", [["", "default"], ["value", "biggest first"], ["label", "by label (A to Z)"], ["none", "as in the data"]], s.x_sort);
     }
     function compareSel(s) {
       var o = [["", "off"], ["previous_period", "previous period"], ["7d", "a week earlier"], ["1m", "a month earlier"], ["1y", "a year earlier"]];
@@ -5001,6 +5251,15 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         var r = series(s, idx); clickCol = T[s.x] === "time" ? null : s.x;
         head = [s.x].concat(r.series.map(function (x) { return x.name; }));
         rows = r.labels.map(function (l, n) { return [l].concat(r.series.map(function (x) { return x.values[n]; })); });
+        var sc = s.sort_by ? head.indexOf(s.sort_by) : -1;  // sort_by: the x column or a measure column; sort asc|desc (desc)
+        if (sc >= 0) {
+          var dir = s.sort === "asc" ? 1 : -1;
+          rows.sort(function (a, z) {
+            if (sc === 0) return labelCmp(a[0], z[0]) * dir;
+            var x = a[sc], y = z[sc]; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;  // empty last
+            return (x - y) * dir;
+          });
+        }
       } else {
         var cols = s.columns && s.columns.length ? listOf(s.columns) : D.columns, sortCol = s.sort_by, desc = s.sort !== "asc";
         var sorted = idx.slice();
@@ -5200,7 +5459,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
             var b = cur.bucket || "day";
             var narrow = cur.x !== C.time_column || DERIVED[b] ? null : function () {
               S.from = new Date(k).toISOString().slice(0, 10); S.to = new Date(nextT(k, b) - 86400000).toISOString().slice(0, 10);
-              if (b === "hour") S.to = S.from;
+              if (b === "hour" || MINUTES[b]) S.to = S.from;
               refresh();
             };
             if (C.drill && clickTile >= 0) return drillMenu(clickTile, [[cur.x, chart.data.labels[els[0].index], b, DERIVED[b] ? null : k]], narrow);
@@ -5290,16 +5549,17 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var tipFmt = function (s) { return function (v) { return fmtNum(v, s.format); }; };
     function heatmap(s, idx) {
       if (!s.x || !s.y) return empty("Pick X and Y in this tile's settings (⋯).");
-      var agg = aggOf(s), cells = {}, xt = {}, yt = {};
+      var agg = aggOf(s), cells = {}, xt = {}, yt = {}, xo = [];
       idx.forEach(function (n) {
         var xk = axisKey(n, s.x, s.bucket), yk = axisKey(n, s.y, s.y_bucket); if (xk == null || yk == null) return;
+        if (!xt[xk]) xo.push(xk);
         var v = measureOf(s, n, s.x);
         add(cells[xk + "\u0001" + yk] = cells[xk + "\u0001" + yk] || acc(), v, agg);
         add(xt[xk] = xt[xk] || acc(), v, agg); add(yt[yk] = yt[yk] || acc(), v, agg);
       });
       var tot = function (m) { var o = {}; for (var k in m) o[k] = result(m[k], agg) || 0; return o; };
       var lim = Number(s.limit) || 40;
-      var xs = axisOrder(s.x, s.bucket, Object.keys(xt), tot(xt)).slice(0, lim), ys = axisOrder(s.y, s.y_bucket, Object.keys(yt), tot(yt)).slice(0, lim);
+      var xs = axisOrder(s.x, s.bucket, xo, tot(xt), s).slice(0, lim), ys = axisOrder(s.y, s.y_bucket, Object.keys(yt), tot(yt)).slice(0, lim);
       if (!xs.length) return empty("No rows match the filters.");
       if (T[s.y] !== "time" && T[s.y] !== "number") ys.reverse();  // biggest at the top
       var data = [], lo = Infinity, hi = -Infinity;
@@ -5432,10 +5692,10 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
 
     // ---- one category axis aggregated: [{k, v}] biggest first (or natural order), for rose / polar / radar / bullet
     function cats(s, idx, valueCol, agg) {
-      var m = {}, b = s.bucket || "day";
-      idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
+      var m = {}, b = s.bucket || "day", order = [];
+      idx.forEach(function (n) { var k = s.x ? axisKey(n, s.x, b) : "all"; if (k == null) return; if (!m[k]) order.push(k); add(m[k] = m[k] || acc(), valueCol ? cell(n, valueCol) : (agg === "count_distinct" ? cell(n, s.x) : 1), agg); });
       var tot = {}; for (var k in m) tot[k] = result(m[k], agg) || 0;
-      var keys = s.x ? axisOrder(s.x, b, Object.keys(m), tot) : Object.keys(m), topN = Number(s.top_n) || 0;
+      var keys = s.x ? axisOrder(s.x, b, order, tot, s) : order, topN = Number(s.top_n) || 0;
       if (topN && s.x && keys.length > topN) { var rest = keys.slice(topN), o = acc(), ol = otherLabel(rest.length); rest.forEach(function (k) { merge(o, m[k]); }); m[ol] = o; keys = keys.slice(0, topN).concat([ol]); }
       else keys = keys.slice(0, Number(s.limit) || 25);
       return keys.map(function (k) { return {k: k, v: result(m[k], agg)}; });
@@ -5514,8 +5774,10 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     }
     function bullet(s, idx) {
       var agg = aggOf(s), r = cats(s, idx, s.value, agg), goals = {}, bands = (s.bands || []).map(Number);
-      if (s.goal_value) { var g = cats(s, idx, s.goal_value, s.agg2 || agg); g.forEach(function (d) { goals[d.k] = d.v; }); }
-      r.forEach(function (d) { d.g = s.goal_value ? goals[d.k] : s.goal != null ? Number(s.goal) : null; });
+      var goalCol = s.goal_value != null && s.goal_value !== "" && col[s.goal_value] !== undefined ? s.goal_value : null;
+      var goal = s.goal != null && s.goal !== "" ? Number(s.goal) : !goalCol && s.goal_value != null && s.goal_value !== "" && !isNaN(Number(s.goal_value)) ? Number(s.goal_value) : null;  // goal_value: 200 is a fixed goal
+      if (goalCol) { var g = cats(s, idx, goalCol, s.agg2 || agg); g.forEach(function (d) { goals[d.k] = d.v; }); }
+      r.forEach(function (d) { d.g = goalCol ? goals[d.k] : goal; });
       if (!r.length) return empty("No rows match the filters.");
       last = {head: [s.x || "", s.value ? agg + " of " + s.value : agg, "goal"], rows: r.map(function (d) { return [d.k, d.v, d.g]; })};
       var mx = Math.max.apply(null, r.map(function (d) { return Math.max(d.v || 0, d.g || 0); }).concat(bands)) * 1.08 || 1;

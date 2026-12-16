@@ -583565,6 +583565,19 @@
               "description": "The dashboard's date column: adds a date-range filter (presets and custom) and is what clicking a time bucket narrows to.",
               "title": "Time Column"
             },
+            "timezone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "IANA timezone (UTC, America/New_York...) that day / hour / minute buckets, weekday and hour_of_day, and the times shown, follow. Timestamps without a zone are read as UTC. Unset: times with a zone are bucketed in UTC and zone-less date strings are passed to the browser as they are. Embedded rows only (not live).",
+              "title": "Timezone"
+            },
             "workbook_url": {
               "anyOf": [
                 {
@@ -583890,7 +583903,15 @@
                     "sum",
                     "avg",
                     "min",
-                    "max"
+                    "max",
+                    "median",
+                    "p5",
+                    "p10",
+                    "p25",
+                    "p75",
+                    "p90",
+                    "p95",
+                    "p99"
                   ],
                   "type": "string"
                 },
@@ -583899,7 +583920,7 @@
                 }
               ],
               "default": null,
-              "description": "How to aggregate `value` (default sum when value is set, else count).",
+              "description": "How to aggregate `value` (default sum when value is set, else count): count, count_distinct, sum, avg, min, max, median, or a percentile p5 / p10 / p25 / p75 / p90 / p95 / p99. median and pNN read the middle / NNth-percentile value, e.g. p95 latency.",
               "title": "Agg"
             },
             "agg2": {
@@ -583911,7 +583932,15 @@
                     "sum",
                     "avg",
                     "min",
-                    "max"
+                    "max",
+                    "median",
+                    "p5",
+                    "p10",
+                    "p25",
+                    "p75",
+                    "p90",
+                    "p95",
+                    "p99"
                   ],
                   "type": "string"
                 },
@@ -583920,7 +583949,7 @@
                 }
               ],
               "default": null,
-              "description": "How to aggregate value2 (sum); bullet: goal_value.",
+              "description": "How to aggregate value2 (sum); bullet: goal_value. Same choices as agg.",
               "title": "Agg2"
             },
             "bands": {
@@ -583967,8 +583996,11 @@
             },
             "bucket": {
               "default": "day",
-              "description": "Period for a time x axis (and number trends). weekday, hour_of_day and month_of_year fold time into a repeating category, e.g. runs by hour of day.",
+              "description": "Period for a time x axis (and number trends): minute, 5min, 15min, hour, day, week or month. weekday, hour_of_day and month_of_year fold time into a repeating category, e.g. runs by hour of day.",
               "enum": [
+                "minute",
+                "5min",
+                "15min",
                 "hour",
                 "day",
                 "week",
@@ -584221,11 +584253,14 @@
                   "type": "string"
                 },
                 {
+                  "type": "number"
+                },
+                {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "bullet: a column whose aggregate (agg2) is each bar's goal.",
+              "description": "bullet: a column whose aggregate (agg2) is each bar's goal. A number here (goal_value: 200) is read as goal: one fixed goal.",
               "title": "Goal Value"
             },
             "good": {
@@ -584664,7 +584699,7 @@
                 }
               ],
               "default": null,
-              "description": "table without x: column to sort raw rows by, highest / newest first (sort: asc for oldest first).",
+              "description": "table without x: column to sort raw rows by, highest / newest first (sort: asc for oldest first). table with x: the x column (by label) or a measure column (count, the value column, or a group's name), high to low (sort: asc for low to high).",
               "title": "Sort By"
             },
             "source": {
@@ -584818,7 +584853,7 @@
                 }
               ],
               "default": null,
-              "description": "This tile only: keep rows whose column equals a value or one of a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}.",
+              "description": "This tile only: keep rows whose column equals a value or one of a list, e.g. {status: FAILURE} or {job: [etl, dbt_build]}, or compares: {duration_s: {'>=': 60, '<': 300}} (ops > >= < <= on numbers or dates, != with a value or a list). Columns AND together.",
               "title": "Where"
             },
             "width": {
@@ -584840,6 +584875,24 @@
               "description": "Column on the x axis: a time column (bucketed by `bucket`) or a category. table: group rows by it (leave unset for raw rows).",
               "title": "X"
             },
+            "x_sort": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "value",
+                    "label",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Order of a category x axis: value (biggest first; sort: asc for smallest), label (A to Z with numbers in number order, so 09:00 < 10:00 and 2-Med < 10-Low; sort: desc reverses) or none (the order rows first appear in). Default: value, or number order for a numeric x. With label or none, limit keeps the first categories in that order; top_n still keeps the biggest.",
+              "title": "X Sort"
+            },
             "y": {
               "anyOf": [
                 {
@@ -584857,6 +584910,9 @@
               "anyOf": [
                 {
                   "enum": [
+                    "minute",
+                    "5min",
+                    "15min",
                     "hour",
                     "day",
                     "week",
@@ -585762,7 +585818,7 @@
                 }
               ],
               "default": null,
-              "description": "Intro text under the heading (markdown).",
+              "description": "Intro text under the heading (markdown). Unset on the home page (path '', else the first page): the site-level intro shows there.",
               "title": "Intro"
             },
             "label": {
@@ -585780,7 +585836,7 @@
                 }
               ],
               "default": null,
-              "description": "Heading (defaults to label).",
+              "description": "Heading (defaults to label; on the home page, to the site's page_title when that is set).",
               "title": "Page Title"
             },
             "path": {
@@ -585919,14 +585975,22 @@
           "properties": {
             "agg": {
               "default": "count",
-              "description": "Aggregate of value.",
+              "description": "Aggregate of value: count, count_distinct, sum, avg, min, max, median, or a percentile p5 / p10 / p25 / p75 / p90 / p95 / p99.",
               "enum": [
                 "count",
                 "count_distinct",
                 "sum",
                 "avg",
                 "min",
-                "max"
+                "max",
+                "median",
+                "p5",
+                "p10",
+                "p25",
+                "p75",
+                "p90",
+                "p95",
+                "p99"
               ],
               "title": "Agg",
               "type": "string"
@@ -585984,7 +586048,7 @@
                 }
               ],
               "default": null,
-              "description": "Only rows matching {column: value or [values]}.",
+              "description": "Only rows matching {column: value or [values]}, or a comparison {column: {'>=': 60}} (> >= < <= !=), as in dashboard tiles.",
               "title": "Where"
             }
           },
@@ -585999,14 +586063,22 @@
           "properties": {
             "agg": {
               "default": "count",
-              "description": "Aggregate of value.",
+              "description": "Aggregate of value: count, count_distinct, sum, avg, min, max, median, or a percentile p5 / p10 / p25 / p75 / p90 / p95 / p99.",
               "enum": [
                 "count",
                 "count_distinct",
                 "sum",
                 "avg",
                 "min",
-                "max"
+                "max",
+                "median",
+                "p5",
+                "p10",
+                "p25",
+                "p75",
+                "p90",
+                "p95",
+                "p99"
               ],
               "title": "Agg",
               "type": "string"
@@ -586064,7 +586136,7 @@
                 }
               ],
               "default": null,
-              "description": "Only rows matching {column: value or [values]}.",
+              "description": "Only rows matching {column: value or [values]}, or a comparison {column: {'>=': 60}} (> >= < <= !=), as in dashboard tiles.",
               "title": "Where"
             }
           },
@@ -586925,10 +586997,10 @@
             "value": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "string"
                 },
                 {
-                  "type": "string"
+                  "type": "number"
                 },
                 {
                   "type": "null"
@@ -587609,13 +587681,13 @@
         "fields": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             },
             {
               "type": "null"
@@ -587627,13 +587699,13 @@
         "filters": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             },
             {
               "type": "null"
@@ -587852,13 +587924,13 @@
         "sort_by": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             },
             {
               "type": "null"

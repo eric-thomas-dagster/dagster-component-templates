@@ -128,3 +128,16 @@ def test_validation(mod):
     comp = mod.DataframeToTableComponent(asset_name="a", upstream_asset_key="src", table="out", key_columns="auto",
                                          operation="delete")
     assert comp.key_columns == "auto"
+
+
+@pytest.mark.parametrize("df", [pd.DataFrame(), pd.DataFrame({"id": [], "v": []})])
+def test_upsert_empty_dataframe_is_noop(mod, url, df):
+    md = _run(mod, url, df, operation="upsert", key_columns=["id"])
+    assert md["row_count"].value == 0 and md["rows_inserted"].value == 0
+    assert set(_rows(url)) == {1, 2, 3}
+
+
+def test_delete_column_empty_dataframe_is_noop(mod, url):
+    md = _run(mod, url, pd.DataFrame(), key_columns=["id"], delete_column="is_deleted")
+    assert md["operation"].value == "per_row"
+    assert set(_rows(url)) == {1, 2, 3}

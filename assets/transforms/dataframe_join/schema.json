@@ -55,7 +55,18 @@
         "type": "string"
       },
       "label": "On",
-      "description": "Column(s) to join on (same name in both DataFrames)",
+      "description": "Column(s) to join on (same name in both DataFrames). Quote the key in YAML (`\"on\": id`) or use the `join_on` alias: YAML 1.1 reads a bare `on:` key as boolean true, which Dagster's component-file loader rejects before this component sees it.",
+      "required": false,
+      "default": null,
+      "ui:widget": "list"
+    },
+    "join_on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Join On",
+      "description": "Alias for `on` that needs no YAML quoting. Used when `on` is not set; setting both to different values is an error.",
       "required": false,
       "default": null,
       "ui:widget": "list"

@@ -65,15 +65,16 @@ Join two upstream DataFrame assets using pandas merge. Supports all standard joi
 | `right_asset_key` | `str` | — | Right DataFrame asset key. Leave unset (or equal to `left_asset_key`) to self-join — the upstream frame is cloned in-process with all non-key columns prefixed by `right_prefix` (default 'Right_'). |
 | `additional_asset_keys` | `List[str]` | — | Optional list of further DataFrame asset keys to join in after `right` (N-way merge). Each is merged onto the running result using the same `how` / `on` / `suffixes`. Cannot be combined with `left_on`/`right_on`. |
 | `how` | `str` | `"inner"` | Join type: 'inner', 'left', 'right', 'outer', 'cross', 'semi', 'anti'. 'semi' keeps left rows that HAVE a match in right; 'anti' keeps left rows that have NO match in right. Both work on either backend (pandas or polars)… _(full docs in schema.json + component README)_ |
-| `on` | `List[str]` | — | Column(s) to join on (same name in both DataFrames) |
-| `left_on` | `List[str]` | — | Left join columns (when column names differ) |
-| `right_on` | `List[str]` | — | Right join columns (when column names differ) |
+| `on` | `_StrList` | — | Column(s) to join on (same name in both DataFrames). Quote the key in YAML (`"on": id`) or use the `join_on` alias: YAML 1.1 reads a bare `on:` key as boolean true, which Dagster's component-file loader rejects before th… _(full docs in schema.json + component README)_ |
+| `join_on` | `_StrList` | — | Alias for `on` that needs no YAML quoting. Used when `on` is not set; setting both to different values is an error. |
+| `left_on` | `_StrList` | — | Left join columns (when column names differ) |
+| `right_on` | `_StrList` | — | Right join columns (when column names differ) |
 | `suffixes` | `List[str]` | `['_x', '_y']` | Suffixes for overlapping column names |
 | `right_prefix` | `str` | — | If set, the post-merge `rename` and `drop_columns` will fuzzy-match keys that start with this prefix against the actual merged column names: try `prefix + col`, then `col`, then `col + suffixes[1]`. Useful when the renam… _(full docs in schema.json + component README)_ |
 | `join_output` | `Literal['inner', 'left_only', 'right_only']` | — | Alteryx Join's three outputs, one per component instance (overrides `how`): 'inner' = J (matched rows, both sides' fields), 'left_only' = L (left rows with no match, left fields only), 'right_only' = R (right rows with n… _(full docs in schema.json + component README)_ |
 | `keep_right_keys` | `bool` | `false` | With join_output 'inner': keep the right side's join keys as their own columns instead of collapsing same-name keys into one. Every right field whose name is also a left field (keys included) is renamed `<right_prefix><n… _(full docs in schema.json + component README)_ |
 | `rename` | `Dict[str, Union[str, int]]` | — | Post-merge rename map, e.g. {'Right_Age': 'Age At Win'}. Missing keys are ignored. |
-| `drop_columns` | `List[str]` | — | Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored. |
+| `drop_columns` | `_StrList` | — | Post-merge columns to drop (applied AFTER `rename`). Missing columns are ignored. |
 | `keep_only_columns` | `List[str]` | — | If set, keep only these columns post-merge (applied AFTER `rename` and `drop_columns`). Missing columns are ignored. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. |
@@ -84,7 +85,7 @@ Join two upstream DataFrame assets using pandas merge. Supports all standard joi
 
 ## Behavior
 
-- Use `on` when the join key column has the same name in both DataFrames.
+- Use `on` when the join key column has the same name in both DataFrames. **Quote the key** (`"on": customer_id`) or use the `join_on` alias (`join_on: customer_id`): YAML 1.1 reads a bare `on:` key as boolean `true`, and Dagster's component-file loader rejects that (`Input should be a valid string` / `True was unexpected`) before the component ever sees it, so it can't be coerced back.
 - Use `left_on` and `right_on` together when join key columns have different names.
 - For a cross join, set `how: cross` and leave `on`, `left_on`, `right_on` as null.
 - Overlapping non-key columns are disambiguated using `suffixes`.

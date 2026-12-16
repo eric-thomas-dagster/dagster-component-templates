@@ -625,6 +625,7 @@ class HazelcastReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        _key_pattern_template = key_pattern  # unsubstituted value; the asset body rebinds key_pattern per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"Hazelcast reader for map {map_name!r}, key pattern {key_pattern}"),
@@ -641,7 +642,7 @@ class HazelcastReaderComponent(Component, Model, Resolvable):
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            key_pattern = _substitute_partition(key_pattern, tokens)
+            key_pattern = _substitute_partition(_key_pattern_template, tokens)  # from the template, every call
 
             client = _hazelcast_client(resource_key, context, cluster_members_env_var, cluster_name, username_env_var, password_env_var, ssl)
             try:

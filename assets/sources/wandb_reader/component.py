@@ -569,6 +569,7 @@ class WandbReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        _filters_template = filters  # unsubstituted value; the asset body rebinds filters per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"W&B runs from project {project}"),
@@ -584,7 +585,7 @@ group_name=group_name,
             tokens = _partition_vars(context)
             if tokens:
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
-            filters = _substitute_partition(filters, tokens)
+            filters = _substitute_partition(_filters_template, tokens)  # from the template, every call
             """Fetch W&B experiment runs and metrics as a DataFrame."""
             try:
                 import wandb

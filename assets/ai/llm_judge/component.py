@@ -80,6 +80,110 @@ def ollama_chat_model(model: str, has_tools: bool) -> str:
 # END reasoning-output normalization
 
 
+# BEGIN llm usage metadata (inlined per component; keep copies identical -- see tests/test_llm_usage_metadata_drift.py)
+import threading as _threading_u  # noqa: E402
+from typing import Any as _AnyU, Dict as _DictU, Optional as _OptU, Tuple as _TupleU  # noqa: E402,F401
+
+
+def _llm_usage_field(obj: _AnyU, *names: str) -> _AnyU:
+    """First non-None of `names` read from a litellm object (attribute access) or a plain dict."""
+    for n in names:
+        v = obj.get(n) if isinstance(obj, dict) else getattr(obj, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def llm_response_usage(response: _AnyU) -> "_TupleU[_OptU[int], _OptU[int], _OptU[float]]":
+    """(input_tokens, output_tokens, cost_usd) of one litellm completion response. Each part is None when it
+    can't be read (no `usage` block, a provider/model litellm has no price for, ...). Never raises: usage and cost
+    are observability, and must never fail the run that produced them."""
+    in_tok = out_tok = cost = None
+    try:
+        usage = _llm_usage_field(response, "usage")
+        if usage is not None:
+            v = _llm_usage_field(usage, "prompt_tokens", "input_tokens")
+            in_tok = int(v) if isinstance(v, (int, float)) else None
+            v = _llm_usage_field(usage, "completion_tokens", "output_tokens")
+            out_tok = int(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        hidden = getattr(response, "_hidden_params", None)
+        v = hidden.get("response_cost") if isinstance(hidden, dict) else None
+        if not isinstance(v, (int, float)):
+            import litellm as _litellm_u
+            v = _litellm_u.completion_cost(completion_response=response)
+        cost = float(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001 -- unknown model price, mocked/partial response, litellm missing: omit cost
+        cost = None
+    return in_tok, out_tok, cost
+
+
+class LlmUsageTally:
+    """Thread-safe running total of one LLM step's calls, rendered as the standard `llm/*` materialization
+    metadata: llm/model, llm/prompt_version (when set), llm/input_tokens, llm/output_tokens, llm/cost_usd,
+    llm/calls_made (+ llm/cache_hits when the step has a cache). A token/cost key is omitted when no call reported
+    it -- unless no call was made at all (everything cached / nothing to do), where 0 is the true spend."""
+
+    def __init__(self, model: str, prompt_version: _OptU[str] = None):
+        self.model, self.prompt_version = model, prompt_version
+        self.calls_made = 0
+        self.cache_hits = 0
+        self._sums: _DictU[str, float] = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+        self._known: _DictU[str, bool] = {k: False for k in self._sums}
+        self._lock = _threading_u.Lock()
+
+    def add_response(self, response: _AnyU) -> None:
+        in_tok, out_tok, cost = llm_response_usage(response)
+        with self._lock:
+            self.calls_made += 1
+            for k, v in (("input_tokens", in_tok), ("output_tokens", out_tok), ("cost_usd", cost)):
+                if v is not None:
+                    self._sums[k] += v
+                    self._known[k] = True
+
+    def add_cache_hit(self) -> None:
+        with self._lock:
+            self.cache_hits += 1
+
+    def as_dict(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """Plain-python `llm/*` values (JSON-serializable; safe to store in a ledger/result dict)."""
+        with self._lock:
+            out: _DictU[str, _AnyU] = {"llm/model": str(self.model)}
+            if self.prompt_version:
+                out["llm/prompt_version"] = str(self.prompt_version)
+            for k in ("input_tokens", "output_tokens", "cost_usd"):
+                if self._known[k] or self.calls_made == 0:
+                    out[f"llm/{k}"] = float(self._sums[k]) if k == "cost_usd" else int(self._sums[k])
+            out["llm/calls_made"] = int(self.calls_made)
+            if include_cache_hits:
+                out["llm/cache_hits"] = int(self.cache_hits)
+            return out
+
+    def metadata(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """`as_dict` rendered as Dagster MetadataValues, ready for add_output_metadata / AssetCheckResult."""
+        return llm_usage_metadata_values(self.as_dict(include_cache_hits))
+
+
+def llm_usage_metadata_values(usage: _OptU[_DictU[str, _AnyU]]) -> _DictU[str, _AnyU]:
+    """Render a plain `llm/*` dict (from `LlmUsageTally.as_dict`) as Dagster MetadataValues."""
+    from dagster import MetadataValue as _MV_u
+
+    out: _DictU[str, _AnyU] = {}
+    for k, v in (usage or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, bool) or isinstance(v, str):
+            out[k] = _MV_u.text(str(v))
+        elif isinstance(v, int):
+            out[k] = _MV_u.int(v)
+        elif isinstance(v, float):
+            out[k] = _MV_u.float(v)
+    return out
+# END llm usage metadata
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -342,6 +446,7 @@ class LlmJudgeComponent(Component, Model, Resolvable):
         alias="model",
         default="gpt-4o", description="Judge model (use a strong model for reliable evaluation)")
     rubric: Optional[str] = Field(default=None, description="Custom scoring rubric to guide the judge")
+    prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for the judge prompt (criteria + rubric), e.g. 'v2' or a git sha. Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd.")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped before the judge JSON is parsed; when true it is also written to an extra '<score_column>_reasoning' column.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -540,6 +645,7 @@ class LlmJudgeComponent(Component, Model, Resolvable):
         model = self.model_id
         rubric = self.rubric
         api_key_env_var = self.api_key_env_var
+        prompt_version = self.prompt_version
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -645,7 +751,11 @@ class LlmJudgeComponent(Component, Model, Resolvable):
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
-        def _asset_impl(context: AssetExecutionContext, upstream: Any, _pk=None) -> pd.DataFrame:
+        def _asset_impl(context: AssetExecutionContext, upstream: Any, _pk=None, _tally=None) -> pd.DataFrame:
+            # One tally per materialization: a single_run backfill range shares it across partition keys, so the
+            # llm/* metadata the last call emits is the whole run's total.
+            if _tally is None:
+                _tally = LlmUsageTally(model, prompt_version)
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
             # Tolerates upstream authors who annotate `-> Output` or
             # return `Output(value=df, ...)` / `MaterializeResult(value=df)`.
@@ -732,6 +842,7 @@ group_name=group_name,
                 _thinking = None
                 try:
                     response = litellm.completion(messages=messages, **kwargs)
+                    _tally.add_response(response)
                     content, _thinking = split_reasoning(response.choices[0].message.content)
                     content = content or "{}"
                     parsed = json.loads(content)
@@ -791,6 +902,7 @@ group_name=group_name,
                     _metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
                 except Exception as _e:
                     context.log.warning(f"preview emission failed: {_e}")
+            _metadata.update(_tally.metadata())
             context.add_output_metadata(_metadata)
             return df
 
@@ -798,9 +910,10 @@ group_name=group_name,
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             _keys = list(context.partition_keys) if (context.has_partition_key or context.has_partition_key_range) else [None]
             if len(_keys) == 1:
-                return _asset_impl(context, upstream, _keys[0])
+                return _asset_impl(context, upstream, _keys[0], LlmUsageTally(model, prompt_version))
             context.log.info(f'Processing {len(_keys)} partition keys in one run (backfill range)')
-            return pd.concat([_asset_impl(context, upstream, _k) for _k in _keys], ignore_index=True)
+            _tally = LlmUsageTally(model, prompt_version)
+            return pd.concat([_asset_impl(context, upstream, _k, _tally) for _k in _keys], ignore_index=True)
 
         from dagster import build_column_schema_change_checks
 

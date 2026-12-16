@@ -139,6 +139,110 @@ import dagster as dg
 from pydantic import ConfigDict, Field, model_validator
 
 
+# BEGIN llm usage metadata (inlined per component; keep copies identical -- see tests/test_llm_usage_metadata_drift.py)
+import threading as _threading_u  # noqa: E402
+from typing import Any as _AnyU, Dict as _DictU, Optional as _OptU, Tuple as _TupleU  # noqa: E402,F401
+
+
+def _llm_usage_field(obj: _AnyU, *names: str) -> _AnyU:
+    """First non-None of `names` read from a litellm object (attribute access) or a plain dict."""
+    for n in names:
+        v = obj.get(n) if isinstance(obj, dict) else getattr(obj, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def llm_response_usage(response: _AnyU) -> "_TupleU[_OptU[int], _OptU[int], _OptU[float]]":
+    """(input_tokens, output_tokens, cost_usd) of one litellm completion response. Each part is None when it
+    can't be read (no `usage` block, a provider/model litellm has no price for, ...). Never raises: usage and cost
+    are observability, and must never fail the run that produced them."""
+    in_tok = out_tok = cost = None
+    try:
+        usage = _llm_usage_field(response, "usage")
+        if usage is not None:
+            v = _llm_usage_field(usage, "prompt_tokens", "input_tokens")
+            in_tok = int(v) if isinstance(v, (int, float)) else None
+            v = _llm_usage_field(usage, "completion_tokens", "output_tokens")
+            out_tok = int(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        hidden = getattr(response, "_hidden_params", None)
+        v = hidden.get("response_cost") if isinstance(hidden, dict) else None
+        if not isinstance(v, (int, float)):
+            import litellm as _litellm_u
+            v = _litellm_u.completion_cost(completion_response=response)
+        cost = float(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001 -- unknown model price, mocked/partial response, litellm missing: omit cost
+        cost = None
+    return in_tok, out_tok, cost
+
+
+class LlmUsageTally:
+    """Thread-safe running total of one LLM step's calls, rendered as the standard `llm/*` materialization
+    metadata: llm/model, llm/prompt_version (when set), llm/input_tokens, llm/output_tokens, llm/cost_usd,
+    llm/calls_made (+ llm/cache_hits when the step has a cache). A token/cost key is omitted when no call reported
+    it -- unless no call was made at all (everything cached / nothing to do), where 0 is the true spend."""
+
+    def __init__(self, model: str, prompt_version: _OptU[str] = None):
+        self.model, self.prompt_version = model, prompt_version
+        self.calls_made = 0
+        self.cache_hits = 0
+        self._sums: _DictU[str, float] = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+        self._known: _DictU[str, bool] = {k: False for k in self._sums}
+        self._lock = _threading_u.Lock()
+
+    def add_response(self, response: _AnyU) -> None:
+        in_tok, out_tok, cost = llm_response_usage(response)
+        with self._lock:
+            self.calls_made += 1
+            for k, v in (("input_tokens", in_tok), ("output_tokens", out_tok), ("cost_usd", cost)):
+                if v is not None:
+                    self._sums[k] += v
+                    self._known[k] = True
+
+    def add_cache_hit(self) -> None:
+        with self._lock:
+            self.cache_hits += 1
+
+    def as_dict(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """Plain-python `llm/*` values (JSON-serializable; safe to store in a ledger/result dict)."""
+        with self._lock:
+            out: _DictU[str, _AnyU] = {"llm/model": str(self.model)}
+            if self.prompt_version:
+                out["llm/prompt_version"] = str(self.prompt_version)
+            for k in ("input_tokens", "output_tokens", "cost_usd"):
+                if self._known[k] or self.calls_made == 0:
+                    out[f"llm/{k}"] = float(self._sums[k]) if k == "cost_usd" else int(self._sums[k])
+            out["llm/calls_made"] = int(self.calls_made)
+            if include_cache_hits:
+                out["llm/cache_hits"] = int(self.cache_hits)
+            return out
+
+    def metadata(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """`as_dict` rendered as Dagster MetadataValues, ready for add_output_metadata / AssetCheckResult."""
+        return llm_usage_metadata_values(self.as_dict(include_cache_hits))
+
+
+def llm_usage_metadata_values(usage: _OptU[_DictU[str, _AnyU]]) -> _DictU[str, _AnyU]:
+    """Render a plain `llm/*` dict (from `LlmUsageTally.as_dict`) as Dagster MetadataValues."""
+    from dagster import MetadataValue as _MV_u
+
+    out: _DictU[str, _AnyU] = {}
+    for k, v in (usage or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, bool) or isinstance(v, str):
+            out[k] = _MV_u.text(str(v))
+        elif isinstance(v, int):
+            out[k] = _MV_u.int(v)
+        elif isinstance(v, float):
+            out[k] = _MV_u.float(v)
+    return out
+# END llm usage metadata
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -895,6 +999,9 @@ def _verify_judge(
     minimum_score = float(spec.get("minimum_score", 0.7))
     model = spec.get("model", "gpt-4o-mini")
     api_key_env_var = spec.get("api_key_env_var")
+    # llm/* usage of this judge call (model, prompt_version, tokens, cost, calls_made, cache_hits) rides along on
+    # the verdict under "llm" -- the artifact asset puts it on this verifier's AssetCheckResult metadata.
+    tally = LlmUsageTally(model, spec.get("prompt_version"))
     prompt = _build_judge_prompt(artifact, criterion, columns, metric=metric, definition_content=definition_content)
     cache_key = _judge_cache_key(model, prompt)
     evidence = _judge_evidence_summary(metric, definition_content, columns)
@@ -911,18 +1018,23 @@ def _verify_judge(
         score = max(0.0, min(1.0, float(cached.get("score", 0.0))))
         reasoning = str(cached.get("reasoning", ""))
         passed = score >= minimum_score
-        return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}, cached) [evidence: {evidence}]: {reasoning}"}
+        tally.add_cache_hit()
+        return {
+            "passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}, cached) [evidence: {evidence}]: {reasoning}",
+            "llm": tally.as_dict(include_cache_hits=True),
+        }
 
     try:
         from litellm import completion
     except ImportError as e:  # item 5: a judge that can't even be invoked FAILS closed, same as an API error.
-        return {"passed": False, "detail": f"judge error: litellm is not installed ({e})"}
+        return {"passed": False, "detail": f"judge error: litellm is not installed ({e})", "llm": tally.as_dict(include_cache_hits=True)}
 
     try:
         resp = completion(
             model=model, messages=[{"role": "user", "content": prompt}],
             api_key=os.environ.get(api_key_env_var) if api_key_env_var else None,
         )
+        tally.add_response(resp)
         raw = resp.choices[0].message.content.strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
@@ -933,12 +1045,15 @@ def _verify_judge(
         reasoning = str(parsed.get("reasoning", ""))
     except Exception as e:  # noqa: BLE001 -- item 5: fail CLOSED -- any judge API/parse error is a
         # FAILED verifier, never a silently-passed or silently-skipped one.
-        return {"passed": False, "detail": f"judge error: {e}"}
+        return {"passed": False, "detail": f"judge error: {e}", "llm": tally.as_dict(include_cache_hits=True)}
 
     if cache:
         cache.cache_set(cache_key, {"score": score, "reasoning": reasoning})
     passed = score >= minimum_score
-    return {"passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}) [evidence: {evidence}]: {reasoning}"}
+    return {
+        "passed": passed, "detail": f"score={score:.2f} (min {minimum_score:.2f}) [evidence: {evidence}]: {reasoning}",
+        "llm": tally.as_dict(include_cache_hits=True),
+    }
 
 
 def _effective_judge_enabled(configured: bool) -> bool:
@@ -1346,6 +1461,7 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     minimum_score: float = Field(default=0.7, description="Minimum score (0.0-1.0) for this verifier to pass.")
     model_id: str = Field(alias="model", default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.", json_schema_extra={"ui:widget": "env_var"})
+    prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for this judge's criterion/prompt (e.g. 'v2'). Surfaced as llm/prompt_version on this verifier's check-result metadata, next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd, llm/calls_made and llm/cache_hits.")
     severity: Literal["blocking", "warning"] = Field(
         default="blocking",
         description=(
@@ -1649,6 +1765,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                     check_name=name, passed=v["passed"],
                     severity=dg.AssetCheckSeverity.ERROR if not v["passed"] else dg.AssetCheckSeverity.WARN,
                     description=v["detail"],
+                    # judge verifiers: llm/model, llm/prompt_version, llm/input_tokens, llm/output_tokens, llm/cost_usd, ...
+                    metadata=llm_usage_metadata_values(v.get("llm")) or None,
                 )
 
         @dg.asset(

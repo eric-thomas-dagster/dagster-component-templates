@@ -80,6 +80,13 @@
       "default": null,
       "ui:widget": "textarea"
     },
+    "prompt_version": {
+      "type": "string",
+      "label": "Prompt Version",
+      "description": "Human-readable version label for the judge prompt (criteria + rubric), e.g. 'v2' or a git sha. Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd.",
+      "required": false,
+      "default": null
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",

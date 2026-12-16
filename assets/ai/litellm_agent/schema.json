@@ -36,6 +36,13 @@
       "label": "System Prompt",
       "required": false
     },
+    "prompt_version": {
+      "type": "string",
+      "label": "Prompt Version",
+      "description": "Human-readable version label for prompt/system_prompt (e.g. 'v3' or a git sha). Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd and llm/calls_made (summed over every model call in the loop).",
+      "required": false,
+      "default": null
+    },
     "api_key_env_var": {
       "description": "Env var holding the provider API key.",
       "type": "string",

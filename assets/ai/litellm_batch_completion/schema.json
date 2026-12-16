@@ -65,6 +65,20 @@
       "default": null,
       "ui:widget": "textarea"
     },
+    "prompt_version": {
+      "type": "string",
+      "label": "Prompt Version",
+      "description": "Human-readable version label for system_prompt/prompt_template (e.g. 'v3' or a git sha). Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd, and part of the cache_uri key -- bump it to force fresh completions.",
+      "required": false,
+      "default": null
+    },
+    "cache_uri": {
+      "type": "string",
+      "label": "Cache URI",
+      "description": "Opt-in content-hash cache: an fsspec path/prefix (local dir, s3://bucket/prefix, ...). When set, each row's completion is stored under sha256(model + prompt_version + rendered system/user prompt + max_tokens/temperature/fallbacks) and reused on later runs and retries instead of calling the LLM again (resume without paying twice). Emits llm/cache_hits and llm/calls_made. Cache read/write failures never fail the run. Unset (default): no caching.",
+      "required": false,
+      "default": null
+    },
     "max_tokens": {
       "type": "integer",
       "label": "Max Tokens",

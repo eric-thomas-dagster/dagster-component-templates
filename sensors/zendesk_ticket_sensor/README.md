@@ -33,8 +33,61 @@ Uses Zendesk's Incremental Tickets export API to find tickets created or updated
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `statuses` | `List[str]` | — | Optional ticket statuses to filter on (e.g. ['new', 'open']). |
+| `retrigger_on_update` | `bool` | — | `true`: run_key = ticket id + `updated_at`, so an updated ticket launches again. Unset / `false` (the existing behavior): run_key = ticket id, one run per ticket. |
+| `per_event_runs` | `bool` | `false` | Per-event mode: each run is tagged with the ticket's identifiers and carries the ticket as `event_payload_target` says. See **Per-event runs** below. |
+| `event_payload_target` | `List[str]` | `[]` | Any of `tag`, `run_config`, `dynamic_partition` -- where the ticket goes on its run. Needs `per_event_runs`. |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag for target `tag`; the default is what agentic_pipeline reads as `{input}`. |
+| `event_payload_op` | `str` | — | Op that gets `config: {event_id, event}` for target `run_config`. |
+| `dynamic_partition_name` | `str` | — | Dynamic partitions definition for target `dynamic_partition`; the ticket id becomes the partition key. |
+| `payload_fields` | `List[str]` | — | Dotted paths of the ticket to keep in the payload; unset = the whole ticket. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest tag value (min 256); a larger ticket becomes a JSON envelope pointing at the whole one. |
 
 [//]: # (FIELDS:END)
+
+## Per-event runs (opt-in)
+
+With no per-event fields set the sensor behaves exactly as before. `per_event_runs: true` makes each
+run carry the ticket it was started for, so the work (typically an `agentic_pipeline`) can handle one
+ticket per run:
+
+- **One RunRequest per ticket**, run_key = the ticket id (plus `updated_at` with `retrigger_on_update: true`).
+- **Identifier tags** on every run:
+
+| Tag | Value |
+|---|---|
+| `zendesk/ticket_id` | e.g. `101` |
+| `zendesk/url` | `https://<subdomain>.zendesk.com/agent/tickets/101` |
+| `zendesk/subject` | first 200 characters |
+| `zendesk/status`, `zendesk/priority`, `zendesk/updated_at` | from the ticket |
+
+- **The ticket itself**, per `event_payload_target` (any combination):
+  - `tag` -- the ticket as compact JSON in the `event_payload_tag` run tag. The default,
+    `agentic/input`, is agentic_pipeline's `run_input_tag`, so `{input}` in its prompts (or
+    `source: {kind: literal, text: "{input}"}`) becomes the ticket. A ticket longer than
+    `max_payload_tag_chars` is replaced by a valid JSON envelope
+    `{"event_id", "truncated": true, "original_chars", "full_event_at", "preview"}`, where
+    `full_event_at` is the ticket's REST URL (`/api/v2/tickets/<id>.json`). Trim with `payload_fields` to stay under the limit.
+  - `run_config` -- `{"ops": {<event_payload_op>: {"config": {"event_id": ..., "event": {...}}}}}`
+    (not truncated). The op must declare those config fields.
+  - `dynamic_partition` -- the ticket id is added to `dynamic_partition_name` and that partition is
+    requested (agentic_pipeline: `partition_type: dynamic` + the same `dynamic_partition_name`;
+    `{partition_key}` is then the id).
+
+Without a target, the run still gets the identifier tags (`{tag.zendesk/ticket_id}` in an `anthropic_agent` prompt).
+
+```yaml
+  per_event_runs: true
+  event_payload_target: [tag]
+```
+
+and in the agentic_pipeline:
+
+```yaml
+  steps:
+    - id: triage
+      op: llm_call
+      prompt_template: "Triage this ticket:\n{input}"
+```
 
 ## Example YAML
 ```yaml

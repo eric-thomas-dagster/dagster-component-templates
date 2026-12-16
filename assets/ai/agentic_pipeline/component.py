@@ -1331,10 +1331,72 @@ def _ingest(
             "source_row_count": len(df),
         }
 
+    if kind == "jsonl_lookup":
+        return _ingest_jsonl_lookup(source_config, context, _sub)
+
     # upstream_asset ingestion happens outside this function (it's a compute input).
     raise ValueError(
-        f"unknown source kind: {kind!r}. valid: literal | file | url | database | upstream_asset"
+        f"unknown source kind: {kind!r}. valid: literal | file | url | database | jsonl_lookup | upstream_asset"
     )
+
+
+def _jsonl_dotted(obj: Any, dotted_path: str) -> Any:
+    for part in str(dotted_path).split("."):
+        if not isinstance(obj, dict) or part not in obj:
+            return None
+        obj = obj[part]
+    return obj
+
+
+def _ingest_jsonl_lookup(source_config: dict, context, sub) -> Dict[str, Any]:
+    """`kind: jsonl_lookup` -- ONE record out of a shared JSONL file, found by id. Built for
+    webhook_inbox_receiver's inbox (one file, one line per webhook): a run started by
+    webhook_inbox_sensor in per-event mode knows its event's id (the `webhook/event_id` tag, or the
+    partition key), and this reads that event back in full -- no tag size limit involved.
+
+    `key` (default `{partition_key}`) takes `{partition_key}` / `{partition.<name>}` / `{input}` and
+    `{tag.<run tag>}`; `match_field` is the dotted path compared to it (default `id`; `body.id` for
+    the webhook inbox). The webhook sensor falls back to a `sha256:<16 hex>` hash of the body when a
+    payload has no id field: set `hash_field: body` to match those keys too. When several lines
+    match (a vendor retry), the LAST one wins. `select` (dotted) keeps a sub-object (e.g. `body`).
+    A missing file or no matching line fails the run, naming the key."""
+    import hashlib
+
+    try:
+        tags = dict(context.run.tags or {})
+    except Exception:  # noqa: BLE001 -- a bare build context has no run
+        tags = {}
+    path = _substitute_run_tags(sub(str(source_config["path"])), tags)
+    key = _substitute_run_tags(sub(str(source_config.get("key", "{partition_key}"))), tags)
+    if re.search(r"\{[A-Za-z_][^{}]*\}", key):
+        raise ValueError(f"source.key {key!r} has an unresolved placeholder (is the run tag / partition key set on this run?)")
+    match_field = str(source_config.get("match_field") or "id")
+    hash_field = source_config.get("hash_field")
+    select = source_config.get("select")
+    _pol_path(path, "read")
+
+    found, found_line = None, None
+    with open(path, encoding="utf-8") as f:
+        for line_no, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue  # a corrupt or half-written line is not the one we want
+            value = _jsonl_dotted(record, match_field)
+            hit = value is not None and str(value) == key
+            if not hit and hash_field and key.startswith("sha256:"):
+                canonical = json.dumps(_jsonl_dotted(record, hash_field), sort_keys=True, default=str)
+                hit = key == "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+            if hit:
+                found, found_line = record, line_no
+    if found is None:
+        raise ValueError(f"source kind=jsonl_lookup: no line in {path} has {match_field} == {key!r}")
+    out = _jsonl_dotted(found, select) if select else found
+    text = out if isinstance(out, str) else json.dumps(out, default=str, indent=2)
+    return {"text": text, "source_kind": "jsonl_lookup", "source_path": path, "source_line": found_line, "source_key": key}
 
 
 # ── LLM helper ───────────────────────────────────────────────────────
@@ -10389,7 +10451,10 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "{kind: url, url: '...'} | "
             "{kind: database, query: 'SELECT ...', database_url: '...' or database_url_env_var: '...', row_limit: 500} "
             "(query result rendered as a markdown table) | "
-            "{kind: upstream_asset, upstream_asset_key: '...'}. "
+            "{kind: upstream_asset, upstream_asset_key: '...'} | "
+            "{kind: jsonl_lookup, path: '...', key: '{tag.webhook/event_id}', match_field: 'body.id', "
+            "hash_field: 'body', select: 'body'} (one record of a JSONL file found by id -- e.g. the event a "
+            "webhook_inbox_sensor run was started for). "
             "All string fields are {partition_key}-templated."
         ),
     )
@@ -10789,6 +10854,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             if not alias:
                 raise ValueError("source kind 'upstream_asset' needs upstream_asset_key (the asset whose value feeds the pipeline)")
             source_config["upstream_asset_key"] = alias
+        if source_config.get("kind") == "jsonl_lookup" and not source_config.get("path"):
+            raise ValueError("source kind 'jsonl_lookup' needs path (the JSONL file, e.g. webhook_inbox_receiver's inbox)")
         outputs = dict(self.outputs)
         static_problems = _static_pipeline_checks(steps, source_config)
         if static_problems:

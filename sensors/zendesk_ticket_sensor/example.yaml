@@ -7,3 +7,9 @@ attributes:
   api_token_env_var: ZENDESK_API_TOKEN
   statuses: [new, open]
   minimum_interval_seconds: 300
+  # Optional, per-event mode: one run per ticket, carrying the ticket to an agentic_pipeline.
+  # The ticket JSON lands in the `agentic/input` run tag -> `{input}` in the pipeline's prompts.
+  # per_event_runs: true
+  # event_payload_target: [tag]          # also: run_config (+ event_payload_op), dynamic_partition (+ dynamic_partition_name)
+  # payload_fields: [id, subject, description, status, priority, requester_id]
+  # retrigger_on_update: true            # an updated ticket launches again (run_key = id + updated_at)

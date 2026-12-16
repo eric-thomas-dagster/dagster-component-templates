@@ -15,11 +15,17 @@ present at all in a reader's view -- EXCEPT for the file's trailing partial line
 happens to land mid-write. This sensor defends against that: it only advances its cursor
 past lines that both end in a newline AND parse as valid JSON; a half-written or corrupt
 last line is left for the next tick rather than crashing the sensor or losing the event.
+
+Opt-in per-event mode (`per_event_runs: true`) tags each run with the event's id, received_at, path
+and its 1-based line in the inbox, and hands the full event to the run -- as JSON in the
+`agentic/input` run tag that agentic_pipeline reads as `{input}`, as op config, and/or as a dynamic
+partition keyed by the event id (`event_payload_target`). agentic_pipeline's `jsonl_lookup` source
+reads one event back out of the shared inbox file by that id. Unset, nothing changes.
 """
 import hashlib
 import json
 import os
-from typing import Optional
+from typing import List, Literal, Optional
 
 from dagster import (
     AddDynamicPartitionsRequest,
@@ -73,6 +79,13 @@ def read_new_inbox_lines(inbox_path: str, start_line: int, max_events: Optional[
     forever). A line NOT ending in '\\n' is a write still in progress -- the read stops there
     entirely and that line is retried next tick.
     """
+    numbered, cursor, skipped = read_new_inbox_lines_numbered(inbox_path, start_line, max_events)
+    return [record for _line_no, record in numbered], cursor, skipped
+
+
+def read_new_inbox_lines_numbered(inbox_path: str, start_line: int, max_events: Optional[int] = None):
+    """read_new_inbox_lines, but each record comes as (1-based line number, record) -- the line
+    number is how a run can find its event again in the shared inbox file."""
     if not os.path.isfile(inbox_path):
         return [], start_line, 0
 
@@ -91,7 +104,7 @@ def read_new_inbox_lines(inbox_path: str, start_line: int, max_events: Optional[
         if not stripped:
             continue
         try:
-            records.append(json.loads(stripped))
+            records.append((i + 1, json.loads(stripped)))
         except ValueError:
             skipped += 1
             continue
@@ -99,6 +112,93 @@ def read_new_inbox_lines(inbox_path: str, start_line: int, max_events: Optional[
             break
 
     return records, cursor, skipped
+
+
+# BEGIN event payload helpers -- the same block (same field names, same behavior) lives in
+# webhook_inbox_sensor, zendesk_ticket_sensor and jira_issue_sensor; keep them in step.
+EVENT_PAYLOAD_TARGETS = ("tag", "run_config", "dynamic_partition")
+MIN_PAYLOAD_TAG_CHARS = 256
+
+
+def _dotted_get(obj, dotted_path: str):
+    """(value, found) for a dotted path ('fields.status.name') into nested dicts."""
+    current = obj
+    for part in dotted_path.split("."):
+        if not isinstance(current, dict) or part not in current:
+            return None, False
+        current = current[part]
+    return current, True
+
+
+def project_payload_fields(event, payload_fields):
+    """Keep only `payload_fields` (dotted paths) of `event`, nested as in the original. A path the
+    event lacks is left out. No fields -> the whole event."""
+    if not payload_fields:
+        return event
+    out: dict = {}
+    for path in payload_fields:
+        value, found = _dotted_get(event, path)
+        if not found:
+            continue
+        parts = path.split(".")
+        node = out
+        for part in parts[:-1]:
+            child = node.get(part)
+            if not isinstance(child, dict):
+                child = node[part] = {}
+            node = child
+        node[parts[-1]] = value
+    return out
+
+
+def payload_tag_value(payload, event_id: str, pointer, max_chars: int) -> str:
+    """The event as compact JSON for a run tag. Over `max_chars` it becomes a smaller, still-valid
+    JSON envelope instead: {event_id, truncated: true, original_chars, full_event_at: <pointer>,
+    preview: <start of the JSON text>}, so the run knows it holds a partial event and where the
+    whole one is."""
+    full = json.dumps(payload, default=str, separators=(",", ":"))
+    if len(full) <= max_chars:
+        return full
+    envelope = {"event_id": event_id, "truncated": True, "original_chars": len(full), "full_event_at": pointer}
+    bare = json.dumps(envelope, default=str, separators=(",", ":"))
+    preview = full[: max(max_chars - len(bare) - len(',"preview":""'), 0)]
+    while preview:
+        candidate = json.dumps({**envelope, "preview": preview}, default=str, separators=(",", ":"))
+        if len(candidate) <= max_chars:
+            return candidate
+        # JSON escaping grew it (quotes, backslashes): cut by the overshoot and retry.
+        preview = preview[: len(preview) - (len(candidate) - max_chars)]
+    return bare
+
+
+def check_event_options(per_event_runs, targets, op_name, partition_name, max_chars):
+    """Load-time validation of the per-event options. Returns the de-duplicated target list."""
+    targets = list(dict.fromkeys(targets or []))
+    unknown = [t for t in targets if t not in EVENT_PAYLOAD_TARGETS]
+    if unknown:
+        raise ValueError(f"event_payload_target: unknown value(s) {unknown}; allowed: {list(EVENT_PAYLOAD_TARGETS)}")
+    if targets and not per_event_runs:
+        raise ValueError("event_payload_target is set but per_event_runs is false; set per_event_runs: true")
+    if "run_config" in targets and not op_name:
+        raise ValueError("event_payload_target 'run_config' needs event_payload_op (the op/asset op name to configure)")
+    if "dynamic_partition" in targets and not partition_name:
+        raise ValueError("event_payload_target 'dynamic_partition' needs dynamic_partition_name")
+    if max_chars < MIN_PAYLOAD_TAG_CHARS:
+        raise ValueError(f"max_payload_tag_chars must be >= {MIN_PAYLOAD_TAG_CHARS}, got {max_chars}")
+    return targets
+
+
+def event_run_parts(targets, *, event_id, payload, pointer, payload_tag, op_name, max_chars):
+    """(tags, run_config, partition_key) carrying one event to its run, per `targets`."""
+    tags, run_config, partition_key = {}, {}, None
+    if "tag" in targets:
+        tags[payload_tag] = payload_tag_value(payload, event_id, pointer, max_chars)
+    if "run_config" in targets:
+        run_config = {"ops": {op_name: {"config": {"event_id": event_id, "event": payload}}}}
+    if "dynamic_partition" in targets:
+        partition_key = event_id
+    return tags, run_config, partition_key
+# END event payload helpers
 
 
 class WebhookInboxSensorComponent(Component, Model, Resolvable):
@@ -177,6 +277,47 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
         default="running",
         description="Default status of the sensor (running or stopped)"
     )
+    # --- per-event options (opt-in; all unset = the sensor behaves exactly as before) ---
+    per_event_runs: bool = Field(
+        default=False,
+        description="Turn on per-event mode: one RunRequest per webhook event, run_key = its stable id, tagged with the "
+                    "webhook event's identifiers, and carrying the webhook event itself as event_payload_target says. Needed "
+                    "for event_payload_target.",
+    )
+    event_payload_target: List[Literal["tag", "run_config", "dynamic_partition"]] = Field(
+        default_factory=list,
+        description="Where the full webhook event goes on its run (any combination; needs per_event_runs): 'tag' -- as JSON "
+                    "in the event_payload_tag run tag (default 'agentic/input', which agentic_pipeline reads as {input}); "
+                    "'run_config' -- as {'ops': {event_payload_op: {'config': {'event_id', 'event'}}}}; "
+                    "'dynamic_partition' -- the webhook event id is added to dynamic_partition_name and that partition is "
+                    "requested.",
+    )
+    event_payload_tag: str = Field(
+        default="agentic/input",
+        description="Run tag that holds the webhook event JSON for target 'tag'. The default is agentic_pipeline's "
+                    "run_input_tag default, so `{input}` in that pipeline's prompts becomes the webhook event.",
+    )
+    event_payload_op: Optional[str] = Field(
+        default=None,
+        description="Op name (an asset's op name) that receives the webhook event as config for target 'run_config'. That "
+                    "op must declare config fields event_id and event, or the run is rejected.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="DynamicPartitionsDefinition name for target 'dynamic_partition' -- the same name as the target "
+                    "asset's (agentic_pipeline: partition_type dynamic + dynamic_partition_name).",
+    )
+    payload_fields: Optional[List[str]] = Field(
+        default=None,
+        description="Dotted paths of the webhook event to keep in the payload (e.g. ['event_id', 'body.type', 'body.data.id']; the event is {event_id, received_at, remote_addr, path, body}); others are dropped. Unset "
+                    "= the whole webhook event. Use it to stay under max_payload_tag_chars.",
+    )
+    max_payload_tag_chars: int = Field(
+        default=4000,
+        description="Longest event_payload_tag value. A larger webhook event is replaced by a valid JSON envelope "
+                    "{event_id, truncated: true, original_chars, full_event_at, preview} pointing at the whole webhook event "
+                    "(inbox_path + 1-based inbox_line + event_id). Minimum 256. run_config is not truncated.",
+    )
 
     @classmethod
     def get_form_config(cls):
@@ -197,8 +338,22 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
 
         if partition_mode not in ("run_config", "dynamic_partition"):
             raise ValueError(f"partition_mode must be 'run_config' | 'dynamic_partition', got {partition_mode!r}")
-        if partition_mode == "dynamic_partition" and not dynamic_partitions_name:
+        per_event_runs = self.per_event_runs
+        # per_event_runs' dynamic_partition_name and the older partition_mode's dynamic_partitions_name
+        # name the same thing; either satisfies either.
+        partition_def_name = dynamic_partitions_name or self.dynamic_partition_name
+        if partition_mode == "dynamic_partition" and not partition_def_name:
             raise ValueError("partition_mode='dynamic_partition' requires dynamic_partitions_name.")
+        payload_targets = check_event_options(
+            per_event_runs, self.event_payload_target, self.event_payload_op or self.op_name,
+            partition_def_name, self.max_payload_tag_chars,
+        )
+        if per_event_runs and partition_mode == "dynamic_partition" and "dynamic_partition" not in payload_targets:
+            payload_targets.append("dynamic_partition")
+        payload_op = self.event_payload_op or self.op_name
+        payload_tag = self.event_payload_tag
+        payload_fields = self.payload_fields
+        max_payload_tag_chars = self.max_payload_tag_chars
 
         default_status = (
             DefaultSensorStatus.RUNNING
@@ -220,7 +375,8 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
                 context.log.warning(f"Unparseable cursor {context.cursor!r} -- restarting from line 0")
                 start_line = 0
 
-            records, next_cursor, skipped = read_new_inbox_lines(inbox_path, start_line, max_events_per_tick)
+            numbered, next_cursor, skipped = read_new_inbox_lines_numbered(inbox_path, start_line, max_events_per_tick)
+            records = [record for _line_no, record in numbered]
 
             if skipped:
                 context.log.warning(f"Skipped {skipped} malformed inbox line(s) in {inbox_path}")
@@ -231,7 +387,36 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
 
             run_requests = []
             new_partition_keys = []
-            for record in records:
+            if per_event_runs:
+                for line_no, record in numbered:
+                    rec = record if isinstance(record, dict) else {}
+                    body = rec.get("body")
+                    event_id = _event_id_for(body, event_id_field)
+                    event = {
+                        "event_id": event_id,
+                        "received_at": rec.get("received_at", ""),
+                        "remote_addr": rec.get("remote_addr", ""),
+                        "path": rec.get("path", ""),
+                        "body": body,
+                    }
+                    tags = {
+                        "webhook/event_id": event_id,
+                        "webhook/received_at": str(rec.get("received_at", "")),
+                        "webhook/path": str(rec.get("path", "")),
+                        "webhook/inbox_line": str(line_no),
+                    }
+                    extra_tags, run_config, partition_key = event_run_parts(
+                        payload_targets, event_id=event_id, payload=project_payload_fields(event, payload_fields),
+                        pointer={"inbox_path": inbox_path, "inbox_line": line_no, "event_id": event_id},
+                        payload_tag=payload_tag, op_name=payload_op, max_chars=max_payload_tag_chars,
+                    )
+                    tags.update(extra_tags)
+                    if partition_key is not None:
+                        new_partition_keys.append(partition_key)
+                    run_requests.append(RunRequest(
+                        run_key=event_id, tags=tags, run_config=run_config, partition_key=partition_key,
+                    ))
+            for record in ([] if per_event_runs else records):  # the pre-per-event path, unchanged
                 body = record.get("body") if isinstance(record, dict) else None
                 event_id = _event_id_for(body, event_id_field)
 
@@ -259,11 +444,12 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
                     )
 
             dynamic_partitions_requests = (
-                [AddDynamicPartitionsRequest(partitions_def_name=dynamic_partitions_name, partition_keys=new_partition_keys)]
-                if new_partition_keys and dynamic_partitions_name else []
+                [AddDynamicPartitionsRequest(partitions_def_name=partition_def_name,
+                                             partition_keys=list(dict.fromkeys(new_partition_keys)))]
+                if new_partition_keys and partition_def_name else []
             )
 
-            context.log.info(f"Found {len(run_requests)} new webhook event(s) in {inbox_path} (partition_mode={partition_mode})")
+            context.log.info(f"Found {len(run_requests)} new webhook event(s) in {inbox_path} (partition_mode={partition_mode}, per_event_runs={per_event_runs})")
             context.update_cursor(str(next_cursor))
             return SensorResult(run_requests=run_requests, dynamic_partitions_requests=dynamic_partitions_requests)
 

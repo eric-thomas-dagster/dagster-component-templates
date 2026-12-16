@@ -200,3 +200,87 @@ def test_sensor_recovers_from_unparseable_cursor(mod, tmp_path):
     result, ctx = _run_sensor(component, cursor="not-a-number")
     assert len(result.run_requests) == 1
     assert ctx.cursor == "1"
+
+
+# --- per_event_runs: the full event on its run -------------------------------------------
+
+def _two_events(inbox):
+    _write_line(inbox, {"received_at": "t1", "remote_addr": "1.2.3.4", "path": "/hook",
+                        "body": {"id": "evt-1", "type": "ocr.done", "data": {"pages": 3, "text": "a" * 50}}})
+    _write_line(inbox, {"received_at": "t2", "remote_addr": "1.2.3.4", "path": "/hook", "body": {"type": "no-id"}})
+
+
+def test_default_config_has_no_per_event_tags(mod, tmp_path):
+    inbox = tmp_path / "inbox.jsonl"
+    _two_events(inbox)
+    result, _ctx = _run_sensor(_build_component(mod, inbox_path=str(inbox)))
+    assert all(rr.tags == {} and rr.partition_key is None for rr in result.run_requests)
+    assert result.run_requests[0].run_config == {"ops": {"config": {"config": {
+        "event_id": "evt-1", "received_at": "t1", "remote_addr": "1.2.3.4", "path": "/hook",
+        "body": {"id": "evt-1", "type": "ocr.done", "data": {"pages": 3, "text": "a" * 50}}}}}}
+
+
+def test_per_event_tag_target_carries_the_full_event_as_agentic_input(mod, tmp_path):
+    inbox = tmp_path / "inbox.jsonl"
+    _two_events(inbox)
+    result, ctx = _run_sensor(_build_component(mod, inbox_path=str(inbox), per_event_runs=True,
+                                               event_payload_target=["tag"]))
+    assert len(result.run_requests) == 2
+    first, second = result.run_requests
+    assert first.run_key == "evt-1"
+    assert first.tags["webhook/event_id"] == "evt-1"
+    assert first.tags["webhook/inbox_line"] == "1"
+    assert first.tags["webhook/received_at"] == "t1" and first.tags["webhook/path"] == "/hook"
+    assert json.loads(first.tags["agentic/input"]) == {
+        "event_id": "evt-1", "received_at": "t1", "remote_addr": "1.2.3.4", "path": "/hook",
+        "body": {"id": "evt-1", "type": "ocr.done", "data": {"pages": 3, "text": "a" * 50}}}
+    assert first.run_config == {}  # no legacy run_config in per-event mode unless 'run_config' is a target
+    assert second.run_key.startswith("sha256:") and second.tags["webhook/inbox_line"] == "2"
+    assert ctx.cursor == "2"
+
+
+def test_per_event_payload_fields_and_truncation_pointer(mod, tmp_path):
+    inbox = tmp_path / "inbox.jsonl"
+    _write_line(inbox, {"received_at": "t1", "path": "/hook", "body": {"id": "big", "blob": "z" * 2000}})
+    result, _ctx = _run_sensor(_build_component(mod, inbox_path=str(inbox), per_event_runs=True,
+                                                event_payload_target=["tag"], max_payload_tag_chars=512))
+    value = result.run_requests[0].tags["agentic/input"]
+    assert len(value) <= 512
+    env = json.loads(value)
+    assert env["truncated"] is True and env["event_id"] == "big"
+    assert env["full_event_at"] == {"inbox_path": str(inbox), "inbox_line": 1, "event_id": "big"}
+
+    result, _ctx = _run_sensor(_build_component(mod, inbox_path=str(inbox), per_event_runs=True,
+                                                event_payload_target=["tag"], payload_fields=["event_id", "body.id"]))
+    assert json.loads(result.run_requests[0].tags["agentic/input"]) == {"event_id": "big", "body": {"id": "big"}}
+
+
+def test_per_event_dynamic_partition_and_run_config(mod, tmp_path):
+    inbox = tmp_path / "inbox.jsonl"
+    _two_events(inbox)
+    result, _ctx = _run_sensor(_build_component(
+        mod, inbox_path=str(inbox), per_event_runs=True, event_payload_target=["dynamic_partition", "run_config"],
+        dynamic_partition_name="webhook_events", event_payload_op="handle"))
+    first = result.run_requests[0]
+    assert first.partition_key == "evt-1"
+    assert first.run_config["ops"]["handle"]["config"]["event_id"] == "evt-1"
+    assert first.run_config["ops"]["handle"]["config"]["event"]["body"]["type"] == "ocr.done"
+    [add] = result.dynamic_partitions_requests
+    assert add.partitions_def_name == "webhook_events"
+    assert list(add.partition_keys) == [rr.partition_key for rr in result.run_requests]
+
+
+def test_per_event_with_legacy_dynamic_partition_mode_keeps_partitioning(mod, tmp_path):
+    inbox = tmp_path / "inbox.jsonl"
+    _two_events(inbox)
+    result, _ctx = _run_sensor(_build_component(
+        mod, inbox_path=str(inbox), per_event_runs=True, event_payload_target=["tag"],
+        partition_mode="dynamic_partition", dynamic_partitions_name="webhook_events"))
+    assert result.run_requests[0].partition_key == "evt-1"
+    assert "agentic/input" in result.run_requests[0].tags
+    assert result.dynamic_partitions_requests[0].partitions_def_name == "webhook_events"
+
+
+def test_event_payload_target_requires_per_event_runs(mod):
+    with pytest.raises(ValueError, match="per_event_runs"):
+        _build_component(mod, event_payload_target=["tag"]).build_defs(None)

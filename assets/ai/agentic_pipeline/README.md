@@ -1536,6 +1536,7 @@ Each step (router, specialist, drafter, critic, proposer, arbitrator) picks its 
 | `url` | A brief someone edits elsewhere (raw GitHub file, published doc), or a public document / API response |
 | `database` | A brief row from a table, or a SQL query result (rendered as a markdown table) as context |
 | `upstream_asset` | Chain the pipeline downstream of any other Dagster asset |
+| `jsonl_lookup` | One record of a shared JSONL file, found by id -- e.g. the webhook a `webhook_inbox_sensor` run was started for |
 
 All string fields on sources support `{partition_key}` substitution — a partitioned pipeline reads a different file / URL / literal per partition.
 
@@ -1578,6 +1579,34 @@ If the input is a brief, a goal or instructions that someone other than the pipe
 | `database_url_env_var` |  | Env var holding the connection URL. |
 | `full_read_per_partition` |  | `true` = every partition deliberately reads the whole result; silences the load warning. |
 | `row_limit` |  | Max rows to render into the table (default 500) — keeps large result sets from blowing out the LLM context window. |
+
+### `kind: jsonl_lookup`
+
+Reads ONE record out of a JSONL file that many events share -- built for `webhook_inbox_receiver`'s inbox, where a
+`webhook_inbox_sensor` run in per-event mode knows its event's id (`webhook/event_id` tag, or the partition key with its
+`dynamic_partition` target). The whole event is read from disk, so there is no run-tag size limit.
+
+| Field | Required | Description |
+|---|---|---|
+| `kind` | ✅ | `jsonl_lookup` |
+| `path` | ✅ | The JSONL file. Templated like `file`'s path, plus `{tag.<run tag>}`. |
+| `key` |  | Id to find (default `{partition_key}`). Takes `{partition_key}` / `{partition.<name>}` / `{input}` / `{tag.<run tag>}`, e.g. `"{tag.webhook/event_id}"`. A placeholder left unresolved fails the run. |
+| `match_field` |  | Dotted path compared with `key` (default `id`; `body.<event_id_field>` for the webhook inbox). |
+| `hash_field` |  | Also match `sha256:<16 hex>` keys against a hash of this dotted path -- `body` matches the webhook sensor's fallback id for payloads with no id field. |
+| `select` |  | Dotted path to keep (e.g. `body`); default the whole record. Non-string values become indented JSON. |
+
+When several lines match (a vendor retry), the last one wins. No match fails the run, naming the key. Metadata records
+`source_path`, `source_line` and `source_key`.
+
+```yaml
+  source:
+    kind: jsonl_lookup
+    path: /var/lib/webhooks/inbox.jsonl
+    key: "{tag.webhook/event_id}"
+    match_field: body.id
+    hash_field: body
+    select: body
+```
 
 ### `kind: upstream_asset`
 
@@ -1625,6 +1654,8 @@ attributes:
 ```
 
 Launch with the tag set (Launchpad's tags field, `dg launch --tags 'agentic/input=What shipped this week?'`, or a sensor/job that sets it) and `{input}` substitutes to that value. Unlike the partition-key workaround this replaces, there's no sanitization (commas/brackets), no ~200-char cap (the key names a partition's output file), and no id suffix needed to avoid two runs of the same question colliding — a run tag isn't a filename. `{partition_key}` keeps working unchanged and the two compose freely (a partitioned pipeline can still read `{input}` per run). Set `run_input_tag: null` to free `{input}` from any special meaning.
+
+**One run per event.** `webhook_inbox_sensor`, `zendesk_ticket_sensor` and `jira_issue_sensor` set this tag themselves with `per_event_runs: true` + `event_payload_target: [tag]`: each webhook / ticket / issue starts its own run with the event as JSON in `agentic/input`, so `{input}` is the whole event (`prompt_template: "Triage this ticket:\n{input}"`). An event over the sensor's `max_payload_tag_chars` arrives as a JSON envelope (`truncated: true`, `full_event_at`); for webhooks, read the full event with the `jsonl_lookup` source instead.
 
 ## Partitioning
 

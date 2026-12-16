@@ -73,6 +73,70 @@
       "type": "array",
       "label": "Fields",
       "required": true
+    },
+    "retrigger_on_update": {
+      "description": "Whether an issue updated later launches again. true / unset (this sensor's existing behavior): run_key = issue key + its `updated` stamp. false: run_key = issue key only, one run per issue ever.",
+      "type": "boolean",
+      "label": "Retrigger On Update",
+      "required": false
+    },
+    "per_event_runs": {
+      "description": "Turn on per-event mode: one RunRequest per issue, run_key = its stable id, tagged with the issue's identifiers, and carrying the issue itself as event_payload_target says. Needed for event_payload_target.",
+      "type": "boolean",
+      "label": "Per Event Runs",
+      "required": false,
+      "default": false
+    },
+    "event_payload_target": {
+      "description": "Where the full issue goes on its run (any combination; needs per_event_runs): 'tag' -- as JSON in the event_payload_tag run tag (default 'agentic/input', which agentic_pipeline reads as {input}); 'run_config' -- as {'ops': {event_payload_op: {'config': {'event_id', 'event'}}}}; 'dynamic_partition' -- the issue id is added to dynamic_partition_name and that partition is requested.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "tag",
+          "run_config",
+          "dynamic_partition"
+        ]
+      },
+      "label": "Event Payload Target",
+      "required": false,
+      "default": []
+    },
+    "event_payload_tag": {
+      "description": "Run tag that holds the issue JSON for target 'tag'. The default is agentic_pipeline's run_input_tag default, so `{input}` in that pipeline's prompts becomes the issue.",
+      "type": "string",
+      "label": "Event Payload Tag",
+      "required": false,
+      "default": "agentic/input"
+    },
+    "event_payload_op": {
+      "description": "Op name (an asset's op name) that receives the issue as config for target 'run_config'. That op must declare config fields event_id and event, or the run is rejected.",
+      "type": "string",
+      "label": "Event Payload Op",
+      "required": false
+    },
+    "dynamic_partition_name": {
+      "description": "DynamicPartitionsDefinition name for target 'dynamic_partition' -- the same name as the target asset's (agentic_pipeline: partition_type dynamic + dynamic_partition_name).",
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false
+    },
+    "payload_fields": {
+      "description": "Dotted paths of the issue to keep in the payload (e.g. ['key', 'fields.summary', 'fields.description']); others are dropped. Unset = the whole issue. Use it to stay under max_payload_tag_chars.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Payload Fields",
+      "required": false
+    },
+    "max_payload_tag_chars": {
+      "description": "Longest event_payload_tag value. A larger issue is replaced by a valid JSON envelope {event_id, truncated: true, original_chars, full_event_at, preview} pointing at the whole issue (the issue's REST URL). Minimum 256. run_config is not truncated.",
+      "type": "integer",
+      "label": "Max Payload Tag Chars",
+      "required": false,
+      "default": 4000,
+      "minimum": 256
     }
   },
   "tags": [

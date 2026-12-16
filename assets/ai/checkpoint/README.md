@@ -69,6 +69,10 @@ A judge verifier is an LLM call, not a deterministic check — it's hardened acc
 - **Fails closed on API errors.** A litellm call that raises (network error, rate limit, unparseable response, even a missing `litellm` package)
   is a **FAILED** verifier, never a silently-passed or silently-skipped one (`detail` starts with `"judge error: ..."`). A failed call is never
   cached, so a transient error can't poison a later, successful retry at the identical input.
+- **Usage metadata.** Each judge verifier's AssetCheckResult carries `llm/model`, `llm/prompt_version` (from the spec's optional
+  `prompt_version`), `llm/input_tokens`, `llm/output_tokens`, `llm/cost_usd` (litellm's `completion_cost`), `llm/calls_made` and
+  `llm/cache_hits` — the same `llm/*` keys `litellm_batch_completion`, `litellm_agent` and `llm_judge` emit. A cache hit reports 0 tokens/cost;
+  a token/cost key the provider didn't report is omitted, never an error.
 - **Off-switch.** `judge_enabled: false` (component field, default `true`) disables every judge verifier entirely — each one's own check passes
   trivially and no litellm call is ever made; the 5 deterministic verifiers always still run regardless. The `CHECKPOINT_JUDGE_ENABLED` env var
   (`false`/`off`/`0`/`no` disables; anything else, or unset, leaves the field's own value in effect) is checked at verify-time as an additional

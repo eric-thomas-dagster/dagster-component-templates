@@ -81,6 +81,110 @@ def ollama_chat_model(model: str, has_tools: bool) -> str:
 # END reasoning-output normalization
 
 
+# BEGIN llm usage metadata (inlined per component; keep copies identical -- see tests/test_llm_usage_metadata_drift.py)
+import threading as _threading_u  # noqa: E402
+from typing import Any as _AnyU, Dict as _DictU, Optional as _OptU, Tuple as _TupleU  # noqa: E402,F401
+
+
+def _llm_usage_field(obj: _AnyU, *names: str) -> _AnyU:
+    """First non-None of `names` read from a litellm object (attribute access) or a plain dict."""
+    for n in names:
+        v = obj.get(n) if isinstance(obj, dict) else getattr(obj, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def llm_response_usage(response: _AnyU) -> "_TupleU[_OptU[int], _OptU[int], _OptU[float]]":
+    """(input_tokens, output_tokens, cost_usd) of one litellm completion response. Each part is None when it
+    can't be read (no `usage` block, a provider/model litellm has no price for, ...). Never raises: usage and cost
+    are observability, and must never fail the run that produced them."""
+    in_tok = out_tok = cost = None
+    try:
+        usage = _llm_usage_field(response, "usage")
+        if usage is not None:
+            v = _llm_usage_field(usage, "prompt_tokens", "input_tokens")
+            in_tok = int(v) if isinstance(v, (int, float)) else None
+            v = _llm_usage_field(usage, "completion_tokens", "output_tokens")
+            out_tok = int(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        hidden = getattr(response, "_hidden_params", None)
+        v = hidden.get("response_cost") if isinstance(hidden, dict) else None
+        if not isinstance(v, (int, float)):
+            import litellm as _litellm_u
+            v = _litellm_u.completion_cost(completion_response=response)
+        cost = float(v) if isinstance(v, (int, float)) else None
+    except Exception:  # noqa: BLE001 -- unknown model price, mocked/partial response, litellm missing: omit cost
+        cost = None
+    return in_tok, out_tok, cost
+
+
+class LlmUsageTally:
+    """Thread-safe running total of one LLM step's calls, rendered as the standard `llm/*` materialization
+    metadata: llm/model, llm/prompt_version (when set), llm/input_tokens, llm/output_tokens, llm/cost_usd,
+    llm/calls_made (+ llm/cache_hits when the step has a cache). A token/cost key is omitted when no call reported
+    it -- unless no call was made at all (everything cached / nothing to do), where 0 is the true spend."""
+
+    def __init__(self, model: str, prompt_version: _OptU[str] = None):
+        self.model, self.prompt_version = model, prompt_version
+        self.calls_made = 0
+        self.cache_hits = 0
+        self._sums: _DictU[str, float] = {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+        self._known: _DictU[str, bool] = {k: False for k in self._sums}
+        self._lock = _threading_u.Lock()
+
+    def add_response(self, response: _AnyU) -> None:
+        in_tok, out_tok, cost = llm_response_usage(response)
+        with self._lock:
+            self.calls_made += 1
+            for k, v in (("input_tokens", in_tok), ("output_tokens", out_tok), ("cost_usd", cost)):
+                if v is not None:
+                    self._sums[k] += v
+                    self._known[k] = True
+
+    def add_cache_hit(self) -> None:
+        with self._lock:
+            self.cache_hits += 1
+
+    def as_dict(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """Plain-python `llm/*` values (JSON-serializable; safe to store in a ledger/result dict)."""
+        with self._lock:
+            out: _DictU[str, _AnyU] = {"llm/model": str(self.model)}
+            if self.prompt_version:
+                out["llm/prompt_version"] = str(self.prompt_version)
+            for k in ("input_tokens", "output_tokens", "cost_usd"):
+                if self._known[k] or self.calls_made == 0:
+                    out[f"llm/{k}"] = float(self._sums[k]) if k == "cost_usd" else int(self._sums[k])
+            out["llm/calls_made"] = int(self.calls_made)
+            if include_cache_hits:
+                out["llm/cache_hits"] = int(self.cache_hits)
+            return out
+
+    def metadata(self, include_cache_hits: bool = False) -> _DictU[str, _AnyU]:
+        """`as_dict` rendered as Dagster MetadataValues, ready for add_output_metadata / AssetCheckResult."""
+        return llm_usage_metadata_values(self.as_dict(include_cache_hits))
+
+
+def llm_usage_metadata_values(usage: _OptU[_DictU[str, _AnyU]]) -> _DictU[str, _AnyU]:
+    """Render a plain `llm/*` dict (from `LlmUsageTally.as_dict`) as Dagster MetadataValues."""
+    from dagster import MetadataValue as _MV_u
+
+    out: _DictU[str, _AnyU] = {}
+    for k, v in (usage or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, bool) or isinstance(v, str):
+            out[k] = _MV_u.text(str(v))
+        elif isinstance(v, int):
+            out[k] = _MV_u.int(v)
+        elif isinstance(v, float):
+            out[k] = _MV_u.float(v)
+    return out
+# END llm usage metadata
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -309,6 +413,58 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _completion_cache_key(model: str, prompt_version: Optional[str], messages: List[Dict[str, Any]], gen_params: Dict[str, Any]) -> str:
+    """sha256 over everything that determines a row's completion: model, prompt_version, the exact rendered
+    messages (system + user) and the generation params. Any change -> a new key -> a fresh call."""
+    import hashlib
+    import json
+
+    payload = json.dumps(
+        {"model": model, "prompt_version": prompt_version, "messages": messages, "params": gen_params},
+        sort_keys=True, default=str, ensure_ascii=False,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+class _CompletionCache:
+    """One JSON file per completion at `{root}/{sha256}.json` over any fsspec URL (local dir, s3://, memory://).
+    Best-effort both ways (same shape as checkpoint's judge cache): an unreadable entry is a miss, a failed write
+    only loses the cache entry -- neither ever fails the run."""
+
+    def __init__(self, uri: str):
+        import fsspec
+
+        self.fs, root = fsspec.core.url_to_fs(uri)
+        self.root = root.rstrip("/") or "/"
+        try:
+            self.fs.makedirs(self.root, exist_ok=True)
+        except Exception:  # noqa: BLE001 -- some filesystems (memory://, object stores) need no directories
+            pass
+
+    def _path(self, key: str) -> str:
+        return f"{self.root}/{key}.json"
+
+    def get(self, key: str) -> Optional[Dict[str, Any]]:
+        import json
+
+        try:
+            with self.fs.open(self._path(key), "r") as f:
+                data = json.loads(f.read())
+            return data if isinstance(data, dict) and "content" in data else None
+        except Exception:  # noqa: BLE001 -- missing/corrupt/unreachable: a miss
+            return None
+
+    def set(self, key: str, data: Dict[str, Any]) -> bool:
+        import json
+
+        try:
+            with self.fs.open(self._path(key), "w") as f:
+                f.write(json.dumps(data, default=str))
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+
 class LitellmBatchCompletionComponent(Component, Model, Resolvable):
     """Process a DataFrame column row-by-row through any LLM using LiteLLM.
 
@@ -343,6 +499,8 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
     fallback_models: Optional[List[str]] = Field(default=None, description="Models to try if primary fails")
     max_workers: int = Field(default=4, description="Parallel threads for batch processing")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the output column; when true it is also written to an extra '<output_column>_reasoning' column.")
+    prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for system_prompt/prompt_template (e.g. 'v3' or a git sha). Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd, and part of the cache_uri key -- bump it to force fresh completions.")
+    cache_uri: Optional[str] = Field(default=None, description="Opt-in content-hash cache: an fsspec path/prefix (local dir, s3://bucket/prefix, ...). When set, each row's completion is stored under sha256(model + prompt_version + rendered system/user prompt + max_tokens/temperature/fallbacks) and reused on later runs and retries instead of calling the LLM again (resume without paying twice). Emits llm/cache_hits and llm/calls_made. Cache read/write failures never fail the run. Unset (default): no caching.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -529,6 +687,8 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
         fallback_models = self.fallback_models
         max_workers = self.max_workers
         api_key_env_var = self.api_key_env_var
+        prompt_version = self.prompt_version
+        cache_uri = self.cache_uri
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -692,6 +852,16 @@ group_name=group_name,
             if fallback_models:
                 kwargs["fallbacks"] = fallback_models
 
+            _tally = LlmUsageTally(model, prompt_version)
+            _cache = None
+            if cache_uri:
+                try:
+                    _cache = _CompletionCache(cache_uri)
+                except Exception as _e:  # noqa: BLE001 -- an unreachable cache degrades to no cache, never a failed run
+                    context.log.warning(f"cache_uri {cache_uri!r} unavailable, running without the cache: {_e}")
+            # Generation params that change the completion -- part of the cache key (the api key is not).
+            _gen_params = {"max_tokens": max_tokens, "temperature": temperature, "fallbacks": fallback_models or None}
+
             def process_row(row_dict: dict):
                 if prompt_template:
                     # Alias text_column → 'text' for templates
@@ -705,8 +875,21 @@ group_name=group_name,
                     messages.append({"role": "system", "content": system_prompt})
                 messages.append({"role": "user", "content": user_content})
 
+                cache_key = None
+                if _cache is not None:
+                    cache_key = _completion_cache_key(model, prompt_version, messages, _gen_params)
+                    hit = _cache.get(cache_key)
+                    if hit is not None:
+                        _tally.add_cache_hit()
+                        return split_reasoning(hit.get("content"))
+
                 response = litellm.completion(messages=messages, **kwargs)
-                return split_reasoning(response.choices[0].message.content)
+                _tally.add_response(response)
+                content = response.choices[0].message.content
+                if _cache is not None and cache_key is not None:
+                    if not _cache.set(cache_key, {"content": content, "model": model, "prompt_version": prompt_version}):
+                        context.log.warning(f"could not write completion cache entry {cache_key} under {cache_uri!r}")
+                return split_reasoning(content)
 
             rows = [row._asdict() for row in df.itertuples(index=False)]
 
@@ -717,24 +900,8 @@ group_name=group_name,
             df[output_column] = results
             if include_reasoning:
                 df[f"{output_column}_reasoning"] = [r for _, r in _pairs]
-
-            # Cost tracking
-            try:
-                total_cost = 0.0
-                for row_dict in rows:
-                    if prompt_template:
-                        rd = {**row_dict, "text": row_dict.get(text_column, "")}
-                        user_content = prompt_template.format(**rd)
-                    else:
-                        user_content = str(row_dict.get(text_column, ""))
-                    messages = []
-                    if system_prompt:
-                        messages.append({"role": "system", "content": system_prompt})
-                    messages.append({"role": "user", "content": user_content})
-                    # Approximate cost using a single call reference
-                total_cost_str = "N/A"
-            except Exception:
-                total_cost_str = "N/A"
+            if _cache is not None:
+                context.log.info(f"completion cache: {_tally.cache_hits} hit(s), {_tally.calls_made} LLM call(s) made")
 
 
             # Build column schema metadata
@@ -776,6 +943,7 @@ group_name=group_name,
                     _metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
                 except Exception as _e:
                     context.log.warning(f"preview emission failed: {_e}")
+            _metadata.update(_tally.metadata(include_cache_hits=cache_uri is not None))
             context.add_output_metadata(_metadata)
             return df
 

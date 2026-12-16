@@ -112,6 +112,10 @@
             "type": "string",
             "description": "Env var holding the provider API key."
           },
+          "prompt_version": {
+            "type": "string",
+            "description": "Human-readable version label for this judge's criterion/prompt (e.g. 'v2'). Surfaced as llm/prompt_version on this verifier's check-result metadata, next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd, llm/calls_made and llm/cache_hits."
+          },
           "severity": {
             "type": "string",
             "enum": [

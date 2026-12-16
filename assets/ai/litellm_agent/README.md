@@ -368,7 +368,7 @@ locations:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure (transient API / network). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries. |
-| `retry_policy_backoff` | `str` | `"exponential"` | 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -381,6 +381,7 @@ locations:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `system_prompt` | `str` | — | System prompt prepended to the message list. |
+| `prompt_version` | `str` | — | Human-readable version label for prompt/system_prompt (e.g. 'v3' or a git sha). Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd and llm/calls_m… _(full docs in schema.json + component README)_ |
 | `context_notes` | `str` | — | Free text appended to the system prompt under its own heading, naming what's deliberate in the repo/environment this agent reviews -- a demo's artificial flakiness, a test fixture that's supposed to fail, a known limitat… _(full docs in schema.json + component README)_ |
 | `api_base_env_var` | `str` | — | Env var holding a custom API base URL (proxies, self-hosted). |
 | `temperature` | `float` | `0.0` | Sampling temperature. |

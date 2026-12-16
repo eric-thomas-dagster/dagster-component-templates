@@ -63,7 +63,7 @@ context identifier.
 ## Three-part structure, one ledger
 
   1. `{asset_name}_artifact` -- `DynamicPartitionsDefinition` (one partition per submitted artifact_id),
-     `deps=[upstream_asset_key]` (the corpus/upstream asset this answer is gated on), one blocking
+     `deps=upstream_asset_key(s)` (the corpus/upstream asset(s) this answer is gated on), one blocking
      `AssetCheckSpec` per verifier. Loads the ledger entry for its partition key and RE-VERIFIES
      against the LIVE current context every time it materializes.
   2. `{asset_name}_accepted` -- same partitions, `deps=[{asset_name}_artifact]`, no checks of its own:
@@ -129,6 +129,7 @@ stated any number is never covered by this and is still held to full verificatio
 import hashlib
 import json
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -616,6 +617,62 @@ def _fetch_context_repo_metric_definitions(cfg: Dict[str, Any]) -> Dict[str, str
         return {}
 
 
+_SQL_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_SQL_SAFE_NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
+# SQLAlchemy text()'s own bind-param pattern -- a literal ':name' in the template's fixed text must
+# be backslash-escaped so it isn't mistaken for a bind parameter.
+_SQLA_BIND_PATTERN = re.compile(r"(?<![:\w\\]):(?=\w)")
+
+
+def _bind_reproduction_sql(template: str, fmt_args: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """Turn a reproduction_source `sql` template (str.format()-style `{name}` placeholders, filled
+    from the artifact's metric/context_commit/question/group_by_filters -- all agent-submitted) into
+    (SQLAlchemy text() SQL, bind params) WITHOUT ever splicing an agent-controlled string into SQL:
+
+      - a placeholder wrapped in single quotes (`'{metric}'`) -- a SQL string literal -- becomes a
+        real bind parameter, quotes included (`= '{metric}'` -> `= :cp_0`);
+      - any other placeholder is inlined only if its formatted value is a plain number or a strict
+        dotted identifier ([A-Za-z_][A-Za-z0-9_]*, no quotes/spaces/punctuation) -- what an
+        identifier/number position in a template can legitimately hold; anything else raises
+        ValueError (numbers_reproduce then fails closed) instead of being injected.
+
+    Existing templates keep working: a quoted value is compared exactly as before (as the same
+    formatted string), and identifier/number placeholders render the same text as `.format()` did."""
+    import string
+
+    formatter = string.Formatter()
+    parts = list(formatter.parse(template))
+    sql_chunks: List[str] = []
+    params: Dict[str, Any] = {}
+    pending_literal: List[str] = [p[0] for p in parts]
+    for i, (literal, field_name, spec, conversion) in enumerate(parts):
+        literal = pending_literal[i]
+        if field_name is None:
+            sql_chunks.append(_SQLA_BIND_PATTERN.sub(r"\\:", literal))
+            continue
+        value, _ = formatter.get_field(field_name, (), fmt_args)
+        rendered = formatter.format_field(formatter.convert_field(value, conversion), spec or "")
+        next_literal = pending_literal[i + 1] if i + 1 < len(parts) else ""
+        if literal.endswith("'") and next_literal.startswith("'"):
+            name = f"cp_{len(params)}"
+            params[name] = rendered
+            sql_chunks.append(_SQLA_BIND_PATTERN.sub(r"\\:", literal[:-1]))
+            sql_chunks.append(f":{name}")
+            if i + 1 < len(parts):
+                pending_literal[i + 1] = next_literal[1:]
+            continue
+        sql_chunks.append(_SQLA_BIND_PATTERN.sub(r"\\:", literal))
+        if _SQL_SAFE_NUMBER.match(rendered) or _SQL_SAFE_IDENTIFIER.match(rendered):
+            sql_chunks.append(rendered)
+            continue
+        raise ValueError(
+            f"reproduction_source.sql placeholder {{{field_name}}} got {rendered!r}, which is neither a number "
+            "nor a plain identifier -- refusing to splice it into SQL. Wrap the placeholder in single quotes "
+            f"('{{{field_name}}}') to bind it as a string value."
+        )
+    return "".join(sql_chunks), params
+
+
 def _run_reproduction_query(source_cfg: Dict[str, Any], artifact: Dict[str, Any]) -> Tuple[List[float], List[str]]:
     """kind='sql' (the default, for back-compat with every existing {database_url_env_var, sql}
     config that has no `kind` key at all). Returns (numeric cell values, the result set's own
@@ -624,15 +681,17 @@ def _run_reproduction_query(source_cfg: Dict[str, Any], artifact: Dict[str, Any]
     already run for `numbers_reproduce`, not a second query -- its result set's actual columns are
     real evidence of what fields the underlying data has."""
     import pandas as pd
-    from sqlalchemy import create_engine
+    from sqlalchemy import create_engine, text
     env_var = source_cfg["database_url_env_var"]
     url = os.environ.get(env_var, "")
     if not url:
         raise ValueError(f"reproduction_source.database_url_env_var {env_var!r} is unset")
     fmt_args = {"metric": artifact.get("metric"), "context_commit": artifact.get("context_commit"), "question": artifact.get("question")}
     fmt_args.update(artifact.get("group_by_filters") or {})
-    sql = source_cfg["sql"].format(**fmt_args)
-    df = pd.read_sql(sql, create_engine(url))
+    # Never str.format() agent-submitted values into SQL (injection): quoted placeholders become
+    # bind params, unquoted ones must be a plain number/identifier -- see _bind_reproduction_sql.
+    sql, params = _bind_reproduction_sql(source_cfg["sql"], fmt_args)
+    df = pd.read_sql(text(sql), create_engine(url), params=params)
     numbers: List[float] = []
     for col in df.columns:
         for v in df[col]:
@@ -650,6 +709,63 @@ def _default_context_sql_tool_server_command() -> List[str]:
     return [sys.executable, "-m", "dagster_community_components.assets.ai.context_sql_tool_server.component"]
 
 
+#: context_sql_tool_server's own `warehouse` backends and the prefix of each one's per-warehouse
+#: fields (snowflake_account_env_var, postgresql_database, ...) -- the same names that component
+#: accepts, forwarded unchanged as its CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON.
+_CONTEXT_SQL_WAREHOUSES = ("snowflake", "bigquery", "athena", "redshift", "databricks", "postgresql", "trino", "motherduck")
+
+
+def _context_sql_tool_server_env(source_cfg: Dict[str, Any]) -> Dict[str, str]:
+    """The env for the spawned context_sql_tool_server subprocess: inherited process env plus its
+    CONTEXT_SQL_TOOL_SERVER_* settings. Backend: exactly one of `duckdb_path` or `warehouse` (+ that
+    warehouse's own fields, same names/semantics as context_sql_tool_server's -- credential fields are
+    env var NAMES, resolved from the environment by the subprocess at connect time)."""
+    duckdb_path = source_cfg.get("duckdb_path")
+    warehouse = source_cfg.get("warehouse")
+    if bool(duckdb_path) == bool(warehouse):
+        raise ValueError(
+            "reproduction_source: set exactly one of duckdb_path or warehouse for "
+            "kind='context_sql_tool_server' -- a standalone subprocess has no Dagster resource system "
+            "to resolve a sql_resource_key against (same restriction as context_sql_tool_server's own "
+            "mcp_server_resource_key)."
+        )
+    if warehouse and warehouse not in _CONTEXT_SQL_WAREHOUSES:
+        raise ValueError(f"reproduction_source.warehouse {warehouse!r} must be one of {list(_CONTEXT_SQL_WAREHOUSES)}")
+    context_repo = source_cfg.get("context_repo")
+    context_local_dir = source_cfg.get("context_local_dir")
+    if bool(context_repo) == bool(context_local_dir):
+        raise ValueError(
+            "reproduction_source: set exactly one of context_repo or context_local_dir for "
+            "kind='context_sql_tool_server'."
+        )
+
+    env = dict(os.environ)
+    # Clear any backend inherited from the parent env so exactly one reaches the subprocess.
+    for k in ("CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH", "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE", "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON"):
+        env.pop(k, None)
+    if duckdb_path:
+        env["CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH"] = duckdb_path
+    else:
+        warehouse_cfg: Dict[str, Any] = {"warehouse": warehouse}
+        prefix = f"{warehouse}_"
+        for k, v in source_cfg.items():
+            if k.startswith(prefix) and v is not None:
+                warehouse_cfg[k] = v
+        env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE"] = warehouse
+        env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON"] = json.dumps(warehouse_cfg)
+    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF"] = source_cfg.get("context_ref", "main")
+    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH"] = source_cfg.get("context_path", "context")
+    if context_repo:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
+    if context_local_dir:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = context_local_dir
+    token_env_var = source_cfg.get("context_github_token_env_var")
+    if token_env_var:
+        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = token_env_var
+    env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = "run_metric"
+    return env
+
+
 def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[List[float], List[str]]:
     """kind='context_sql_tool_server' (item 3): instead of copying a metric's SQL into checkpoint's
     own YAML (which drifts from the canonical definition the moment the context repo changes),
@@ -663,9 +779,9 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
     verify() keeps working identically whether it runs inside a Dagster asset at materialization
     time or inside checkpoint's own bare stdio MCP subprocess at submission time, neither of which
     can rely on `context.resources` existing. The ONLY requirement this inherits from
-    context_sql_tool_server is duckdb_path (not sql_resource_key) -- the exact same restriction
-    its own mcp_server_resource_key already documents, since a standalone subprocess has no
-    Dagster resource system to resolve a sql_resource_key against."""
+    context_sql_tool_server is a duckdb_path or warehouse backend (not sql_resource_key) -- the
+    exact same restriction its own mcp_server_resource_key already documents, since a standalone
+    subprocess has no Dagster resource system to resolve a sql_resource_key against."""
     import asyncio
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -679,33 +795,7 @@ def _run_context_sql_tool_server_metric(source_cfg: Dict[str, Any]) -> Tuple[Lis
         # case, not a misconfiguration -- _run_reproduction raises _ReproductionSkip for it instead
         # of ever reaching this function with no metric.
         raise ValueError("reproduction_source.metric is required for kind='context_sql_tool_server'")
-    duckdb_path = source_cfg.get("duckdb_path")
-    if not duckdb_path:
-        raise ValueError(
-            "reproduction_source.duckdb_path is required for kind='context_sql_tool_server' -- a "
-            "standalone subprocess has no Dagster resource system to resolve sql_resource_key "
-            "against (same restriction as context_sql_tool_server's own mcp_server_resource_key)."
-        )
-    context_repo = source_cfg.get("context_repo")
-    context_local_dir = source_cfg.get("context_local_dir")
-    if bool(context_repo) == bool(context_local_dir):
-        raise ValueError(
-            "reproduction_source: set exactly one of context_repo or context_local_dir for "
-            "kind='context_sql_tool_server'."
-        )
-
-    env = dict(os.environ)
-    env["CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH"] = duckdb_path
-    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF"] = source_cfg.get("context_ref", "main")
-    env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH"] = source_cfg.get("context_path", "context")
-    if context_repo:
-        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
-    if context_local_dir:
-        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = context_local_dir
-    token_env_var = source_cfg.get("context_github_token_env_var")
-    if token_env_var:
-        env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = token_env_var
-    env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = "run_metric"
+    env = _context_sql_tool_server_env(source_cfg)
 
     command = list(source_cfg.get("command") or _default_context_sql_tool_server_command())
     # group_by/filters must be OMITTED entirely rather than passed as an explicit null -- the MCP
@@ -1057,14 +1147,17 @@ def _verify_judge(
 
 
 def _effective_judge_enabled(configured: bool) -> bool:
-    """Item 6 off-switch: the component's `judge_enabled` field (default True) is the primary,
-    config-over-env-var source; `CHECKPOINT_JUDGE_ENABLED` (if set in the process environment) is
-    an ops-level escape hatch on TOP of it -- e.g. flipping it in a deployed container's env without
-    touching/redeploying the component's own YAML config. 'false'/'off'/'0'/'no'
-    (case-insensitive) disables; anything else (or the var being unset) leaves `configured` as-is."""
+    """Item 6 off-switch: the component's `judge_enabled` field (default True) AND the
+    `CHECKPOINT_JUDGE_ENABLED` env var (if set in the process environment) must both allow judging.
+    The env var is an ops-level OFF switch only -- e.g. flipping it in a deployed container's env
+    without touching/redeploying the component's own YAML config. 'false'/'off'/'0'/'no'
+    (case-insensitive) disables; anything else (or the var being unset) leaves `configured` as-is,
+    so it can never turn judges back ON when YAML set `judge_enabled: false`."""
+    if not configured:
+        return False
     raw = os.environ.get("CHECKPOINT_JUDGE_ENABLED")
     if raw is None:
-        return configured
+        return True
     return raw.strip().lower() not in ("false", "off", "0", "no")
 
 
@@ -1459,7 +1552,10 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     name: str = Field(description="Verifier name -- becomes its own AssetCheckSpec and a line in the artifact markdown. Must not collide with a built-in verifier name.")
     criterion: str = Field(description="Free-text criterion the judge model scores the answer against, e.g. 'the answer directly addresses the question asked and draws no unsupported conclusions'.")
     minimum_score: float = Field(default=0.7, description="Minimum score (0.0-1.0) for this verifier to pass.")
-    model_id: str = Field(alias="model", default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
+    # Declared as `model` directly (not `model_id` + alias="model"): Dagster's derived form schema
+    # builds ui:order from raw field names but keys properties by alias, so the alias form broke the
+    # native add-component form ("uiSchema order list does not contain property 'model'").
+    model: str = Field(default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.", json_schema_extra={"ui:widget": "env_var"})
     prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for this judge's criterion/prompt (e.g. 'v2'). Surfaced as llm/prompt_version on this verifier's check-result metadata, next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd, llm/calls_made and llm/cache_hits.")
     severity: Literal["blocking", "warning"] = Field(
@@ -1502,7 +1598,18 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Base name; produces '{asset_name}_artifact' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys.")
-    upstream_asset_key: Union[str, List[str]] = Field(description="The corpus/upstream asset this answer is gated on -- a lineage-only dep of the artifact asset. String (not AssetKey); slash notation for multi-part keys.")
+    upstream_asset_key: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description=(
+            "The corpus/upstream asset(s) this answer is gated on -- lineage-only dep(s) of the artifact "
+            "asset. A string, or a list of strings (each becomes its own dep). Slash notation for "
+            "multi-part keys. Merged with upstream_asset_keys; at least one key is required across the two."
+        ),
+    )
+    upstream_asset_keys: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Plural spelling of upstream_asset_key: a list of upstream asset keys, each a lineage-only dep of the artifact asset. Merged with upstream_asset_key (duplicates dropped).",
+    )
     gated_asset_key: Optional[str] = Field(
         default=None,
         description="Deprecated singular alias for one entry in gated_asset_keys -- still accepted, merged in automatically; prefer gated_asset_keys for new configs.",
@@ -1570,12 +1677,15 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "{kind: sql|context_sql_tool_server, ...}. kind='sql' (default, back-compat -- the "
-            "`kind` key can be omitted entirely): {database_url_env_var, sql}. sql is .format()-ed "
-            "with the artifact's metric/context_commit/question plus group_by_filters; every numeric "
-            "cell of the result is compared against numbers_cited (tolerance 0.01). "
-            "kind='context_sql_tool_server': {duckdb_path, context_repo|context_local_dir, "
-            "context_ref?, context_path?, context_github_token_env_var?, group_by?, filters?, "
-            "limit?, command? (override), timeout_seconds? (default 60)} -- spawns the SAME "
+            "`kind` key can be omitted entirely): {database_url_env_var, sql}. sql's {placeholders} "
+            "are filled from the artifact's metric/context_commit/question plus group_by_filters -- "
+            "never spliced in as raw text: a placeholder in single quotes ('{metric}') is sent as a "
+            "bound parameter, and an unquoted one must be a plain number or identifier or the check "
+            "fails. Every numeric cell of the result is compared against numbers_cited (tolerance 0.01). "
+            "kind='context_sql_tool_server': {duckdb_path | warehouse (+ that warehouse's own "
+            "fields), context_repo|context_local_dir, context_ref?, context_path?, "
+            "context_github_token_env_var?, group_by?, filters?, limit?, command? (override), "
+            "timeout_seconds? (default 60)} -- spawns the SAME "
             "context_sql_tool_server module as its own standalone stdio MCP server and calls its "
             "real run_metric tool, so the metric's SQL lives in exactly one place (the context "
             "repo) instead of being copied into this YAML and drifting. The metric to run is NOT "
@@ -1585,8 +1695,12 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "(column=value conditions), overriding any static `filters` set here. When the "
             "artifact carries no metric at all (e.g. it set no_definition_reason instead), this "
             "check is skipped (passes) rather than failing -- there's nothing to reproduce. "
-            "duckdb_path is required (same restriction as context_sql_tool_server's own "
-            "mcp_server_resource_key -- a standalone subprocess can't resolve a sql_resource_key). "
+            "Set exactly one backend: duckdb_path, or warehouse (snowflake|bigquery|athena|redshift|"
+            "databricks|postgresql|trino|motherduck) plus that warehouse's own fields with the same "
+            "names as on context_sql_tool_server (e.g. snowflake_account_env_var, snowflake_database, "
+            "postgresql_host_env_var, databricks_http_path) -- the metric's SQL then runs on that "
+            "warehouse. sql_resource_key is not supported (same restriction as context_sql_tool_server's "
+            "own mcp_server_resource_key -- a standalone subprocess can't resolve a resource). "
             "Unset entirely: numbers_reproduce is skipped (passes)."
         ),
     )
@@ -1602,8 +1716,11 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             "false: every judge verifier's own check passes trivially (detail notes it was "
             "disabled) and no litellm call is ever made -- useful for debugging/cost control. "
             "The CHECKPOINT_JUDGE_ENABLED env var ('false'/'off'/'0'/'no' disables) is also "
-            "checked at verify-time as an ops-level override on top of this field, for quick "
-            "disabling without redeploying component config."
+            "checked at verify-time as an ops-level off switch on top of this field, for quick "
+            "disabling without redeploying component config -- judges run only when both allow it "
+            "(the env var can't re-enable judges this field turned off). It also reaches the "
+            "mcp_server_resource_key submit_artifact server: that server inherits the deployment env, "
+            "and this field is only written into its env when false."
         ),
     )
     verifier_severity: Optional[Dict[str, str]] = Field(
@@ -1643,7 +1760,15 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_upstream_asset_keys(cls, data):
-        return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=False)
+        # mode "both": upstream_asset_key / upstream_asset_keys (a str or a list, either spelling)
+        # all merge into upstream_asset_keys -- every key becomes a dep of the artifact asset.
+        return coerce_upstream_input(data, component=cls.__name__, mode="both", optional=False)
+
+    @model_validator(mode="after")
+    def _require_an_upstream_asset(self):
+        if not self.upstream_asset_keys:
+            raise ValueError("CheckpointComponent: upstream_asset_key (or upstream_asset_keys) needs at least one asset.")
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -1682,7 +1807,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         accepted_key = dg.AssetKey.from_user_string(f"{asset_name}_accepted")
         gated_keys = [dg.AssetKey.from_user_string(k) for k in self.gated_asset_keys]
         gated_modes = {k: gate_mode_overrides.get(k, "tool_calls") for k in self.gated_asset_keys}
-        upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
+        upstream_keys = [dg.AssetKey.from_user_string(k) for k in (self.upstream_asset_keys or [])]
         partitions_name = f"{asset_name}_artifacts"
         partitions_def = dg.DynamicPartitionsDefinition(name=partitions_name)
 
@@ -1720,7 +1845,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.asset(
             key=artifact_key, partitions_def=partitions_def, group_name=self.group_name,
             description=self.description or f"Answer artifact for {asset_name} -- re-verified against the live current context on every materialization.",
-            owners=self.owners or None, tags=tags, deps=[upstream_key], check_specs=check_specs,
+            owners=self.owners or None, tags=tags, deps=upstream_keys, check_specs=check_specs,
         )
         def _artifact_asset(context: dg.AssetExecutionContext):
             artifact_id = context.partition_key
@@ -1941,7 +2066,13 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["CHECKPOINT_JUDGE_VERIFIERS"] = json.dumps(judge_specs)
             if self.verifier_severity:
                 mcp_env["CHECKPOINT_VERIFIER_SEVERITY"] = json.dumps(self.verifier_severity)
-            mcp_env["CHECKPOINT_JUDGE_ENABLED"] = "true" if judge_enabled else "false"
+            # Only ever write the OFF value. Writing "true" here (the old behavior) shadowed a
+            # deployment-level CHECKPOINT_JUDGE_ENABLED=false in the inherited process env --
+            # mcp_servers-aware components let this resource's env override the parent env -- so
+            # submit_artifact kept running (and billing) judges the artifact asset reported as
+            # disabled. Leaving the key out lets an inherited off switch reach the subprocess.
+            if not judge_enabled:
+                mcp_env["CHECKPOINT_JUDGE_ENABLED"] = "false"
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key, type="stdio",
                 command=[sys.executable, "-m", _this_module_name()], env=mcp_env,

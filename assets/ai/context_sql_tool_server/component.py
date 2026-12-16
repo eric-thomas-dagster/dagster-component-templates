@@ -816,7 +816,7 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Path to a DuckDB database file, opened read-only (duckdb.connect(path, read_only=True, "
             "config={'enable_external_access': False})) -- no writes, no external file/HTTP access from SQL "
-            "even if a query could otherwise reach it. Set exactly one of duckdb_path / sql_resource_key."
+            "even if a query could otherwise reach it. Set exactly one of duckdb_path / sql_resource_key / warehouse."
         ),
     )
     seed_on_missing: Optional[Dict[str, List[Dict[str, Any]]]] = Field(

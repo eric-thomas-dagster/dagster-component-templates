@@ -16515,7 +16515,7 @@
       "component_type": "dagster_community_components.ContextSqlToolServerComponent",
       "name": "Context SQL Tool Server",
       "category": "ai",
-      "description": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric YAML definitions fetched from GitHub (or a local dev-mode directory). sqlglot-based guardrails: single-statement SELECT/CTE/UNION only, a table allowlist from the context's own definitions, hidden-column rejection, masked-column redaction, and required_filter AST rewriting. Registers a resource and (DuckDB-backend only) a stdio MCP server.",
+      "description": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric YAML definitions fetched from GitHub (or a local dev-mode directory). sqlglot-based guardrails: single-statement SELECT/CTE/UNION only, a table allowlist from the context's own definitions, hidden-column rejection, masked-column redaction, and required_filter AST rewriting. Registers a resource and (duckdb_path or warehouse backend) a stdio MCP server.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/context_sql_tool_server",

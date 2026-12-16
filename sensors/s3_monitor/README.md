@@ -59,7 +59,7 @@ Perfect for:
 | `region_name` | `str` | — | AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON sta… _(full docs in schema.json + component README)_ |
-| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. |
+| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
 | `business_key_template` | `str` | `"{key_parts[0]}"` | Required when partition_mode='business_key_batch'. Template extracting a business-key value (e.g. a bank code) from each detected object's key -- same template fields as `partition_key_template` (`{bucket}`, `{key}`, `{p… _(full docs in schema.json + component README)_ |
 | `business_key_dimension_name` | `str` | `"business_key"` | Name of the business-key dimension in the downstream asset's `MultiPartitionsDefinition` (e.g. 'bank'). Only used when partition_mode='business_key_batch'. |
 | `business_keys` | `List[str]` | — | Required when partition_mode='business_key_batch'. The FIXED list of valid business-key values -- must match the downstream asset's `StaticPartitionsDefinition` values exactly. Unlike dynamic partitions, static partition… _(full docs in schema.json + component README)_ |
@@ -429,7 +429,7 @@ dynamic_partitions_name: "s3_keys"
 dynamic_partition_keep_days: 30   # delete partitions registered more than 30 days ago
 ```
 
-Tracked via a small local JSON state file (`dynamic_partition_state_path`, defaults to `./{sensor_name}_dynamic_partition_state.json`) mapping `{partition_key: first_seen}`, independent of the sensor's own cursor. Pruning runs every tick, even one that finds no new objects.
+Tracked via a small JSON state file (`dynamic_partition_state_path`, defaults to `./{sensor_name}_dynamic_partition_state.json`) mapping `{partition_key: first_seen}`, independent of the sensor's own cursor. Pruning runs every tick, even one that finds no new objects.
 
 ## Requirements
 

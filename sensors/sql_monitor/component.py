@@ -30,21 +30,37 @@ from pydantic import Field, model_validator
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
+def _read_prune_state(state_path):
+    """{partition_key: first_seen_iso} from state_path: a local file, or (with '://') any
+    fsspec URL such as s3://bucket/state.json -- the durable choice on Dagster+ Serverless /
+    Kubernetes, where a local file is lost whenever the code server restarts. Missing or
+    unreadable state reads as {}."""
+    try:
+        if "://" in str(state_path):
+            import fsspec
+
+            fs, path = fsspec.core.url_to_fs(state_path)
+            if not fs.exists(path):
+                return {}
+            with fs.open(path, "r") as f:
+                return json.load(f)
+        if not os.path.exists(state_path):
+            return {}
+        with open(state_path) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _prune_stale_dynamic_partitions(state_path, keep_days, now, newly_added_keys):
-    """Tracks {partition_key: first_seen_iso} in a local JSON file (independent of the
-    sensor's own cursor) and returns (stale_keys, updated_state) -- the caller issues a
-    DeleteDynamicPartitionsRequest for stale_keys and persists updated_state. Dynamic
-    partitions otherwise accumulate forever. Returns ([], {}) immediately (no file I/O) when
-    keep_days is falsy -- pruning is opt-in."""
+    """Tracks {partition_key: first_seen_iso} in a small JSON state file (independent of the
+    sensor's own cursor; local path or fsspec URL, see _read_prune_state) and returns
+    (stale_keys, updated_state) -- the caller issues a DeleteDynamicPartitionsRequest for
+    stale_keys and persists updated_state. Dynamic partitions otherwise accumulate forever.
+    Returns ([], {}) immediately (no file I/O) when keep_days is falsy -- pruning is opt-in."""
     if not keep_days:
         return [], {}
-    state = {}
-    if os.path.exists(state_path):
-        try:
-            with open(state_path) as f:
-                state = json.load(f)
-        except Exception:  # noqa: BLE001
-            state = {}
+    state = _read_prune_state(state_path)
     for k in newly_added_keys:
         state.setdefault(k, now.isoformat())
     cutoff = now - timedelta(days=keep_days)
@@ -56,11 +72,21 @@ def _prune_stale_dynamic_partitions(state_path, keep_days, now, newly_added_keys
 
 def _write_prune_state(state_path, state):
     try:
+        if "://" in str(state_path):
+            import fsspec
+
+            with fsspec.open(state_path, "w") as f:
+                json.dump(state, f)
+            return
         with open(state_path, "w") as f:
             json.dump(state, f)
     except Exception:  # noqa: BLE001
         pass
 # END dynamic-partition pruning
+
+
+# Cursor meaning "no watermark yet; process every row from the oldest".
+_START_CURSOR = "__sql_monitor_start__"
 
 
 class SQLMonitorSensorComponent(Component, Model, Resolvable):
@@ -128,6 +154,17 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
     batch_size: int = Field(
         default=100,
         description="Maximum number of rows to return per sensor evaluation"
+    )
+
+    process_existing_on_start: bool = Field(
+        default=False,
+        description=(
+            "SQLAlchemy path. False (default): the first tick records the table's current "
+            "MAX(watermark_column) and processes nothing (only rows added later trigger runs). "
+            "True: the first tick processes the rows already in the table, oldest first, "
+            "batch_size per tick. Either way, a first tick on an empty table records a "
+            "'start from the beginning' cursor, so the first rows that arrive are processed."
+        ),
     )
 
     minimum_interval_seconds: int = Field(
@@ -204,7 +241,7 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         description=(
             "When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor "
             "registered are deleted once older than this many days -- dynamic partitions "
-            "otherwise accumulate forever. Tracked via a small local JSON state file "
+            "otherwise accumulate forever. Tracked via a small JSON state file "
             "(dynamic_partition_state_path), independent of the sensor's own cursor. Unset "
             "(default): no pruning."
         ),
@@ -214,7 +251,10 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         description=(
             "Where dynamic_partition_keep_days persists its {partition_key: first_seen} "
             "state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored "
-            "when dynamic_partition_keep_days is unset."
+            "when dynamic_partition_keep_days is unset. "
+            "Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec "
+            "filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless "
+            "and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL."
         ),
     )
     partition_key_template: str = Field(
@@ -265,6 +305,7 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         job_name = self.job_name
         id_column = self.id_column or watermark_column
         batch_size = self.batch_size
+        process_existing_on_start = self.process_existing_on_start
         minimum_interval_seconds = self.minimum_interval_seconds
         default_status_str = self.default_status
         resource_key = self.resource_key
@@ -445,22 +486,37 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                 context.log.error(f"Failed to create database engine: {e}")
                 return SensorResult(skip_reason=f"Failed to create database engine: {e}")
 
+            # _START_CURSOR: no watermark yet, process from the oldest row. Set when the first
+            # tick finds an empty table (so the first rows to arrive aren't skipped) or when
+            # process_existing_on_start is on.
+            from_start = last_watermark == _START_CURSOR or (last_watermark is None and process_existing_on_start)
+
             run_requests = []
             new_partition_keys = []
-            new_watermark = last_watermark
+            new_watermark = None if from_start else last_watermark
             last_row_id: Optional[str] = None
 
             try:
                 with engine.connect() as conn:
-                    if last_watermark is None:
+                    if last_watermark is None and not from_start:
                         # First run — get current max watermark and stop (don't process historical data)
                         max_query = f"SELECT MAX({watermark_column}) FROM {table_name}"
                         if where_clause:
                             max_query += f" WHERE ({where_clause})"
                         result = conn.execute(text(max_query))
                         max_val = result.scalar()
-                        if max_val is not None:
-                            new_watermark = str(max_val)
+                        if max_val is None:
+                            # Empty table: remember that we started, so the first rows that
+                            # arrive are processed instead of re-initializing every tick.
+                            context.log.info(
+                                f"First run: '{table_name}' has no rows yet. The first rows that "
+                                "arrive will be processed."
+                            )
+                            return SensorResult(
+                                skip_reason="Table empty on first run — its first rows will be processed",
+                                cursor=_START_CURSOR,
+                            )
+                        new_watermark = str(max_val)
                         context.log.info(
                             f"First run: watermark initialized to {new_watermark}. "
                             "New rows after this point will be processed."
@@ -470,20 +526,21 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                             cursor=new_watermark,
                         )
 
-                    # Query for rows newer than the last watermark
-                    where_sql = f"WHERE {watermark_column} > :watermark "
+                    # Query for rows newer than the last watermark (or every row, from the start)
+                    conditions = [] if from_start else [f"{watermark_column} > :watermark"]
                     if where_clause:
-                        where_sql += f"AND ({where_clause}) "
+                        conditions.append(f"({where_clause})")
+                    where_sql = f"WHERE {' AND '.join(conditions)} " if conditions else ""
                     query = text(
                         f"SELECT * FROM {table_name} "
                         f"{where_sql}"
                         f"ORDER BY {watermark_column} ASC "
                         f"LIMIT :batch_size"
                     )
-                    result = conn.execute(
-                        query,
-                        {"watermark": last_watermark, "batch_size": batch_size},
-                    )
+                    params = {"batch_size": batch_size}
+                    if not from_start:
+                        params["watermark"] = last_watermark
+                    result = conn.execute(query, params)
                     rows = result.mappings().all()
 
                     for row in rows:
@@ -535,6 +592,9 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                     cursor=new_watermark,
                     asset_events=_observation(len(run_requests), last_row_id, new_watermark),
                 )
+
+            if new_watermark is None and from_start:
+                new_watermark = _START_CURSOR  # still nothing: keep starting from the beginning
 
             if dynamic_partitions_requests:
                 return SensorResult(dynamic_partitions_requests=dynamic_partitions_requests, cursor=new_watermark)

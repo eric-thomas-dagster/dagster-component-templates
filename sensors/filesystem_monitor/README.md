@@ -48,7 +48,7 @@ require_stable_size: true  # skip a file whose size changed since the last tick
 
 `min_age_seconds`/`min_size_bytes` are one-shot checks against the current tick's `stat()`.
 `require_stable_size` is stronger: it tracks `{file_path: last_seen_size}` across ticks in a
-small local JSON state file (`file_stability_state_path`, independent of the sensor's own mtime
+small JSON state file (`file_stability_state_path`, independent of the sensor's own mtime
 cursor), and only fires once a file's size matches what was recorded on a *prior* tick -- a file
 seen for the first time is always held back for at least one tick, so a slow copy that keeps
 touching mtime (where `min_age_seconds` alone wouldn't help) still gets caught. Put the state file
@@ -136,8 +136,8 @@ earlier file or raising an error.
 | `emit` | `str` | `"run_request"` | 'run_request' (default) launches job_name via RunRequest for each detected file -- this sensor causes execution. 'materialization' instead emits an AssetMaterialization for asset_key -- for files another scheduler or pro… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | Whether to recursively search subdirectories |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode='dynamic_partition'. Must match the downstream asset's `dynamic_partition_name:` field. |
-| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON state file (d… _(full docs in schema.json + component README)_ |
-| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. |
+| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small JSON state file (d… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
 | `min_age_seconds` | `int` | — | Skip a file whose mtime is younger than this many seconds -- it may still be being written or transferred in. Checked against the file's mtime at the time of this tick, not when it first appeared. Unset (default): no age check. |
 | `min_size_bytes` | `int` | — | Skip a file smaller than this many bytes -- catches a file that exists but hasn't finished being written/copied yet. Unset (default): no size check. |
 | `require_stable_size` | `bool` | `false` | Skip a file whose size has changed since the last tick this sensor ran (tracked via file_stability_state_path, independent of the mtime cursor) -- catches an in-progress write/transfer even when mtime keeps advancing (e… _(full docs in schema.json + component README)_ |
@@ -493,7 +493,7 @@ dynamic_partitions_name: "files"
 dynamic_partition_keep_days: 30   # delete partitions registered more than 30 days ago
 ```
 
-Tracked via a small local JSON state file (`dynamic_partition_state_path`, defaults to `./{sensor_name}_dynamic_partition_state.json`) mapping `{partition_key: first_seen}`, independent of the sensor's own cursor. Pruning runs every tick, even one that finds no new files. Keep this state file outside the watched directory -- otherwise the sensor will pick it up as a file to process.
+Tracked via a small JSON state file (`dynamic_partition_state_path`, defaults to `./{sensor_name}_dynamic_partition_state.json`) mapping `{partition_key: first_seen}`, independent of the sensor's own cursor. Pruning runs every tick, even one that finds no new files. Keep this state file outside the watched directory -- otherwise the sensor will pick it up as a file to process.
 
 ## Requirements
 

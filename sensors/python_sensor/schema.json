@@ -61,7 +61,7 @@
     "dynamic_partition_state_path": {
       "type": "string",
       "label": "Dynamic Partition State Path",
-      "description": "Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'.",
+      "description": "Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL.",
       "required": false
     },
     "op_name": {

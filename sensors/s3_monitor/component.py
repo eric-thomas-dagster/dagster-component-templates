@@ -40,21 +40,37 @@ from pydantic import Field
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
+def _read_prune_state(state_path):
+    """{partition_key: first_seen_iso} from state_path: a local file, or (with '://') any
+    fsspec URL such as s3://bucket/state.json -- the durable choice on Dagster+ Serverless /
+    Kubernetes, where a local file is lost whenever the code server restarts. Missing or
+    unreadable state reads as {}."""
+    try:
+        if "://" in str(state_path):
+            import fsspec
+
+            fs, path = fsspec.core.url_to_fs(state_path)
+            if not fs.exists(path):
+                return {}
+            with fs.open(path, "r") as f:
+                return json.load(f)
+        if not os.path.exists(state_path):
+            return {}
+        with open(state_path) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _prune_stale_dynamic_partitions(state_path, keep_days, now, newly_added_keys):
-    """Tracks {partition_key: first_seen_iso} in a local JSON file (independent of the
-    sensor's own cursor) and returns (stale_keys, updated_state) -- the caller issues a
-    DeleteDynamicPartitionsRequest for stale_keys and persists updated_state. Dynamic
-    partitions otherwise accumulate forever. Returns ([], {}) immediately (no file I/O) when
-    keep_days is falsy -- pruning is opt-in."""
+    """Tracks {partition_key: first_seen_iso} in a small JSON state file (independent of the
+    sensor's own cursor; local path or fsspec URL, see _read_prune_state) and returns
+    (stale_keys, updated_state) -- the caller issues a DeleteDynamicPartitionsRequest for
+    stale_keys and persists updated_state. Dynamic partitions otherwise accumulate forever.
+    Returns ([], {}) immediately (no file I/O) when keep_days is falsy -- pruning is opt-in."""
     if not keep_days:
         return [], {}
-    state = {}
-    if os.path.exists(state_path):
-        try:
-            with open(state_path) as f:
-                state = json.load(f)
-        except Exception:  # noqa: BLE001
-            state = {}
+    state = _read_prune_state(state_path)
     for k in newly_added_keys:
         state.setdefault(k, now.isoformat())
     cutoff = now - timedelta(days=keep_days)
@@ -66,6 +82,12 @@ def _prune_stale_dynamic_partitions(state_path, keep_days, now, newly_added_keys
 
 def _write_prune_state(state_path, state):
     try:
+        if "://" in str(state_path):
+            import fsspec
+
+            with fsspec.open(state_path, "w") as f:
+                json.dump(state, f)
+            return
         with open(state_path, "w") as f:
             json.dump(state, f)
     except Exception:  # noqa: BLE001
@@ -235,7 +257,7 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
         description=(
             "When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor "
             "registered are deleted once older than this many days -- dynamic partitions "
-            "otherwise accumulate forever. Tracked via a small local JSON state file "
+            "otherwise accumulate forever. Tracked via a small JSON state file "
             "(dynamic_partition_state_path), independent of the sensor's own cursor. Unset "
             "(default): no pruning."
         ),
@@ -245,7 +267,10 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
         description=(
             "Where dynamic_partition_keep_days persists its {partition_key: first_seen} "
             "state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored "
-            "when dynamic_partition_keep_days is unset."
+            "when dynamic_partition_keep_days is unset. "
+            "Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec "
+            "filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless "
+            "and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL."
         ),
     )
     partition_key_template: str = Field(

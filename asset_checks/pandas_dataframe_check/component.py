@@ -235,6 +235,11 @@ class PandasDataframeCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=(), csv=('partition_values',), tags=())
 
+    check_name: Optional[str] = Field(
+        default=None,
+        description="Name of the asset check (default '_pandas_check'). Set it to put two of these checks on one asset.",
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -255,7 +260,7 @@ class PandasDataframeCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
 
-        @dg.asset_check(asset=asset_key, blocking=self.blocking, description="Pandas dataframe shape + dtype check", partitions_def=partitions_def)
+        @dg.asset_check(name=self.check_name or "_pandas_check", asset=asset_key, blocking=self.blocking, description="Pandas dataframe shape + dtype check", partitions_def=partitions_def)
         def _pandas_check(context, upstream) -> dg.AssetCheckResult:
             errors = []
             for col in required:

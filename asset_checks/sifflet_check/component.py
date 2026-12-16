@@ -49,6 +49,11 @@ class SiffletCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
     )
 
+    check_name: Optional[str] = Field(
+        default=None,
+        description="Name of the asset check (default 'sifflet_check'). Set it to put two of these checks on one asset.",
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -64,6 +69,7 @@ class SiffletCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         @asset_check(
+            name=self.check_name or "sifflet_check",
             asset=asset_key,
             description=f"Run Sifflet monitor {self.monitor_id} and surface results",
         )

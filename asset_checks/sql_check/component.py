@@ -117,6 +117,11 @@ class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
     )
 
+    check_name: Optional[str] = Field(
+        default=None,
+        description="Name of the asset check (default 'sql_check'). Set it to put two of these checks on one asset.",
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -138,6 +143,7 @@ class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         required_resource_keys = {self.resource_key} if self.resource_key else set()
 
         @asset_check(
+            name=self.check_name or "sql_check",
             asset=asset_key,
             description=f"Run SQL and fail if the first row isn't all-truthy: {self.sql}",
             required_resource_keys=required_resource_keys,

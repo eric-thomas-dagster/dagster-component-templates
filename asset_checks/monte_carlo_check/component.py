@@ -48,6 +48,11 @@ class MonteCarloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
     )
 
+    check_name: Optional[str] = Field(
+        default=None,
+        description="Name of the asset check (default 'monte_carlo_check'). Set it to put two of these checks on one asset.",
+    )
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -63,6 +68,7 @@ class MonteCarloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         @asset_check(
+            name=self.check_name or "monte_carlo_check",
             asset=asset_key,
             description=f"Run Monte Carlo rule {self.rule_uuid} and surface results",
         )

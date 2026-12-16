@@ -83080,6 +83080,18 @@
               "title": "Name",
               "type": "string"
             },
+            "prompt_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Prompt Version"
+            },
             "severity": {
               "anyOf": [
                 {
@@ -83109,6 +83121,7 @@
             "minimum_score",
             "model_id",
             "api_key_env_var",
+            "prompt_version",
             "severity"
           ]
         }
@@ -134664,7 +134677,7 @@
           "title": "Preview Rows"
         },
         "query": {
-          "description": "SQL query to execute",
+          "description": "SQL query to execute. On a partitioned run, :partition_key binds the partition key (any kind, as a string) and :partition_date binds a YYYY-MM-DD key as a date.",
           "title": "Query",
           "type": "string"
         },
@@ -328199,7 +328212,7 @@
   },
   "JiraIssueUpsertComponent": {
     "deps_missing": false,
-    "doc": "Upsert rows from an upstream DataFrame into Jira issues.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.JiraIssueUpsertComponent\n        attributes:\n          asset_name: jira_incidents_mirror\n          upstream_asset_key: incidents_seed\n          project_key: SCRATCH\n          resource_key: jira\n          key_column: incident_id\n          summary_column: name\n          description_column: description\n          labels_column: labels\n          transition_column: status         # optional: e.g. 'Done', 'In Progress'\n          issue_type: Task\n          default_labels: [auto-synced]\n        ```\n    ",
+    "doc": "Upsert rows from an upstream DataFrame into Jira issues.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.JiraIssueUpsertComponent\n        attributes:\n          asset_name: jira_incidents_mirror\n          upstream_asset_key: incidents_seed\n          project_key: SCRATCH\n          resource_key: jira\n          key_column: incident_id\n          summary_column: name\n          description_column: description\n          labels_column: labels\n          transition_column: status         # optional: e.g. 'Done', 'In Progress'\n          issue_type: Task\n          default_labels: [auto-synced]\n          assignee_column: owner_email      # optional\n          assignee_lookup: search           # 'account_id' (default) or 'search'\n        ```\n    ",
     "module": "dagster_community_components.assets.reverse_etl.jira_issue_upsert.component",
     "schema": {
       "additionalProperties": false,
@@ -328208,6 +328221,34 @@
           "description": "Output Dagster asset name.",
           "title": "Asset Name",
           "type": "string"
+        },
+        "assignee_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assignee Column"
+        },
+        "assignee_lookup": {
+          "anyOf": [
+            {
+              "enum": [
+                "account_id",
+                "search"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "account_id",
+          "title": "Assignee Lookup"
         },
         "batch_size": {
           "anyOf": [
@@ -328597,6 +328638,8 @@
         "labels_column",
         "transition_column",
         "priority_column",
+        "assignee_column",
+        "assignee_lookup",
         "issue_type",
         "default_labels",
         "batch_size",
@@ -360579,6 +360622,18 @@
           "default": false,
           "title": "Prompt Caching"
         },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        },
         "reasoning_effort": {
           "anyOf": [
             {
@@ -360722,6 +360777,7 @@
         "asset_name",
         "prompt",
         "system_prompt",
+        "prompt_version",
         "context_notes",
         "model",
         "api_key_env_var",
@@ -362002,6 +362058,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "cache_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Uri"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -362402,6 +362470,18 @@
           "default": null,
           "title": "Prompt Template"
         },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -362509,6 +362589,8 @@
         "fallback_models",
         "max_workers",
         "include_reasoning",
+        "prompt_version",
+        "cache_uri",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -366433,6 +366515,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        },
         "reason_column": {
           "anyOf": [
             {
@@ -366565,6 +366659,7 @@
         "reason_column",
         "model_id",
         "rubric",
+        "prompt_version",
         "include_reasoning",
         "api_key_env_var",
         "group_name",
@@ -478797,7 +478892,7 @@
           "title": "Asset Tags"
         },
         "code": {
-          "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned).",
+          "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned). Optionally assign a `metadata` dict -- it's attached to the materialization as output metadata (str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict `metadata` is ignored).",
           "title": "Code",
           "type": "string"
         },
@@ -591908,6 +592003,268 @@
         "max_requests_per_second",
         "max_retries",
         "instructions"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "StripeRefundComponent": {
+    "deps_missing": false,
+    "doc": "Issue Stripe refunds for the rows of an upstream DataFrame (one refund per row).\n\n    Example:\n        ```yaml\n        type: dagster_community_components.StripeRefundComponent\n        attributes:\n          asset_name: stripe_refunds_issued\n          upstream_asset_key: approved_refunds\n          charge_id_column: charge_id\n          amount_column: refund_amount_cents\n          reason_column: refund_reason\n          metadata_columns: [ticket_id, approved_by]\n          dry_run: true\n        ```\n    ",
+    "module": "dagster_community_components.assets.sinks.stripe_refund.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount Column"
+        },
+        "api_key_env_var": {
+          "default": "STRIPE_API_KEY",
+          "title": "Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Name of the asset this component creates (one row per input row: refund id, status, amount, error).",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "charge_id_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Charge Id Column"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dry Run"
+        },
+        "fail_on_error": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Fail On Error"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "stripe",
+          "title": "Group Name"
+        },
+        "idempotency_key_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key Column"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "metadata_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Metadata Columns"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "payment_intent_id_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payment Intent Id Column"
+        },
+        "reason_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason Column"
+        },
+        "skip_already_refunded": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Skip Already Refunded"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Upstream asset providing the DataFrame of refunds to issue, one row per refund.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key"
+      ],
+      "title": "Stripe Refund",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "api_key_env_var",
+        "charge_id_column",
+        "payment_intent_id_column",
+        "amount_column",
+        "reason_column",
+        "metadata_columns",
+        "idempotency_key_column",
+        "skip_already_refunded",
+        "dry_run",
+        "fail_on_error",
+        "group_name",
+        "description",
+        "owners",
+        "tags",
+        "kinds"
       ],
       "x-app-managed": true
     },

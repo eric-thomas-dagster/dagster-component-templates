@@ -271,7 +271,8 @@ class DatabaseQueryComponent(Component, Model, Resolvable):
     )
 
     query: str = Field(
-        description="SQL query to execute"
+        description="SQL query to execute. On a partitioned run, :partition_key binds the partition key (any kind, as a "
+                    "string) and :partition_date binds a YYYY-MM-DD key as a date."
     )
 
     offset_column: Optional[str] = Field(
@@ -656,14 +657,19 @@ group_name=group_name,
             if context.has_partition_key or context.has_partition_key_range:
                 for _pk in context.partition_keys:
                     _params: Dict[str, Any] = {}
+                    # :partition_key binds any partition key (dynamic, static, multi "a|b") as a string.
+                    if ":partition_key" in query:
+                        _params["partition_key"] = str(_pk)
                     # Parse partition key as date (format: YYYY-MM-DD)
                     try:
                         _params["partition_date"] = datetime.strptime(str(_pk), "%Y-%m-%d")
                         context.log.info(f"Running partitioned query for date: {_pk}")
                     except ValueError:
-                        context.log.warning(
-                            f"Could not parse partition key '{_pk}' as date"
-                        )
+                        if ":partition_key" not in query:
+                            context.log.warning(
+                                f"Could not parse partition key '{_pk}' as date; use :partition_key in the SQL "
+                                "to filter on a non-date key (the query runs unfiltered otherwise)"
+                            )
                     param_sets.append(_params)
             else:
                 context.log.info("Running non-partitioned query")

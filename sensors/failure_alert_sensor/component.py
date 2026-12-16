@@ -107,8 +107,8 @@ def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[st
         def _slack():
             prefix = f"{slack.mention} " if slack.mention and kind != "recovery" else ""
             blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"{prefix}*{title}*\n{body}"}}]
-            if facts:
-                blocks.append({"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{v}"} for k, v in facts[:10]]})
+            for i in range(0, len(facts), 10):   # Slack allows 10 fields per section
+                blocks.append({"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{v}"} for k, v in facts[i:i + 10]]})
             if link:
                 blocks.append({"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": link_label[:75]}, "url": link}]})
             use_bot = bool(slack.bot_token_env_var and slack.channel)
@@ -192,12 +192,30 @@ def launched_by(tags: Dict[str, str]) -> str:
     return "manual" if tags.get("dagster/from_ui") else "unknown"
 
 
-def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set, include_warnings: bool) -> Dict[str, Dict[str, Any]]:
+def _short(value: Any, limit: int = 200) -> str:
+    """A metadata value as one short line of text."""
+    v = getattr(value, "value", value)
+    if isinstance(v, (dict, list)):
+        try:
+            v = json.dumps(v, default=str, separators=(",", ":"))
+        except (TypeError, ValueError):
+            v = str(v)
+    text = " ".join(str(v).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set, include_warnings: bool,
+                    details_max_metadata: Optional[int] = None, run_partition: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     """{target: {"ok": bool, "why": str}} for the watched targets a finished run touched.
 
     `events` are the run's event log entries (anything with .dagster_event). Targets: asset keys as "a/b", checks as
-    "a/b:check_name". `status` is the run's status name (SUCCESS / FAILURE)."""
+    "a/b:check_name". `status` is the run's status name (SUCCESS / FAILURE).
+
+    With `details_max_metadata` set (include_check_details), each outcome also gets "details": {"partition": key or None,
+    "metadata": [(name, text), ...]} -- up to that many entries of the check evaluation's own metadata."""
+    want_details = details_max_metadata is not None
     planned_assets, done_assets, planned_checks, evaluated = set(), set(), set(), {}
+    check_details: Dict[str, Dict[str, Any]] = {}
     error = None
     for e in events:
         de = getattr(e, "dagster_event", None)
@@ -221,6 +239,10 @@ def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set
             target = f"{data.asset_key.to_user_string()}:{data.check_name}"
             sev = getattr(getattr(data, "severity", None), "value", None) or "ERROR"
             evaluated[target] = (bool(data.passed), sev)
+            if want_details:
+                meta = list((getattr(data, "metadata", None) or {}).items())[: max(0, details_max_metadata)]
+                check_details[target] = {"partition": getattr(data, "partition", None) or run_partition,
+                                         "metadata": [(str(k), _short(v)) for k, v in meta]}
         elif t in ("STEP_FAILURE", "RUN_FAILURE") and error is None:
             err = getattr(data, "error", None)
             while err is not None and getattr(err, "cause", None) is not None:   # the root cause, not the step wrapper
@@ -245,6 +267,9 @@ def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set
                 out[c] = {"ok": False, "why": f"failed ({sev})"}
         elif c in planned_checks and status == "FAILURE":
             out[c] = {"ok": False, "why": error or "the run failed before the check ran (errored)"}
+    if want_details:
+        for target, o in out.items():
+            o["details"] = check_details.get(target) or {"partition": run_partition, "metadata": []}
     return out
 
 
@@ -259,11 +284,13 @@ def step(cursor: Dict[str, Any], runs: List[Dict[str, Any]], notify_on_recovery:
         for target, o in sorted(r["outcomes"].items()):
             if not o["ok"] and target not in failing:
                 failing[target] = {"since": r["ts"], "run_id": r["run_id"]}
-                notes.append({"kind": "alert", "target": target, "run": r, "why": o["why"]})
+                notes.append({"kind": "alert", "target": target, "run": r, "why": o["why"],
+                              **({"details": o["details"]} if o.get("details") else {})})
             elif o["ok"] and target in failing:
                 began = failing.pop(target)
                 if notify_on_recovery:
-                    notes.append({"kind": "recovery", "target": target, "run": r, "why": o["why"], "since": began.get("since")})
+                    notes.append({"kind": "recovery", "target": target, "run": r, "why": o["why"], "since": began.get("since"),
+                                  **({"details": o["details"]} if o.get("details") else {})})
     return {"after": after, "failing": failing}, notes
 
 
@@ -291,6 +318,13 @@ def message(note: Dict[str, Any], ui_url: Optional[str], label: Optional[str]) -
     facts = [("Run", r["run_id"][:8]), ("Status", r["status"]), ("Launched by", launched_by(r.get("tags") or {}))]
     if r.get("job"):
         facts.insert(1, ("Job", r["job"]))
+    details = note.get("details")
+    if details:   # include_check_details
+        if is_check:
+            facts.append(("Check", target.split(":", 1)[1]))
+        if details.get("partition"):
+            facts.append(("Partition", str(details["partition"])))
+        facts.extend((str(k), str(v)) for k, v in details.get("metadata") or [])
     link = f"{ui_url.rstrip('/')}/runs/{r['run_id']}" if ui_url else None
     return {"kind": note["kind"], "title": title, "body": body, "facts": facts, "link": link}
 
@@ -306,6 +340,11 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     checks: Optional[List[str]] = Field(default=None, description="Asset checks to watch, as <asset key>:<check name> (e.g. raw/orders:not_null_id).")
     label: Optional[str] = Field(default=None, description="Name used in messages instead of the asset or check (e.g. Orders sync).")
     include_warnings: bool = Field(default=False, description="Also alert on checks that fail with WARN severity.")
+    include_check_details: bool = Field(default=False, description="Add the check name, the partition key and the first "
+                                        "check_details_max_metadata entries of the check evaluation's metadata to each message "
+                                        "(assets get the partition key).")
+    check_details_max_metadata: int = Field(default=5, ge=0, le=20, description="With include_check_details: how many metadata "
+                                            "entries of the check evaluation to show.")
     notify_on_recovery: bool = Field(default=False, description="Also notify when a failing target succeeds again.")
     ui_url: Optional[str] = Field(default=None, description="Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod.")
     requested_by: Optional[str] = Field(default=None, description="Who asked for this subscription (shown in the sensor description).")
@@ -366,7 +405,9 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             if ts <= float(cur.get("after") or 0):
                 continue
             events = instance.all_logs(run.run_id)
-            outcomes = outcomes_of_run(run.status.value, events, assets, checks, self.include_warnings)
+            outcomes = outcomes_of_run(run.status.value, events, assets, checks, self.include_warnings,
+                                       details_max_metadata=self.check_details_max_metadata if self.include_check_details else None,
+                                       run_partition=(run.tags or {}).get("dagster/partition"))
             runs.append({"run_id": run.run_id, "status": run.status.value, "ts": ts, "tags": dict(run.tags or {}),
                          "job": None if run.job_name.startswith("__ASSET_JOB") else run.job_name, "outcomes": outcomes})
         new_cur, notes = step(cur, runs, self.notify_on_recovery)

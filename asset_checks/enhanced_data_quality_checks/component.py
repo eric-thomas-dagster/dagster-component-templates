@@ -1788,6 +1788,10 @@ class PercentDeltaConfig(BaseCheckConfig):
     metric: str = Field(..., description="Metric to compare. Same 'num_rows' or 'type:column' format as static_threshold's own metric field (see StaticThresholdConfig.metric for the full list of accepted types -- null_count, null_pct, distinct_count, mean, sum, min, max, std, var, median, mode, range, iqr, skew, kurt, etc.).")
     max_delta: float = Field(..., description="Maximum allowed percent change")
     history: int = Field(10, description="Number of historical data points to use")
+    exclude_failed_from_history: bool = Field(
+        False,
+        description="Build the baseline only from evaluations of this check that passed, so one bad load does not drag the historical average toward itself. Off by default (every past evaluation counts). With it on, a genuine level shift keeps failing until max_delta is raised or the history ages out.",
+    )
 
 
 class DistributionChangeConfig(BaseCheckConfig):
@@ -2140,6 +2144,17 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                         # New asset entry from selection
                         merged_assets[asset_key_str] = dict(check_config)
 
+        elif merged_assets and any(
+            not (isinstance(cfg, dict) and 'partitions_def' in cfg)
+            for cfg in merged_assets.values()
+        ):
+            # Partition auto-inheritance needs the sibling discovery that `selections` runs.
+            # With only `assets:` it never ran, so every check came out unpartitioned unless
+            # `partitions_def` was set by hand -- despite the README promising inheritance with
+            # nothing to configure. Discover here too, but only when some asset actually relies
+            # on inheritance (no `partitions_def` key of its own).
+            self._discover_sibling_assets(context)
+
         # Process all assets (explicit + expanded from selections)
         all_asset_checks = []
         for asset_name, asset_config in merged_assets.items():
@@ -2186,8 +2201,12 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                 pass
             return pdef
 
-        # Absent → inherit from target asset (default).
-        return getattr(self, "_key_to_partitions_def", {}).get(asset_name)
+        # Absent → inherit from target asset (default). Discovery keys are slash-joined
+        # (`schema/table`); an `assets:` entry may spell the same key with dots.
+        known = getattr(self, "_key_to_partitions_def", {})
+        if asset_name in known:
+            return known[asset_name]
+        return known.get(asset_name.replace('.', '/'))
 
     @staticmethod
     def _partitions_def_from_check_meta(meta: Dict[str, Any]) -> Optional[Any]:
@@ -2479,6 +2498,14 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                 component_data['percent_delta_metric'] = check_config['metric']
             if 'threshold' in check_config:
                 component_data['percent_delta_threshold'] = check_config['threshold']
+            # `max_delta` is the documented (and required) PercentDeltaConfig field, but only
+            # the undeclared `threshold` key used to be forwarded -- so a configured
+            # `max_delta: 30` was silently dropped and every check compared against the
+            # executor's 20% fallback. `max_delta` wins when both are given.
+            if check_config.get('max_delta') is not None:
+                component_data['percent_delta_threshold'] = check_config['max_delta']
+            if 'exclude_failed_from_history' in check_config:
+                component_data['percent_delta_exclude_failed_from_history'] = check_config['exclude_failed_from_history']
             if 'history' in check_config:
                 component_data['percent_delta_history'] = check_config['history']
             if 'group_by' in check_config:
@@ -6375,7 +6402,7 @@ len(result['failed_column_names'])
             # Group by specified column using helper method
             return _get_grouped_metric_values(df, metric, group_by)
 
-    def _load_historical_data(self, context: AssetCheckExecutionContext, check_name: str, metric: str, group_by: Optional[str] = None, history: int = 10) -> dict:
+    def _load_historical_data(self, context: AssetCheckExecutionContext, check_name: str, metric: str, group_by: Optional[str] = None, history: int = 10, skip_failed: bool = False) -> dict:
         """Load historical data for all checks from Dagster asset check metadata."""
         
         try:
@@ -6497,6 +6524,8 @@ len(result['failed_column_names'])
             for record in records:
                 # Access metadata through the correct path as per Dagster docs
                 if record.event_log_entry and record.event_log_entry.dagster_event and record.event_log_entry.dagster_event.event_specific_data:
+                    if skip_failed and getattr(record.event_log_entry.dagster_event.event_specific_data, 'passed', True) is False:
+                        continue
                     metadata = record.event_log_entry.dagster_event.event_specific_data.metadata
                     
                     # Look for historical data in the metadata
@@ -6724,7 +6753,7 @@ len(result['failed_column_names'])
             context.log.info(f"Percent delta - DataFrame shape: {_get_dataframe_shape(df)}")
             
             # Step 2: Load historical data
-            historical_data = self._load_historical_data(context, "percent_delta", metric, group_by, self._get_check_config_value('percent_delta_history', 10))
+            historical_data = self._load_historical_data(context, "percent_delta", metric, group_by, self._get_check_config_value('percent_delta_history', 10), skip_failed=bool(self._get_check_config_value('percent_delta_exclude_failed_from_history', False)))
             context.log.info(f"Percent delta - Historical data: {historical_data}")
             
             # Step 3: Calculate percent deltas for each group
@@ -6837,7 +6866,7 @@ len(result['failed_column_names'])
             current_values = self._get_current_metric_values_database(database_resource, metric, group_by)
             
             # Step 2: Load historical data
-            historical_data = self._load_historical_data(context, "percent_delta", metric, group_by, self._get_check_config_value('percent_delta_history', 10))
+            historical_data = self._load_historical_data(context, "percent_delta", metric, group_by, self._get_check_config_value('percent_delta_history', 10), skip_failed=bool(self._get_check_config_value('percent_delta_exclude_failed_from_history', False)))
             
             # Step 3: Calculate percent deltas for each group
             group_deltas = {}

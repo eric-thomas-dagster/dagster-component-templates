@@ -21,21 +21,25 @@
     "data_source_type": {
       "type": "string",
       "label": "Data Source Type",
-      "description": "Source of data: ",
+      "description": "Source of data: 'database' for SQL queries or 'dataframe' for pandas/polars dataframes",
       "required": false,
-      "default": null
+      "default": null,
+      "enum": [
+        "database",
+        "dataframe"
+      ]
     },
     "table_name": {
       "type": "string",
       "label": "Table Name",
-      "description": "Database table name to query (e.g., ",
+      "description": "Database table name to query (e.g., 'schema.table_name')",
       "required": false,
       "default": null
     },
     "database_resource_key": {
       "type": "string",
       "label": "Database Resource Key",
-      "description": "Dagster resource key for database connection (e.g., ",
+      "description": "Dagster resource key for database connection (e.g., 'duckdb', 'postgres')",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"
@@ -43,7 +47,7 @@
     "table_name_targets": {
       "type": "object",
       "label": "Table Name Targets",
-      "description": "Environment-specific table names (e.g., {",
+      "description": "Environment-specific table names (e.g., {'dev': 'dev_table', 'prod': 'prod_table'})",
       "required": false,
       "default": null,
       "ui:widget": "key-value"
@@ -51,7 +55,7 @@
     "database_resource_key_targets": {
       "type": "object",
       "label": "Database Resource Key Targets",
-      "description": "Environment-specific database resource keys (e.g., {",
+      "description": "Environment-specific database resource keys (e.g., {'dev': 'dev_db', 'prod': 'prod_db'})",
       "required": false,
       "default": null,
       "ui:widget": "key-value"
@@ -59,15 +63,20 @@
     "sample_size": {
       "type": "integer",
       "label": "Sample Size",
-      "description": "Sample Size",
+      "description": "Number of rows to sample for analysis (improves performance on large datasets)",
       "required": false,
       "default": null
     },
     "sample_method": {
       "type": "string",
       "label": "Sample Method",
-      "description": "Sampling method: ",
-      "required": true
+      "description": "Sampling method: 'random' for random sampling or 'top' for first N rows",
+      "required": false,
+      "default": "random",
+      "enum": [
+        "random",
+        "top"
+      ]
     },
     "where_clause": {
       "type": "string",
@@ -79,7 +88,7 @@
     "time_filter_column": {
       "type": "string",
       "label": "Time Filter Column",
-      "description": "Time Filter Column",
+      "description": "Column name for time-based filtering (used with hours_back/days_back)",
       "required": false,
       "default": null,
       "x-dagster-widget": "column"
@@ -87,14 +96,14 @@
     "hours_back": {
       "type": "integer",
       "label": "Hours Back",
-      "description": "Hours Back",
+      "description": "Filter data to last N hours (requires time_filter_column)",
       "required": false,
       "default": null
     },
     "days_back": {
       "type": "integer",
       "label": "Days Back",
-      "description": "Days Back",
+      "description": "Filter data to last N days (requires time_filter_column)",
       "required": false,
       "default": null
     },
@@ -137,7 +146,7 @@
         "type": "string"
       },
       "label": "Row Count Check",
-      "description": "Row Count Check",
+      "description": "List of row count validation checks (min/max rows, grouping)",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -159,7 +168,7 @@
         "type": "string"
       },
       "label": "Static Threshold",
-      "description": "Static Threshold",
+      "description": "List of static threshold checks for metrics (min/max values)",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -170,7 +179,7 @@
         "type": "string"
       },
       "label": "Benford Law",
-      "description": "List of Benford",
+      "description": "List of Benford's Law analysis checks for numerical distributions",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -203,7 +212,7 @@
         "type": "string"
       },
       "label": "Value Set Validation",
-      "description": "Value Set Validation",
+      "description": "List of value set validation checks (allowed values for columns)",
       "required": false,
       "default": null,
       "ui:widget": "list"
@@ -398,10 +407,11 @@
     "selections": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object"
       },
       "label": "Selections",
-      "required": false
+      "required": false,
+      "description": "List of selection-based check configs that apply checks across multiple assets"
     },
     "duration_anomaly_check": {
       "type": "array",
@@ -409,7 +419,8 @@
         "type": "string"
       },
       "label": "Duration Anomaly Check",
-      "required": false
+      "required": false,
+      "description": "List of materialization duration anomaly checks — flags assets whose step took significantly longer than historical baseline"
     }
   },
   "tags": [

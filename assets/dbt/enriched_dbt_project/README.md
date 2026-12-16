@@ -241,6 +241,11 @@ recognized as one.
 type: dagster_community_components.EnrichedDbtProjectComponent
 attributes:
   project: "{{ project_root }}/dbt_project"
+  # or the mapping form, same as DbtProjectComponent:
+  # project:
+  #   project_dir: "{{ project_root }}/dbt_project"
+  #   profiles_dir: "{{ project_root }}/dbt_project"
+  #   target: prod
   cli_args: [build]
 
   dbt_docs_url: "https://dbt-docs.internal.mycompany.com"
@@ -383,7 +388,7 @@ point rather than leaving dead code around.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `project` | `str` | — | — |
+| `project` | `Union[str, Dict[str, Any]]` | — | — |
 | `cli_args` | `Any` | — | — |
 | `translation` | `Any` | — | — |
 | `exclude` | `str` | — | — |

@@ -161,3 +161,44 @@ def test_builds_a_sensor(tmp_path):
     ctx = dg.build_sensor_context(instance=instance)
     result = s(ctx)
     assert json.loads(result.cursor)["failing"] == {}
+
+
+_DAILY = dg.StaticPartitionsDefinition(["2025-01-01", "2025-01-02"])
+
+
+@dg.asset(key=["raw", "events"], partitions_def=_DAILY)
+def events():
+    return 1
+
+
+@dg.asset_check(asset=events, name="fresh_rows")
+def fresh_rows():
+    return dg.AssetCheckResult(passed=False, metadata={"row_count": 0, "expected_min": 10, "table": "raw.events",
+                                                       "x_extra": 1, "y_extra": 2})
+
+
+def _slack_payload(res):
+    return json.load(open(next(s["file"] for s in res[0]["sent"] if s["channel"] == "slack")))["payload"]
+
+
+def test_check_details_are_opt_in(tmp_path):
+    instance = dg.DagsterInstance.ephemeral()
+    base = dict(assets=None, checks=["raw/events:fresh_rows"], teams=None)
+    plain = _component(tmp_path / "plain", **base)
+    detailed = _component(tmp_path / "detailed", include_check_details=True, check_details_max_metadata=3, **base)
+    cur_plain, _ = plain.tick(instance, None, LOG, now=0)
+    cur_det, _ = detailed.tick(instance, None, LOG, now=0)
+    dg.materialize([events, fresh_rows], instance=instance, partition_key="2025-01-02", raise_on_error=False)
+
+    _, res = plain.tick(instance, cur_plain, LOG)
+    facts = dict(res[0]["message"]["facts"])
+    assert "Partition" not in facts and "row_count" not in facts and "Check" not in facts   # default unchanged
+
+    _, res = detailed.tick(instance, cur_det, LOG)
+    facts = res[0]["message"]["facts"]
+    assert ("Check", "fresh_rows") in facts
+    assert ("Partition", "2025-01-02") in facts
+    assert ("row_count", "0") in facts and ("expected_min", "10") in facts and ("table", "raw.events") in facts
+    assert not any(k in ("x_extra", "y_extra") for k, _ in facts)                           # capped at 3 entries
+    text = json.dumps(_slack_payload(res))
+    assert "2025-01-02" in text and "row_count" in text and "fresh_rows" in text

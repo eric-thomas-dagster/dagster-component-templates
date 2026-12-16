@@ -58,6 +58,8 @@ A channel that fails is logged and doesn't stop the others. `dry_run: true` writ
 | `checks` | | `<asset key>:<check name>` |
 | `label` | the asset or check | Name in messages |
 | `include_warnings` | `false` | Alert on WARN-severity check failures too |
+| `include_check_details` | `false` | Add the check name, the partition key and the check evaluation's metadata to each message (assets get the partition key) |
+| `check_details_max_metadata` | `5` | With `include_check_details`: how many metadata entries to show (0-20) |
 | `notify_on_recovery` | `false` | |
 | `ui_url` | | Dagster UI base for run links |
 | `requested_by` | | Shown in the sensor description |

@@ -87,6 +87,8 @@ attributes:
   detail_pages: true
 ```
 
+`filters`, `sort_by` and `fields` also take one column alone (`sort_by: rating`). A card's corner shows `score`, else `badge`; when `columns` maps `badge` but not `score`, the badge shows even if the rows have a column named `score`. A detail page shows the item's image on the left and its title and fields on the right; an item with no image gets one column (title, fields, then the text).
+
 **A leaderboard ("Hot or Not"):** a `directory` with `rank_by: votes`, `columns: {score: votes}` and `sort_by: [votes]`.
 
 **A weekly AI-written post:** an `agentic_pipeline` step writes `{title, summary, body, tags}`. Point `content_asset_key` at it with `site_type: blog`. Keep `output_dir` on persistent storage, or publish with `static_site_publish` and restore `posts.json`, so last week's posts stay listed.
@@ -260,6 +262,7 @@ attributes:
   dashboard:
     time_column: started_at       # adds the date-range filter; clicking a time bar narrows to it
     default_range: 30d            # 7d, 12w, 6m, 1y... (default: all)
+    # timezone: America/New_York  # opt-in: buckets, weekday/hour_of_day and shown times follow this zone (zone-less times read as UTC)
     filters: [{column: job}, {column: status}, {column: duration_s, label: Duration (s)}]
     tiles:
       - {title: Runs, kind: number, trend: true, width: 1}
@@ -274,10 +277,13 @@ attributes:
 ```
 
 - **Every tile** takes these:
-  - `x` is a time column (bucketed by `bucket`: hour, day, week or month, with empty periods shown; or folded by `weekday`, `hour_of_day` or `month_of_year`) or a category (biggest first, `limit` 25).
-  - `value` plus `agg` (`count`, `count_distinct`, `sum`, `avg`, `min`, `max`) is what's measured. With no `value`, rows are counted.
+  - `x` is a time column (bucketed by `bucket`: `minute`, `5min`, `15min`, `hour`, `day`, `week` or `month`, with empty periods shown; or folded by `weekday`, `hour_of_day` or `month_of_year`) or a category (biggest first, `limit` 25).
+  - `x_sort` orders a category x axis: `value` (biggest first, the default; `sort: asc` for smallest), `label` (A to Z with numbers compared as numbers, so `09:00`, `10:00` or `1-High`, `2-Med`, `10-Low` read in order; `sort: desc` reverses) or `none` (the order rows first appear in, for labels already sorted upstream). With `label` or `none`, `limit` keeps the first categories in that order; `top_n` still keeps the biggest. Heatmaps apply it to `x`; rose, polar, bullet, funnel and waffle too.
+  - `value` plus `agg` is what's measured: `count`, `count_distinct`, `sum`, `avg`, `min`, `max`, `median`, or a percentile `p5`, `p10`, `p25`, `p75`, `p90`, `p95`, `p99` (linear between the nearest values, like pandas' `quantile`), e.g. `{title: p95 latency, kind: number, value: latency_ms, agg: p95}`. With no `value`, rows are counted. `agg2` takes the same choices.
   - `group` splits into series (12 at most; the rest fold into "other").
-  - `where` filters one tile, e.g. `{status: FAILURE}`.
+  - A table with `x` sorts by `sort_by`: the `x` column (by label) or a measure column (`count`, the `value` column, or a group's name), high to low; `sort: asc` for low to high.
+  - `dashboard.timezone` (opt-in, e.g. `UTC` or `America/New_York`) is the zone day / hour / minute buckets, `weekday`, `hour_of_day` and the shown times follow, so timestamps near midnight land on the right day. Timestamps without a zone are read as UTC. Unset, times with a zone bucket in UTC and zone-less date strings reach the browser as they are (which reads them in the viewer's local time). Embedded rows only, not `live`.
+  - `where` filters one tile: equal to a value, `{status: FAILURE}`, or one of a list, `{job: [etl, dbt_build]}`; or a comparison, `{duration_s: {">=": 60, "<": 300}}` (`>`, `>=`, `<`, `<=` on numbers or dates; `"!="` with a value or a list). Several columns must all match. On a date column an ISO timestamp matches that instant and a date alone (`{day: "2026-12-01"}`, or `{"<=": "2026-12-01"}`) the whole UTC day. A `where` that matches none of the rows at build time is logged as a warning, since its tile would show nothing.
   - `width` is in quarters of the page; `height` is `s`, `m` or `l`.
   - `format` is `number`, `compact`, `percent` (a ratio), `currency` or `duration` (seconds).
   - `tab` puts the tile on a tab (see below).
@@ -305,7 +311,7 @@ attributes:
 | | `marimekko` | `x`, `group` | |
 | | `radar` | `x` (spokes) or `columns` (numeric spokes) | `group` = one shape per series |
 | | `gauge` | — | `bands`, `min`, `max`, `invert`; `group` for a multi-value gauge |
-| | `bullet` | — | `goal` or `goal_value`, `bands`, `invert` |
+| | `bullet` | — | `goal` (one fixed number) or `goal_value` (a column whose `agg2` is each bar's goal; a number there is read as `goal`), `bands`, `invert` |
 | | `venn` | `sets` (2-3 true/false columns), or `x` (set) + `item` | |
 | | `windrose` | `x` (degrees or N/NNE/...) | `group` stacked, numeric `group` binned by `bands` |
 | Flows and networks | `sankey` | `path` (2+ stages) or `source` + `target` | |
@@ -428,7 +434,7 @@ attributes:
 - **Profiles** (`profile: true`, the default): a strip under the headers shows each column's shape over the filtered rows (a histogram for numbers and dates, top-value bars for text, the share that's empty); click one for min/max/average/median, distinct count and the most common values (click a value to filter to it). The **Profile** button toggles it.
 - **Viewers can change everything**: add formula columns (**+ Column**, or a column's menu → *New column from this…*), group, filter, sort, hide, rename, and change the chart. **Copy link to this view** shares that exact view (filters, formulas, grouping, sort, hidden columns, chart); **Reset** goes back to the YAML's.
 - **Formulas** use `[Column]` references, `+ - * / %`, `&` to join text, `= != < > <= >=`, `and / or / not`, and: If, Coalesce, Zn, IsNull, IsNotNull, Round, Floor, Ceiling, Abs, Mod, Power, Sqrt, Ln, Log10, Least, Greatest, Contains, StartsWith, EndsWith, Upper, Lower, Trim, Len, Left, Right, Mid, Replace, SplitPart, RegexpMatch, RegexpExtract, Concat, DateDiff, DateAdd, DateTrunc, DatePart, Year, Quarter, Month, Day, Hour, Minute, Weekday, DayName, MonthName, Now, Today, Number, Text, Date. A formula may use another formula. They compile to DuckDB SQL; only these functions are allowed.
-- **Data**: times become UTC, lists and dicts become JSON text. Anyone who can open the page can download `data.parquet`, so `exclude` what they shouldn't see and protect the deployment if the data isn't public. Needs `pyarrow`.
+- **Data**: times become UTC, lists and dicts become JSON text. Anyone who can open the page can download `data.parquet`, so `exclude` what they shouldn't see and protect the deployment if the data isn't public. Needs `pyarrow`, which `dagster-community-components` doesn't install: `uv add pyarrow` (or `pip install pyarrow`) in the project that runs it.
 - **Not (yet)**: writing back.
 
 **Workbook pivot tables (opt-in):** add a `pivot` block and the toolbar gets a **Grid | Pivot** switch. A pivot is rows × columns × values: row levels you expand and collapse (with subtotals), one column per value of the column levels, and in each cell count, count distinct, sum, average, min or max. Viewers drag nothing: **+ Row / + Column / + Value** add a level or value, a chip changes its period (time columns), aggregate or level, **×** removes it, and a column's menu has *Pivot by this column*. Click a value header to sort rows by it (high to low, low to high, off), the row header to sort by label. Filters, formula columns and the chart work as in the grid; **Download CSV** saves the pivot (every level, subtotals included); the layout, sort and collapsed rows are kept in the URL.
@@ -536,8 +542,10 @@ attributes:
     - {path: workbook, label: Workbook, site_type: workbook, description: "Every run as a spreadsheet", workbook: {...}}
 ```
 
+- Summary `metrics` and `tops` take the dashboard's `agg` choices (`median`, `p90` ...) and `where` shapes (lists, comparisons, dates).
 - The **summary**'s *What changed* list comes from the numbers (biggest moves first, entries new to a ranked list); a `content_asset_key` document's `body` is shown under it, so an agent can add the why.
 - The **dashboard** links into the workbook with its filters, date range and (from a tile) the tile's `where`; outside `pages`, set `dashboard.workbook_url` to do the same across two sites.
+- The site-level `intro` and `page_title` go on the **home page** (path `""`, or the first page when none is `""`) when that page leaves its own unset; other pages show only their own.
 - Pair it with one `static_site_publish`: the whole folder (all pages) is one deployment.
 
 **Shipwrecks on a map:** `site_type: map` with `columns: {lat: latitude, lon: longitude}`. `fields: [depth_m]` adds values to each popup, and a `color` column (hex) colors each marker.
@@ -692,7 +700,7 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates. |
-| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel) dashboard (tiles, a filter bar and cross-filtering over the upstream rows, all in the browser) workbook (a Sigma-style spreadsheet over the rows: formula columns, grouping with subtotals, filters, a chart; SQL runs in the browser with DuckDB over data.parquet), summary (headline numbers with their change since the last period, sparklines, ranked lists and a written summary) or pages (several of these as one linked site: see pages). |
+| `site_type` | `Literal['blog', 'directory', 'landing', 'changelog', 'map',…` | blog (posts + RSS), directory (searchable cards), landing (hero, features, form), changelog (releases + RSS), map (Leaflet), chat (a chat page whose api/ask function launches a Dagster run per question; host on Vercel)… _(full docs in schema.json + component README)_ |
 | `output_dir` | `str` | Folder to write the site into (index.html, pages, feed.xml, sitemap.xml, data.json). |
 
 ### Connection
@@ -712,31 +720,32 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `filters` | `List[str]` | — | directory: columns to offer as filter chips, e.g. [category, city]. |
-| `sort_by` | `List[str]` | — | directory: columns offered in the sort menu (numbers sort high to low). |
+| `filters` | `Union[str, List[str]]` | — | directory: columns to offer as filter chips, e.g. [category, city]. |
+| `sort_by` | `Union[str, List[str]]` | — | directory: columns offered in the sort menu (numbers sort high to low); one column alone (sort_by: score) works too. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `upstream_asset_key` | `str` | — | DataFrame (or list of dicts) with one row per post / item / change / point. |
+| `upstream_asset_key` | `Union[str, List[str]]` | — | DataFrame (or list of dicts) with one row per post / item / change / point. |
 | `content_asset_key` | `str` | — | Document asset (dict / JSON / agentic_pipeline op: extract): landing page content, posts, entries, points, or intro text. Shapes are in the README. |
 | `chat` | `ChatConfig` | — | site_type chat: the Dagster run each question launches. |
-| `tool` | `ToolConfig` | — | site_type tool: the form's fields and the Dagster run each submit launches (see the tool recipe). |
+| `tool` | `ToolConfig` | — | site_type tool: the form and the Dagster asset each submit runs. |
+| `hitl` | `HitlConfig` | — | site_type hitl: the store hitl_site_gate files requests into, and who may decide. |
 | `dashboard` | `DashboardConfig` | — | site_type dashboard: tiles, filters and the time column. |
-| `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. |
+| `workbook` | `WorkbookConfig` | — | site_type workbook: starting columns, formulas, grouping and chart. Needs pyarrow (not installed by dagster-community-components): uv add pyarrow. |
 | `summary` | `SummaryConfig` | — | site_type summary: the period, headline metrics and ranked lists. |
 | `pages` | `List[SitePage]` | — | site_type pages: several pages over the same rows as one site, each in its own folder, with a header nav between them; a dashboard links into the workbook. Only what you list is built. |
 | `columns` | `Dict[str, str]` | — | Map page fields to your column names, e.g. {title: name, image: photo_url, lat: latitude}. Fields: title, subtitle, summary, body, image, url, date, author, tags, badge, score, slug, lat, lon, color, version, type, text. |
 | `site_title` | `str` | `"My site"` | Site name in the header and browser tab. |
 | `tagline` | `str` | — | Small line above page titles. |
-| `page_title` | `str` | — | Heading of the main page (defaults to the site title). |
-| `intro` | `str` | — | Intro text under the heading (markdown; the document's intro wins). |
+| `page_title` | `str` | — | Heading of the main page (defaults to the site title). site_type pages: the home page's heading when its page sets none. |
+| `intro` | `str` | — | Intro text under the heading (markdown; the document's intro wins). site_type pages: shown on the home page (path '', else the first page) when that page sets no intro of its own. |
 | `nav` | `List[NavLink]` | — | Header links: [{label, href}]. |
 | `footer` | `str` | — | Footer text (markdown links allowed). |
 | `logo_url` | `str` | — | Logo image URL shown next to the site title. |
 | `noun` | `str` | — | directory: what the items are, e.g. 'camps' ('Search 42 camps…'). |
-| `fields` | `List[str]` | — | directory/map: extra columns shown on each card as label/value. |
+| `fields` | `Union[str, List[str]]` | — | directory/map: extra columns shown on each card as label/value. |
 | `rank_by` | `str` | — | directory: rank items by this column, highest first, and show #1, #2 ... (leaderboards). |
 | `detail_pages` | `bool` | `false` | directory: write a page per item (items/<slug>.html) and link cards to it. |
 | `max_items` | `int` | `500` | Most rows / posts / points rendered. |

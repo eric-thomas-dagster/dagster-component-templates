@@ -53,9 +53,22 @@ def _fake_azure_sdk(monkeypatch):
     convention as assets/ingestion/adls_to_database_asset's own test suite).
     """
     class RunFilterParameters:
-        def __init__(self, last_updated_after=None, last_updated_before=None):
+        def __init__(self, last_updated_after=None, last_updated_before=None, filters=None):
             self.last_updated_after = last_updated_after
             self.last_updated_before = last_updated_before
+            self.filters = filters
+
+    class RunQueryFilter:
+        def __init__(self, operand=None, operator=None, values_property=None):
+            self.operand = operand
+            self.operator = operator
+            self.values_property = values_property
+
+    class RunQueryFilterOperand:
+        PIPELINE_NAME = "PipelineName"
+
+    class RunQueryFilterOperator:
+        EQUALS = "Equals"
 
     if "azure" in sys.modules:
         azure_mod = sys.modules["azure"]
@@ -82,6 +95,9 @@ def _fake_azure_sdk(monkeypatch):
     else:
         models_mod = types.ModuleType("azure.mgmt.datafactory.models")
         models_mod.RunFilterParameters = RunFilterParameters
+        models_mod.RunQueryFilter = RunQueryFilter
+        models_mod.RunQueryFilterOperand = RunQueryFilterOperand
+        models_mod.RunQueryFilterOperator = RunQueryFilterOperator
         monkeypatch.setitem(sys.modules, "azure.mgmt.datafactory.models", models_mod)
         monkeypatch.setattr(df_mod, "models", models_mod, raising=False)
 

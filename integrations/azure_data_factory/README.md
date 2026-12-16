@@ -250,16 +250,61 @@ Three options (all ultimately resolved via the `azure-identity` library):
 3. **Environment variables** — set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
    `AZURE_CLIENT_SECRET`; picked up automatically by `DefaultAzureCredential`.
 
+### Managed Identity on Dagster+ Hybrid — zero stored secret
+
+Leaving all three `*_env_var` fields unset falls back to `DefaultAzureCredential()`.
+Confirmed directly against the installed `azure-identity` package's own docstring
+(not assumed): that credential's real chain tries, in order, an env-var service
+principal, Workload Identity, **Managed Identity**, then several signed-in-session
+fallbacks (Azure CLI, VS Code, PowerShell, ...).
+
+On Dagster+ **Hybrid**, where the agent runs on your own Azure compute, assigning
+that compute a Managed Identity with the right ADF RBAC role means this component
+authenticates with **no stored secret at all** — leave the three fields unset and
+it already works today, no code change needed. This does **not** apply on Dagster+
+**Serverless**: Serverless runs on Dagster's own infrastructure, which has no
+Azure-assigned identity, so the explicit Service Principal fields (all three set)
+are the only option there.
+
+### Sovereign clouds
+
+`workspace.azure_cloud` (default `"public"`) selects `"government"` (Azure
+Government) or `"china"` (Azure China) — wires the matching Microsoft Entra
+authority into credential construction and the matching Azure Resource Manager
+endpoint into `DataFactoryManagementClient`'s `cloud_setting`. Confirmed against
+the real, installed `azure-identity`/`azure-mgmt-core` packages'
+`AzureAuthorityHosts`/`AzureClouds` enums — both define exactly public/
+government/china. There is no `"germany"` option: that sovereign cloud was
+decommissioned by Microsoft and neither package has an entry for it.
+
+```yaml
+workspace:
+  subscription_id: "{{ env('AZURE_SUBSCRIPTION_ID') }}"
+  resource_group_name: my-resource-group
+  factory_name: my-adf
+  azure_cloud: government
+```
+
 ## Asset Execution
 
 ### Pipeline Assets (`adf_pipeline_<name>`)
 
 When materialised:
-1. Calls `client.pipelines.create_run()` — returns a `run_id`.
-2. Polls `client.pipeline_runs.get()` every 30 seconds (up to 60 minutes).
-3. On success, returns `MaterializeResult` with `run_id`, `status`, `start_time`,
+1. **Duplicate-run guard** (best-effort, not a lock): queries `pipeline_runs.query_by_factory`
+   filtered to this pipeline over the last 24 hours; if any run isn't in a terminal status
+   (`Succeeded`/`Failed`/`Cancelled`), `create_run` is skipped entirely and the asset reports
+   `outcome: "skipped_already_active"` with the existing run's `run_id`/monitor URL, instead of
+   starting a second concurrent run. This is check-then-trigger, not a distributed lock — a run
+   started in the window between this check and the next line still races through. The
+   Data-Factory-native trigger path (below) already had an equivalent "already running" no-op;
+   this closes the same gap on the direct `create_run` path.
+2. Calls `client.pipelines.create_run()` — returns a `run_id`.
+3. Polls `client.pipeline_runs.get()` every 30 seconds (up to 60 minutes).
+4. On success, returns `MaterializeResult` with `run_id`, `status`, `start_time`,
    `end_time`, `duration_seconds`.
-4. On failure, raises an exception with the ADF error message.
+5. On failure, `Cancelled`, or a polling timeout, raises so the Dagster run is reported as
+   failed — the outcome metadata (including, for a timeout, the real ADF outcome being
+   genuinely unknown) is still recorded on the materialization first, never silently lost.
 
 ### Trigger Assets (`adf_trigger_<name>`)
 

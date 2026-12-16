@@ -76,6 +76,28 @@ class AzureDataFactoryResource(dg.ConfigurableResource):
 
     Supports both DefaultAzureCredential and explicit Service Principal auth.
 
+    **Managed Identity on Dagster+ Hybrid, with zero stored secret:** when
+    `tenant_id_env_var`/`client_id_env_var`/`client_secret_env_var` are left
+    unset, `get_client()` falls back to `DefaultAzureCredential()` — and that
+    credential's real chain (confirmed against the installed `azure-identity`
+    package, not assumed) includes Managed Identity as one of its tried
+    identities. On Dagster+ **Hybrid**, where the agent runs on your own
+    Azure compute, assigning that compute a Managed Identity with the right
+    ADF RBAC role means this component authenticates with NO stored secret
+    at all — leave all three env var fields unset and it just works. This
+    does **not** apply on Dagster+ **Serverless**: Serverless runs on
+    Dagster's own infrastructure, which has no Azure-assigned identity, so
+    the explicit Service Principal fields (all three set) are the only
+    option there.
+
+    **Sovereign clouds:** `azure_cloud` (default `"public"`) selects the
+    Microsoft Entra authority and Azure Resource Manager endpoint for
+    Azure Government or Azure China — confirmed against the installed
+    `azure-identity`/`azure-mgmt-core` packages' real
+    `AzureAuthorityHosts`/`AzureClouds` enums, not guessed. There is no
+    Azure Germany option: that sovereign cloud was decommissioned by
+    Microsoft and neither package defines an entry for it.
+
     Example:
         ```python
         resources = {
@@ -96,59 +118,138 @@ class AzureDataFactoryResource(dg.ConfigurableResource):
     factory_name: str = Field(description="Azure Data Factory name")
     tenant_id_env_var: Optional[str] = Field(
         default=None,
-        description="Env var holding the Azure AD tenant ID (optional — uses DefaultAzureCredential if absent)",
+        description=(
+            "Env var holding the Azure AD tenant ID (optional). When any of "
+            "tenant_id_env_var/client_id_env_var/client_secret_env_var is "
+            "absent, falls back to DefaultAzureCredential — on Dagster+ "
+            "Hybrid this means a Managed Identity assigned to the agent's "
+            "own Azure compute can authenticate with no stored secret at "
+            "all; on Serverless, set all three."
+        ),
         json_schema_extra={"ui:widget": "env_var"},
     )
     client_id_env_var: Optional[str] = Field(
         default=None,
-        description="Env var holding the Azure AD client/application ID (optional)",
+        description="Env var holding the Azure AD client/application ID (optional — see tenant_id_env_var for the DefaultAzureCredential/Managed Identity fallback).",
         json_schema_extra={"ui:widget": "env_var"},
     )
     client_secret_env_var: Optional[str] = Field(
         default=None,
-        description="Env var holding the Azure AD client secret (optional)",
+        description="Env var holding the Azure AD client secret (optional — see tenant_id_env_var for the DefaultAzureCredential/Managed Identity fallback).",
         json_schema_extra={"ui:widget": "env_var"},
+    )
+    azure_cloud: str = Field(
+        default="public",
+        description=(
+            "Which Azure cloud to authenticate against and issue ARM calls to: "
+            "'public' (default), 'government' (Azure Government), or 'china' "
+            "(Azure China). No 'germany' option -- that sovereign cloud was "
+            "decommissioned by Microsoft and isn't in azure-identity's or "
+            "azure-mgmt-core's own cloud enums. Wires the matching "
+            "AzureAuthorityHosts entry into credential construction and the "
+            "matching AzureClouds entry into DataFactoryManagementClient's "
+            "cloud_setting, confirmed against the real installed SDK."
+        ),
     )
 
     def get_client(self):
         """Return an authenticated DataFactoryManagementClient."""
-        from azure.identity import ClientSecretCredential, DefaultAzureCredential
+        credential, cloud_setting = _build_azure_credential_and_cloud(
+            self.azure_cloud,
+            dg.EnvVar(self.tenant_id_env_var).get_value() if self.tenant_id_env_var else None,
+            dg.EnvVar(self.client_id_env_var).get_value() if self.client_id_env_var else None,
+            dg.EnvVar(self.client_secret_env_var).get_value() if self.client_secret_env_var else None,
+        )
         from azure.mgmt.datafactory import DataFactoryManagementClient
 
-        if self.tenant_id_env_var and self.client_id_env_var and self.client_secret_env_var:
-            credential = ClientSecretCredential(
-                tenant_id=dg.EnvVar(self.tenant_id_env_var).get_value(),
-                client_id=dg.EnvVar(self.client_id_env_var).get_value(),
-                client_secret=dg.EnvVar(self.client_secret_env_var).get_value(),
-            )
-        else:
-            credential = DefaultAzureCredential()
-
-        return DataFactoryManagementClient(credential, self.subscription_id)
+        kwargs = {"cloud_setting": cloud_setting} if cloud_setting is not None else {}
+        return DataFactoryManagementClient(credential, self.subscription_id, **kwargs)
 
 
 # ── Shared helpers ─────────────────────────────────────────────────────────────
 
-def _get_adf_client(
-    subscription_id: str,
+# Real enum values confirmed by inspecting the installed azure-identity /
+# azure-mgmt-core packages directly (pip install --target /tmp/azure_inspect
+# azure-identity azure-mgmt-datafactory azure-core; inspect.signature +
+# __doc__ on DefaultAzureCredential/ClientSecretCredential/
+# DataFactoryManagementClient), not guessed. Both AzureAuthorityHosts and
+# AzureClouds define exactly public/government/china -- no 'germany' member
+# in either, confirming that sovereign cloud is gone, not merely undocumented
+# here.
+_AZURE_CLOUD_AUTHORITIES = {
+    "public": None,  # None == let the SDK default to its own public-cloud authority
+    "government": "login.microsoftonline.us",
+    "china": "login.chinacloudapi.cn",
+}
+
+
+def _cloud_setting_for(azure_cloud: str):
+    """Returns the real azure.mgmt.core.tools.AzureClouds member for a given
+    `azure_cloud` string, or None for 'public' (DataFactoryManagementClient's
+    own default, so no kwarg needs passing). Imported lazily -- azure-mgmt-core
+    is a transitive dep of azure-mgmt-datafactory, not installed standalone."""
+    if azure_cloud == "public":
+        return None
+    from azure.mgmt.core.tools import AzureClouds
+    return {
+        "government": AzureClouds.AZURE_US_GOVERNMENT,
+        "china": AzureClouds.AZURE_CHINA_CLOUD,
+    }[azure_cloud]
+
+
+def _build_azure_credential_and_cloud(
+    azure_cloud: str,
     tenant_id: Optional[str],
     client_id: Optional[str],
     client_secret: Optional[str],
 ):
-    """Build an ADF management client from explicit credential values."""
+    """The ONE place credential + cloud_setting construction happens, used by both
+    AzureDataFactoryResource.get_client() and the standalone _get_adf_client --
+    keeps the Managed-Identity-fallback and sovereign-cloud wiring identical
+    across both call sites rather than duplicated and able to drift."""
+    if azure_cloud not in _AZURE_CLOUD_AUTHORITIES:
+        raise ValueError(
+            f"azure_cloud must be one of {sorted(_AZURE_CLOUD_AUTHORITIES)}, got {azure_cloud!r} "
+            "-- there is no 'germany' option, that sovereign cloud was decommissioned by Microsoft."
+        )
     from azure.identity import ClientSecretCredential, DefaultAzureCredential
-    from azure.mgmt.datafactory import DataFactoryManagementClient
+
+    authority = _AZURE_CLOUD_AUTHORITIES[azure_cloud]
+    cred_kwargs = {"authority": authority} if authority is not None else {}
 
     if tenant_id and client_id and client_secret:
         credential = ClientSecretCredential(
             tenant_id=tenant_id,
             client_id=client_id,
             client_secret=client_secret,
+            **cred_kwargs,
         )
     else:
-        credential = DefaultAzureCredential()
+        # DefaultAzureCredential's real chain (confirmed against the installed
+        # package's own docstring): env-var service principal, workload
+        # identity, Managed Identity, then several signed-in-session fallbacks.
+        # On Dagster+ Hybrid, a Managed Identity assigned to the agent's own
+        # Azure compute authenticates here with zero stored secret.
+        credential = DefaultAzureCredential(**cred_kwargs)
 
-    return DataFactoryManagementClient(credential, subscription_id)
+    return credential, _cloud_setting_for(azure_cloud)
+
+
+def _get_adf_client(
+    subscription_id: str,
+    tenant_id: Optional[str],
+    client_id: Optional[str],
+    client_secret: Optional[str],
+    azure_cloud: str = "public",
+):
+    """Build an ADF management client from explicit credential values."""
+    credential, cloud_setting = _build_azure_credential_and_cloud(
+        azure_cloud, tenant_id, client_id, client_secret,
+    )
+    from azure.mgmt.datafactory import DataFactoryManagementClient
+
+    kwargs = {"cloud_setting": cloud_setting} if cloud_setting is not None else {}
+    return DataFactoryManagementClient(credential, subscription_id, **kwargs)
 
 
 def _matches_filters(
@@ -217,6 +318,57 @@ def _fetch_triggers(
         if _matches_filters(name, filter_by_name_pattern, exclude_name_pattern, filter_by_tags):
             result.append(name)
     return result
+
+
+# Terminal pipeline-run statuses, same set already used by the polling loop
+# below and the observation sensor -- a run not in this set is still active.
+_TERMINAL_RUN_STATUSES = ("Succeeded", "Failed", "Cancelled")
+
+
+def _find_active_pipeline_run(
+    client, resource_group_name: str, factory_name: str, pipeline_name: str,
+    lookback_hours: int = 24,
+):
+    """Best-effort duplicate-run guard for the direct `pipelines.create_run` path.
+
+    Queries `pipeline_runs.query_by_factory` (the same real SDK call this
+    component's own observation sensor already uses) filtered to this one
+    pipeline, over a lookback window, and returns the first run found whose
+    status ISN'T in `_TERMINAL_RUN_STATUSES` -- i.e. still active -- or None.
+
+    Confirmed against the real, installed `azure-mgmt-datafactory` package
+    (RunQueryFilter's documented operand/operator values), not guessed. This
+    is check-then-trigger, not a lock: a run started between this query and
+    the subsequent `create_run` call still races through -- an honestly
+    acknowledged limitation, same as everywhere else in this repo, not a
+    guarantee against every possible duplicate.
+    """
+    from azure.mgmt.datafactory.models import (
+        RunFilterParameters,
+        RunQueryFilter,
+        RunQueryFilterOperand,
+        RunQueryFilterOperator,
+    )
+
+    now = datetime.utcnow()
+    filter_params = RunFilterParameters(
+        last_updated_after=now - timedelta(hours=lookback_hours),
+        last_updated_before=now,
+        filters=[
+            RunQueryFilter(
+                operand=RunQueryFilterOperand.PIPELINE_NAME,
+                operator=RunQueryFilterOperator.EQUALS,
+                values_property=[pipeline_name],
+            )
+        ],
+    )
+    response = client.pipeline_runs.query_by_factory(
+        resource_group_name, factory_name, filter_params,
+    )
+    for run in (response.value or []):
+        if run.status not in _TERMINAL_RUN_STATUSES:
+            return run
+    return None
 
 
 # ── Untested: 4 additional object-kind fetch helpers ──────────────────────
@@ -528,6 +680,35 @@ def _build_adf_defs(
                         )
 
                     for p_name, key_paths in pipelines_to_run.items():
+                        # Duplicate-run guard: the Data-Factory-native trigger path (below,
+                        # `trigger_asset`) already no-ops when its trigger is already running;
+                        # this direct create_run path previously had no such check at all, so
+                        # it was the one place this component's own "neither path guarantees
+                        # against duplicate executions" limitation was fully true. Best-effort,
+                        # not a lock -- see _find_active_pipeline_run's own docstring.
+                        active_run = _find_active_pipeline_run(
+                            adf_client, _resource_group_name, _factory_name, p_name,
+                        )
+                        if active_run is not None:
+                            active_monitor_url = _monitor_url(active_run.run_id)
+                            context.log.info(
+                                f"ADF pipeline '{p_name}' already has an active run "
+                                f"(run_id={active_run.run_id}, status={active_run.status}) -- "
+                                "skipping create_run for this materialization."
+                            )
+                            for key_path in key_paths:
+                                yield dg.MaterializeResult(
+                                    asset_key=dg.AssetKey(list(key_path)),
+                                    metadata={
+                                        "run_id": dg.MetadataValue.text(active_run.run_id or ""),
+                                        "status": dg.MetadataValue.text(active_run.status or "Unknown"),
+                                        "pipeline_name": dg.MetadataValue.text(p_name),
+                                        "monitor_url": dg.MetadataValue.url(active_monitor_url),
+                                        "outcome": dg.MetadataValue.text("skipped_already_active"),
+                                    },
+                                )
+                            continue
+
                         create_kwargs: Dict[str, Any] = {}
                         if adf_params:
                             create_kwargs["parameters"] = adf_params
@@ -1344,8 +1525,15 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
         makes. The ONE execution seam for this component -- override it in a
         subclass to return a fake client for a demo or test, instead of
         monkeypatching the private module-level `_get_adf_client` function.
+
+        Signature intentionally unchanged (no `azure_cloud` parameter added
+        here) so an existing subclass override keeps working — `azure_cloud`
+        is read from `self.workspace` instead, since this is a bound method.
         """
-        return _get_adf_client(subscription_id, tenant_id, client_id, client_secret)
+        return _get_adf_client(
+            subscription_id, tenant_id, client_id, client_secret,
+            azure_cloud=self.workspace.azure_cloud,
+        )
 
     @classmethod
     def get_form_config(cls):

@@ -20,6 +20,9 @@ import time
 import mimetypes
 import os
 import re
+# A setup placeholder such as __ASK_DAGSTER_GRAPHQL_URL__ (left by the DCC agent, listed in SETUP_TODO.md)
+# passes load-time format checks so the project loads; the real value is needed before the asset runs.
+_ASK_TOKEN = re.compile(r"__ASK_[A-Za-z0-9_]+__")
 import shutil
 import subprocess
 import tempfile
@@ -439,8 +442,8 @@ class VercelSignIn(dg.Model):
     def _check(self):
         if not self.allowed_email_domains and not self.allowed_emails:
             raise ValueError("vercel_signin needs allowed_email_domains or allowed_emails")
-        self.allowed_email_domains = [d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
-        if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains):
+        self.allowed_email_domains = [d.strip() if _ASK_TOKEN.fullmatch(d.strip()) else d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
+        if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains if not _ASK_TOKEN.fullmatch(d)):
             raise ValueError("allowed_email_domains are bare domains, e.g. example.com")
         if not self.issuer.startswith("https://"):
             raise ValueError("issuer must be an https:// URL")
@@ -1156,6 +1159,7 @@ export const config = { path: "/*" };
 CLOUDFLARE_GATE_JS = r"""// functions/_middleware.js -- added by static_site_publish (protection: password). Runs before every path (pages,
 // files and functions): no password, no site. SITE_PASSWORD (and SITE_USER) are the project's secrets.
 import { passwordOk, CHALLENGE } from "../_host/gate.mjs";
+
 
 export async function onRequest(ctx) {
   const password = ctx.env.SITE_PASSWORD;

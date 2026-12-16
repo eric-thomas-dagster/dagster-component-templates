@@ -20,7 +20,7 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset |
-| `query` | `str` | SQL query to execute |
+| `query` | `str` | SQL query to execute. On a partitioned run, :partition_key binds the partition key (any kind, as a string) and :partition_date binds a YYYY-MM-DD key as a date. |
 
 ### Connection
 

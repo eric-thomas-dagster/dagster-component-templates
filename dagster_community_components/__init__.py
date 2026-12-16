@@ -162,6 +162,7 @@ _CLASS_PATHS: dict[str, str] = {
     "AsanaResource": "resources/asana_resource/component.py",
     "AsanaResourceComponent": "resources/asana_resource/component.py",
     "AsanaTaskCreateComponent": "assets/reverse_etl/asana_task_create/component.py",
+    "AssetCheckAlertSensorComponent": "sensors/asset_check_alert_sensor/component.py",
     "AssetCheckMonitorSiteComponent": "assets/sinks/asset_check_monitor_site/component.py",
     "AssetJobComponent": "schedules/asset_job/component.py",
     "AssetReferenceComponent": "core/asset_reference/component.py",

@@ -1,0 +1,27 @@
+# Page on-call when the revenue reconciliation check fails -- and only that check, not every check on `orders`.
+# Everything else that fails on orders or customers goes to a Slack channel, once per failure.
+type: dagster_community_components.AssetCheckAlertSensorComponent
+attributes:
+  sensor_name: asset_check_alerts
+  ui_url: auto   # links to the check in Dagster+; or a URL like https://my-org.dagster.cloud/prod
+  rules:
+    - name: revenue_pager
+      checks: ["finance/orders:revenue_reconciliation"]
+      alert_on: [failed_error, execution_failure]
+      realert_after_minutes: 120
+      pagerduty:
+        routing_key_env_var: PAGERDUTY_FINANCE_ROUTING_KEY
+      slack:
+        webhook_url_env_var: SLACK_FINANCE_WEBHOOK_URL
+        mention: "<!here>"
+      notify_on_recovery: true
+    - name: data_quality_channel
+      checks: ["finance/orders:*", "*:not_null_*"]
+      exclude_checks: ["finance/orders:revenue_reconciliation"]
+      alert_on: [failed_error, failed_warn]
+      partition_mode: rollup
+      teams:
+        webhook_url_env_var: TEAMS_DQ_WEBHOOK_URL
+  dry_run: false
+  minimum_interval_seconds: 60
+  default_status: stopped

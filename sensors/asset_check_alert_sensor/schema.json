@@ -1,0 +1,260 @@
+{
+  "name": "Asset Check Alert Sensor",
+  "component_type": "dagster_community_components.AssetCheckAlertSensorComponent",
+  "description": "Alert on INDIVIDUAL asset checks by name, not every check of an asset. Rules pick checks by <asset key>:<check name> (globs like orders:revenue_* or *:not_null_*, with excludes), choose what counts as failing (failed ERROR, failed WARN, execution failure; default ERROR + execution failure) and route to Slack (webhook or bot token), Microsoft Teams, PagerDuty Events v2 (trigger, resolve on recovery, dedup_key per asset+check(+partition)) or a generic webhook. Reads check events incrementally from the instance with a storage-id cursor; alerts on state change, with optional re-alerts while failing, recovery notices and per-partition or rolled-up partitions. Message has the asset, check, severity, partition, description, metadata and a link to the check in the Dagster UI. dry_run logs payloads and sends nothing.",
+  "summary": "Page on one asset check, not every check of its asset.",
+  "category": "sensor",
+  "icon": "BellRing",
+  "tags": [
+    "sensor",
+    "asset_checks",
+    "alerting",
+    "slack",
+    "teams",
+    "pagerduty",
+    "webhook",
+    "data_quality",
+    "notifications"
+  ],
+  "x-dagster-io": {
+    "outputs": {
+      "type": "Notification",
+      "description": "Slack / Teams / PagerDuty / webhook alerts (and recoveries) for the selected asset checks; no runs."
+    }
+  },
+  "attributes": {
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Unique sensor name, e.g. page_on_revenue_reconciliation.",
+      "required": true
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Rule name, shown in messages. Also keys the rule's state in the cursor: unset uses a hash of `checks`, so editing `checks` of an unnamed rule starts its state over."
+          },
+          "checks": {
+            "description": "Check selectors, <asset key>:<check name>, globs allowed: raw/orders:revenue_reconciliation, orders:revenue_*, *:not_null_*. The asset key is slash-separated.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude_checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Selectors to leave out of this rule (e.g. a catch-all rule that skips the checks another rule pages on)."
+          },
+          "alert_on": {
+            "description": "What counts as failing: failed_error (failed, severity ERROR), failed_warn (failed, severity WARN), execution_failure (planned in a run that failed without evaluating it). Anything else is OK.",
+            "items": {
+              "enum": [
+                "failed_error",
+                "failed_warn",
+                "execution_failure"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "partition_mode": {
+            "default": "per_partition",
+            "description": "per_partition: each partition fails, alerts and recovers on its own (PagerDuty dedup_key per partition). rollup: one alert per check while any partition fails; recovers when all failing partitions pass.",
+            "enum": [
+              "per_partition",
+              "rollup"
+            ],
+            "type": "string"
+          },
+          "notify_on_recovery": {
+            "default": false,
+            "description": "Send a recovery message to Slack / Teams / webhook when a failing check passes again. (PagerDuty resolves per its own resolve_on_recovery.)",
+            "type": "boolean"
+          },
+          "realert_after_minutes": {
+            "type": "number",
+            "description": "While a check keeps failing, alert again on the next failing evaluation once this many minutes passed since the last alert. Unset: alert once."
+          },
+          "slack": {
+            "additionalProperties": false,
+            "properties": {
+              "webhook_url_env_var": {
+                "type": "string",
+                "description": "Env var with an incoming-webhook URL.",
+                "ui:widget": "env_var"
+              },
+              "bot_token_env_var": {
+                "type": "string",
+                "description": "Or: env var with a bot token (chat:write) to post to channel.",
+                "ui:widget": "env_var"
+              },
+              "channel": {
+                "type": "string",
+                "description": "Bot token: channel ID."
+              },
+              "mention": {
+                "type": "string",
+                "description": "Prefix alerts (not recoveries) with a mention, e.g. <!here> or <@U0123>."
+              }
+            },
+            "type": "object",
+            "description": "Post to Slack (webhook, or bot token + channel)."
+          },
+          "teams": {
+            "additionalProperties": false,
+            "properties": {
+              "webhook_url_env_var": {
+                "description": "Env var with a Teams Workflows / incoming-webhook URL.",
+                "type": "string",
+                "ui:widget": "env_var"
+              }
+            },
+            "required": [
+              "webhook_url_env_var"
+            ],
+            "type": "object",
+            "description": "Post to a Microsoft Teams channel."
+          },
+          "pagerduty": {
+            "additionalProperties": false,
+            "properties": {
+              "routing_key_env_var": {
+                "description": "Env var with the PagerDuty Events API v2 routing (integration) key.",
+                "type": "string",
+                "ui:widget": "env_var"
+              },
+              "severity": {
+                "enum": [
+                  "critical",
+                  "error",
+                  "warning",
+                  "info"
+                ],
+                "type": "string",
+                "description": "PagerDuty severity. Unset: error for ERROR failures and execution failures, warning for WARN failures."
+              },
+              "resolve_on_recovery": {
+                "default": true,
+                "description": "Resolve the incident (same dedup_key) when the check passes again.",
+                "type": "boolean"
+              },
+              "source": {
+                "default": "dagster",
+                "description": "The payload's source field.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "routing_key_env_var"
+            ],
+            "type": "object",
+            "description": "Trigger (and resolve) PagerDuty incidents via Events API v2."
+          },
+          "webhook": {
+            "additionalProperties": false,
+            "properties": {
+              "url_env_var": {
+                "description": "Env var with the URL to POST a JSON event to.",
+                "type": "string",
+                "ui:widget": "env_var"
+              },
+              "authorization_env_var": {
+                "type": "string",
+                "description": "Env var whose value is sent as the Authorization header (e.g. 'Bearer ...').",
+                "ui:widget": "env_var"
+              }
+            },
+            "required": [
+              "url_env_var"
+            ],
+            "type": "object",
+            "description": "POST a JSON event to a URL."
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "label": "Rules",
+      "description": "Alert rules. Each picks checks by <asset key>:<check name> (globs allowed), says what counts as failing, and where to send. A check matching several rules alerts once per rule.",
+      "required": true
+    },
+    "ui_url": {
+      "type": "string",
+      "label": "Ui Url",
+      "description": "Dagster UI base URL for links to the check, e.g. https://my-org.dagster.cloud/prod. 'auto' derives it in Dagster+ (DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's organization); elsewhere 'auto' means no link.",
+      "required": false,
+      "default": "auto"
+    },
+    "metadata_max_entries": {
+      "type": "integer",
+      "label": "Metadata Max Entries",
+      "description": "How many entries of the check evaluation's metadata to put in each message.",
+      "required": false,
+      "default": 5,
+      "minimum": 0,
+      "maximum": 20
+    },
+    "metadata_max_chars": {
+      "type": "integer",
+      "label": "Metadata Max Chars",
+      "description": "Each metadata value is truncated to this many characters.",
+      "required": false,
+      "default": 200,
+      "minimum": 20,
+      "maximum": 2000
+    },
+    "max_events_per_tick": {
+      "type": "integer",
+      "label": "Max Events Per Tick",
+      "description": "Most check events read per tick, per event type; the rest on the next ticks.",
+      "required": false,
+      "default": 1000,
+      "minimum": 10,
+      "maximum": 10000
+    },
+    "max_tracked_failures": {
+      "type": "integer",
+      "label": "Max Tracked Failures",
+      "description": "Bound on the failing checks / partitions (and pending planned checks) kept in the cursor; the oldest are dropped beyond it.",
+      "required": false,
+      "default": 2000,
+      "minimum": 10,
+      "maximum": 20000
+    },
+    "dry_run": {
+      "type": "boolean",
+      "label": "Dry Run",
+      "description": "Log what would be sent (payloads without secrets) and send nothing. The cursor still advances.",
+      "required": false,
+      "default": false
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Minimum Interval Seconds",
+      "description": "Seconds between sensor evaluations.",
+      "required": false,
+      "default": 60,
+      "minimum": 30
+    },
+    "default_status": {
+      "type": "string",
+      "label": "Default Status",
+      "description": "Whether the sensor starts running when deployed.",
+      "required": false,
+      "default": "stopped",
+      "enum": [
+        "running",
+        "stopped"
+      ]
+    }
+  }
+}

@@ -7391,6 +7391,57 @@
       "first_added": "2026-09-26T00:26:32+00:00"
     },
     {
+      "id": "asset_check_alert_sensor",
+      "name": "Asset Check Alert Sensor",
+      "category": "sensor",
+      "description": "Alert on INDIVIDUAL asset checks by name, not every check of an asset. Rules pick checks by <asset key>:<check name> (globs like orders:revenue_* or *:not_null_*, with excludes), choose what counts as failing (failed ERROR, failed WARN, execution failure; default ERROR + execution failure) and route to Slack (webhook or bot token), Microsoft Teams, PagerDuty Events v2 (trigger, resolve on recovery, dedup_key per asset+check(+partition)) or a generic webhook. Reads check events incrementally from the instance with a storage-id cursor; alerts on state change, with optional re-alerts while failing, recovery notices and per-partition or rolled-up partitions. Message has the asset, check, severity, partition, description, metadata and a link to the check in the Dagster UI. dry_run logs payloads and sends nothing.",
+      "path": "sensors/asset_check_alert_sensor",
+      "tags": [
+        "sensor",
+        "asset_checks",
+        "alerting",
+        "slack",
+        "teams",
+        "pagerduty",
+        "webhook",
+        "data_quality",
+        "notifications"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_check_alert_sensor/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_check_alert_sensor/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_check_alert_sensor/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_check_alert_sensor/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_check_alert_sensor/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests"
+        ]
+      },
+      "first_added": "2026-12-16T21:33:02+00:00",
+      "icon": "lu:bell-ring",
+      "agent_hints": {
+        "input_type": null,
+        "output_type": null,
+        "outputs": "Sensor that sends Slack / Teams / PagerDuty / webhook alerts (and recoveries) for individually selected asset checks; no runs.",
+        "requires_pip": [
+          "requests"
+        ]
+      },
+      "validation": {
+        "level": "unit"
+      },
+      "component_type": "dagster_community_components.AssetCheckAlertSensorComponent",
+      "produces": [
+        "sensor"
+      ],
+      "consumes": [
+        "asset_check"
+      ]
+    },
+    {
       "id": "asset_check_monitor_site",
       "component_type": "dagster_community_components.AssetCheckMonitorSiteComponent",
       "name": "Asset Check Monitor Site",
@@ -91284,5 +91335,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1636
+  "total": 1637
 }

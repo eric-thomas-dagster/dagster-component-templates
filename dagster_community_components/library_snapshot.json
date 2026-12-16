@@ -41815,7 +41815,7 @@
               "type": "array"
             }
           ],
-          "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder. Also accepts `asset_selection` as a config key (the cross-component name -- see FIELD_CONVENTIONS.md's 'Asset selection' section): a plain list works identically under either name, with the DSL/glob forms available as this field's own bonus capability regardless of which name is used.",
+          "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder.",
           "title": "Monitored Selection"
         },
         "sensor_name": {
@@ -83119,7 +83119,7 @@
             "name",
             "criterion",
             "minimum_score",
-            "model_id",
+            "model",
             "api_key_env_var",
             "prompt_version",
             "severity"
@@ -83442,10 +83442,31 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "The corpus/upstream asset this answer is gated on -- a lineage-only dep of the artifact asset. String (not AssetKey); slash notation for multi-part keys.",
+          "default": null,
           "title": "Upstream Asset Key"
+        },
+        "upstream_asset_keys": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Asset Keys"
         },
         "verifier_severity": {
           "anyOf": [
@@ -83468,7 +83489,6 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
         "ledger"
       ],
       "title": "Checkpoint",
@@ -83476,6 +83496,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "upstream_asset_keys",
         "gated_asset_key",
         "gated_asset_keys",
         "gate_mode_overrides",
@@ -169456,6 +169477,10 @@
               "type": "string"
             },
             {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],
@@ -209059,6 +209084,12 @@
               "title": "Blocking",
               "type": "boolean"
             },
+            "exclude_failed_from_history": {
+              "default": false,
+              "description": "Build the baseline only from evaluations of this check that passed, so one bad load does not drag the historical average toward itself. Off by default (every past evaluation counts). With it on, a genuine level shift keeps failing until max_delta is raised or the history ages out.",
+              "title": "Exclude Failed From History",
+              "type": "boolean"
+            },
             "group_by": {
               "anyOf": [
                 {
@@ -211564,6 +211595,10 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
             },
             {
               "type": "null"
@@ -236416,6 +236451,22 @@
           "default": null,
           "title": "Assets"
         },
+        "check_details_max_metadata": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 0,
+          "le": 20,
+          "title": "Check Details Max Metadata"
+        },
         "checks": {
           "anyOf": [
             {
@@ -236476,6 +236527,18 @@
           ],
           "default": null,
           "title": "Email"
+        },
+        "include_check_details": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Check Details"
         },
         "include_warnings": {
           "anyOf": [
@@ -236626,6 +236689,8 @@
         "checks",
         "label",
         "include_warnings",
+        "include_check_details",
+        "check_details_max_metadata",
         "notify_on_recovery",
         "ui_url",
         "requested_by",
@@ -514736,7 +514801,7 @@
               "type": "integer"
             }
           ],
-          "description": "Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id'). Also accepts `timestamp_column` as a config key (the cross-component name -- see FIELD_CONVENTIONS.md's 'Timestamp / watermark columns' section) -- the alias doesn't imply this column must hold an actual timestamp; it's frequently an integer id/sequence column instead.",
+          "description": "Column used to detect new/updated rows (e.g., 'updated_at', 'created_at', 'id').",
           "title": "Watermark Column"
         },
         "where_clause": {

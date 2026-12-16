@@ -1,0 +1,6 @@
+dagster
+pandas
+numpy
+
+# output_*table (write the report tables back to a database):
+#   pip install sqlalchemy   (plus that database's SQLAlchemy driver, e.g. psycopg2-binary, snowflake-sqlalchemy)

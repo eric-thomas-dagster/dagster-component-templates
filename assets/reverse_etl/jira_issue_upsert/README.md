@@ -4,6 +4,8 @@ Reverse-ETL sink: mirror an upstream DataFrame into **Jira issues** in a target 
 
 Matches are updated (summary, description, labels, status transition). Misses are created.
 
+The asset's output is a DataFrame with one row per input row carrying the Jira issue key, id and browse URL, so downstream steps (a Slack message, a Zendesk reply, a ticket back-link) can link to the issue.
+
 ## When to use
 
 - Auto-create/update Jira tickets from a data-quality pipeline, an incident tracker mart, or any other "this needs an engineer's attention" workflow.
@@ -28,6 +30,7 @@ Matches are updated (summary, description, labels, status transition). Misses ar
 | `transition_column` | optional | Column holding a workflow transition name to apply after upsert. |
 | `priority_column` | optional | Column holding priority name. |
 | `assignee_column` | optional | Column holding an Atlassian accountId, or an email/display name (with `assignee_lookup: search`). |
+| `due_date_column` | optional | Column holding each issue's due date (any date pandas can parse; sent as `YYYY-MM-DD`). |
 | `assignee_lookup` | optional (default `account_id`) | `account_id` = use the value directly; `search` = resolve via `/rest/api/3/user/search` (exact, unique, case-insensitive match only). |
 | `issue_type` | optional (default `Task`) | Issue type to use for new issues. |
 | `default_labels` | optional | Labels always applied on top of labels_column. |
@@ -95,6 +98,7 @@ Matches are updated (summary, description, labels, status transition). Misses ar
 | `priority_column` | `str` | — | Column holding priority name (e.g. 'Highest', 'High', 'Medium'). |
 | `assignee_column` | `str` | — | Column holding each issue's assignee: an Atlassian accountId (with assignee_lookup='account_id'), or an email address / display name (with assignee_lookup='search'). Empty cells leave the assignee untouched. Default None… _(full docs in schema.json + component README)_ |
 | `assignee_lookup` | `Literal['account_id', 'search']` | `"account_id"` | How to read `assignee_column`: 'account_id' uses the value as the accountId directly; 'search' resolves it via Jira's user search API (/rest/api/3/user/search?query=) and assigns only on an exact, unique, case-insensitiv… _(full docs in schema.json + component README)_ |
+| `due_date_column` | `str` | — | Column holding each issue's due date (any value pandas can parse, sent as YYYY-MM-DD in Jira's `duedate` field). Blank cells leave the due date untouched; unparseable values are skipped with a warning and listed in the `… _(full docs in schema.json + component README)_ |
 | `issue_type` | `str` | `"Task"` | Issue type to use for new issues. |
 | `default_labels` | `List[str]` | `list()` | Labels always applied on top of `labels_column` (plus the auto-added dagsterkey-* marker). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -116,6 +120,30 @@ attributes:
   transition_column: status
   issue_type: Task
   default_labels: [auto-synced]
+```
+
+## Output
+
+A DataFrame with one row per input row (earlier versions returned only a `MaterializeResult`; the metadata below is unchanged):
+
+| Column | Meaning |
+|---|---|
+| `row_index` | Index of the input row |
+| `dagster_key` | The row's `key_column` value as written into the `dagsterkey-<value>` label |
+| `issue_key` | The Jira issue key, e.g. `SCRATCH-123` |
+| `issue_id` | The Jira issue id |
+| `issue_url` | `<base_url>/browse/<issue_key>` (empty if the resource exposes no `base_url`) |
+| `action` | `created`, `updated` or `skipped` |
+| `detail` | Why a row was skipped: a null `key_column`, or beyond `batch_size` |
+
+The materialization's metadata carries `jira_project_key`, `rows_created`, `rows_updated`, `rows_transitioned`, `rows_upserted` and `rows_skipped` (plus `rows_assigned` / `assignee_unresolved` with `assignee_column` and `due_date_invalid` with `due_date_column`).
+
+## Due date
+
+Set `due_date_column` to set each issue's `duedate` on create and update. Any value pandas can parse as a date works (`2026-12-31`, a timestamp, a `datetime`); it is sent as `YYYY-MM-DD`. Blank cells leave the due date untouched. A value that can't be parsed leaves the due date unset, logs a warning and is listed as `{key, due_date, reason}` in the `due_date_invalid` output metadata.
+
+```yaml
+  due_date_column: due_date
 ```
 
 ## Assignee

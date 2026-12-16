@@ -1,0 +1,16 @@
+type: dagster_community_components.ZendeskTicketUpdateComponent
+attributes:
+  asset_name: zendesk_replies_posted
+  upstream_asset_key: drafted_replies        # one row per ticket update
+  subdomain: mycompany                       # or set ZENDESK_SUBDOMAIN
+  email: support-bot@mycompany.com           # or set ZENDESK_EMAIL; comments are authored by this agent
+  api_token_env_var: ZENDESK_API_TOKEN
+  ticket_id_column: ticket_id
+  comment_column: reply_text                 # blank = no comment
+  public_column: send_publicly               # true = public reply; blank/false = internal note
+  default_public: false
+  status_column: new_status                  # new / open / pending / hold / solved / closed
+  add_tags_column: tags_to_add
+  record_idempotency_tag: true               # re-runs never post the same reply twice
+  fail_on_error: true
+  dry_run: true                              # flip to false to write to Zendesk

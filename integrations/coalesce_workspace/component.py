@@ -75,6 +75,7 @@ during `write_state_to_path` (i.e. once, at state-refresh time) so that
 `build_defs_from_state`'s own "zero network calls on reload" guarantee
 holds for the Catalog calls too, not just the node-discovery call.
 """
+import logging
 import json
 import os
 import re
@@ -774,7 +775,7 @@ else:
         def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
             token = dg.EnvVar(self.api_token_env_var).get_value()
             if not token:
-                context.log.warning(
+                logging.getLogger(__name__).warning(
                     f"{self.api_token_env_var} is not set; skipping Coalesce node discovery. "
                     "No assets will be created for this component until the env var is set "
                     "and the code location is reloaded."

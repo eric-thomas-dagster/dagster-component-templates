@@ -33,22 +33,26 @@ def mod():
     return load_component_module()
 
 
-def test_missing_both_env_vars_returns_empty_defs_not_a_crash(mod, monkeypatch):
+def test_missing_both_env_vars_returns_empty_defs_not_a_crash(mod, monkeypatch, caplog):
     monkeypatch.delenv("AIRFLOW_USERNAME", raising=False)
     monkeypatch.delenv("AIRFLOW_PASSWORD", raising=False)
     comp = mod.AirliftDagAssetsComponent(airflow_url="https://airflow.example.com", dag_id="my_dag")
     context = _FakeContext()
-    defs = comp.build_defs(context)
+    with caplog.at_level("WARNING"):
+        defs = comp.build_defs(context)
     assert isinstance(defs, dg.Definitions)
     assert not defs.assets
-    assert context.log.warnings
+    # ComponentLoadContext has no .log; the warning goes to the module logger.
+    assert any(r.levelname == "WARNING" for r in caplog.records)
 
 
-def test_missing_one_env_var_also_returns_empty_defs(mod, monkeypatch):
+def test_missing_one_env_var_also_returns_empty_defs(mod, monkeypatch, caplog):
     monkeypatch.setenv("AIRFLOW_USERNAME", "admin")
     monkeypatch.delenv("AIRFLOW_PASSWORD", raising=False)
     comp = mod.AirliftDagAssetsComponent(airflow_url="https://airflow.example.com", dag_id="my_dag")
     context = _FakeContext()
-    defs = comp.build_defs(context)
+    with caplog.at_level("WARNING"):
+        defs = comp.build_defs(context)
     assert not defs.assets
-    assert context.log.warnings
+    # ComponentLoadContext has no .log; the warning goes to the module logger.
+    assert any(r.levelname == "WARNING" for r in caplog.records)

@@ -12,6 +12,7 @@ Pairs naturally with other components via deps:
     sql_to_database_asset can declare deps: ['raw/orders'] to reference
     tables discovered by this component.
 """
+import logging
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -384,7 +385,7 @@ else:
         def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
             db_url = dg.EnvVar(self.database_url_env_var).get_value()
             if not db_url:
-                context.log.warning(
+                logging.getLogger(__name__).warning(
                     f"{self.database_url_env_var} is not set; skipping warehouse schema "
                     "introspection. No assets will be created for this component until the "
                     "env var is set and the code location is reloaded."

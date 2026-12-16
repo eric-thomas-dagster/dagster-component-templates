@@ -2,6 +2,7 @@
 
 Wraps `dagster-airlift` (Airflow ↔ Dagster bridge). Imports an Airflow DAG's tasks as Dagster assets, letting you incrementally migrate workflows or run side-by-side. The official path for Airflow→Dagster migrations.
 """
+import logging
 from typing import Dict, List, Optional
 
 import dagster as dg
@@ -25,7 +26,7 @@ class AirliftDagAssetsComponent(dg.Component, dg.Model, dg.Resolvable):
         username = dg.EnvVar(self.auth_user_env_var).get_value()
         password = dg.EnvVar(self.auth_pass_env_var).get_value()
         if not username or not password:
-            context.log.warning(
+            logging.getLogger(__name__).warning(
                 f"{self.auth_user_env_var} and/or {self.auth_pass_env_var} are not set; "
                 "skipping Airflow DAG discovery. No assets will be created for this component "
                 "until both env vars are set and the code location is reloaded."

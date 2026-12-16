@@ -43,6 +43,7 @@ wired; if no → the source appears as an external asset (dashed border).
 Same feed configs unchanged, unified observability, actual lineage. Ports
 the customer prototype pattern to a first-class DCC component.
 """
+import logging
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -1026,7 +1027,7 @@ class PySparkFeedOrchestratorComponent(dg.Component, Model, Resolvable):
 
         if not feeds_dir.exists():
             # Bail cleanly — likely dg check before the feeds folder exists yet.
-            context.log.warning(  # type: ignore[attr-defined]
+            logging.getLogger(__name__).warning(  # type: ignore[attr-defined]
                 f"PySparkFeedOrchestratorComponent: feeds_dir={feeds_dir!s} does not exist yet; "
                 "no assets emitted."
             ) if hasattr(context, "log") else None

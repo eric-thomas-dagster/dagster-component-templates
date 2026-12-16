@@ -4,6 +4,7 @@ Import BigQuery scheduled queries, stored procedures, materialized views, transf
 and routines as Dagster assets with automatic observation and orchestration.
 """
 
+import logging
 from dagster import AssetKey  # auto-added for hierarchical keys
 
 import re
@@ -348,7 +349,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                     assets_list.append(_scheduled_query_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery scheduled queries: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery scheduled queries: {e}")
 
         # Import Stored Procedures
         if self.import_stored_procedures:
@@ -409,7 +410,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                         assets_list.append(_procedure_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery stored procedures: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery stored procedures: {e}")
 
         # Import Materialized Views
         if self.import_materialized_views:
@@ -480,7 +481,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                         assets_list.append(_mv_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery materialized views: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery materialized views: {e}")
 
         # Import Transfer Jobs
         if self.import_transfer_jobs:
@@ -549,7 +550,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                     assets_list.append(_transfer_job_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery transfer jobs: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery transfer jobs: {e}")
 
         # Import Tables (Observable)
         if self.import_tables:
@@ -606,7 +607,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                         assets_list.append(_table_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery tables: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery tables: {e}")
 
         # Import Routines (Observable)
         if self.import_routines:
@@ -652,7 +653,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                         assets_list.append(_routine_asset)
 
             except Exception as e:
-                context.log.error(f"Error importing BigQuery routines: {e}")
+                logging.getLogger(__name__).error(f"Error importing BigQuery routines: {e}")
 
         # Create observation sensor if requested
         if self.generate_sensor and scheduled_query_metadata:

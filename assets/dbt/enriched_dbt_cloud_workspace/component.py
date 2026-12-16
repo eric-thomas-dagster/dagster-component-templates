@@ -91,6 +91,7 @@ dbt ``unique_id``.
 - ``dbt state explain`` output as per-model metadata
 - ``lag_tolerance`` on freshness derivation
 """
+import logging
 import fnmatch
 import json
 import re
@@ -2761,7 +2762,7 @@ try:
                     defs = self._wrap_with_monitor(defs)
                 except Exception as e:
                     if hasattr(context, "log"):
-                        context.log.warning(  # type: ignore[attr-defined]
+                        logging.getLogger(__name__).warning(  # type: ignore[attr-defined]
                             f"monitor_runs wrap failed, using unmonitored defs: {e}"
                         )
 
@@ -2791,7 +2792,7 @@ try:
                         )
                 except Exception as e:
                     if hasattr(context, "log"):
-                        context.log.warning(  # type: ignore[attr-defined]
+                        logging.getLogger(__name__).warning(  # type: ignore[attr-defined]
                             f"enhanced polling sensor build failed, keeping base sensor: {e}"
                         )
 
@@ -2803,7 +2804,7 @@ try:
                     defs = dg.Definitions.merge(defs, mirror_addendum)
                 except Exception as e:
                     if hasattr(context, "log"):
-                        context.log.warning(  # type: ignore[attr-defined]
+                        logging.getLogger(__name__).warning(  # type: ignore[attr-defined]
                             f"mirror_jobs failed, skipping: {e}"
                         )
 

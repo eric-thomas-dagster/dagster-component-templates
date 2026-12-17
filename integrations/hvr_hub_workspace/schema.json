@@ -19,7 +19,7 @@
     "translation": {
       "type": "string",
       "label": "Translation",
-      "description": "Python callable path resolved via Dagster's TranslationFn — customizes per-asset AssetSpec (key rename, extra tags/metadata, group override). Signature: `def fn(props: HvrObjectProps) -> AssetSpec`. Same convention as dagster-fivetran."
+      "description": "Python callable path resolved via Dagster's TranslationFn — customizes per-asset AssetSpec (key rename, extra tags/metadata, group override). Signature: `def fn(base_spec: AssetSpec, props: HvrObjectProps) -> AssetSpec` (use `base_spec.replace_attributes(...)`). Same convention as dagster-fivetran."
     },
     "channel_selector": {
       "type": "object",

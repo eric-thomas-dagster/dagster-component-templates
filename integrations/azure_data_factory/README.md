@@ -138,7 +138,7 @@ per-deploy for Dagster Cloud).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `translation` | `TranslationFn[AzureDataFactoryObjectProps]` | — | Function used to translate ADF object properties into Dagster asset specs. Called for each imported pipeline / trigger / linked_service / dataset / data_flow / integration_runtime. Signature: `def fn(props: AzureDataFact… _(full docs in schema.json + component README)_ |
+| `translation` | `TranslationFn[AzureDataFactoryObjectProps]` | — | Function used to translate ADF object properties into Dagster asset specs. Called for each imported pipeline / trigger / linked_service / dataset / data_flow / integration_runtime. Signature: `def fn(base_spec: AssetSpec… _(full docs in schema.json + component README)_ |
 | `import_pipelines` | `bool` | `true` | Import ADF pipelines as materializable assets (default true). |
 | `import_triggers` | `bool` | `false` | Import ADF triggers as observable external assets. |
 | `import_linked_services` | `bool` | `false` | **Untested.** Import ADF linked services (source/sink connection configurations) as external Dagster assets. Read-only surface — no runtime action. Validate against your factory before use. |
@@ -380,6 +380,38 @@ raised, so both looked clean and green in the Dagster UI with no failure signal 
 both now record the same outcome metadata in the catalog first (so nothing is lost), then raise
 — a cancelled or timed-out pipeline run now correctly fails the Dagster run, matching how
 `"Failed"` was already handled. Covered by real tests in `tests/test_cancelled_and_timeout_report_failure.py`.
+
+## Rock-solid pass (2026-12)
+
+A further hardening pass found three more real gaps in `translation:`/`asset_key_prefix`,
+confirmed directly against the code (not hypothesized):
+
+1. **`translation:` was only ever invoked for 4 of 6 object kinds.** The field is documented
+   as "called for each imported pipeline / trigger / linked_service / dataset / data_flow /
+   integration_runtime," but pipeline and trigger AssetSpecs were built directly, with zero
+   `get_asset_spec`/translator indirection — a `translation:` callable silently never ran for
+   either, even though `import_pipelines: true` is the default. Fixed: both now route through
+   the same `(base_spec, props) -> AssetSpec` path as the other 4 kinds.
+2. **Wrong call arity for the 4 kinds it did apply to.** `AzureDataFactoryComponentTranslator`
+   called `translation(props)` with one argument — Dagster's own `TranslationFn` contract
+   (confirmed via `inspect.signature`: `Callable[[AssetSpec, T], AssetSpec]`) takes the base
+   spec too. Any callable written to the real, documented signature crashed with a
+   missing-argument `TypeError` the moment `translation:` was configured. **The signature
+   changed** from `(props) -> AssetSpec` to `(base_spec, props) -> AssetSpec` — a callable
+   written to the old (never-working) one-argument shape needs updating.
+3. **`asset_key_prefix` was silently dropped the moment `translation:` fired.**
+   `_apply_translation` discarded the caller's `base_spec` (already carrying the configured
+   prefix plus kind-specific metadata like `adf/type`/the "untested" caveat) and rebuilt a
+   plain, unprefixed one — a factory with both `asset_key_prefix` and `translation:` set got
+   unprefixed external-asset keys as soon as translation kicked in. Fixed: the real
+   `base_spec` is now passed straight through. Also: `asset_key_prefix` previously never
+   applied to pipeline/trigger keys at all (only the 4 external kinds) despite being
+   documented as "every asset key gets `[<prefix>..., adf_<kind>_<name>]`" — now true for
+   all 6.
+
+Also fixed in the same pass: trigger assets hardcoded `kinds={"azure", "adf"}` (ignoring
+`extra_kinds`, unlike every other object kind) and never applied `owners`/`asset_tags` at
+all. Covered by real tests in `tests/test_translation_and_asset_key_prefix.py`.
 
 ## Resources
 

@@ -515,6 +515,8 @@ def _build_adf_defs(
     retry_policy_delay_seconds: Optional[int] = None,
     retry_policy_backoff: str = "exponential",
     get_client_fn: Optional[Callable[..., Any]] = None,
+    translation_fn: Optional[Callable[[AssetSpec, "AzureDataFactoryObjectProps"], AssetSpec]] = None,
+    asset_key_prefix: Optional[List[str]] = None,
 ) -> dg.Definitions:
     """Build Dagster Definitions from pre-fetched ADF metadata (no network calls).
 
@@ -575,6 +577,28 @@ def _build_adf_defs(
 
     # Default kinds for ADF pipelines + any user additions
     _kinds = {"azure", "adf", *(extra_kinds or [])}
+    _key_prefix = list(asset_key_prefix or [])
+
+    def _translate(default_spec: dg.AssetSpec, *, object_kind: str, object_name: str, extra: Optional[Dict[str, Any]] = None) -> dg.AssetSpec:
+        """Real bug fixed here: `translation:` was previously invoked ONLY for
+        the 4 untested external-asset kinds (linked_services/datasets/
+        data_flows/integration_runtimes) -- never for pipelines or triggers,
+        despite the field's own docstring claiming it's "called for each
+        imported pipeline / trigger / linked_service / dataset / data_flow /
+        integration_runtime". Pipeline and trigger AssetSpecs were built
+        directly, with no `get_asset_spec`/translator indirection at all.
+        Routes through the same `(base_spec, props) -> AssetSpec` contract
+        the other 4 kinds already use (and HVR Hub's equivalent fix uses),
+        so a `translation:` callable now genuinely applies to every imported
+        object kind, not just 4 of 6."""
+        if translation_fn is None:
+            return default_spec
+        props = AzureDataFactoryObjectProps(
+            object_kind=object_kind, object_name=object_name,
+            factory_name=factory_name, resource_group=resource_group_name,
+            subscription_id=subscription_id, extra=extra,
+        )
+        return translation_fn(default_spec, props)
 
     # Helper for the ADF Monitor portal deeplink — always useful in metadata
     def _monitor_url(run_id: str) -> str:
@@ -591,7 +615,7 @@ def _build_adf_defs(
 
             # Build the default AssetSpec for this pipeline
             spec_kwargs = dict(
-                key=dg.AssetKey([f"adf_pipeline_{pipeline_name}"]),
+                key=dg.AssetKey([*_key_prefix, f"adf_pipeline_{pipeline_name}"]),
                 description=pipeline_meta.get("description") or f"ADF pipeline: {pipeline_name}",
                 group_name=group_name,
                 metadata={
@@ -618,8 +642,15 @@ def _build_adf_defs(
             if upstream_asset_keys:
                 spec_kwargs["deps"] = [dg.AssetKey.from_user_string(k) for k in upstream_asset_keys]
             default_spec = dg.AssetSpec(**spec_kwargs)
+            default_spec = _translate(
+                default_spec, object_kind="pipeline", object_name=pipeline_name,
+                extra=pipeline_meta,
+            )
 
-            # Apply any user overrides (may expand to multiple specs)
+            # Apply any user overrides (may expand to multiple specs) -- legacy
+            # `assets_by_pipeline_name` hook composes ON TOP of `translation:`,
+            # consistent with its own docstring ("prefer `translation:` ...
+            # this legacy hook stays for backward compatibility").
             expanded_specs = _apply_pipeline_overrides(
                 default_spec, pipeline_name, assets_by_pipeline_name
             )
@@ -884,17 +915,41 @@ def _build_adf_defs(
     # ── Trigger assets ─────────────────────────────────────────────────────────
     if import_triggers:
         for trigger_name in trigger_names:
-
-            @dg.asset(retry_policy=_retry_policy,
-                name=f"adf_trigger_{trigger_name}",
-                group_name=group_name,
+            # Real bug fixed here: trigger assets previously ignored `extra_kinds`
+            # (hardcoded `kinds={"azure", "adf"}`, unlike pipeline/external-asset
+            # specs which both fold in `extra_kinds`) and never applied `owners`/
+            # `asset_tags` at all -- the only one of the 6 object kinds missing
+            # both. Built through the same default-spec + `_translate` path as
+            # pipelines now, so `asset_key_prefix`/`translation:` apply here too.
+            _trigger_spec_kwargs: Dict[str, Any] = dict(
+                key=dg.AssetKey([*_key_prefix, f"adf_trigger_{trigger_name}"]),
                 description=f"ADF trigger: {trigger_name}",
+                group_name=group_name,
                 metadata={
                     "trigger_name": dg.MetadataValue.text(trigger_name),
                     "factory_name": dg.MetadataValue.text(factory_name),
                     "resource_group": dg.MetadataValue.text(resource_group_name),
                 },
-                kinds={"azure", "adf"},
+                kinds=_kinds,
+            )
+            if owners:
+                _trigger_spec_kwargs["owners"] = owners
+            if asset_tags:
+                _trigger_spec_kwargs["tags"] = asset_tags
+            _trigger_spec = _translate(
+                dg.AssetSpec(**_trigger_spec_kwargs),
+                object_kind="trigger", object_name=trigger_name,
+            )
+
+            @dg.asset(
+                retry_policy=_retry_policy,
+                key=_trigger_spec.key,
+                group_name=_trigger_spec.group_name,
+                description=_trigger_spec.description,
+                metadata=dict(_trigger_spec.metadata or {}),
+                tags=dict(_trigger_spec.tags or {}),
+                kinds=set(_trigger_spec.kinds or set()),
+                owners=list(_trigger_spec.owners) if _trigger_spec.owners else None,
             )
             def trigger_asset(
                 context: dg.AssetExecutionContext,
@@ -1253,8 +1308,9 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
             "Function used to translate ADF object properties into Dagster "
             "asset specs. Called for each imported pipeline / trigger / "
             "linked_service / dataset / data_flow / integration_runtime. "
-            "Signature: `def fn(props: AzureDataFactoryObjectProps) -> AssetSpec`. "
-            "If unset, the base translator's default AssetSpec is used."
+            "Signature: `def fn(base_spec: AssetSpec, props: AzureDataFactoryObjectProps) -> AssetSpec` "
+            "(Dagster's own TranslationFn contract -- use `base_spec.replace_attributes(...)` "
+            "to override only what you need). If unset, the base translator's default AssetSpec is used."
         ),
     )
 
@@ -1407,11 +1463,20 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
 
     def _apply_translation(self, base_spec: AssetSpec, props: AzureDataFactoryObjectProps) -> AssetSpec:
         """Fold the `translation:` callable into a base AssetSpec. When no
-        callable is set, returns `base_spec` unchanged."""
+        callable is set, returns `base_spec` unchanged.
+
+        Real bug fixed here: this used to discard the caller's `base_spec`
+        entirely and rebuild a DIFFERENT, poorer default through
+        `get_asset_spec`/`AzureDataFactoryComponentTranslator` -- one with no
+        `asset_key_prefix` applied and missing this call site's kind-specific
+        metadata (`adf/type`, the "untested — validate against your factory"
+        caveat). Any factory with `asset_key_prefix` set AND a `translation:`
+        callable configured silently got unprefixed external-asset keys the
+        moment translation kicked in. Pass `base_spec` straight through to the
+        callable per Dagster's own `TranslationFn` contract instead."""
         if self.translation is None:
             return base_spec
-        result = self.get_asset_spec(props)
-        return result
+        return self.translation(base_spec, props)  # type: ignore[misc]
 
     # ── Discovery (state-backed) ────────────────────────────────────────
     async def refresh_state(self, project_root: Path) -> str:
@@ -1602,6 +1667,8 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
             retry_policy_delay_seconds=self.retry_policy_delay_seconds,
             retry_policy_backoff=self.retry_policy_backoff,
             get_client_fn=self.get_adf_client,
+            translation_fn=self.translation,
+            asset_key_prefix=self.asset_key_prefix,
         )
 
         # Extend with UNTESTED external-asset kinds.
@@ -1663,8 +1730,12 @@ class AzureDataFactoryComponentTranslator:
         )
         if self._component.translation is None:
             return base
-        # Callable path — user gets full control of the final spec.
-        return self._component.translation(props)  # type: ignore[misc]
+        # Real bug fixed here: this called `translation(props)` with a single
+        # argument, but Dagster's own `TranslationFn` contract (confirmed via
+        # `inspect`: `Callable[[AssetSpec, T], AssetSpec]`) takes the base spec
+        # too -- any callable written to that real signature crashed with a
+        # missing-argument TypeError the moment `translation:` was configured.
+        return self._component.translation(base, props)  # type: ignore[misc]
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

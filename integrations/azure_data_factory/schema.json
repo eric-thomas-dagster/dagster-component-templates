@@ -20,7 +20,7 @@
     "translation": {
       "type": "string",
       "label": "Translation",
-      "description": "Python callable path resolved via Dagster's TranslationFn — customizes per-asset AssetSpec (key rename, extra tags/metadata, group override). Signature: `def fn(props: AzureDataFactoryObjectProps) -> AssetSpec`."
+      "description": "Python callable path resolved via Dagster's TranslationFn — customizes per-asset AssetSpec (key rename, extra tags/metadata, group override). Signature: `def fn(base_spec: AssetSpec, props: AzureDataFactoryObjectProps) -> AssetSpec` (use `base_spec.replace_attributes(...)`)."
     },
     "import_pipelines": {
       "type": "boolean",

@@ -109,7 +109,7 @@ See `example.yaml`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `translation` | `TranslationFn[HvrObjectProps]` | — | Function used to translate HVR object properties into Dagster asset specs. Called for each imported table. If unset, the base translator's default AssetSpec is used. |
+| `translation` | `TranslationFn[HvrObjectProps]` | — | Function used to translate HVR object properties into Dagster asset specs. Called for each imported table. Signature: `def fn(base_spec: AssetSpec, props: HvrObjectProps) -> AssetSpec` (Dagster's own TranslationFn contra… _(full docs in schema.json + component README)_ |
 | `channel_selector` | `ChannelSelector` | — | Optional inclusion/exclusion filter for channel names. |
 | `asset_key_prefix` | `List[str]` | — | Asset key prefix parts. Default: `['hvr', <hub_name>]`. Every emitted asset gets `[<prefix>..., <channel>, <target_loc>, <table>]`. |
 | `action` | `str` | `"noop"` | What each asset does when materialized: `noop` (default — HVR CDC is continuous; there's nothing to trigger) or `refresh` (POST `/channels/{c}/refresh` + poll until integrate catches up). |
@@ -202,10 +202,13 @@ from dagster_community_components import HvrObjectProps
 from dagster import AssetSpec, AssetKey
 
 
-def tag_by_channel(props: HvrObjectProps) -> AssetSpec:
-    return AssetSpec(
+def tag_by_channel(base_spec: AssetSpec, props: HvrObjectProps) -> AssetSpec:
+    # Dagster's own TranslationFn contract: (base_spec, props) -> AssetSpec.
+    # Use replace_attributes to keep whatever you don't explicitly override
+    # (description, metadata, owners, ...).
+    return base_spec.replace_attributes(
         key=AssetKey(["warehouse", props.target_loc, props.object_name]),  # flatten prefix
-        tags={"hvr_channel": props.channel or "?"},
+        tags={**(base_spec.tags or {}), "hvr_channel": props.channel or "?"},
         kinds={"hvr", "cdc", props.channel or "unknown"},
     )
 ```
@@ -252,6 +255,28 @@ reference (`fivetran.com/docs/hvr6/rest-api/rest-api-reference/635/6358`):
    without a real Hub" below), not an explicit worked example from Fivetran. If the refresh
    response is ever missing `posted_ev_id`, this degrades to the old, less-reliable
    jobs-list check, logged loudly as a fallback so it's never silently mistaken for the fix.
+
+## Rock-solid pass (2026-12)
+
+A further hardening pass found two more real gaps, confirmed directly against the code
+(not hypothesized):
+
+1. **`translation:` was completely dead code.** The field is resolved via
+   `TranslationFnResolver` and documented as "called for each imported table," but no code
+   path in the whole module ever invoked it — confirmed by grepping the file for
+   `self._component.translation`/`.translation(` before the fix: zero matches. Every
+   user-supplied `translation:` callable was silently a no-op, for both `action: noop` and
+   `action: refresh` assets. Fixed: wired up per Dagster's own `TranslationFn` contract
+   (`Callable[[AssetSpec, T], AssetSpec]`, confirmed via `inspect.signature`), same
+   convention this repo's `QlikReplicateComponentTranslator` already uses. **This also means
+   the signature changed** from `(props) -> AssetSpec` to `(base_spec, props) -> AssetSpec`
+   — see the updated example above; a callable written to the old (never-working) signature
+   needs updating.
+2. **A broken channel's definition failures were silently swallowed.** `write_state_to_path`
+   caught any exception from `/tables` or `/loc_groups` and skipped the channel with zero
+   logging — the code's own comment said "log-worthy, but not fatal," but no log call
+   existed. Fixed: logs a warning (channel name + real exception) via the standard
+   `logging` module (no `context` object is available in this async state-refresh path).
 
 ## What this doesn't do (yet)
 

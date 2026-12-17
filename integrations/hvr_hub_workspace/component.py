@@ -35,6 +35,7 @@ Endpoints exercised:
 import fnmatch
 import hashlib
 import json
+import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -191,7 +192,7 @@ class HvrHubComponentTranslator:
 
     def get_asset_spec(self, props: HvrObjectProps) -> AssetSpec:
         prefix = self._component.asset_key_prefix or ["hvr", props.hub_name or "hub"]
-        return AssetSpec(
+        base_spec = AssetSpec(
             key=AssetKey([*prefix, props.channel or "?", props.target_loc or "?", props.object_name]),
             description=(
                 f"HVR-replicated table `{props.object_name}` in channel "
@@ -209,6 +210,18 @@ class HvrHubComponentTranslator:
             tags=dict(self._component.tags or {}),
             owners=self._component.owners,
         )
+        # Real bug fixed here: the `translation:` field is resolved via
+        # `TranslationFnResolver` and documented as being "called for each
+        # imported table", but no code path anywhere in this component ever
+        # invoked it -- confirmed by grepping the whole file for
+        # `self._component.translation` before this fix: zero matches. Every
+        # user-supplied `translation:` callable was silently a no-op. Wired
+        # up per Dagster's own `TranslationFn` contract (confirmed via
+        # `inspect`: `Callable[[AssetSpec, T], AssetSpec]`), same convention
+        # `QlikReplicateComponentTranslator.get_asset_spec` already uses.
+        if self._component.translation is None:
+            return base_spec
+        return self._component.translation(base_spec, props)
 
 
 # ── Component ────────────────────────────────────────────────────────
@@ -315,7 +328,10 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         default=None,
         description=(
             "Function used to translate HVR object properties into Dagster asset "
-            "specs. Called for each imported table. If unset, the base translator's "
+            "specs. Called for each imported table. Signature: "
+            "`def fn(base_spec: AssetSpec, props: HvrObjectProps) -> AssetSpec` "
+            "(Dagster's own TranslationFn contract -- use `base_spec.replace_attributes(...)` "
+            "to override only what you need). If unset, the base translator's "
             "default AssetSpec is used."
         ),
     )
@@ -536,9 +552,23 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             try:
                 tables = client.list_tables(channel_name)
                 loc_groups = client.list_loc_groups(channel_name)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 # Skip channel with a broken definition rather than fail the
-                # whole discovery. Log-worthy, but not fatal.
+                # whole discovery. Real bug fixed here: this was silently
+                # swallowed with zero logging (the comment said "log-worthy"
+                # but no log call existed) -- a customer with one broken
+                # channel definition had no way to know discovery had quietly
+                # dropped it, short of noticing a missing asset. No `context`
+                # object is available in this async state-refresh path, so
+                # this uses the standard `logging` module, same as every
+                # other out-of-band warning a component logs outside asset
+                # execution (e.g. `dagster.components` itself does).
+                logging.getLogger(__name__).warning(
+                    f"[hvr_hub_workspace] skipping channel {channel_name!r}: "
+                    f"could not fetch tables/loc_groups ({e}). This channel "
+                    f"will have no assets until its definition is fixed and "
+                    f"discovery state is refreshed."
+                )
                 continue
             target_locs = _target_locations(loc_groups) or list(loc_groups.keys())
             # `source_loc` is required by HVR's own REST API for POST

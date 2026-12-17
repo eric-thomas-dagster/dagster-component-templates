@@ -436,6 +436,120 @@ class _CheckpointLedger:
         return entry
 
 
+# ── SQL-backed artifact ledger (optional) ────────────────────────────────────────────────────────
+_SQL_URL_RE = re.compile(r"^(postgres(ql)?|mysql|mariadb|sqlite|mssql|oracle|snowflake|duckdb|redshift)(\+[\w]+)?://", re.I)
+_SQL_ENGINES: Dict[str, Any] = {}
+
+
+def _is_sql_ledger(ledger: str) -> bool:
+    return bool(_SQL_URL_RE.match(str(ledger or "")))
+
+
+class _SqlCheckpointLedger:
+    """Same interface as _CheckpointLedger, over a SQLAlchemy URL (e.g. postgresql://...): one row per
+    artifact in `{table_prefix}_artifacts` (the entry JSON as text) and judge-cache rows in
+    `{table_prefix}_judge_cache`. Tables are created on first use. ledger_options: `table_prefix`
+    (default 'checkpoint'), `schema`, and `engine_kwargs` (passed to sqlalchemy.create_engine)."""
+
+    def __init__(self, url: str, ledger_options: Optional[Dict[str, Any]] = None):
+        import sqlalchemy as sa
+
+        opts = dict(ledger_options or {})
+        if url.lower().startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"):]
+        self.sa = sa
+        engine = _SQL_ENGINES.get(url)
+        if engine is None:
+            engine = _SQL_ENGINES[url] = sa.create_engine(url, **(opts.get("engine_kwargs") or {}))
+        self.engine = engine
+        prefix = str(opts.get("table_prefix") or "checkpoint")
+        md = sa.MetaData(schema=opts.get("schema"))
+        self.artifacts = sa.Table(
+            f"{prefix}_artifacts", md,
+            sa.Column("artifact_id", sa.String(64), primary_key=True),
+            sa.Column("run_id", sa.String(255), index=True),
+            sa.Column("submitted_at", sa.String(64)),
+            sa.Column("entry", sa.Text, nullable=False),
+        )
+        self.cache = sa.Table(
+            f"{prefix}_judge_cache", md,
+            sa.Column("cache_key", sa.String(128), primary_key=True),
+            sa.Column("data", sa.Text, nullable=False),
+        )
+        md.create_all(self.engine, checkfirst=True)
+
+    def list_ids(self) -> List[str]:
+        with self.engine.connect() as c:
+            return [r[0] for r in c.execute(self.sa.select(self.artifacts.c.artifact_id).order_by(self.artifacts.c.artifact_id))]
+
+    def get(self, artifact_id: str) -> Dict[str, Any]:
+        with self.engine.connect() as c:
+            row = c.execute(self.sa.select(self.artifacts.c.entry).where(self.artifacts.c.artifact_id == artifact_id)).first()
+        if row is None:
+            raise FileNotFoundError(f"checkpoint ledger has no artifact {artifact_id!r}")
+        return json.loads(row[0])
+
+    def _count_for_run(self, run_id: str) -> int:
+        with self.engine.connect() as c:
+            return int(c.execute(self.sa.select(self.sa.func.count()).select_from(self.artifacts)
+                                 .where(self.artifacts.c.run_id == run_id)).scalar() or 0)
+
+    def cache_get(self, cache_key: str) -> Optional[Dict[str, Any]]:
+        try:
+            with self.engine.connect() as c:
+                row = c.execute(self.sa.select(self.cache.c.data).where(self.cache.c.cache_key == cache_key)).first()
+            return json.loads(row[0]) if row else None
+        except Exception:  # noqa: BLE001 -- a cache miss, never a crash
+            return None
+
+    def cache_set(self, cache_key: str, data: Dict[str, Any]) -> None:
+        try:
+            body = json.dumps(data, default=str)
+            with self.engine.begin() as c:
+                if c.execute(self.cache.update().where(self.cache.c.cache_key == cache_key).values(data=body)).rowcount == 0:
+                    c.execute(self.cache.insert().values(cache_key=cache_key, data=body))
+        except Exception:  # noqa: BLE001 -- best-effort, like the fsspec cache
+            pass
+
+    def submit(self, artifact: Dict[str, Any], run_id: str, verdict: Dict[str, Dict[str, Any]], flavor: str = "success") -> Dict[str, Any]:
+        artifact_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}"
+        entry = {
+            "artifact_id": artifact_id,
+            "run_id": run_id,
+            "attempt": 1 + self._count_for_run(run_id),
+            "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "artifact": dict(artifact),
+            "verdict": verdict,
+            "flavor": flavor,
+        }
+        with self.engine.begin() as c:
+            c.execute(self.artifacts.insert().values(artifact_id=artifact_id, run_id=run_id,
+                                                     submitted_at=entry["submitted_at"],
+                                                     entry=json.dumps(entry, indent=2, default=str)))
+        return entry
+
+
+def _open_ledger(ledger: str, ledger_options: Optional[Dict[str, Any]] = None):
+    """The ledger for a location: a SQLAlchemy URL (postgresql://..., sqlite:///...) opens the SQL ledger,
+    anything else the fsspec one."""
+    if _is_sql_ledger(ledger):
+        return _SqlCheckpointLedger(ledger, ledger_options)
+    return _CheckpointLedger(ledger, ledger_options)
+
+
+def _resolve_ledger_location(ledger: Optional[str], ledger_url_env_var: Optional[str]) -> str:
+    """`ledger` as configured, else the value of the env var `ledger_url_env_var` names (read at run time, so a
+    database URL with a password never sits in the component's YAML)."""
+    if ledger:
+        return ledger
+    if ledger_url_env_var:
+        value = os.environ.get(ledger_url_env_var)
+        if not value:
+            raise RuntimeError(f"CheckpointComponent: env var {ledger_url_env_var!r} (ledger_url_env_var) is not set.")
+        return value
+    raise RuntimeError("CheckpointComponent: set ledger or ledger_url_env_var.")
+
+
 # ── Verifiers (inlined; shared by the MCP submit tool AND the Dagster assets/gate check -- the
 # same function must run identically inside a bare stdio subprocess with no Dagster context at all,
 # and inside a Dagster asset at materialization time, which is why neither reproduction_source nor
@@ -1099,7 +1213,7 @@ def _verify_judge(
     cache = None
     if ledger:
         try:
-            cache = _CheckpointLedger(ledger, ledger_options)
+            cache = _open_ledger(ledger, ledger_options)
         except Exception:  # noqa: BLE001 -- caching is best-effort and never blocks judging itself
             cache = None
 
@@ -1358,8 +1472,8 @@ class CheckpointTools:
         self.verifier_severity = verifier_severity or {}
         self.judge_enabled = judge_enabled
 
-    def _store(self) -> _CheckpointLedger:
-        return _CheckpointLedger(self.ledger_url, self.ledger_options)
+    def _store(self):
+        return _open_ledger(self.ledger_url, self.ledger_options)
 
     def verify(self, artifact: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         return _verify_all(
@@ -1508,7 +1622,7 @@ def build_mcp_server(tools: CheckpointTools):
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    """Env: CHECKPOINT_LEDGER (required), CHECKPOINT_LEDGER_OPTIONS / CHECKPOINT_METRIC_DEFINITIONS /
+    """Env: CHECKPOINT_LEDGER (required, or CHECKPOINT_LEDGER_ENV_VAR: the name of an env var holding it), CHECKPOINT_LEDGER_OPTIONS / CHECKPOINT_METRIC_DEFINITIONS /
     CHECKPOINT_METRIC_DEFINITIONS_SOURCE / CHECKPOINT_REPRODUCTION_SOURCE / CHECKPOINT_CONTEXT_SHA_SOURCE /
     CHECKPOINT_JUDGE_VERIFIERS / CHECKPOINT_VERIFIER_SEVERITY (each a JSON-encoded blob) /
     CHECKPOINT_JUDGE_ENABLED (item 6 off-switch: 'false'/'off'/'0'/'no' disables judge_verifiers
@@ -1517,8 +1631,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     ledger = os.environ.get("CHECKPOINT_LEDGER")
+    if not ledger and os.environ.get("CHECKPOINT_LEDGER_ENV_VAR"):
+        ledger = os.environ.get(os.environ["CHECKPOINT_LEDGER_ENV_VAR"])
     if not ledger:
-        raise RuntimeError("CHECKPOINT_LEDGER must be set.")
+        raise RuntimeError("CHECKPOINT_LEDGER (or CHECKPOINT_LEDGER_ENV_VAR naming a set env var) must be set.")
 
     def _json_env(name: str):
         raw = os.environ.get(name)
@@ -1655,8 +1771,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
-    ledger: str = Field(description="fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).")
-    ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).")
+    ledger: Optional[str] = Field(default=None, description="Where the artifact ledger lives: an fsspec URL for the ledger root (e.g. 's3://bucket/prefix', or a local path), or a SQLAlchemy database URL (postgresql://..., sqlite:///...) for a SQL ledger (tables created on first use). Required unless ledger_url_env_var is set.")
+    ledger_url_env_var: Optional[str] = Field(default=None, description="Name of an env var holding the ledger location (same forms as `ledger`), read at run time: the way to point the ledger at a database (e.g. a Postgres URL with a password) without putting the URL in YAML. Used when `ledger` is unset. The MCP server resource reads the same env var.", json_schema_extra={"ui:widget": "env_var"})
+    ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name). For a SQL ledger: table_prefix (default 'checkpoint'), schema, engine_kwargs.")
 
     metric_definitions: Optional[Dict[str, str]] = Field(default=None, description="metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both are set -- THIS static map wins for a metric both define, so it works as an override; the context-repo-derived entry only fills in metrics this map doesn't cover.")
     metric_definitions_source: Optional[Dict[str, Any]] = Field(
@@ -1792,8 +1909,8 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         asset_name = self.asset_name
-        if not self.ledger:
-            raise ValueError("CheckpointComponent: ledger is required.")
+        if not self.ledger and not self.ledger_url_env_var:
+            raise ValueError("CheckpointComponent: ledger (or ledger_url_env_var) is required.")
         if not self.gated_asset_keys:
             raise ValueError("CheckpointComponent: gated_asset_keys (or the legacy gated_asset_key) needs at least one asset.")
         if not self.gated_tool_patterns:
@@ -1811,7 +1928,11 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         partitions_name = f"{asset_name}_artifacts"
         partitions_def = dg.DynamicPartitionsDefinition(name=partitions_name)
 
-        ledger_url = self.ledger
+        _ledger_cfg, _ledger_env = self.ledger, self.ledger_url_env_var
+
+        def _ledger_url() -> str:
+            return _resolve_ledger_location(_ledger_cfg, _ledger_env)
+
         ledger_options = self.ledger_options
         metric_definitions = self.metric_definitions or {}
         metric_definitions_source = self.metric_definitions_source
@@ -1849,7 +1970,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _artifact_asset(context: dg.AssetExecutionContext):
             artifact_id = context.partition_key
-            store = _CheckpointLedger(ledger_url, ledger_options)
+            store = _open_ledger(_ledger_url(), ledger_options)
             entry = store.get(artifact_id)
             artifact = entry["artifact"]
             verdicts, current_sha = _verify_all(
@@ -1857,7 +1978,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 reproduction_source=reproduction_source,
                 context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                ledger=ledger_url, ledger_options=ledger_options, log=context.log.warning,
+                ledger=_ledger_url(), ledger_options=ledger_options, log=context.log.warning,
             )
             flavor_now = _compute_flavor(verdicts, severities)
             accepted_now = flavor_now != "failure"
@@ -1901,7 +2022,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _accepted_asset(context: dg.AssetExecutionContext):
             artifact_id = context.partition_key
-            store = _CheckpointLedger(ledger_url, ledger_options)
+            store = _open_ledger(_ledger_url(), ledger_options)
             entry = store.get(artifact_id)
             context.add_output_metadata({
                 "artifact_id": dg.MetadataValue.text(artifact_id),
@@ -1916,7 +2037,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             asset_selection=dg.AssetSelection.assets(artifact_key, accepted_key),
         )
         def _checkpoint_sensor(context: dg.SensorEvaluationContext):
-            store = _CheckpointLedger(ledger_url, ledger_options)
+            store = _open_ledger(_ledger_url(), ledger_options)
             all_ids = store.list_ids()
             known = set(context.instance.get_dynamic_partitions(partitions_name))
             new_ids = [i for i in all_ids if i not in known]
@@ -1929,12 +2050,27 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 ],
             )
 
+        def _gated_asset_tool_calls(mat) -> List[Dict[str, Any]]:
+            """Tool calls recorded on a gated asset's materialization, as [{"tool": name, ...}]: litellm_agent's
+            `tool_calls` metadata, plus agentic_pipeline's per-step `<step>__tool_call_trace` (and a bare
+            `tool_call_trace`) entries -- each tool call there is {"phase": "tool_call" | "tool_call_error",
+            "tool_name": ...}. Without the second source the gate never saw an agentic_pipeline asset's tool
+            calls, so it always passed."""
+            calls = list(_extract_metadata_value(mat, "tool_calls") or [])
+            for key in (mat.metadata or {}) if mat else ():
+                if key != "tool_call_trace" and not key.endswith("__tool_call_trace"):
+                    continue
+                for t in _extract_metadata_value(mat, key) or []:
+                    if isinstance(t, dict) and t.get("tool_name") and str(t.get("phase", "tool_call")).startswith("tool_call"):
+                        calls.append({"tool": str(t["tool_name"]), "args": t.get("tool_args"), "source": key})
+            return calls
+
         def _extract_metadata_value(mat, key: str):
             if not mat or not mat.metadata or key not in mat.metadata:
                 return None
             return getattr(mat.metadata[key], "value", None)
 
-        def _latest_entry_for_run(run_id: str, store: "_CheckpointLedger"):
+        def _latest_entry_for_run(run_id: str, store):
             """The run's own ledger entries, newest-last by artifact_id -- artifact_id's own
             `{utc timestamp}-{uuid}` prefix sorts chronologically, so a plain string sort finds the
             latest. Item 14: only the LATEST submission for a run matters for the gate's pass/fail
@@ -1960,7 +2096,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             gate passed via `allow_unverified_when_honest`'s honest-but-unverified escape hatch
             (item 15), so the gate's own description can say so plainly instead of claiming full
             verification happened."""
-            store = _CheckpointLedger(ledger_url, ledger_options)
+            store = _open_ledger(_ledger_url(), ledger_options)
             latest = _latest_entry_for_run(run_id, store)
             if latest is None:
                 return [], False
@@ -1970,7 +2106,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 reproduction_source=reproduction_source,
                 context_sha_source=context_sha_source, judge_verifiers=judge_specs,
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                ledger=ledger_url, ledger_options=ledger_options, log=log,
+                ledger=_ledger_url(), ledger_options=ledger_options, log=log,
             )
             # An artifact counts as accepted for gate purposes the same way it would materialize:
             # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
@@ -2020,7 +2156,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                         metadata={"run_id": run_id, "accepted_artifact_ids": dg.MetadataValue.json(accepted_ids)},
                     )
 
-                tool_calls = _extract_metadata_value(rec.asset_materialization, "tool_calls") or []
+                tool_calls = _gated_asset_tool_calls(rec.asset_materialization)
                 matched = [tc for tc in tool_calls if _tool_requires_artifact(tc.get("tool", ""))]
                 if not matched:
                     return dg.AssetCheckResult(
@@ -2049,9 +2185,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
         resources: Dict[str, Any] = {}
         if self.mcp_server_resource_key:
-            mcp_env = {
-                "CHECKPOINT_LEDGER": ledger_url,
-            }
+            mcp_env = {"CHECKPOINT_LEDGER": _ledger_cfg} if _ledger_cfg else {"CHECKPOINT_LEDGER_ENV_VAR": _ledger_env}
             if ledger_options:
                 mcp_env["CHECKPOINT_LEDGER_OPTIONS"] = json.dumps(ledger_options)
             if metric_definitions:

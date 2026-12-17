@@ -421,7 +421,7 @@ See [`SyntheticPromptGeneratorComponent`](../../source/synthetic_prompt_generato
 
 ## Typed named inputs (v2 — join any op from any prior op by port name)
 
-Any op can declare `inputs: {port_name: {from: step_id} | {literal: value}}` to read from arbitrary prior steps by name. Each port name becomes a `{port_name}` placeholder in `prompt_template` and `system_prompt` (and, for `mcp_call`, in string `tool_args`).
+Any op can declare `inputs: {port_name: {from: step_id} | {literal: value}}` to read from arbitrary prior steps by name. Each port name becomes a `{port_name}` placeholder in `prompt_template` and `system_prompt` (and, for `mcp_call`, in string `tool_args`). Every `system_prompt` of the step gets the ports, including its sub-configs' (`router`, `specialists`, `proposers`, `arbitrator`, `drafter`, `critic`, `executor`) and one that comes from a `persona`. Run-context placeholders (`{input}`, `{partition_key}`, `{partition.<name>}`) also reach a persona's `system_prompt`.
 
 This is the "execution-plan graph" shape — every node has typed named I/O, edges wire specific outputs to specific inputs, joins are first-class instead of a synthesize-only special case. Direct visual match to Prefect-style execution plans or LangGraph joins.
 

@@ -421,6 +421,125 @@ def _http_auth_headers(uri: str, *, auth_type: str = "none", username_env_var=No
 # END http auth headers
 
 
+# ── newest published file + local download cache ─────────────────────────────────────────────
+def _is_http(uri: str) -> bool:
+    return str(uri).lower().startswith(("http://", "https://"))
+
+
+def _is_remote(uri: str) -> bool:
+    return "://" in str(uri) and not str(uri).lower().startswith("file://")
+
+
+def _http_exists(url: str, headers: Optional[Dict[str, str]] = None, timeout: float = 30) -> bool:
+    """HEAD the URL; a 2xx means it is published. CDNs that hide missing files (CloudFront in front of a
+    private bucket answers 403) count as missing."""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(url, method="HEAD", headers=dict(headers or {}))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 -- the configured source URL
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError:
+        return False
+
+
+def _step_back(dt: datetime, step: str, n: int) -> datetime:
+    from datetime import timedelta
+
+    if step == "day":
+        return dt - timedelta(days=n)
+    month = dt.month - 1 - n
+    year = dt.year + month // 12
+    return dt.replace(year=year, month=month % 12 + 1, day=1)
+
+
+def _newest_file(pattern: str, mode: str, *, storage_options=None, probe_step: str = "month", probe_limit: int = 12,
+                 now: Optional[datetime] = None) -> str:
+    """The newest file for `pattern`.
+
+    mode 'modified' / 'name': `pattern` is an fsspec glob (local path, s3://, gs://, abfss://, ...); the match
+    with the latest modification time / the greatest name wins. Not for http(s), which can't be listed.
+    mode 'date_probe': `pattern` holds strftime codes (`.../yellow_tripdata_%Y-%m.parquet`); tries today's date,
+    then one `probe_step` (month or day) further back each time, up to `probe_limit` steps, and returns the first
+    that exists (HEAD for http(s), exists() otherwise). Fits sources that publish one file per period with a lag."""
+    if mode == "date_probe":
+        now = now or datetime.utcnow()
+        tried = []
+        for i in range(int(probe_limit) + 1):
+            candidate = _step_back(now, probe_step, i).strftime(pattern)
+            if candidate in tried:
+                continue
+            tried.append(candidate)
+            if _is_http(candidate):
+                if _http_exists(candidate, headers=storage_options):
+                    return candidate
+            else:
+                import fsspec
+
+                fs, path = fsspec.core.url_to_fs(candidate, **(storage_options or {}))
+                if fs.exists(path):
+                    return candidate
+        raise FileNotFoundError(f"file_ingestion: no published file for {pattern!r} in the last {probe_limit} {probe_step}(s); tried {tried}")
+    if _is_http(pattern):
+        raise ValueError("file_ingestion: newest_file 'modified' / 'name' needs a listable store (local, s3://, gs://, ...); "
+                         "for an http(s) source use newest_file: date_probe with strftime codes in file_path.")
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(pattern, **(storage_options or {}))
+    matches = [m for m in fs.glob(path) if not fs.isdir(m)]
+    if not matches:
+        raise FileNotFoundError(f"file_ingestion: no file matches {pattern!r}")
+    if mode == "name":
+        best = max(matches)
+    else:
+        def _mtime(m):
+            info = fs.info(m)
+            v = info.get("mtime") or info.get("LastModified") or info.get("last_modified") or info.get("updated") or info.get("created") or 0
+            if hasattr(v, "timestamp"):
+                return v.timestamp()
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+        best = max(matches, key=_mtime)
+    protocol = pattern.split("://", 1)[0] if "://" in pattern else None
+    return f"{protocol}://{best}" if protocol and "://" not in best else best
+
+
+def _cached_download(uri: str, cache_dir: str, *, storage_options=None) -> str:
+    """Download a remote file once into `cache_dir` (keyed by URL) and return the local path; later reads of the
+    same URL use the local copy. For published files that don't change once released (and sources such as the
+    NYC TLC trip-data CDN, which throttles or blocks repeated remote reads)."""
+    import hashlib
+    import os
+
+    os.makedirs(cache_dir, exist_ok=True)
+    name = str(uri).split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1] or "file"
+    local = os.path.join(cache_dir, f"{hashlib.sha256(str(uri).encode()).hexdigest()[:16]}-{name}")
+    if os.path.exists(local) and os.path.getsize(local) > 0:
+        return local
+    tmp = local + ".part"
+    if _is_http(uri):
+        import shutil
+        import urllib.request
+
+        req = urllib.request.Request(uri, headers=dict(storage_options or {}))
+        with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:  # noqa: S310
+            shutil.copyfileobj(r, f)
+    else:
+        import fsspec
+
+        with fsspec.open(uri, "rb", **(storage_options or {})) as src, open(tmp, "wb") as f:
+            while True:
+                chunk = src.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+    os.replace(tmp, local)
+    return local
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -673,6 +792,30 @@ class FileIngestionComponent(Component, Model, Resolvable):
     )
 
     # Output Options
+    newest_file: Literal["none", "modified", "name", "date_probe"] = Field(
+        default="none",
+        description=(
+            "file_path mode: read the newest published file instead of one fixed path. 'modified' / 'name': "
+            "file_path is a glob (local, s3://, gs://, abfss://...; e.g. 's3://bucket/exports/orders_*.csv') and "
+            "the match with the latest modification time / greatest name is read. 'date_probe': file_path holds "
+            "strftime codes (e.g. 'https://example.com/trip-data/yellow_tripdata_%Y-%m.parquet'); the component "
+            "tries today's date, then steps back (newest_probe_step) up to newest_probe_limit times, and reads the "
+            "first file that exists (HEAD request for http(s), which can't be listed). 'none' (default): file_path "
+            "as given."
+        ),
+    )
+    newest_probe_step: Literal["month", "day"] = Field(default="month", description="newest_file: date_probe -- step back one month (default) or one day per try.")
+    newest_probe_limit: int = Field(default=12, description="newest_file: date_probe -- how many steps back to try before failing.")
+    download_cache_dir: Optional[str] = Field(
+        default=None,
+        description=(
+            "Download a remote file_path (http(s), s3://, gs://, ...) once into this local directory, keyed by URL, "
+            "and read the local copy on later runs instead of fetching it again. For published files that never "
+            "change once released. Some sources block repeated remote reads (the NYC TLC trip-data CDN does), so "
+            "set this for them. Unset (default): read remotely every run. On Dagster+ Serverless the directory "
+            "only lasts for the run."
+        ),
+    )
     cache_to_parquet: bool = Field(
         default=False,
         description="Whether to cache the data to a parquet file for better performance"
@@ -888,6 +1031,10 @@ class FileIngestionComponent(Component, Model, Resolvable):
         http_auth_username_env_var = self.http_auth_username_env_var
         http_auth_password_env_var = self.http_auth_password_env_var
         http_auth_token_env_var = self.http_auth_token_env_var
+        newest_file = self.newest_file or "none"
+        newest_probe_step = self.newest_probe_step
+        newest_probe_limit = self.newest_probe_limit
+        download_cache_dir = self.download_cache_dir
 
         def _storage_options_for(uri: str) -> Optional[Dict[str, str]]:
             azure_opts = _azure_storage_options(
@@ -1295,8 +1442,28 @@ group_name=group_name,
                     context.log.info(f"Using partitioned file path: {partitioned_file_path}")
                 return partitioned_file_path
 
+            _final_paths: Dict[Any, str] = {}
+
+            def _final_path(partition_key):
+                """_resolve_path, then newest_file (pick the newest published file) and download_cache_dir (read
+                a local copy of a remote file). Resolved once per partition key."""
+                if partition_key in _final_paths:
+                    return _final_paths[partition_key]
+                path = _resolve_path(partition_key)
+                if newest_file != "none":
+                    path = _newest_file(path, newest_file, storage_options=_storage_options_for(path),
+                                        probe_step=newest_probe_step, probe_limit=newest_probe_limit)
+                    context.log.info(f"newest_file={newest_file}: reading {path}")
+                    context.add_output_metadata({"source_file_resolved": MetadataValue.text(path)})
+                if download_cache_dir and _is_remote(path):
+                    local = _cached_download(path, download_cache_dir, storage_options=_storage_options_for(path))
+                    context.log.info(f"download_cache_dir: {path} -> {local}")
+                    path = local
+                _final_paths[partition_key] = path
+                return path
+
             def _read_one(partition_key):
-                partitioned_file_path = _resolve_path(partition_key)
+                partitioned_file_path = _final_path(partition_key)
 
                 # Check if we should use cached parquet
                 if cache_to_parquet:
@@ -1340,7 +1507,7 @@ group_name=group_name,
             def _read_one_named(partition_key):
                 _df = _read_one(partition_key)
                 if self.file_name_field and len(_df.columns):
-                    _df[self.file_name_field] = _file_name_value(_resolve_path(partition_key), self.file_name_format)
+                    _df[self.file_name_field] = _file_name_value(_final_path(partition_key), self.file_name_format)
                 return _df
 
             dfs = [_read_one_named(pk) for pk in partition_keys]

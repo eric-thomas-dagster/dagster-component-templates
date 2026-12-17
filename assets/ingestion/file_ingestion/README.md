@@ -2,6 +2,27 @@
 
 Unified tabular-file → pandas DataFrame ingestion. Replaces the separate `csv_file_ingestion` with a single component that handles CSV, TSV, JSON, JSONL, Parquet, and Excel — with three input modes and full fsspec URI support (so `s3://`, `gs://`, `abfss://` / `abfs://` / `az://` Just Work everywhere a path is expected).
 
+## Newest published file, and caching downloads
+
+`newest_file` reads the latest file instead of one fixed path (file_path mode):
+
+```yaml
+# a listable store: newest match of a glob, by modification time (or `name`)
+file_path: s3://my-bucket/exports/orders_*.csv
+newest_file: modified
+
+# http(s) can't be listed: probe dated URLs, newest first
+file_path: https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_%Y-%m.parquet
+newest_file: date_probe              # tries this month, then last month, ... (HEAD requests)
+newest_probe_limit: 6
+download_cache_dir: /tmp/tlc_cache   # fetch each file once
+```
+
+The resolved path is recorded as `source_file_resolved` metadata. `download_cache_dir` downloads a remote file once
+(keyed by URL) and reads the local copy afterward. Use it for files that don't change once published, and for
+sources that throttle or block repeated reads: the NYC TLC trip-data CDN blocks repeated remote reads of the same
+file. On Dagster+ Serverless the directory only lasts for the run.
+
 ## Three input modes
 
 Exactly one of:
@@ -124,6 +145,10 @@ from_run_config:
 | `columns_to_read` | `Union[str, int]` | — | Comma-separated list of column names to read (empty = all columns) |
 | `dtype_mapping` | `str` | — | Column type mappings as JSON string, e.g. {"col1": "int64", "col2": "float64"} |
 | `parse_dates` | `str` | — | Comma-separated list of columns to parse as dates |
+| `newest_file` | `Literal['none', 'modified', 'name', 'date_probe']` | `"none"` | file_path mode: read the newest published file instead of one fixed path. 'modified' / 'name': file_path is a glob (local, s3://, gs://, abfss://...; e.g. 's3://bucket/exports/orders_*.csv') and the match with the latest modification time / greatest name is read. 'date_probe': file_path holds strftime codes (e.g. 'https://example.com/trip-data/yellow_tripdata_%Y-%m.parquet'); the component tries today's date, then steps back (newest_probe_step) up to newest_probe_limit times, and reads the first file that exists (HEAD request for http(s), which can't be listed). 'none' (default): file_path as given. |
+| `newest_probe_step` | `Literal['month', 'day']` | `"month"` | newest_file: date_probe -- step back one month (default) or one day per try. |
+| `newest_probe_limit` | `int` | `12` | newest_file: date_probe -- how many steps back to try before failing. |
+| `download_cache_dir` | `str` | — | Download a remote file_path (http(s), s3://, gs://, ...) once into this local directory, keyed by URL, and read the local copy on later runs instead of fetching it again. For published files that never change once released. Some sources block repeated remote reads (the NYC TLC trip-data CDN does), so set this for them. Unset (default): read remotely every run. On Dagster+ Serverless the directory only lasts for the run. |
 | `cache_to_parquet` | `bool` | `false` | Whether to cache the data to a parquet file for better performance |
 | `parquet_path` | `str` | — | Path where parquet cache will be stored (auto-generated if empty) |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as markdown table). Used by builder UIs to render asset shape without warehouse access. |

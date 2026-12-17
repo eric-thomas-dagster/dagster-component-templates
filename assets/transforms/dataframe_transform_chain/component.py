@@ -6,6 +6,7 @@ sort, lookup, union all, aggregate) as ONE asset instead of one asset per transf
 multicast outputs can be emitted as additional assets from the same multi_asset.
 """
 import importlib
+import re
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import dagster as dg
@@ -13,7 +14,7 @@ from pydantic import Field
 
 STEP_TYPES = (
     "derived_column", "filter", "conditional_split", "multicast", "convert", "row_count",
-    "sort", "lookup", "union", "aggregate", "select",
+    "sort", "lookup", "union", "aggregate", "select", "dedupe", "latest",
 )
 
 
@@ -70,13 +71,148 @@ class ChainState:
         )
 
 
+# ── expressions ──────────────────────────────────────────────────────────────
+# pandas DataFrame.eval first (unchanged behaviour). What it can't do -- string concatenation with a literal
+# (`first + ' ' + last`), dict / list literals (`status.map({'A': 'Active'})`) -- falls back to a small,
+# restricted evaluator: column names, @variables, literals, arithmetic / comparison / boolean operators, and
+# calls of whitelisted Series methods (no builtins, no names starting with '_', no other attributes).
+
+_SAFE_METHODS = frozenset({
+    "str", "dt", "astype", "fillna", "map", "replace", "round", "abs", "clip", "isna", "notna", "isnull", "notnull",
+    "isin", "where", "mask", "between", "upper", "lower", "strip", "lstrip", "rstrip", "title", "capitalize", "len",
+    "slice", "contains", "startswith", "endswith", "cat", "zfill", "pad", "ljust", "rjust", "split", "get", "join",
+    "year", "month", "day", "hour", "minute", "second", "date", "dayofweek", "weekday", "quarter", "strftime",
+    "normalize", "floor", "ceil", "min", "max", "sum", "mean", "median", "count", "cumsum", "shift", "rank",
+    "first", "last", "nunique", "to_numeric",
+})
+
+
+def _safe_eval(df, expression: str, variables: Dict[str, Any]):
+    import ast
+    import operator
+
+    import pandas as pd
+
+    # @name -> __var__name, outside string literals only ('a' + '@example.com' stays as written)
+    src = re.sub(r"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|@([A-Za-z_][A-Za-z0-9_]*)""",
+                 lambda m: m.group(1) or f"__var__{m.group(2)}", str(expression))
+    tree = ast.parse(src.strip(), mode="eval")
+    binops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+              ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+              ast.BitAnd: operator.and_, ast.BitOr: operator.or_}
+    cmps = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
+            ast.Gt: operator.gt, ast.GtE: operator.ge}
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant):
+            return n.value
+        if isinstance(n, ast.Name):
+            if n.id.startswith("__var__"):
+                name = n.id[len("__var__"):]
+                if name not in variables:
+                    raise NameError(f"unknown variable @{name}")
+                return variables[name]
+            if n.id in df.columns:
+                return df[n.id]
+            if n.id in ("True", "False", "None"):
+                return {"True": True, "False": False, "None": None}[n.id]
+            raise NameError(f"unknown column {n.id!r}")
+        if isinstance(n, ast.BinOp) and type(n.op) in binops:
+            return binops[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp):
+            v = ev(n.operand)
+            if isinstance(n.op, ast.USub):
+                return -v
+            if isinstance(n.op, ast.UAdd):
+                return +v
+            if isinstance(n.op, (ast.Not, ast.Invert)):
+                return ~v if isinstance(v, pd.Series) else (not v)
+        if isinstance(n, ast.BoolOp):
+            vals = [ev(v) for v in n.values]
+            out = vals[0]
+            for v in vals[1:]:
+                out = (out & v) if isinstance(n.op, ast.And) else (out | v)
+            return out
+        if isinstance(n, ast.Compare):
+            left, out = ev(n.left), None
+            for op, comp in zip(n.ops, n.comparators):
+                right = ev(comp)
+                if type(op) in cmps:
+                    r = cmps[type(op)](left, right)
+                elif isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, pd.Series):
+                    r = left.isin(list(right))
+                    r = ~r if isinstance(op, ast.NotIn) else r
+                else:
+                    raise ValueError(f"unsupported comparison {type(op).__name__}")
+                out = r if out is None else (out & r)
+                left = right
+            return out
+        if isinstance(n, ast.Dict):
+            return {ev(k): ev(v) for k, v in zip(n.keys, n.values)}
+        if isinstance(n, (ast.List, ast.Tuple)):
+            return [ev(e) for e in n.elts]
+        if isinstance(n, ast.Attribute):
+            if n.attr.startswith("_") or n.attr not in _SAFE_METHODS:
+                raise ValueError(f"attribute {n.attr!r} is not allowed in expressions")
+            return getattr(ev(n.value), n.attr)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            return ev(n.func)(*[ev(a) for a in n.args], **{k.arg: ev(k.value) for k in n.keywords if k.arg})
+        raise ValueError(f"unsupported expression element {type(n).__name__}")
+
+    return ev(tree)
+
+
+def _eval_expr(df, expression, variables):
+    """`df.eval(expression)` (python engine); on what it can't express, the restricted _safe_eval."""
+    import pandas as pd
+
+    try:
+        return df.eval(str(expression), local_dict=variables, engine="python")
+    except (TypeError, NotImplementedError, ValueError, SyntaxError, pd.errors.UndefinedVariableError) as e:
+        try:
+            value = _safe_eval(df, expression, variables)
+        except Exception:  # noqa: BLE001
+            raise e from None
+        if not isinstance(value, pd.Series):
+            value = pd.Series([value] * len(df), index=df.index)
+        return value
+
+
+def _dedupe(df, step, label):
+    """Keep one row per key: the last (default) or first by `order_by` (else by current row order). Kept rows stay
+    in their original order."""
+    keys = step.get("keys") or step.get("by") or step.get("on")
+    keys = [keys] if isinstance(keys, str) else list(keys or [])
+    if not keys:
+        raise ValueError(f"{label}: needs keys (the column(s) identifying a row)")
+    missing = [c for c in keys if c not in df.columns]
+    order_by = step.get("order_by")
+    order_by = [order_by] if isinstance(order_by, str) else list(order_by or [])
+    missing += [c for c in order_by if c not in df.columns]
+    if missing:
+        raise KeyError(f"{label}: no column(s) {missing}")
+    keep = step.get("keep", "last")
+    if keep not in ("first", "last"):
+        raise ValueError(f"{label}: keep must be first or last")
+    pos = "__chain_pos__"
+    work = df.assign(**{pos: range(len(df))})
+    if order_by:
+        asc = step.get("ascending", True)
+        asc = (list(asc) + [True]) if isinstance(asc, (list, tuple)) else asc
+        work = work.sort_values(order_by + [pos], ascending=asc, kind="stable", na_position="first")
+    work = work.drop_duplicates(subset=keys, keep=keep)
+    return work.sort_values(pos, kind="stable").drop(columns=pos)
+
+
 def _expr_mask(df, step, state, label):
     import pandas as pd
 
     if step.get("callable"):
         mask = resolve_callable(step["callable"])(df, **(step.get("kwargs") or {}))
     elif step.get("condition") is not None:
-        mask = df.eval(str(step["condition"]), local_dict=state.variables, engine="python")
+        mask = _eval_expr(df, step["condition"], state.variables)
     else:
         raise ValueError(f"{label}: needs condition (pandas expression) or callable")
     if not isinstance(mask, pd.Series):
@@ -108,7 +244,7 @@ def _derived_column(df, step, state, label):
                     raise ValueError(f"{label}: callable for column {col!r} returned {value.shape[1]} columns")
                 value = value.iloc[:, 0]
         elif spec.get("expression") is not None:
-            value = df.eval(str(spec["expression"]), local_dict=state.variables, engine="python")
+            value = _eval_expr(df, spec["expression"], state.variables)
         else:
             raise ValueError(f"{label}: column {col!r} needs expression or callable")
         df[col] = value
@@ -258,6 +394,8 @@ def run_steps(df, steps: List[Dict[str, Any]], state: ChainState, prefix: str = 
             df = pd.concat(frames, ignore_index=True, sort=False)
         elif t == "aggregate":
             df = _aggregate(df, step, label)
+        elif t in ("dedupe", "latest"):
+            df = _dedupe(df, step, label)
         elif t == "select":
             if step.get("columns"):
                 missing = [c for c in step["columns"] if c not in df.columns]
@@ -421,7 +559,10 @@ class DataframeTransformChainComponent(dg.Component, dg.Model, dg.Resolvable):
             "errors: raise|coerce), row_count (variable: name -> metadata, and @name in later expressions), "
             "sort (by, ascending, drop_duplicates), lookup (reference, on | left_on + right_on, columns, "
             "no_match: ignore|fail|output, no_match_output), union (inputs: [output or reference names]), "
-            "aggregate (group_by, aggregations: {out: {column, function}}), select (columns, rename). Any "
+            "aggregate (group_by, aggregations: {out: {column, function}}), select (columns, rename), dedupe "
+            "/ latest (keys, order_by, keep: last|first -- one row per key, e.g. the latest by updated_at). "
+            "Expressions are pandas eval; string concatenation (a + ' ' + b) and dict/list literals fall back "
+            "to a restricted evaluator. Any "
             "step can also take output_as: name to keep a copy of its result as a named output."
         ),
     )

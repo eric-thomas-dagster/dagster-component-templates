@@ -122,6 +122,12 @@
       "type": "object",
       "label": "Defs State",
       "description": "State backend for cached workspace discovery. Local filesystem by default; override per-deploy for Dagster Cloud."
+    },
+    "job_control": {
+      "type": "string",
+      "label": "Job Control",
+      "description": "If set to `start` or `suspend`, emits ONE additional materializable asset PER CHANNEL (not per table -- Capture/Integrate are channel/location-level continuous jobs, unlike the per-table `action: refresh` assets) that calls HVR's Job Interface (`POST /jobs_start` or `POST /jobs_suspend`) against that channel's Capture job plus every Integrate job (one per target_loc). Confirmed against HVR 6.3.5's real REST API reference: both endpoints take a `jobs` array of job NAMES (bulk, not a single-job endpoint) and require `exec_jobs` access on the hub -- a DIFFERENT permission than `action: refresh`'s `exec_refresh`. Honest limitation: that reference documents no job-naming convention at all -- the Capture job name is a best-effort `{channel}-cap-{source_loc}` guess, the same convention `_integrate_job_name` already uses for the observation sensor (`{channel}-integ-{target_loc}`); if wrong for your hub, HVR returns a documented `404 Not Found: Job does not exist` rather than silently doing nothing. Unset (default) emits no job-control asset at all.",
+      "required": false
     }
   }
 }

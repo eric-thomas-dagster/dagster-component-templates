@@ -10,6 +10,9 @@ Full Fivetran-shape workspace component:
   code-location reloads are instant. Refresh via `dg utils refresh-defs-state`.
 - `action:` field — `noop` (default; HVR CDC is continuous) OR `refresh`
   (materialize triggers `POST /channels/{c}/refresh` + polls, Fivetran-style).
+- `job_control:` field — `start` or `suspend`; one asset PER CHANNEL (not per
+  table) that calls HVR's Job Interface (`jobs_start`/`jobs_suspend`) against
+  that channel's Capture + Integrate jobs.
 
 Emits one Dagster asset per (channel × target-location × table). Optional
 observation sensor polls integrate-lag per job and emits
@@ -31,6 +34,8 @@ Endpoints exercised:
     GET  /api/{ver}/hubs/{hub}/jobs?fetch=latency         — integrate lag per job
     POST /api/{ver}/hubs/{hub}/channels/{c}/refresh       — optional trigger (action=refresh)
     GET  /api/{ver}/hubs/{hub}/events?ev_id={id}          — refresh outcome (DONE/FAILED/CANCELED/ACTIVE)
+    POST /api/{ver}/hubs/{hub}/jobs_start                 — optional trigger (job_control=start)
+    POST /api/{ver}/hubs/{hub}/jobs_suspend               — optional trigger (job_control=suspend)
 """
 import fnmatch
 import hashlib
@@ -401,6 +406,26 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "concurrent refreshes of the same channel would be unsafe."
         ),
     )
+    job_control: Optional[str] = Field(
+        default=None,
+        description=(
+            "If set to `start` or `suspend`, emits ONE additional materializable asset "
+            "PER CHANNEL (not per table -- Capture/Integrate are channel/location-level "
+            "continuous jobs, unlike the per-table `action: refresh` assets) that calls "
+            "HVR's Job Interface (`POST /jobs_start` or `POST /jobs_suspend`) against "
+            "that channel's Capture job plus every Integrate job (one per target_loc). "
+            "Confirmed against HVR 6.3.5's real REST API reference: both endpoints take "
+            "a `jobs` array of job NAMES (bulk, not a single-job endpoint) and require "
+            "`exec_jobs` access on the hub -- a DIFFERENT permission than `action: "
+            "refresh`'s `exec_refresh`. Honest limitation: that reference documents no "
+            "job-naming convention at all -- the Capture job name is a best-effort "
+            "`{channel}-cap-{source_loc}` guess, the same convention "
+            "`_integrate_job_name` already uses for the observation sensor "
+            "(`{channel}-integ-{target_loc}`); if wrong for your hub, HVR returns a "
+            "documented `404 Not Found: Job does not exist` rather than silently doing "
+            "nothing. Unset (default) emits no job-control asset at all."
+        ),
+    )
 
     # ── Observation sensor ────────────────────────────────────────────
     polling_sensor: bool = Field(
@@ -607,6 +632,10 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
     ) -> Definitions:
         if state_path is None or not state_path.exists():
             return Definitions()
+        if self.job_control is not None and self.job_control not in ("start", "suspend"):
+            raise ValueError(
+                f"job_control must be 'start', 'suspend', or unset -- got {self.job_control!r}"
+            )
         state = json.loads(state_path.read_text())
         rows = state.get("rows", [])
         hub_name = state.get("hub_name", self.workspace.hub_name)
@@ -626,6 +655,9 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         if self.polling_sensor and rows:
             sensors.append(self._build_observation_sensor(rows))
 
+        if self.job_control is not None and rows:
+            assets.extend(self._build_job_control_assets(rows, hub_name))
+
         # Real bug fixed here: `action: refresh` assets declare
         # `required_resource_keys={"hvr_hub"}` and read `context.resources.hvr_hub`,
         # but this `Definitions` call never registered a `hvr_hub` resource at all --
@@ -633,9 +665,10 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         # "resource key hvr_hub not provided" error. `self.workspace` IS already a
         # real `HvrHubResource` instance (resolved from the `workspace:` YAML block
         # at component-load time), so registering it is just handing it to
-        # `Definitions` under the key the asset already expects.
+        # `Definitions` under the key the asset already expects. Job-control assets
+        # need the same resource, so they're included in this condition too.
         resources: Dict[str, Any] = {}
-        if self.action != "noop" and assets:
+        if (self.action != "noop" or self.job_control is not None) and assets:
             resources["hvr_hub"] = self.workspace
 
         return Definitions(assets=assets, asset_checks=checks, sensors=sensors, resources=resources)
@@ -932,6 +965,77 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
 
         return _observer
 
+    def _build_job_control_assets(self, rows: List[Dict[str, Any]], hub_name: str) -> List[Any]:
+        """One materializable asset PER CHANNEL (not per table -- Capture/Integrate are
+        channel/location-level continuous jobs). Groups the already-discovered rows by
+        channel to recover each channel's resolved `source_loc` + every `target_loc` it
+        has, then builds one asset per channel that calls `jobs_start`/`jobs_suspend`
+        against that channel's Capture job + every Integrate job."""
+        by_channel: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            entry = by_channel.setdefault(
+                row["channel"], {"source_loc": row.get("source_loc"), "target_locs": set()}
+            )
+            entry["target_locs"].add(row["target_loc"])
+        prefix = self.asset_key_prefix or ["hvr", hub_name]
+        return [
+            self._build_job_control_asset(channel, info["source_loc"], sorted(info["target_locs"]), prefix)
+            for channel, info in by_channel.items()
+        ]
+
+    def _build_job_control_asset(
+        self, channel: str, source_loc: Optional[str], target_locs: List[str], prefix: List[str],
+    ):
+        mode = self.job_control
+        key = AssetKey([*prefix, channel, "jobs"])
+
+        @dg.asset(
+            key=key,
+            description=(
+                f"Controls HVR Capture + Integrate jobs for channel `{channel}` "
+                f"(start/suspend via the hub's Job Interface)."
+            ),
+            group_name=self.group_name,
+            kinds=set(self.kinds or ["hvr", "cdc"]),
+            tags=dict(self.tags or {}),
+            owners=self.owners,
+            required_resource_keys={"hvr_hub"},
+        )
+        def _jobs_asset(context: dg.AssetExecutionContext):
+            hub: HvrHubResource = context.resources.hvr_hub  # type: ignore[attr-defined]
+            client = hub.client()
+            jobs: List[str] = []
+            if source_loc:
+                jobs.append(_capture_job_name(channel, source_loc))
+            jobs.extend(_integrate_job_name(channel, t) for t in target_locs)
+            if not jobs:
+                # Mirrors the `action: refresh` asset's own discipline: refuse to send an
+                # incomplete/guessed request rather than silently doing less than asked.
+                raise dg.Failure(
+                    description=(
+                        f"HVR job control for channel {channel!r}: could not determine the "
+                        f"source location group (see _source_location's own docstring for "
+                        f"why), so the Capture job name can't be built, and no Integrate "
+                        f"target_locs were found either -- nothing to {mode}."
+                    )
+                )
+            context.log.info(f"[hvr_hub] {mode} jobs={jobs!r} for channel={channel!r}")
+            if mode == "start":
+                result = client.start_jobs(jobs) or {}
+                not_started = {
+                    j: v.get("not_started") for j, v in result.items()
+                    if isinstance(v, dict) and v.get("not_started")
+                }
+                if not_started:
+                    raise dg.Failure(
+                        description=f"HVR could not start job(s) for channel {channel!r}: {not_started}"
+                    )
+            else:
+                client.suspend_jobs(jobs)
+            return dg.MaterializeResult(metadata={"channel": channel, "jobs": jobs, "mode": mode})
+
+        return _jobs_asset
+
 
 # ── HTTP client ───────────────────────────────────────────────────────
 
@@ -1067,6 +1171,41 @@ class HvrHubClient:
             body["tables"] = tables
         return self._post(self._hub_path(f"/channels/{channel}/refresh"), body=body)
 
+    def start_jobs(
+        self, jobs: List[str], *, unsuspend: bool = True, trigger_failed: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """POST /jobs_start. Confirmed verbatim against HVR 6.3.5's real REST API
+        reference (Job Interface section): `jobs` is a REQUIRED array of job names
+        (`(name<str>+)`, bulk -- there is no single-job start endpoint); `unsuspend`/
+        `trigger_failed` are documented optional booleans. Requires `exec_jobs` access
+        on the hub (a DIFFERENT permission than `trigger_refresh`'s `exec_refresh`).
+        Response: the reference page documents BOTH `STATUS 204 No Content` and a JSON
+        response body (`{job: {trigger_ctrl_id?, not_started?}}`) for this same
+        endpoint -- an unresolved discrepancy on the page itself, not a guess on this
+        component's part. `_post` already tolerates either shape (returns `{}` on an
+        empty/204 body), so this method just returns whatever comes back."""
+        body: Dict[str, Any] = {"jobs": list(jobs)}
+        if unsuspend is not None:
+            body["unsuspend"] = unsuspend
+        if trigger_failed is not None:
+            body["trigger_failed"] = trigger_failed
+        return self._post(self._hub_path("/jobs_start"), body=body) or {}
+
+    def suspend_jobs(self, jobs: List[str]) -> None:
+        """POST /jobs_suspend. Confirmed verbatim against the real REST API reference:
+        `jobs` is a REQUIRED array of job names (bulk); the endpoint has no response
+        body ("No response body" per the docs) and requires `exec_jobs` access on the
+        hub."""
+        self._post(self._hub_path("/jobs_suspend"), body={"jobs": list(jobs)})
+
+    def unsuspend_jobs(self, jobs: List[str]) -> None:
+        """POST /jobs_unsuspend. Same request/response shape as `suspend_jobs`; a
+        sibling endpoint confirmed on the same reference page. Not currently called by
+        this component's own `job_control` field (which uses `start_jobs`'
+        `unsuspend=True` to cover that case in one call) -- exposed on the client for
+        callers who want the two operations separated."""
+        self._post(self._hub_path("/jobs_unsuspend"), body={"jobs": list(jobs)})
+
 
 # ── Helpers ───────────────────────────────────────────────────────────
 
@@ -1137,3 +1276,18 @@ def _integrate_job_name(channel: str, target_loc: str) -> str:
     """HVR integrate-job naming convention: `{channel}-integ-{target_loc}`.
     Customer can override via Job_Name action; this covers stock naming."""
     return f"{channel}-integ-{target_loc}"
+
+
+def _capture_job_name(channel: str, source_loc: str) -> str:
+    """Best-effort HVR Capture-job naming convention: `{channel}-cap-{source_loc}` --
+    the Capture-side analog of `_integrate_job_name` above. HVR's REST API reference
+    documents no job-naming scheme at all (confirmed by reading its Job Interface
+    section verbatim: `jobs_start`/`jobs_suspend`/`jobs_unsuspend` just take an array
+    of job-name strings, with no naming convention spelled out), so this mirrors the
+    same stock-naming assumption `_integrate_job_name` already makes and already relies
+    on elsewhere (the observation sensor's job-to-asset matching). Customers can
+    override job names via a `Job_Name` action in HVR; this covers stock naming only.
+    If this guess is wrong for a given hub, `jobs_start`/`jobs_suspend` return a
+    documented `404 Not Found: Job does not exist` rather than silently doing
+    nothing -- a safe failure mode, not a silent no-op."""
+    return f"{channel}-cap-{source_loc}"

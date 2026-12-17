@@ -114,6 +114,7 @@ See `example.yaml`.
 | `asset_key_prefix` | `List[str]` | — | Asset key prefix parts. Default: `['hvr', <hub_name>]`. Every emitted asset gets `[<prefix>..., <channel>, <target_loc>, <table>]`. |
 | `action` | `str` | `"noop"` | What each asset does when materialized: `noop` (default — HVR CDC is continuous; there's nothing to trigger) or `refresh` (POST `/channels/{c}/refresh` + poll until integrate catches up). |
 | `concurrency_key` | `str` | — | Tags each `action: refresh` asset with `dagster/concurrency_key` set to this value, so overlapping scheduled refreshes of the SAME channel can be prevented. Tagging alone only makes the key available -- the actual limit… _(full docs in schema.json + component README)_ |
+| `job_control` | `str` | — | If set to `start` or `suspend`, emits ONE additional materializable asset PER CHANNEL (not per table -- Capture/Integrate are channel/location-level continuous jobs, unlike the per-table `action: refresh` assets) that ca… _(full docs in schema.json + component README)_ |
 | `polling_sensor` | `bool` | `false` | If true, adds a polling sensor `{hub_name}_hvr_observer` that polls `GET /jobs?fetch=latency` and emits AssetMaterialization events (or AssetObservation — see `emit_materialization`) with `integrate_lag_seconds`, `state`… _(full docs in schema.json + component README)_ |
 | `observation_interval_seconds` | `int` | `300` | Polling sensor cadence. |
 | `emit_materialization` | `bool` | `true` | When True (default), the polling sensor emits AssetMaterialization events — HVR asset tiles go GREEN in the Dagster UI when integrate lag or state advances, matching how snowflake_workspace, tasks, snowpipes, and dynamic… _(full docs in schema.json + component README)_ |
@@ -297,6 +298,45 @@ A further hardening pass found four more real gaps, confirmed directly against t
    order. Fixed: both steps now collect every match and only return when there's exactly
    one, refusing (falling through, never guessing) when there's more than one — same
    discipline the function's own docstring already promised for its other ambiguous cases.
+
+## `job_control`: start/suspend Capture + Integrate jobs (2026-12)
+
+Added after a user pointed out HVR's REST API documents a Job Interface for starting and
+suspending jobs — separate from `action: refresh` (a one-time bulk resync of already-captured
+data). Capture and Integrate are HVR's *continuous* CDC jobs; this gives you a way to pause
+and resume them (e.g. for a maintenance window) without leaving Dagster.
+
+Confirmed verbatim against HVR 6.3.5's real REST API reference (Job Interface section)
+before writing any code:
+
+- `POST /jobs_start` / `POST /jobs_suspend` / `POST /jobs_unsuspend` each take a **bulk**
+  `jobs` array of job-name strings — there is no single-job endpoint.
+- They require **`exec_jobs`** access on the hub — a *different* permission than
+  `action: refresh`'s `exec_refresh`.
+- `jobs_start` also accepts optional `unsuspend`/`trigger_failed` booleans; this component
+  always sends `unsuspend: true` so a single `job_control: start` materialization also
+  un-suspends a previously-suspended job in one call.
+
+Because Capture/Integrate are channel/location-level jobs (not per-table), `job_control`
+emits **one asset per channel** — `[<prefix>, <channel>, "jobs"]` — not one per table the
+way `action: refresh` does, grouping the channel's resolved `source_loc` + every
+`target_loc` it has.
+
+```yaml
+attributes:
+  workspace: ...
+  action: noop              # table assets stay external/observed
+  job_control: suspend       # or: start
+  polling_sensor: true
+```
+
+**Honest limitation:** the reference page documents *no job-naming convention at all* for
+either Capture or Integrate jobs. The Capture job name used here (`{channel}-cap-{source_loc}`)
+is a best-effort guess mirroring the pre-existing `_integrate_job_name` convention
+(`{channel}-integ-{target_loc}`), which this component's observation sensor already relies on.
+If the guess is wrong for your hub, `jobs_start`/`jobs_suspend` return a documented
+`404 Not Found: Job does not exist` rather than silently doing nothing or controlling the
+wrong job.
 
 ## What this doesn't do (yet)
 

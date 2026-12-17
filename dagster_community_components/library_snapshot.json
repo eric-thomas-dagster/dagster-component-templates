@@ -308992,7 +308992,7 @@
   },
   "HvrHubResource": {
     "deps_missing": false,
-    "doc": "HVR Hub Server connection.\n\n    Mirrors `FivetranWorkspace` / `QlikReplicateResource` / `PowerBIWorkspace` /\n    `SnowflakeResource` \u2014 a `ConfigurableResource` holding just the connection\n    fields. Values typically arrive via `{{ env.XXX }}` templating from YAML.\n    ",
+    "doc": "HVR Hub Server connection.\n\nMirrors `FivetranWorkspace` / `QlikReplicateResource` / `PowerBIWorkspace` /\n`SnowflakeResource` \u2014 a `ConfigurableResource` holding just the connection\nfields. Values typically arrive via `{{ env.XXX }}` templating from YAML.\n",
     "module": "dagster_community_components.integrations.hvr_hub_workspace.component",
     "schema": null,
     "spec": {
@@ -309005,7 +309005,7 @@
   },
   "HvrHubWorkspaceComponent": {
     "deps_missing": false,
-    "doc": "Auto-emit one Dagster asset per HVR-replicated table.\n\n    Fivetran-shape: one YAML wires the whole HVR Hub. On\n    `write_state_to_path`, enumerate every channel + table across the Hub\n    via REST (with optional `channel_selector` filtering). On\n    `build_defs_from_state`, read the cached snapshot and emit one asset\n    per (channel \u00d7 target_loc \u00d7 table). Materializing an asset either\n    no-ops (default \u2014 HVR CDC is continuous) OR triggers a channel\n    refresh (`action: refresh`) and polls to completion.\n\n    Complements \u2014 does NOT overlap \u2014 the official `dagster-fivetran`\n    package, which reaches Fivetran-SaaS-managed HVR connectors. This\n    component is for customers running standalone HVR Hub on their own\n    hardware.\n\n    Example (canonical `workspace:` block, mirrors dagster-fivetran):\n\n        ```yaml\n        type: dagster_community_components.HvrHubWorkspaceComponent\n        attributes:\n          workspace:\n            hub_url:  \"{{ env.HVR_HUB_URL }}\"\n            hub_name: \"{{ env.HVR_HUB_NAME }}\"\n            username: \"{{ env.HVR_USERNAME }}\"\n            password: \"{{ env.HVR_PASSWORD }}\"\n            verify_ssl: true\n          channel_selector:\n            by_pattern: [sales_*, orders_*]\n            exclude_by_pattern: [*_test]\n          group_name: hvr\n          action: noop                      # or 'refresh' to trigger channel refresh on materialize\n          polling_sensor: true              # emit integrate-lag observations\n          freshness_lag_threshold_seconds: 900\n        ```\n    ",
+    "doc": "Auto-emit one Dagster asset per HVR-replicated table.\n\nFivetran-shape: one YAML wires the whole HVR Hub. On\n`write_state_to_path`, enumerate every channel + table across the Hub\nvia REST (with optional `channel_selector` filtering). On\n`build_defs_from_state`, read the cached snapshot and emit one asset\nper (channel \u00d7 target_loc \u00d7 table). Materializing an asset either\nno-ops (default \u2014 HVR CDC is continuous) OR triggers a channel\nrefresh (`action: refresh`) and polls to completion.\n\nComplements \u2014 does NOT overlap \u2014 the official `dagster-fivetran`\npackage, which reaches Fivetran-SaaS-managed HVR connectors. This\ncomponent is for customers running standalone HVR Hub on their own\nhardware.\n\nExample (canonical `workspace:` block, mirrors dagster-fivetran):\n\n    ```yaml\n    type: dagster_community_components.HvrHubWorkspaceComponent\n    attributes:\n      workspace:\n        hub_url:  \"{{ env.HVR_HUB_URL }}\"\n        hub_name: \"{{ env.HVR_HUB_NAME }}\"\n        username: \"{{ env.HVR_USERNAME }}\"\n        password: \"{{ env.HVR_PASSWORD }}\"\n        verify_ssl: true\n      channel_selector:\n        by_pattern: [sales_*, orders_*]\n        exclude_by_pattern: [*_test]\n      group_name: hvr\n      action: noop                      # or 'refresh' to trigger channel refresh on materialize\n      polling_sensor: true              # emit integrate-lag observations\n      freshness_lag_threshold_seconds: 900\n    ```\n",
     "module": "dagster_community_components.integrations.hvr_hub_workspace.component",
     "schema": {
       "$defs": {
@@ -309828,6 +309828,18 @@
           "default": "hvr",
           "title": "Group Name"
         },
+        "job_control": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Control"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -309990,6 +310002,7 @@
         "poll_interval_seconds",
         "timeout_seconds",
         "concurrency_key",
+        "job_control",
         "polling_sensor",
         "observation_interval_seconds",
         "emit_materialization",

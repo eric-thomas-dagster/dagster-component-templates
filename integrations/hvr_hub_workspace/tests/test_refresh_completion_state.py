@@ -54,7 +54,7 @@ def _asset_with_fake_client(mod, fake_client, *, poll_interval_seconds=0):
 
 def test_event_state_done_reports_real_success(mod):
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "2026-01-01T00:00:00.000000Z", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -71,7 +71,7 @@ def test_event_state_done_reports_real_success(mod):
 
 def test_event_state_failed_raises_a_real_failure_with_response_detail(mod):
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "ev-1", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -95,7 +95,7 @@ def test_event_state_failed_raises_a_real_failure_with_response_detail(mod):
 
 def test_event_state_canceled_raises_a_real_failure(mod):
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "ev-2", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -110,7 +110,7 @@ def test_event_state_active_keeps_polling_then_succeeds(mod):
     states = iter(["ACTIVE", "ACTIVE", "DONE"])
 
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "ev-3", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -124,7 +124,7 @@ def test_event_state_active_keeps_polling_then_succeeds(mod):
 
 def test_unrecognized_event_state_fails_closed_rather_than_assuming_success(mod):
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "ev-4", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -139,7 +139,7 @@ def test_event_not_found_yet_keeps_polling(mod):
     calls = {"n": 0}
 
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"posted_ev_id": "ev-5", "job": "sales_cdc-refr-tgt_dw"}
 
         def get_event(self, ev_id):
@@ -161,7 +161,7 @@ def test_missing_posted_ev_id_falls_back_to_jobs_list_heuristic(mod):
     degraded path must still behave (report done once the job clears the running list), just
     without the ability to detect a failure, consistent with the honestly-documented limitation."""
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             return {"job": "sales_cdc-refr-tgt_dw"}  # no posted_ev_id
 
         def get_event(self, ev_id):

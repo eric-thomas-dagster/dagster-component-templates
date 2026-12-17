@@ -158,7 +158,7 @@ def test_refresh_asset_calls_trigger_refresh_with_resolved_locations(mod):
     calls = []
 
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             calls.append((channel, source_loc, target_loc))
 
         def list_jobs_with_latency(self):
@@ -180,13 +180,94 @@ def test_refresh_asset_calls_trigger_refresh_with_resolved_locations(mod):
     assert calls == [("sales_cdc", "src_db", "tgt_dw")]
 
 
+def test_source_location_refuses_when_two_loc_groups_both_have_the_source_role(mod):
+    """Real bug fixed here: this used to return the FIRST role=source match it found --
+    silently picking one of two ambiguous candidates with no more justification than dict
+    iteration order, unlike the "one non-target left over" step below, which already
+    refused on ambiguity. Two loc_groups both role=source is genuinely ambiguous and must
+    return None, same as the other ambiguous cases this function already handles."""
+    loc_groups = {"db_primary": {"role": "source"}, "db_replica": {"role": "source"}, "dw": {"role": "target"}}
+    assert mod._source_location(loc_groups, ["dw"]) is None
+
+
+def test_source_location_refuses_when_two_loc_groups_both_match_the_naming_heuristic(mod):
+    """Same bug, naming-heuristic step: two loc_groups both matching the src_/source_/s_
+    prefix (no role metadata to disambiguate) must refuse, not silently pick the first."""
+    loc_groups = {"src_prod": {}, "src_backup": {}, "tgt_dw": {}}
+    assert mod._source_location(loc_groups, ["tgt_dw"]) is None
+
+
+def test_refresh_asset_scopes_trigger_refresh_to_its_own_table(mod):
+    """Real bug fixed here: this component emits one materializable asset PER TABLE, but
+    trigger_refresh was never given a `tables` scope -- materializing N tables in the same
+    channel fired N full, redundant channel-wide refreshes. Each table's asset must now pass
+    `tables=[<its own table>]`, not the whole channel's full set."""
+    calls = []
+
+    class _FakeClient:
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
+            calls.append(tables)
+
+        def list_jobs_with_latency(self):
+            return []
+
+    class _FakeHubResource:
+        def client(self):
+            return _FakeClient()
+
+    comp = mod.HvrHubWorkspaceComponent(workspace=_resource(mod), action="refresh", wait_for_completion=False)
+    row = {"channel": "sales_cdc", "target_loc": "tgt_dw", "source_loc": "src_db", "table": "orders"}
+    spec = comp._spec_for_row(row, "prod_hub")
+    asset_def = comp._build_asset_or_spec(row, spec)
+
+    result = dg.materialize([asset_def], resources={"hvr_hub": _FakeHubResource()})
+    assert result.success is True
+    assert calls == [["orders"]]
+
+
+def test_trigger_refresh_includes_tables_in_body_only_when_given(mod, monkeypatch):
+    captured = {}
+
+    class _FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"posted_ev_id": "ev-1"}
+
+    def _dispatch_post(url, headers=None, json=None, params=None, timeout=None, verify=None):  # noqa: A002
+        if url.endswith("/auth/v1/password"):
+            class _AuthResponse:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"access_token": "fake-token", "expires_in": 900}
+            return _AuthResponse()
+        captured["body"] = json
+        return _FakeResponse()
+
+    import requests
+    monkeypatch.setattr(requests, "post", _dispatch_post)
+
+    client = mod.HvrHubClient(hub_url="http://hvr-hub.internal:4340", hub_name="prod_hub", username="a", password="b")
+
+    client.trigger_refresh("sales_cdc", source_loc="src_db", target_loc="tgt_dw", tables=["orders"])
+    assert captured["body"] == {"source_loc": "src_db", "target_loc": "tgt_dw", "tables": ["orders"]}
+
+    client.trigger_refresh("sales_cdc", source_loc="src_db", target_loc="tgt_dw")
+    assert captured["body"] == {"source_loc": "src_db", "target_loc": "tgt_dw"}, (
+        "tables must be omitted entirely when not given, not sent as an empty list/null"
+    )
+
+
 def test_refresh_asset_fails_clearly_instead_of_sending_an_incomplete_request(mod):
     """When source_loc couldn't be resolved (row['source_loc'] is None), the asset must refuse
     to call trigger_refresh at all -- not send HVR a request missing a required field."""
     calls = []
 
     class _FakeClient:
-        def trigger_refresh(self, channel, *, source_loc, target_loc):
+        def trigger_refresh(self, channel, *, source_loc, target_loc, tables=None):
             calls.append((channel, source_loc, target_loc))
 
         def list_jobs_with_latency(self):

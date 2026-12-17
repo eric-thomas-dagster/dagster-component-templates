@@ -661,6 +661,7 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         channel = row["channel"]
         target_loc = row["target_loc"]
         source_loc = row.get("source_loc")
+        table = row["table"]
         action = self.action
 
         # `dagster/concurrency_key` has to be an OP tag, not an asset tag --
@@ -699,7 +700,22 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                         f"this component's discovery state."
                     )
                 )
-            refresh_response = client.trigger_refresh(channel, source_loc=source_loc, target_loc=target_loc) or {}
+            # Real bug fixed here: this component emits one materializable asset PER
+            # TABLE, but `trigger_refresh` was never given a `tables` scope -- so
+            # materializing N tables in the same channel fired N full, redundant
+            # channel-wide refreshes (the 2nd through Nth were pure wasted HVR-side
+            # work re-doing what the 1st already did). Scoping to just this asset's
+            # own table fixes that. Confirmed against HVR 6.3.5's real REST API
+            # reference: `tables` is a documented optional refresh-body field of type
+            # `(<str>+)` (an array of table names) -- the page's own prototype
+            # confirms the type, but doesn't spell out the restriction semantics in
+            # prose. This is still strictly non-regressive either way: if HVR scopes
+            # the refresh to `tables` as its name implies, every table's refresh now
+            # does only its own necessary work; if HVR ignores an unrecognized
+            # optional field instead, behavior is identical to before this fix.
+            refresh_response = client.trigger_refresh(
+                channel, source_loc=source_loc, target_loc=target_loc, tables=[table],
+            ) or {}
             posted_ev_id = refresh_response.get("posted_ev_id")
             if self.wait_for_completion:
                 deadline = time.time() + self.timeout_seconds
@@ -1033,17 +1049,23 @@ class HvrHubClient:
             return None
         return None
 
-    def trigger_refresh(self, channel: str, *, source_loc: str, target_loc: str) -> Any:
+    def trigger_refresh(
+        self, channel: str, *, source_loc: str, target_loc: str, tables: Optional[List[str]] = None,
+    ) -> Any:
         """POST /channels/{c}/refresh. `source_loc`/`target_loc` are REQUIRED body
         fields per HVR 6.3.5's own REST API reference (confirmed directly against
-        it, not guessed) -- the endpoint previously received no body at all. Every
-        other documented field (contexts, granularity, tables, create_tables.*,
-        foreign_keys, online_refresh, ...) is optional and not set here; callers
-        needing those should extend this call, not work around it."""
-        return self._post(
-            self._hub_path(f"/channels/{channel}/refresh"),
-            body={"source_loc": source_loc, "target_loc": target_loc},
-        )
+        it, not guessed) -- the endpoint previously received no body at all.
+        `tables`, when given, is sent as the endpoint's own documented optional
+        `tables` field (confirmed against the real REST reference: type `(<str>+)`,
+        an array of table names) -- scopes the refresh to just those tables
+        instead of the whole channel. Every other documented field (contexts,
+        granularity, create_tables.*, foreign_keys, online_refresh, ...) is
+        optional and not set here; callers needing those should extend this
+        call, not work around it."""
+        body: Dict[str, Any] = {"source_loc": source_loc, "target_loc": target_loc}
+        if tables:
+            body["tables"] = tables
+        return self._post(self._hub_path(f"/channels/{channel}/refresh"), body=body)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -1082,16 +1104,29 @@ def _source_location(loc_groups: Dict[str, Dict[str, Any]], target_locs: List[st
     REST API a refresh request with a missing or wrong `source_loc` -- both `source_loc`
     and `target_loc` are REQUIRED fields per HVR 6.3.5's own REST API reference
     (`POST /channels/{c}/refresh`); sending neither (the pre-fix behavior) or a wrong one
-    is worse than refusing to guess."""
-    for name, body in loc_groups.items():
-        if isinstance(body, dict):
-            role = body.get("role") or body.get("Role")
-            if role and str(role).lower() in ("source", "src"):
-                return name
-    for name in loc_groups:
-        low = name.lower()
-        if low.startswith(("s_", "src", "source")):
-            return name
+    is worse than refusing to guess.
+
+    Real bug fixed here: steps (1) and (2) used to return the FIRST matching name the moment
+    they found one -- unlike step (3), which already correctly refused (`len(remaining) == 1`)
+    when more than one candidate was left. A channel with two loc_groups BOTH role=source (or
+    both matching the naming prefix, e.g. `src_prod` and `src_backup`) silently got whichever
+    one happened to come first in the API response, picked with no more justification than
+    dict iteration order -- exactly the kind of guess this function's own docstring says it
+    never makes. Both steps now collect every match and only return when there's exactly one,
+    falling through (not guessing) when there's more than one."""
+    role_matches = [
+        name for name, body in loc_groups.items()
+        if isinstance(body, dict) and str(body.get("role") or body.get("Role") or "").lower() in ("source", "src")
+    ]
+    if len(role_matches) == 1:
+        return role_matches[0]
+    if len(role_matches) > 1:
+        return None  # ambiguous -- refuse rather than guess
+    naming_matches = [name for name in loc_groups if name.lower().startswith(("s_", "src", "source"))]
+    if len(naming_matches) == 1:
+        return naming_matches[0]
+    if len(naming_matches) > 1:
+        return None  # ambiguous -- refuse rather than guess
     remaining = [n for n in loc_groups if n not in target_locs]
     if len(remaining) == 1:
         return remaining[0]

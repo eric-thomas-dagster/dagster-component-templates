@@ -258,7 +258,7 @@ reference (`fivetran.com/docs/hvr6/rest-api/rest-api-reference/635/6358`):
 
 ## Rock-solid pass (2026-12)
 
-A further hardening pass found two more real gaps, confirmed directly against the code
+A further hardening pass found four more real gaps, confirmed directly against the code
 (not hypothesized):
 
 1. **`translation:` was completely dead code.** The field is resolved via
@@ -277,6 +277,26 @@ A further hardening pass found two more real gaps, confirmed directly against th
    logging — the code's own comment said "log-worthy, but not fatal," but no log call
    existed. Fixed: logs a warning (channel name + real exception) via the standard
    `logging` module (no `context` object is available in this async state-refresh path).
+3. **Materializing N tables in one channel fired N full, redundant channel-wide refreshes.**
+   This component emits one materializable asset PER TABLE under `action: refresh`, but
+   `trigger_refresh` was never given a scope — every table's refresh re-triggered the whole
+   channel, so the 2nd through Nth calls were pure wasted HVR-side work re-doing what the
+   1st already did. Fixed: each table's asset now passes HVR's documented optional `tables`
+   field (confirmed against the real REST reference: type `(<str>+)`, an array of table
+   names) scoped to just its own table. **Honest limitation:** the reference page confirms
+   the field's type but doesn't spell out the restriction semantics in prose — this is still
+   strictly non-regressive either way: if HVR scopes the refresh as the field's name
+   implies, each table now does only its own necessary work; if HVR ignores the field
+   instead, behavior is identical to before this fix.
+4. **`_source_location` could silently pick the wrong source when two loc_groups tied.**
+   Its role-signal and naming-heuristic steps returned the FIRST matching name they found —
+   unlike the "one non-target left over" fallback step, which already correctly refused
+   (`len(remaining) == 1`) on ambiguity. Two loc_groups both `role: source` (or both matching
+   the `src_`/`source_`/`s_` naming prefix, e.g. `src_prod` and `src_backup`) got whichever
+   one came first in the API response, picked with no more justification than dict iteration
+   order. Fixed: both steps now collect every match and only return when there's exactly
+   one, refusing (falling through, never guessing) when there's more than one — same
+   discipline the function's own docstring already promised for its other ambiguous cases.
 
 ## What this doesn't do (yet)
 

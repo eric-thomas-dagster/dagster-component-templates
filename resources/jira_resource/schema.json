@@ -13,13 +13,14 @@
       "label": "Resource Key",
       "description": "Key used to register this resource. Other components reference it via resource_key.",
       "required": false,
-      "default": "jira_resource"
+      "default": "jira"
     },
     "api_token_env_var": {
       "type": "string",
       "label": "API Token Env Var",
-      "description": "Env var holding Jira API token",
+      "description": "Env var holding a Jira API token (from id.atlassian.com/manage-profile/security/api-tokens).",
       "required": false,
+      "default": "JIRA_API_TOKEN",
       "ui:widget": "env_var"
     },
     "email_env_var": {
@@ -27,6 +28,7 @@
       "label": "Email Env Var",
       "description": "Env var holding the Atlassian account email (Basic auth username).",
       "required": false,
+      "default": "JIRA_EMAIL",
       "ui:widget": "env_var"
     },
     "base_url": {
@@ -39,7 +41,8 @@
       "type": "boolean",
       "label": "Verify Ssl",
       "description": "TLS cert verification.",
-      "required": false
+      "required": false,
+      "default": true
     }
   },
   "tags": [

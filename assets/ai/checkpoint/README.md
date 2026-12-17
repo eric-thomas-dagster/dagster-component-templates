@@ -30,7 +30,7 @@ attributes:
 | `{asset_name}_artifact` asset | one `DynamicPartitionsDefinition` partition per submitted artifact; `deps` = every key in `upstream_asset_key`/`upstream_asset_keys` (a string or a list); one blocking `AssetCheckSpec` per verifier. Re-verifies against the live current context on every materialization and emits a markdown artifact. |
 | `{asset_name}_accepted` asset | same partitions, `deps=[{asset_name}_artifact]`, no checks of its own — Dagster's own blocking-check semantics (not logic in this component) are what keep a rejected artifact's downstream from ever materializing. |
 | Sensor (`default_status=RUNNING`) | diffs every ledger artifact_id against `instance.get_dynamic_partitions(...)`; for each new id, issues both an `AddDynamicPartitionsRequest` and a `RunRequest(partition_key=i)` in the same `SensorResult`. |
-| Blocking gate check (`{asset_name}_checkpoint_gate`) | attaches to `gated_asset_key` (e.g. a `litellm_agent` asset). Reads that asset's latest materialization's `tool_calls` metadata; if any call's namespaced tool name (`{server}__{tool}`) ends with a configured `gated_tool_patterns` entry, the run must have an accepted checkpoint artifact or the check fails. |
+| Blocking gate check (`{asset_name}_checkpoint_gate`) | attaches to `gated_asset_key` (e.g. a `litellm_agent` asset). Reads that asset's latest materialization's `tool_calls` metadata (litellm_agent) and any `<step>__tool_call_trace` metadata (agentic_pipeline step assets, e.g. a `tool_use_loop` step); if any call's namespaced tool name (`{server}__{tool}`) ends with a configured `gated_tool_patterns` entry, the run must have an accepted checkpoint artifact or the check fails. |
 | `submit_artifact` MCP tool | `question`, `answer`, `metric`, `definition_from`, `numbers_cited`, `context_commit`, `group_by_filters`, `no_definition_reason`. The run_id comes from MCP's out-of-band request `_meta` (`dagster_run_id`) — never a tool argument a prompt could spoof. Returns `{accepted, flavor, artifact_id, attempt, checks, feedback}`. |
 
 ## The 5 built-in deterministic verifiers
@@ -134,6 +134,27 @@ Each submission/artifact gets an overall 3-way `flavor`:
 materialization-metadata key, and returned by `submit_artifact` alongside `accepted` (`accepted = flavor != "failure"`). Leave every severity at
 its default and `flavor` collapses to exactly today's binary accept/reject — `'warning'` can never fire unless you configure it.
 
+## Ledger store: files or SQL
+
+`ledger` is an fsspec URL (`s3://bucket/prefix`, a local path, `memory://...`; one JSON file per artifact) or a
+SQLAlchemy database URL (`postgresql://...`, `sqlite:///...`). With a database URL the ledger is two tables,
+`checkpoint_artifacts` and `checkpoint_judge_cache`, created on first use. `ledger_options` takes `table_prefix`,
+`schema` and `engine_kwargs` there. Keep the URL (and its password) out of YAML with `ledger_url_env_var: CHECKPOINT_DB_URL`:
+the component and its `submit_artifact` MCP server both read that env var at run time. A Postgres ledger needs a
+driver such as `psycopg2-binary`.
+
+```yaml
+ledger_url_env_var: CHECKPOINT_DB_URL   # e.g. postgresql://user:pass@host:5432/db
+```
+
+## Gating agentic_pipeline steps
+
+The gate reads tool calls from litellm_agent's `tool_calls` metadata and from agentic_pipeline's per-step
+`<step>__tool_call_trace` metadata (a `tool_use_loop` step, or a routed specialist that uses tools). Put the step's
+asset (`<asset_name_prefix>_<step id>`) in `gated_asset_keys`. agentic_pipeline sends the run id as MCP request
+`_meta`, so a `submit_artifact` call from that step's tools counts for that run. An `mcp_call` step records no tool
+name in its metadata; to gate one, use `gate_mode_overrides: {<asset>: always_require_artifact}`.
+
 ## How it fits
 
 A data-answering agent (e.g. a `litellm_agent` with SQL/metric tools) calls `submit_artifact` mid-run once it has an answer ready to claim as
@@ -176,7 +197,6 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Base name; produces '{asset_name}_artifact' and '{asset_name}_accepted' assets sharing one DynamicPartitionsDefinition, plus a sensor and a blocking check on every gated asset in gated_asset_keys. |
-| `ledger` | `str` | fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path). |
 
 ### Catalog metadata
 
@@ -199,6 +219,8 @@ still starts with conversational lead-in text; it never affects `accepted`, `fla
 | `gate_mode_overrides` | `Dict[str, Literal['tool_calls', 'always_require_artifact']]` | — | {gated asset key: mode}, overriding the default 'tool_calls' mode for that one asset. 'tool_calls' (default for every asset not listed here): the gate only requires an accepted artifact if that asset's LATEST materializa… _(full docs in schema.json + component README)_ |
 | `gated_tool_patterns` | `List[str]` | `lambda: ['run_query', 'run_metric']()` | 'tool_calls'-mode gated assets only. Substrings matched via str.endswith(...) against each tool_calls entry's namespaced 'tool' value (e.g. 'context_analyst_sql_tools__run_query' matches 'run_query'). A match means this… _(full docs in schema.json + component README)_ |
 | `allow_unverified_when_honest` | `bool` | `false` | Default False (back-compat): an artifact that failed verification always fails the gate, period. True: the gate also passes a run whose LATEST artifact honestly reports it could not verify -- `no_definition_reason` is se… _(full docs in schema.json + component README)_ |
+| `ledger` | `str` | — | Where the artifact ledger lives: an fsspec URL for the ledger root (e.g. 's3://bucket/prefix', or a local path), or a SQLAlchemy database URL (postgresql://..., sqlite:///...) for a SQL ledger (tables created on first us… _(full docs in schema.json + component README)_ |
+| `ledger_url_env_var` | `str` | — | Name of an env var holding the ledger location (same forms as `ledger`), read at run time: the way to point the ledger at a database (e.g. a Postgres URL with a password) without putting the URL in YAML. Used when `ledge… _(full docs in schema.json + component README)_ |
 | `ledger_options` | `Dict[str, Any]` | — | Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a… _(full docs in schema.json + component README)_ |
 | `metric_definitions` | `Dict[str, str]` | — | metric name -> the definition_from value an artifact citing that metric must match. Unset: definition_file_matches only checks that definition_from was supplied. Merged with metric_definitions_source (below) when both ar… _(full docs in schema.json + component README)_ |
 | `metric_definitions_source` | `Dict[str, Any]` | — | Derive metric_definitions straight from the context repo instead of (or alongside) a static map -- so a new metric added upstream doesn't also need a separate change here. {context_repo ('owner/name'), context_ref? (defa… _(full docs in schema.json + component README)_ |

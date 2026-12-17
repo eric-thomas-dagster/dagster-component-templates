@@ -63,13 +63,20 @@
     "ledger": {
       "type": "string",
       "label": "Ledger",
-      "description": "fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).",
-      "required": true
+      "description": "Where the artifact ledger lives: an fsspec URL for the ledger root (e.g. 's3://bucket/prefix', or a local path), or a SQLAlchemy database URL (postgresql://..., sqlite:///...) for a SQL ledger (tables created on first use). Required unless ledger_url_env_var is set.",
+      "required": false
+    },
+    "ledger_url_env_var": {
+      "type": "string",
+      "label": "Ledger Url Env Var",
+      "description": "Name of an env var holding the ledger location (same forms as `ledger`), read at run time: the way to point the ledger at a database (e.g. a Postgres URL with a password) without putting the URL in YAML. Used when `ledger` is unset. The MCP server resource reads the same env var.",
+      "required": false,
+      "ui:widget": "env_var"
     },
     "ledger_options": {
       "type": "object",
       "label": "Ledger Options",
-      "description": "Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name).",
+      "description": "Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name). For a SQL ledger: table_prefix (default 'checkpoint'), schema, engine_kwargs.",
       "required": false,
       "ui:widget": "key-value"
     },

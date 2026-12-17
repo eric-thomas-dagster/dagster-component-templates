@@ -3,6 +3,9 @@ fsspec
 # reproduction_source (numbers_reproduce verifier):
 #   pip install pandas sqlalchemy
 
+# SQL ledger (ledger / ledger_url_env_var set to a database URL):
+#   pip install sqlalchemy psycopg2-binary   # postgresql://
+
 # judge_verifiers:
 #   pip install litellm
 

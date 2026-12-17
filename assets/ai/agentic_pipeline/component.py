@@ -8997,6 +8997,29 @@ def _default_router_prompt(specialists: List[dict]) -> str:
     return "\n".join(lines)
 
 
+def _substitute_system_prompt_ports(step: dict, state: Dict[str, Any]) -> dict:
+    """Substitute the step's resolved `inputs:` ports into every nested `system_prompt` string. Leaves the step
+    unchanged when it has no inputs, or when they don't resolve (the op itself reports that)."""
+    if not step.get("inputs"):
+        return step
+    try:
+        ports = _resolve_inputs(step, state)
+    except ValueError:
+        return step
+    if not ports:
+        return step
+
+    def walk(obj: Any) -> Any:
+        if isinstance(obj, list):
+            return [walk(x) for x in obj]
+        if isinstance(obj, dict):
+            return {k: (_substitute_ports(v, ports) if k == "system_prompt" and isinstance(v, str) else walk(v))
+                    for k, v in obj.items()}
+        return obj
+
+    return walk(step)
+
+
 def _deep_apply_ctx_substitutions(
     obj: Any, partition_key: Optional[str], partition_fields: Optional[Dict[str, str]], run_input: Optional[str] = None
 ) -> Any:
@@ -9090,18 +9113,19 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     if _exp and step_id in (_exp.get("overrides") or {}):
         step = _apply_overrides(step, _exp["overrides"][step_id])
 
+    # Expand `persona: <name>` references — step-level AND every sub-config.
+    # Personas live in the reserved `__personas__` state entry, put there by
+    # the compute fn before it starts running steps. Done BEFORE the run-context
+    # substitutions below, so a persona's system_prompt gets them too.
+    personas = state.get("__personas__")
+    if personas:
+        step = _resolve_persona(step, personas)
+
     # Apply run-context substitutions ({partition_key}, {partition.<name>}, {input}) to
     # every string in the step dict before dispatch. Port substitution
     # (`{port_name}`) still happens per-op since it needs resolved inputs.
     _ctx = _ctx_of(state)
     step = _deep_apply_ctx_substitutions(step, _ctx.get("partition_key"), _ctx.get("partition_fields"), _ctx.get("run_input"))
-
-    # Expand `persona: <name>` references — step-level AND every sub-config.
-    # Personas live in the reserved `__personas__` state entry, put there by
-    # the compute fn before it starts running steps.
-    personas = state.get("__personas__")
-    if personas:
-        step = _resolve_persona(step, personas)
 
     when = step.get("when")
     if when:
@@ -9128,6 +9152,11 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
             state[step_id] = {"text": text, "op": op, "skipped": True, "_skipped": True, "skip_reason": why,
                               "step_id": step_id, "n_llm_calls": 0, "materialized_at": _now_iso()}
             return
+
+    # `{port_name}` in every system_prompt of the step (its own and its sub-configs': router, specialists,
+    # proposers, arbitrator, drafter, critic, executor...), the same ports its prompt_template gets. Most ops
+    # already substitute their own top-level system_prompt; this covers the rest (verify, sub-configs, personas).
+    step = _substitute_system_prompt_ports(step, state)
 
     context.log.info(f"[step {step_id!r}] op={op!r}")
 

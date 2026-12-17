@@ -54923,8 +54923,14 @@
           ]
         },
         "AzureDataFactoryResource": {
-          "description": "Shared Azure Data Factory connection config.\n\nSupports both DefaultAzureCredential and explicit Service Principal auth.\n\nExample:\n    ```python\n    resources = {\n        \"adf\": AzureDataFactoryResource(\n            subscription_id=\"12345678-...\",\n            resource_group_name=\"my-rg\",\n            factory_name=\"my-adf\",\n            tenant_id_env_var=\"AZURE_TENANT_ID\",\n            client_id_env_var=\"AZURE_CLIENT_ID\",\n            client_secret_env_var=\"AZURE_CLIENT_SECRET\",\n        )\n    }\n    ```",
+          "description": "Shared Azure Data Factory connection config.\n\nSupports both DefaultAzureCredential and explicit Service Principal auth.\n\n**Managed Identity on Dagster+ Hybrid, with zero stored secret:** when\n`tenant_id_env_var`/`client_id_env_var`/`client_secret_env_var` are left\nunset, `get_client()` falls back to `DefaultAzureCredential()` \u2014 and that\ncredential's real chain (confirmed against the installed `azure-identity`\npackage, not assumed) includes Managed Identity as one of its tried\nidentities. On Dagster+ **Hybrid**, where the agent runs on your own\nAzure compute, assigning that compute a Managed Identity with the right\nADF RBAC role means this component authenticates with NO stored secret\nat all \u2014 leave all three env var fields unset and it just works. This\ndoes **not** apply on Dagster+ **Serverless**: Serverless runs on\nDagster's own infrastructure, which has no Azure-assigned identity, so\nthe explicit Service Principal fields (all three set) are the only\noption there.\n\n**Sovereign clouds:** `azure_cloud` (default `\"public\"`) selects the\nMicrosoft Entra authority and Azure Resource Manager endpoint for\nAzure Government or Azure China \u2014 confirmed against the installed\n`azure-identity`/`azure-mgmt-core` packages' real\n`AzureAuthorityHosts`/`AzureClouds` enums, not guessed. There is no\nAzure Germany option: that sovereign cloud was decommissioned by\nMicrosoft and neither package defines an entry for it.\n\nExample:\n    ```python\n    resources = {\n        \"adf\": AzureDataFactoryResource(\n            subscription_id=\"12345678-...\",\n            resource_group_name=\"my-rg\",\n            factory_name=\"my-adf\",\n            tenant_id_env_var=\"AZURE_TENANT_ID\",\n            client_id_env_var=\"AZURE_CLIENT_ID\",\n            client_secret_env_var=\"AZURE_CLIENT_SECRET\",\n        )\n    }\n    ```",
           "properties": {
+            "azure_cloud": {
+              "default": "public",
+              "description": "Which Azure cloud to authenticate against and issue ARM calls to: 'public' (default), 'government' (Azure Government), or 'china' (Azure China). No 'germany' option -- that sovereign cloud was decommissioned by Microsoft and isn't in azure-identity's or azure-mgmt-core's own cloud enums. Wires the matching AzureAuthorityHosts entry into credential construction and the matching AzureClouds entry into DataFactoryManagementClient's cloud_setting, confirmed against the real installed SDK.",
+              "title": "Azure Cloud",
+              "type": "string"
+            },
             "client_id_env_var": {
               "anyOf": [
                 {
@@ -54935,7 +54941,7 @@
                 }
               ],
               "default": null,
-              "description": "Env var holding the Azure AD client/application ID (optional)",
+              "description": "Env var holding the Azure AD client/application ID (optional \u2014 see tenant_id_env_var for the DefaultAzureCredential/Managed Identity fallback).",
               "title": "Client Id Env Var",
               "ui:widget": "env_var"
             },
@@ -54949,7 +54955,7 @@
                 }
               ],
               "default": null,
-              "description": "Env var holding the Azure AD client secret (optional)",
+              "description": "Env var holding the Azure AD client secret (optional \u2014 see tenant_id_env_var for the DefaultAzureCredential/Managed Identity fallback).",
               "title": "Client Secret Env Var",
               "ui:widget": "env_var"
             },
@@ -54978,7 +54984,7 @@
                 }
               ],
               "default": null,
-              "description": "Env var holding the Azure AD tenant ID (optional \u2014 uses DefaultAzureCredential if absent)",
+              "description": "Env var holding the Azure AD tenant ID (optional). When any of tenant_id_env_var/client_id_env_var/client_secret_env_var is absent, falls back to DefaultAzureCredential \u2014 on Dagster+ Hybrid this means a Managed Identity assigned to the agent's own Azure compute can authenticate with no stored secret at all; on Serverless, set all three.",
               "title": "Tenant Id Env Var",
               "ui:widget": "env_var"
             }
@@ -55810,7 +55816,7 @@
   },
   "AzureDataFactoryResource": {
     "deps_missing": false,
-    "doc": "Shared Azure Data Factory connection config.\n\n    Supports both DefaultAzureCredential and explicit Service Principal auth.\n\n    Example:\n        ```python\n        resources = {\n            \"adf\": AzureDataFactoryResource(\n                subscription_id=\"12345678-...\",\n                resource_group_name=\"my-rg\",\n                factory_name=\"my-adf\",\n                tenant_id_env_var=\"AZURE_TENANT_ID\",\n                client_id_env_var=\"AZURE_CLIENT_ID\",\n                client_secret_env_var=\"AZURE_CLIENT_SECRET\",\n            )\n        }\n        ```\n    ",
+    "doc": "Shared Azure Data Factory connection config.\n\n    Supports both DefaultAzureCredential and explicit Service Principal auth.\n\n    **Managed Identity on Dagster+ Hybrid, with zero stored secret:** when\n    `tenant_id_env_var`/`client_id_env_var`/`client_secret_env_var` are left\n    unset, `get_client()` falls back to `DefaultAzureCredential()` \u2014 and that\n    credential's real chain (confirmed against the installed `azure-identity`\n    package, not assumed) includes Managed Identity as one of its tried\n    identities. On Dagster+ **Hybrid**, where the agent runs on your own\n    Azure compute, assigning that compute a Managed Identity with the right\n    ADF RBAC role means this component authenticates with NO stored secret\n    at all \u2014 leave all three env var fields unset and it just works. This\n    does **not** apply on Dagster+ **Serverless**: Serverless runs on\n    Dagster's own infrastructure, which has no Azure-assigned identity, so\n    the explicit Service Principal fields (all three set) are the only\n    option there.\n\n    **Sovereign clouds:** `azure_cloud` (default `\"public\"`) selects the\n    Microsoft Entra authority and Azure Resource Manager endpoint for\n    Azure Government or Azure China \u2014 confirmed against the installed\n    `azure-identity`/`azure-mgmt-core` packages' real\n    `AzureAuthorityHosts`/`AzureClouds` enums, not guessed. There is no\n    Azure Germany option: that sovereign cloud was decommissioned by\n    Microsoft and neither package defines an entry for it.\n\n    Example:\n        ```python\n        resources = {\n            \"adf\": AzureDataFactoryResource(\n                subscription_id=\"12345678-...\",\n                resource_group_name=\"my-rg\",\n                factory_name=\"my-adf\",\n                tenant_id_env_var=\"AZURE_TENANT_ID\",\n                client_id_env_var=\"AZURE_CLIENT_ID\",\n                client_secret_env_var=\"AZURE_CLIENT_SECRET\",\n            )\n        }\n        ```\n    ",
     "module": "dagster_community_components.integrations.azure_data_factory.component",
     "schema": null,
     "spec": {
@@ -83786,9 +83792,16 @@
           "title": "Kinds"
         },
         "ledger": {
-          "description": "fsspec URL for the artifact ledger root (e.g. 's3://bucket/prefix', or a local path).",
-          "title": "Ledger",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger"
         },
         "ledger_options": {
           "anyOf": [
@@ -83805,6 +83818,19 @@
           ],
           "default": null,
           "title": "Ledger Options"
+        },
+        "ledger_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger Url Env Var",
+          "ui:widget": "env_var"
         },
         "mcp_server_resource_key": {
           "anyOf": [
@@ -83954,8 +83980,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "ledger"
+        "asset_name"
       ],
       "title": "Checkpoint",
       "type": "object",
@@ -83969,6 +83994,7 @@
         "gated_tool_patterns",
         "allow_unverified_when_honest",
         "ledger",
+        "ledger_url_env_var",
         "ledger_options",
         "metric_definitions",
         "metric_definitions_source",
@@ -145926,6 +145952,24 @@
           "default": false,
           "title": "Include Preview Metadata"
         },
+        "join_on": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Join On"
+        },
         "join_output": {
           "anyOf": [
             {
@@ -146352,6 +146396,7 @@
         "additional_asset_keys",
         "how",
         "on",
+        "join_on",
         "left_on",
         "right_on",
         "suffixes",
@@ -165871,7 +165916,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered steps; each is {type: ..., name: optional label, ...options}. Types: derived_column (column + expression | callable 'module:function', or columns: {name: expression}), filter (condition | callable; rejected_output), conditional_split (cases: [{output, condition}], default_output, continue_with), multicast (outputs: [names]), convert (dtypes: {col: dtype}, errors: raise|coerce), row_count (variable: name -> metadata, and @name in later expressions), sort (by, ascending, drop_duplicates), lookup (reference, on | left_on + right_on, columns, no_match: ignore|fail|output, no_match_output), union (inputs: [output or reference names]), aggregate (group_by, aggregations: {out: {column, function}}), select (columns, rename). Any step can also take output_as: name to keep a copy of its result as a named output.",
+          "description": "Ordered steps; each is {type: ..., name: optional label, ...options}. Types: derived_column (column + expression | callable 'module:function', or columns: {name: expression}), filter (condition | callable; rejected_output), conditional_split (cases: [{output, condition}], default_output, continue_with), multicast (outputs: [names]), convert (dtypes: {col: dtype}, errors: raise|coerce), row_count (variable: name -> metadata, and @name in later expressions), sort (by, ascending, drop_duplicates), lookup (reference, on | left_on + right_on, columns, no_match: ignore|fail|output, no_match_output), union (inputs: [output or reference names]), aggregate (group_by, aggregations: {out: {column, function}}), select (columns, rename), dedupe / latest (keys, order_by, keep: last|first -- one row per key, e.g. the latest by updated_at). Expressions are pandas eval; string concatenation (a + ' ' + b) and dict/list literals fall back to a restricted evaluator. Any step can also take output_as: name to keep a copy of its result as a named output.",
           "title": "Steps"
         },
         "upstream_asset_key": {
@@ -242605,6 +242650,18 @@
           "default": "",
           "title": "Description"
         },
+        "download_cache_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Download Cache Dir"
+        },
         "dtype_mapping": {
           "anyOf": [
             {
@@ -242890,6 +242947,52 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "newest_file": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "modified",
+                "name",
+                "date_probe"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "none",
+          "title": "Newest File"
+        },
+        "newest_probe_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 12,
+          "title": "Newest Probe Limit"
+        },
+        "newest_probe_step": {
+          "anyOf": [
+            {
+              "enum": [
+                "month",
+                "day"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "month",
+          "title": "Newest Probe Step"
         },
         "owners": {
           "anyOf": [
@@ -243182,6 +243285,10 @@
         "columns_to_read",
         "dtype_mapping",
         "parse_dates",
+        "newest_file",
+        "newest_probe_step",
+        "newest_probe_limit",
+        "download_cache_dir",
         "cache_to_parquet",
         "parquet_path",
         "include_preview_metadata",
@@ -516995,6 +517102,18 @@
           "title": "Partition Mode",
           "type": "string"
         },
+        "process_existing_on_start": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Process Existing On Start"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -517071,6 +517190,7 @@
         "job_name",
         "id_column",
         "batch_size",
+        "process_existing_on_start",
         "minimum_interval_seconds",
         "resource_key",
         "op_name",
@@ -589082,6 +589202,22 @@
           "default": null,
           "title": "Repo"
         },
+        "repo_visibility": {
+          "anyOf": [
+            {
+              "enum": [
+                "public",
+                "private"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "public",
+          "title": "Repo Visibility"
+        },
         "site_id": {
           "anyOf": [
             {
@@ -589272,6 +589408,7 @@
         "github_token_env_var",
         "commit_message",
         "create_repo",
+        "repo_visibility",
         "site_id",
         "netlify_token_env_var",
         "cloudflare_project",

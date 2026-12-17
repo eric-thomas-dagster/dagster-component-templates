@@ -104,6 +104,37 @@
       "required": false,
       "default": ""
     },
+    "newest_file": {
+      "type": "string",
+      "enum": ["none", "modified", "name", "date_probe"],
+      "label": "Newest File",
+      "description": "file_path mode: read the newest published file instead of one fixed path. 'modified' / 'name': file_path is a glob (local, s3://, gs://, abfss://...; e.g. 's3://bucket/exports/orders_*.csv') and the match with the latest modification time / greatest name is read. 'date_probe': file_path holds strftime codes (e.g. 'https://example.com/trip-data/yellow_tripdata_%Y-%m.parquet'); the component tries today's date, then steps back (newest_probe_step) up to newest_probe_limit times, and reads the first file that exists (HEAD request for http(s), which can't be listed). 'none' (default): file_path as given.",
+      "required": false,
+      "default": "none",
+      "ui:widget": "select"
+    },
+    "newest_probe_step": {
+      "type": "string",
+      "enum": ["month", "day"],
+      "label": "Newest Probe Step",
+      "description": "newest_file: date_probe -- step back one month (default) or one day per try.",
+      "required": false,
+      "default": "month",
+      "ui:widget": "select"
+    },
+    "newest_probe_limit": {
+      "type": "integer",
+      "label": "Newest Probe Limit",
+      "description": "newest_file: date_probe -- how many steps back to try before failing.",
+      "required": false,
+      "default": 12
+    },
+    "download_cache_dir": {
+      "type": "string",
+      "label": "Download Cache Dir",
+      "description": "Download a remote file_path (http(s), s3://, gs://, ...) once into this local directory, keyed by URL, and read the local copy on later runs instead of fetching it again. For published files that never change once released. Some sources block repeated remote reads (the NYC TLC trip-data CDN does), so set this for them. Unset (default): read remotely every run. On Dagster+ Serverless the directory only lasts for the run.",
+      "required": false
+    },
     "cache_to_parquet": {
       "type": "boolean",
       "label": "Cache To Parquet",

@@ -120,6 +120,12 @@
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to resolve sql_resource_key against. Any mcp_servers-aware component can then reference it via server_resource_key.",
       "required": false
     },
+    "caller_template": {
+      "type": "string",
+      "label": "Caller Template",
+      "required": false,
+      "description": "Per-user rows on the stdio MCP server: template for CONTEXT_SQL_TOOL_SERVER_CALLER (who is asking), resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. A table's required_filter can then use {caller}, e.g. `owner_email = {caller} OR owner_email IS NULL`: it becomes the caller (trimmed, lowercased) as a quoted literal, or NULL when there is no identity, so personal rows disappear and shared rows stay. Tables whose filter doesn't use {caller} are unaffected. No tool takes a caller argument."
+    },
     "mcp_extra_env_vars": {
       "type": "array",
       "items": {

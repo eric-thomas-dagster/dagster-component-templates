@@ -128,6 +128,17 @@ URL env var, `sql_schema` and `sql_table_prefix`. See
 Outcomes recorded via `record_feedback` are real-time, in-session feedback. For outcomes that
 arrive later from an external system, use `receipt_outcome_ingestion` instead.
 
+## Per-user scoping (personal context)
+
+Same settings as `knowledge_search_server` (`scope_metadata_key`, `scope_user_template`, `scope_shared_values`,
+`scope_include_unscoped`), applied to every path through the graph too:
+
+- **Vector hits** are filtered in the store where it can (pgvector, lancedb, qdrant, pinecone) and checked again after.
+- **Chunks reached through the graph** are returned only if their owner, looked up by `chunk_id` in the vector store, lets the caller see them. The lookup works on pgvector, chromadb and lancedb. On other stores, or if the lookup fails, graph-only chunks are dropped: it fails closed.
+- **Triples** only come from chunks the caller may see. `get_chunks_for_entity` and `get_graph_context` are filtered the same way.
+- **`search_entities`, `get_entity`, `get_neighbors` and `find_path` are refused**, and the MCP server doesn't offer them. Entity names, relations and evidence quotes are extracted from everyone's chunks, so they could reveal someone's private notes. `search` still walks the graph internally and returns only what the caller may see.
+- The caller is fixed by the server (`HYBRID_KG_SEARCH_SCOPE_USER`, or `search(scope_user=...)` in-process), never by the agent. No identity means shared chunks only.
+
 ## Other tools (drive it step by step)
 
 | Tool | Returns |
@@ -178,6 +189,10 @@ id counts the overlap fraction was computed from.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `scope_metadata_key` | `str` | — | Per-user scoping: chunk metadata field naming who may see a chunk. See "Per-user scoping". |
+| `scope_user_template` | `str` | — | Per-user scoping: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`. |
+| `scope_shared_values` | `List[str]` | `[]` | Per-user scoping: owner values everyone may see. |
+| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key. |
 | `vector_store` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadat… _(full docs in schema.json + component README)_ |
 | `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx\|postgres\|neo4j\|falkordb\|memgraph\|arcadedb\|sql_tables], path, uri, username_env_var, password_env_var, database, host… _(full docs in schema.json + component README)_ |

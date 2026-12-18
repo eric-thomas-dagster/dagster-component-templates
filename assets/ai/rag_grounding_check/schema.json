@@ -32,7 +32,7 @@
       "type": "object",
       "label": "Source",
       "required": false,
-      "description": "Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one."
+      "description": "Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource>, sql: <query>}. Or {kind: agent_runs, asset_key, max_runs, source_tools} to check an agent's own recent answers against what its search tools returned. Mutually exclusive with `upstream_asset_key` -- set exactly one."
     },
     "query_column": {
       "type": "string",

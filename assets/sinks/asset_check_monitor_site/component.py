@@ -2096,12 +2096,7 @@ svg text{fill:var(--muted);font-size:11px}
     h += '<div class="kpis">' + kpi("Observed", c.value != null ? num(c.value) : "—", (c.value_key || "") + (c.value_band ? " · expected " + bnum(c.value_band.lo) + " to " + bnum(c.value_band.hi) : ""), c.status === "failing" || c.value_flag === "low" || c.value_flag === "high" ? "bad" : c.status === "passing" ? "ok" : "") +
       kpi("Pass rate", pct(c.pass_rate), c.evaluations + " evaluations read") + kpi("Last evaluation", rel(last && last.timestamp), abs(last && last.timestamp)) +
       kpi("Severity", (last && last.severity) || "—", c.blocking ? "blocking" : "warning only") + (c.failed_groups != null ? kpi("Failed groups", c.failed_groups) : "") + "</div>";
-    h += '<div class="card"><h2>Thresholds</h2>' + thr(c.thresholds) + (last && last.description ? '<div class="small muted" style="margin-top:8px">' + esc(last.description) + "</div>" : "") + "</div>";
-    if (c.flaky && c.flaky.evaluated > 1) h += '<div class="card"><h2>Stability</h2><div style="margin-bottom:8px">' + outcomes(c.history) + '</div><div class="small muted">' +
-      c.flaky.flips + " flips between pass and fail over its last " + c.flaky.evaluated + " evaluations (" + pct(c.flaky.flip_rate) + " of consecutive pairs) · failed " + c.flaky.fails + " times." +
-      (c.flaky.flips >= CFG.flaky.min_flips ? ' <b style="color:var(--warn)">Flaky.</b>' : "") + "</div></div>";
-    var myInc = (S.state.incidents || []).filter(function (i) { return i.targets.indexOf(id) >= 0; });
-    if (S.state.incidents) h += '<div class="card"><h2>Incidents <span class="small muted" style="font-weight:400">last ' + S.state.lookback_days + " days</span></h2>" + (myInc.length ? incidentTable(myInc, true) : '<div class="empty">No failures in the window.</div>') + "</div>";
+    // Charts right under the stat tiles: they're what people open a check to look at.
     var t0 = (last && last.thresholds) || {};
     var tr = bandChart(E.slice().reverse().map(function (e) { return { t: e.timestamp, v: e.value, color: OUTCOME_COLOR[e.outcome], note: e.outcome }; }),
       { label: (last && last.value_key) || "value", lines: THRESH.filter(function (k) { return typeof t0[k] === "number"; }).map(function (k) { return [k, t0[k]]; }) });
@@ -2114,6 +2109,12 @@ svg text{fill:var(--muted);font-size:11px}
         return '<div class="mini"><div class="small"><b class="mono">' + esc(m[0]) + "</b> " + num(vals[vals.length - 1]) + "</div>" + offBand(vd, b) +
           bandChart(m[1], { width: 320, height: 120, legend: false, label: m[0] }) + "</div>";
       }).join("") + "</div></div>";
+    h += '<div class="card"><h2>Thresholds</h2>' + thr(c.thresholds) + (last && last.description ? '<div class="small muted" style="margin-top:8px">' + esc(last.description) + "</div>" : "") + "</div>";
+    if (c.flaky && c.flaky.evaluated > 1) h += '<div class="card"><h2>Stability</h2><div style="margin-bottom:8px">' + outcomes(c.history) + '</div><div class="small muted">' +
+      c.flaky.flips + " flips between pass and fail over its last " + c.flaky.evaluated + " evaluations (" + pct(c.flaky.flip_rate) + " of consecutive pairs) · failed " + c.flaky.fails + " times." +
+      (c.flaky.flips >= CFG.flaky.min_flips ? ' <b style="color:var(--warn)">Flaky.</b>' : "") + "</div></div>";
+    var myInc = (S.state.incidents || []).filter(function (i) { return i.targets.indexOf(id) >= 0; });
+    if (S.state.incidents) h += '<div class="card"><h2>Incidents <span class="small muted" style="font-weight:400">last ' + S.state.lookback_days + " days</span></h2>" + (myInc.length ? incidentTable(myInc, true) : '<div class="empty">No failures in the window.</div>') + "</div>";
     h += '<div class="card"><h2>History</h2>' + (E.length ? '<div style="margin-bottom:10px">' + hist(c.history) + "</div><table><tr><th>When</th><th>Outcome</th><th>Severity</th><th>Observed</th><th>Thresholds</th><th>Run</th></tr>" + E.map(function (e) {
       return "<tr><td class='nowrap' title='" + esc(abs(e.timestamp)) + "'>" + rel(e.timestamp) + "</td><td>" + pill(e.outcome) + "</td><td>" + (e.severity ? '<span class="sev ' + esc(e.severity) + '">' + esc(e.severity) + "</span>" : "") +
         "</td><td>" + num(e.value) + "</td><td>" + thr(e.thresholds) + "</td><td><a class='mono' target='_blank' href='" + esc(uiRun(e.run_id)) + "'>" + esc(String(e.run_id).slice(0, 8)) + "</a></td></tr>";

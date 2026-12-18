@@ -188,6 +188,12 @@ The site gets `api/ask.js`, `api/feedback.js`, `api/share.js`, a shared `api/_kb
 - A question over the limit gets a message saying when it resets, and no model is called. If the count can't be recorded (database down), the question goes through and the error is logged.
 - Also set a spend limit with your model provider: these caps count questions, not tokens.
 
+**Personal context** (backend `direct`, optional; needs `static_site_publish` `vercel_signin`):
+- `direct.scope_metadata_key: owner` limits every search (the first one and the agent's `search_<name>`) to chunks owned by the signed-in person, plus `direct.scope_shared_values` (e.g. `[everyone]`) and, with `direct.scope_include_unscoped` (default true), chunks with no owner. The owner field is chunk metadata your `context_engineering_pipeline` writes (`metadata_columns: [owner]`).
+- The person is the email in the verified sign-in cookie, never anything the request says. Not signed in: shared chunks only.
+- `direct.remember_table: ctx.personal_notes` gives Claude `remember` and `forget` tools for a signed-in person ("remember that I prefer weekly summaries"). Notes go into that table with owner = their email; it's the same table shape `knowledge_search_server`'s `remember` writes. Index it with your pipeline and the note shows up in their searches after the next run. Not signed in: the tools aren't offered and Claude says they need to sign in.
+- Promoting a note to a team is changing its owner (e.g. to `team:exec`, or a value in `scope_shared_values`).
+
 **Embedding the chat on another site** (either backend; off by default). List the sites that may embed it:
 
 ```yaml

@@ -337,6 +337,31 @@ class DirectChatConfig(dg.Model):
         "(UTC), a ceiling on daily model spend. Unset: no limit.")
     usage_table: str = Field(default="public.static_site_chat_usage", description="Table the daily question counts go in, in "
                                                                                   "this database (created on first use).")
+    scope_metadata_key: Optional[str] = Field(default=None, description="Personal context: the chunk metadata field naming who "
+        "may see a chunk (e.g. owner, carried by context_engineering_pipeline's metadata_columns). Every search (the first one and "
+        "the agent's search_<name>) then returns only chunks owned by the signed-in person (the static_site_publish vercel_signin "
+        "email, read from the verified session cookie), scope_shared_values chunks and, with scope_include_unscoped, chunks with "
+        "no owner. Not signed in: shared chunks only. Values are compared lowercased.")
+    scope_shared_values: List[str] = Field(default_factory=list, description="Personal context: owner values everyone may see, "
+                                           "e.g. [everyone, team:all].")
+    scope_include_unscoped: bool = Field(default=True, description="Personal context: also return chunks with no owner "
+                                         "(company knowledge indexed without one).")
+    remember_table: Optional[str] = Field(default=None, description="Personal context: a table (schema.table) in this database "
+        "for notes. Claude gets remember and forget tools for a signed-in person (\"remember that I prefer weekly summaries\"): a "
+        "note is saved with owner = their email (id, owner, note, created_at, run_id; created if missing; the same table "
+        "knowledge_search_server's remember writes). Index it with your pipeline, owner as scope_metadata_key, so only they "
+        "find it. Needs scope_metadata_key. Not signed in: the tools aren't offered.")
+
+    @model_validator(mode="after")
+    def _check_scope(self):
+        if self.scope_metadata_key and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", self.scope_metadata_key):
+            raise ValueError("chat.direct.scope_metadata_key must be a plain field name")
+        if self.remember_table:
+            if not self.scope_metadata_key:
+                raise ValueError("chat.direct.remember_table needs scope_metadata_key, so notes stay private to their owner")
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", self.remember_table):
+                raise ValueError("chat.direct.remember_table must be a table name (schema.table)")
+        return self
 
 
 class ChatConfig(dg.Model):
@@ -2093,8 +2118,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "embed_allowed_origins": ch.embed_allowed_origins or None,
                "limits": ({"per_person": d.daily_questions_per_person, "total": d.daily_questions_total,
                            "table": d.usage_table.split(".")}
-                          if (d.daily_questions_per_person or d.daily_questions_total) else None)}
-        agent = bool(d.knowledge_bases or d.skill_dir or cfg["mcp_servers"] or d.charts)
+                          if (d.daily_questions_per_person or d.daily_questions_total) else None),
+               "scope": ({"key": d.scope_metadata_key, "shared": [str(v).strip().lower() for v in d.scope_shared_values if str(v).strip()],
+                          "include_unscoped": d.scope_include_unscoped} if d.scope_metadata_key else None),
+               "remember_table": d.remember_table.split(".") if d.remember_table else None}
+        agent = bool(d.knowledge_bases or d.skill_dir or cfg["mcp_servers"] or d.charts or d.remember_table)
         cfg["agent"] = agent
         if agent and not d.system_prompt:
             cfg["system_prompt"] = f"You are the assistant on {self.site_title!r}. " + DIRECT_AGENT_SYSTEM_PROMPT
@@ -2120,7 +2148,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             files["api/share.js"] = DIRECT_SHARE_JS
         if cfg["limits"]:
             files["api/_limit.js"] = DIRECT_LIMIT_JS
-        if cfg["limits"] or (rc and rc.log_answers):
+        if cfg["limits"] or (rc and rc.log_answers) or cfg["scope"]:
             files["api/_who.js"] = DIRECT_WHO_JS
         return files
 
@@ -4066,8 +4094,17 @@ function readBody(req) {
   try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
 }
 
+// Personal context (CFG.scope): who may see which chunks. The person is the email in a verified vercel_signin session
+// cookie, never anything the request says; not signed in means shared chunks only.
+function scopeFor(req) {
+  if (!CFG.scope) return { person: null, filter: null };
+  const user = require("./_who.js").signedInEmail(req);
+  const values = [...new Set([user, ...CFG.scope.shared].filter(Boolean))];
+  return { person: user, filter: { key: CFG.scope.key, values, include_unscoped: CFG.scope.include_unscoped } };
+}
+
 __ORIGIN_CHECK__
-module.exports = { CFG, db, ident, tableName, kbTable, receiptTable, newReceiptId, readBody, originError };
+module.exports = { CFG, db, ident, tableName, kbTable, receiptTable, newReceiptId, readBody, originError, scopeFor };
 """
 
 
@@ -4077,7 +4114,7 @@ DIRECT_ASK_JS = r"""// api/ask.js -- written by the static_site component (site_
 // feedback_quarantined by its receipts: policy are skipped), and streams Claude's answer from those passages.
 // With receipts configured it records which chunks were retrieved, in the same tables Dagster reads.
 const crypto = require("crypto");
-const { CFG, db, tableName, kbTable, receiptTable, newReceiptId, readBody, originError } = require("./_kb.js");
+const { CFG, db, tableName, kbTable, receiptTable, newReceiptId, readBody, originError, scopeFor } = require("./_kb.js");
 
 let client = null;
 function claude() {
@@ -4113,8 +4150,9 @@ async function embed(text) {
   return (await r.json()).data[0].embedding;
 }
 
-async function retrieve(vec, tables) {
+async function retrieve(vec, tables, scope) {
   // One table, or several (one per source) searched as one knowledge base: the nearest top_k across them.
+  // scope (personal context): only chunks whose owner field is one of scope.values (and, include_unscoped, no owner).
   let list = Array.isArray(tables) ? tables : [tables || kbTable];
   if (list.length > 1) {  // a source not built yet (no table) is skipped rather than failing the whole search
     const { rows: ok } = await db().query("SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass(t) IS NOT NULL",
@@ -4123,10 +4161,15 @@ async function retrieve(vec, tables) {
     list = list.filter((t) => have.has(t.replace(/"/g, "")));
     if (!list.length) return [];
   }
+  const params = ["[" + vec.join(",") + "]", CFG.top_k];
+  let owner = "";
+  if (scope) {
+    params.push(scope.key, scope.values);
+    owner = " AND (lower(metadata->>$3) = ANY($4::text[])" + (scope.include_unscoped ? " OR COALESCE(metadata->>$3, '') = ''" : "") + ")";
+  }
   const one = (t) => `(SELECT chunk_id, document, metadata, embedding <=> $1::vector AS distance FROM ${t}
-      WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true' ORDER BY distance LIMIT $2)`;
-  const { rows } = await db().query("SELECT * FROM (" + list.map(one).join(" UNION ALL ") + ") AS hits ORDER BY distance LIMIT $2",
-    ["[" + vec.join(",") + "]", CFG.top_k]);
+      WHERE COALESCE(metadata->>'feedback_quarantined', 'false') <> 'true'${owner} ORDER BY distance LIMIT $2)`;
+  const { rows } = await db().query("SELECT * FROM (" + list.map(one).join(" UNION ALL ") + ") AS hits ORDER BY distance LIMIT $2", params);
   return rows.map((r) => ({ id: r.chunk_id, text: r.document, meta: r.metadata || {}, score: Number(r.distance) }));
 }
 
@@ -4185,10 +4228,12 @@ async function handler(req, res) {
     messages.unshift({ role: "user", content: q }, { role: "assistant", content: a });
   }
   const t0 = Date.now();
+  const scope = scopeFor(req);
+  const search = (vec, tables) => retrieve(vec, tables, scope.filter);
   let hits;
   try {
     const last = turns.length ? String(turns[turns.length - 1].q || "") : "";
-    hits = await retrieve(await embed(last ? `${last}\n${question}` : question));
+    hits = await search(await embed(last ? `${last}\n${question}` : question));
   } catch (e) {
     return res.status(502).json({ error: String((e && e.message) || e).slice(0, 300) });
   }
@@ -4209,7 +4254,8 @@ async function handler(req, res) {
     // Agent tools configured: the docs passages above still go in first (one Claude call answers most questions),
     // and Claude may search more knowledge bases, read the skill, ask Dagster+ or draw charts.
     try {
-      const out = await require("./_agent.js").run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send });
+      const out = await require("./_agent.js").run({ claude, embed, retrieve: search, recordReceipt, passages, question, messages, hits, send,
+                                                     user: scope.person });
       const ids = [await receipt, ...(await Promise.all(out.receipts))].filter(Boolean);
       send({ type: "done", receipt_id: ids[0] || null, receipt_ids: ids, model: out.model, retrieved: hits.length, tools: out.tools, ms: Date.now() - t0 });
     } catch (e) {
@@ -6583,7 +6629,32 @@ function chartData(records, view) {
 
 DIRECT_AGENT_JS = r"""// api/_agent.js -- written by the static_site component (chat backend direct, with agent tools). Claude's tool loop:
 // more pgvector knowledge bases, the bundled skill's reference files, read-only Dagster+ MCP tools, and charts the page draws.
-const { CFG, tableName } = require("./_kb.js");
+const { CFG, tableName, db, newReceiptId } = require("./_kb.js");
+
+// ---- personal notes (CFG.remember_table): only for a signed-in person, saved under their verified email
+const REMEMBER_MAX_CHARS = 2000;
+let notesReady = null;
+function notesTable() { return tableName(CFG.remember_table); }
+function ensureNotes() {
+  if (!notesReady) notesReady = db().query(`CREATE TABLE IF NOT EXISTS ${notesTable()} (id VARCHAR(64) PRIMARY KEY, ` +
+    "owner VARCHAR(320) NOT NULL, note TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, run_id VARCHAR(64))").catch((e) => { notesReady = null; throw e; });
+  return notesReady;
+}
+async function remember(user, note) {
+  const text = String(note || "").trim();
+  if (!text) return { error: true, text: "Nothing to remember: the note is empty." };
+  if (text.length > REMEMBER_MAX_CHARS) return { error: true, text: `Keep a note under ${REMEMBER_MAX_CHARS} characters.` };
+  await ensureNotes();
+  const id = newReceiptId().toLowerCase();
+  await db().query(`INSERT INTO ${notesTable()} (id, owner, note, created_at, run_id) VALUES ($1, $2, $3, $4, NULL)`,
+    [id, user, text, new Date().toISOString().slice(0, 19) + "+00:00"]);
+  return { text: JSON.stringify({ saved: true, note_id: id, owner: user, visible: "only to them, in search after the next ingestion run" }) };
+}
+async function forget(user, noteId) {
+  await ensureNotes();
+  const r = await db().query(`DELETE FROM ${notesTable()} WHERE id = $1 AND owner = $2`, [String(noteId || ""), user]);
+  return { text: JSON.stringify({ deleted: r.rowCount > 0, note_id: noteId }) };
+}
 
 const MAX_RESULT_CHARS = 20000;
 const clip = (t) => (t.length > MAX_RESULT_CHARS ? t.slice(0, MAX_RESULT_CHARS) + "\n…(truncated)" : t);
@@ -6677,8 +6748,15 @@ function findCursor(docs) {
   return null;
 }
 
-function toolDefs(mcpTools) {
+function toolDefs(mcpTools, user) {
   const defs = [];
+  if (CFG.remember_table && user) {
+    defs.push({ name: "remember", description: "Save a note for the person asking, when they ask you to remember something (a preference, " +
+      "a fact about their work). It's saved under their signed-in identity; only they will find it, after the next ingestion run. " +
+      "Returns a note_id.", input_schema: { type: "object", properties: { note: { type: "string", description: "The note, in their words." } }, required: ["note"] } });
+    defs.push({ name: "forget", description: "Delete one of the asker's own notes by the note_id remember returned.",
+      input_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"] } });
+  }
   for (const kb of CFG.knowledge_bases) {
     defs.push({ name: `search_${kb.name}`, description: `Search the ${kb.name} knowledge base: ${kb.description}`,
       input_schema: { type: "object", properties: { query: { type: "string", description: "What to look for." } }, required: ["query"] } });
@@ -6728,7 +6806,7 @@ function toolDefs(mcpTools) {
   return defs;
 }
 
-async function run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send }) {
+async function run({ claude, embed, retrieve, recordReceipt, passages, question, messages, hits, send, user }) {
   const mcpTools = new Map(), mcpNotes = [];
   await Promise.all((CFG.mcp_servers || []).map(async (srv) => {
     try {
@@ -6740,8 +6818,12 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       mcpNotes.push(`- ${srv.label} is unavailable right now (${String((e && e.message) || e).slice(0, 200)}); say so if asked.`);
     }
   }));
-  const tools = toolDefs(mcpTools);
+  const tools = toolDefs(mcpTools, user);
   let system = CFG.system_prompt;
+  if (CFG.remember_table) system += user
+    ? `\n\nThe person asking is signed in as ${user}. When they ask you to remember (or forget) something, use remember (or forget); ` +
+      "say it will show up in their searches after the next refresh."
+    : "\n\nThe person asking isn't signed in, so you can't save notes for them; if they ask, say they need to sign in.";
   if (CFG.skill) system += `\n\n# ${skill().name} guide\n\n${skill().body}`;
   if (mcpNotes.length) system += "\n\nConnected services:\n" + mcpNotes.sort().join("\n");
   system += `\nToday is ${new Date().toISOString().slice(0, 10)} (UTC).`;
@@ -6768,6 +6850,10 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
       const found = await retrieve(await embed(String(input.query || question)), kb.tables.map(tableName));
       if (CFG.receipts && kb.context_name) receipts.push(recordReceipt(question, found, kb.context_name).catch(() => null));
       return { text: passages(found) || "No results." };
+    }
+    if ((name === "remember" || name === "forget") && CFG.remember_table && user) {
+      send({ type: "tool", label: name === "remember" ? "Saving a note…" : "Deleting a note…" });
+      return name === "remember" ? remember(user, input.note) : forget(user, input.note_id);
     }
     if (name === "read_skill_file") {
       send({ type: "tool", label: "Reading the expert guide…" });
@@ -6870,7 +6956,7 @@ async function run({ claude, embed, retrieve, recordReceipt, passages, question,
   return { model, receipts, tools: used };
 }
 
-module.exports = { run, bucketRecords, categoryCounts, chartData, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
+module.exports = { run, toolDefs, remember, forget, bucketRecords, categoryCounts, chartData, parseRecords, findCursor, fieldValues, readOnly, connectMcp, expandHeaders };
 """
 DIRECT_AGENT_JS = DIRECT_AGENT_JS.replace("/*CHART_HELPERS*/\n", CHART_HELPERS_JS)
 

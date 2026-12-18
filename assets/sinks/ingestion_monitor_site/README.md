@@ -1,7 +1,7 @@
 # Ingestion Monitor Site
 
 A connector-style monitoring page for the ingestion assets in a Dagster+ (or OSS) deployment. It is live: the page asks its own
-Vercel functions, and they read the Dagster GraphQL API on every load. Nothing is baked in at build time.
+server-side functions, and they read the Dagster GraphQL API on every load. Nothing is baked in at build time.
 
 | Page | What it shows |
 |---|---|
@@ -12,7 +12,7 @@ Vercel functions, and they read the Dagster GraphQL API on every load. Nothing i
 | **Incidents** | Failed runs grouped into incidents with start, end, duration, failures, what fixed it (retry, schedule, sensor or manual, and who) and links to the runs |
 | **New pipeline** | A wizard over the registry's `assets/ingestion/*` components that is schema-driven and validated. It can also take a short request in plain words, which an agent turns into a proposal. Either way it writes `defs.yaml` and opens a pull request on your repository |
 
-The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
+The asset writes a folder (`index.html` plus `api/*.js` server-side functions, in Vercel's format) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`, or with `target: netlify`,
 `cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`: there the same functions run through a small
 adapter. See `static_site_publish`'s README.
@@ -22,7 +22,7 @@ adapter. See `static_site_publish`'s README.
 - **No secrets in YAML.** The YAML names environment variables (`token_env_var`, `new_pipeline.github_token_env_var`,
   `new_pipeline.anthropic_api_key_env_var`). The functions read them on the host. Neither the page nor `api/_config.json` holds a
   value, and the page doesn't even learn the variable names or the GraphQL URL.
-- **Server-side only.** Run now, the GitHub calls and the agent all run in Vercel functions. The token goes only to `graphql_url`,
+- **Server-side only.** Run now, the GitHub calls and the agent all run in the site's server-side functions. The token goes only to `graphql_url`,
   in the `Dagster-Cloud-Api-Token` header. The GitHub token goes only to `api.github.com`.
 - **Scoped.** Run now launches only assets the page monitors. New pipeline accepts only registry components under
   `assets/ingestion/`, rejects a literal value in any secret-looking field (use `{{ env.NAME }}`), refuses to overwrite an existing
@@ -96,7 +96,7 @@ A step wizard, modeled on Dagster Designer's ingestion wizard. Each step shows o
    pip packages the pipeline needs.
 
 **Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service
-account) as the author. Vercel protection doesn't tell the function who is using the page, so the review step asks for a GitHub
+account) as the author. The host's sign-in doesn't tell the function who is using the page, so the review step asks for a GitHub
 username. The PR body @mentions that user and marks it as typed into the form, not verified.
 
 The GitHub token needs `contents: write` and `pull_requests: write` on the target repository.
@@ -234,7 +234,7 @@ deployment that runs the sensor, not on the site.
 | `new_pipeline` | off | `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `components` (allow-list of ids), `destinations` (allow-list), `defaults`, `registry_url`, `vendor`, `agent`, `anthropic_api_key_env_var`, `model` |
 | `subscriptions` | off | Notify me (above): `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `folder_prefix`, `component_type`, `channels`, `notify_on_recovery`, `allowed_email_domains` |
 | `site_title`, `tagline`, `accent`, `theme`, `links` | | Look and nav links, for example to the asset check monitor |
-| `max_duration_seconds` | `60` | Vercel function time limit |
+| `max_duration_seconds` | `60` | Function time limit, written to vercel.json; static_site_publish also uses it on aws_lambda and cloud_run (Netlify, Cloudflare and Azure use their own plan limits) |
 
 ## Pairs with
 

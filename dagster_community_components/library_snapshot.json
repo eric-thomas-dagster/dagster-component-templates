@@ -343659,6 +343659,57 @@
           "default": "{run_id}",
           "title": "Run Id Template"
         },
+        "scope_include_unscoped": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Scope Include Unscoped"
+        },
+        "scope_metadata_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Metadata Key"
+        },
+        "scope_shared_values": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Scope Shared Values"
+        },
+        "scope_user_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope User Template"
+        },
         "text_metadata_key": {
           "default": "chunk_text",
           "title": "Text Metadata Key",
@@ -343703,6 +343754,10 @@
         "receipts_sql_connection",
         "receipts_sql_schema",
         "receipts_sql_table_prefix",
+        "scope_metadata_key",
+        "scope_user_template",
+        "scope_shared_values",
+        "scope_include_unscoped",
         "run_id_template",
         "inspection_asset_name",
         "group_name",

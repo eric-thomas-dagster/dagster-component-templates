@@ -1193,6 +1193,43 @@ def _scope_allows(meta: Dict[str, Any], scope: Optional[dict]) -> bool:
     return any(str(x).strip().lower() in scope["values"] for x in vals)
 
 
+# ---- share: promoting a note, reviewed on the static_site hitl review site ----------------------------------------
+# Same two tables (and columns) hitl_site_gate and static_site's site_type: hitl use, so a share request shows up on the
+# review site next to every other approval. Requests have source 'note_share'; the sensor applies decided ones.
+SHARE_SOURCE = "note_share"
+_SHARE_REQUEST_COLUMNS = (
+    "id", "source", "approval_key", "kind", "title", "question", "context", "context_format", "choices", "answer_mode",
+    "allow_edit", "required_approvers", "approvers", "fingerprint", "deadline", "on_timeout", "partition_key", "run_id",
+    "run_url", "status", "decided_by", "decided_at", "reason", "answer", "edited_output", "applied_at", "created_at",
+    "updated_at",
+)
+
+
+def _share_audiences(raw: Optional[List[str]]) -> Dict[str, str]:
+    """{'team:exec': 'Exec team', ...} from ['team:exec|Exec team', 'everyone'] (value lowercased)."""
+    out: Dict[str, str] = {}
+    for a in raw or []:
+        v, _, label = str(a).partition("|")
+        if v.strip():
+            out[v.strip().lower()] = label.strip() or v.strip()
+    return out
+
+
+def _share_tables_ddl(sa, conn, requests_table: str, events_table: str) -> None:
+    cols = ", ".join(f"{c} {'INTEGER' if c in ('allow_edit', 'required_approvers') else 'TEXT'}" + (" PRIMARY KEY" if c == "id" else "")
+                     for c in _SHARE_REQUEST_COLUMNS)
+    conn.execute(sa.text(f"CREATE TABLE IF NOT EXISTS {requests_table} ({cols})"))
+    conn.execute(sa.text(f"CREATE TABLE IF NOT EXISTS {events_table} (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, at TEXT NOT NULL, "
+                         "actor TEXT, action TEXT NOT NULL, reason TEXT, answer TEXT, edited_output TEXT, channel TEXT)"))
+
+
+def _share_event(sa, conn, events_table: str, request_id: str, actor: str, action: str, reason: str = "") -> None:
+    conn.execute(sa.text(f"INSERT INTO {events_table} (id, request_id, at, actor, action, reason, channel) "
+                         "VALUES (:id, :rid, :at, :actor, :action, :reason, 'dagster')"),
+                 {"id": uuid.uuid4().hex, "rid": request_id, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  "actor": actor, "action": action, "reason": reason})
+
+
 # ---- remember: personal notes the pipelines index -------------------------------------------------------------
 _REMEMBER_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
 REMEMBER_MAX_CHARS = 2000
@@ -1301,6 +1338,30 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         default="personal_notes",
         description="Table (optionally schema.table) for remember(): columns id, owner, note, created_at, run_id. Created if missing.",
     )
+    scope_groups_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description="Per-user scoping: env var with a SQLAlchemy URL for scope_groups_query (defaults to remember_sql_url_env_var).",
+    )
+    scope_groups_query: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user scoping: SQL returning the caller's groups in its first column, with :user bound to the caller "
+            "(lowercased), e.g. \"SELECT 'team:' || team FROM team_members WHERE lower(email) = :user\". Each value is "
+            "added to what the caller may see, so a note shared with team:exec reaches that team. If the lookup fails, "
+            "the caller gets no groups (their own and shared chunks only)."
+        ),
+    )
+    share_audiences: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Promotion: who a note may be shared with, 'value' or 'value|Label' (e.g. ['team:exec|Exec team', "
+            "'everyone|Everyone']). Set (with remember), the server offers share(note_id, audience): it files a request on "
+            "the review site and changes nothing; once approved, the note's owner becomes the audience value."
+        ),
+    )
+    share_requests_table: str = Field(default="hitl_requests", description="Promotion: the review site's requests table (same as static_site hitl.requests_table).")
+    share_events_table: str = Field(default="hitl_events", description="Promotion: the review site's events table (same as static_site hitl.events_table).")
+    share_approvers: List[str] = Field(default_factory=list, description="Promotion: who may approve a share on the review site (emails or '@domain'). The person asking can never approve their own.")
     run_id: Optional[str] = Field(
         default=None,
         description=(
@@ -1427,6 +1488,109 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                              {"id": str(note_id or ""), "owner": owner}).rowcount
         return {"deleted": bool(n), "note_id": note_id}
 
+    def scope_groups(self, user: Optional[str]) -> List[str]:
+        """The caller's groups from scope_groups_query ([] when unset, no caller, or the lookup fails)."""
+        u = _scope_user_value(user)
+        url_var = self.scope_groups_sql_url_env_var or self.remember_sql_url_env_var
+        if not (u and self.scope_groups_query and url_var and os.environ.get(url_var)):
+            return []
+        try:
+            import sqlalchemy as sa
+            with _create_receipt_sql_engine(os.environ[url_var]).connect() as conn:
+                rows = conn.execute(sa.text(self.scope_groups_query), {"user": u}).fetchall()
+            return sorted({str(r[0]).strip().lower() for r in rows if r and r[0] is not None and str(r[0]).strip()})
+        except Exception as e:  # noqa: BLE001 -- no groups, never everyone's
+            logging.getLogger(__name__).warning("scope_groups_query failed (%s); no groups for this caller", type(e).__name__)
+            return []
+
+    def _share_check(self):
+        if not self.share_audiences:
+            raise ValueError("sharing is not configured (share_audiences is empty)")
+        for t in (self.share_requests_table, self.share_events_table):
+            if not _REMEMBER_TABLE_RE.match(t or ""):
+                raise ValueError(f"table name {t!r} is not valid")
+
+    def share(self, note_id: str, audience: str, scope_user: Optional[str] = None) -> dict:
+        """Ask to share one of the caller's notes with an audience. Files a request on the review site; nothing
+        changes until someone else approves it there."""
+        import json as _json
+        import sqlalchemy as sa
+        self._share_check()
+        aud = _share_audiences(self.share_audiences)
+        a = str(audience or "").strip().lower()
+        if a not in aud:
+            raise ValueError(f"audience {audience!r} is not one of: {', '.join(aud)}")
+        engine, owner = self._remember_target(scope_user)
+        now = datetime.now(timezone.utc)
+        rid = f"{SHARE_SOURCE}:{note_id}:{a}"
+        with engine.begin() as conn:
+            self._remember_ddl(sa, conn)
+            _share_tables_ddl(sa, conn, self.share_requests_table, self.share_events_table)
+            note = conn.execute(sa.text(f"SELECT note FROM {self.remember_table} WHERE id = :id AND owner = :owner"),
+                                {"id": str(note_id or ""), "owner": owner}).scalar()
+            if note is None:
+                raise ValueError("No note of yours has that note_id (you can only share your own notes).")
+            cur = conn.execute(sa.text(f"SELECT status, applied_at FROM {self.share_requests_table} WHERE id = :id"), {"id": rid}).first()
+            if cur is not None and cur[0] == "pending":
+                return {"requested": True, "request_id": rid, "status": "pending", "note": "already waiting for review"}
+            row = {k: None for k in _SHARE_REQUEST_COLUMNS}
+            row.update(
+                id=rid, source=SHARE_SOURCE, approval_key=str(note_id), kind="gate",
+                title=f"Share a note with {aud[a]}",
+                question=f"{owner} wants to share this note with {aud[a]}. Approve to make it visible to them in search "
+                         "(after the next ingestion run), or reject it.",
+                context=str(note), context_format="text", choices="[]", answer_mode="choice", allow_edit=0,
+                required_approvers=1, approvers=_json.dumps([x.lower() for x in self.share_approvers or []]),
+                fingerprint=_json.dumps({"owner": owner, "audience": a}), status="pending",
+                created_at=now.isoformat(timespec="seconds"), updated_at=now.isoformat(timespec="seconds"))
+            if cur is None:
+                conn.execute(sa.text(f"INSERT INTO {self.share_requests_table} ({', '.join(_SHARE_REQUEST_COLUMNS)}) "
+                                     f"VALUES ({', '.join(':' + k for k in _SHARE_REQUEST_COLUMNS)})"), row)
+            else:  # decided before: ask again, votes from before stay in the audit trail
+                sets = ", ".join(f"{k} = :{k}" for k in _SHARE_REQUEST_COLUMNS if k not in ("id", "created_at"))
+                conn.execute(sa.text(f"UPDATE {self.share_requests_table} SET {sets} WHERE id = :id"), row)
+            _share_event(sa, conn, self.share_events_table, rid, owner, "requested", f"share with {a}")
+        return {"requested": True, "request_id": rid, "status": "pending", "audience": a,
+                "next": "a reviewer approves or rejects it on the review site"}
+
+    def apply_shares(self) -> List[str]:
+        """Applies decided share requests once: approved -> the note's owner becomes the audience (only if the
+        requester still owns it, and never on the requester's own approval); rejected -> nothing changes. Used by the
+        component's sensor."""
+        import json as _json
+        import sqlalchemy as sa
+        self._share_check()
+        url = os.environ.get(self.remember_sql_url_env_var or "")
+        if not url:
+            return []
+        out: List[str] = []
+        engine = _create_receipt_sql_engine(url)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with engine.begin() as conn:
+            self._remember_ddl(sa, conn)
+            _share_tables_ddl(sa, conn, self.share_requests_table, self.share_events_table)
+            rows = conn.execute(sa.text(f"SELECT id, approval_key, fingerprint, status, decided_by FROM {self.share_requests_table} "
+                                        "WHERE source = :s AND status IN ('approved', 'rejected') AND applied_at IS NULL"),
+                                {"s": SHARE_SOURCE}).mappings().all()
+            for r in rows:
+                fp = _json.loads(r["fingerprint"] or "{}")
+                owner, aud = fp.get("owner"), fp.get("audience")
+                decided_by = str(r["decided_by"] or "").strip().lower()
+                if r["status"] == "approved" and decided_by == owner:
+                    status, msg = "rejected", "the person who asked can't approve their own share"
+                elif r["status"] == "approved" and aud in _share_audiences(self.share_audiences):
+                    n = conn.execute(sa.text(f"UPDATE {self.remember_table} SET owner = :aud WHERE id = :id AND owner = :owner"),
+                                     {"aud": aud, "id": r["approval_key"], "owner": owner}).rowcount
+                    status = "approved" if n else "stale"
+                    msg = f"owner is now {aud}" if n else "the note was deleted or already moved; nothing changed"
+                else:
+                    status, msg = "rejected", "nothing changed"
+                conn.execute(sa.text(f"UPDATE {self.share_requests_table} SET status = :st, applied_at = :now, updated_at = :now WHERE id = :id"),
+                             {"st": status, "now": now, "id": r["id"]})
+                _share_event(sa, conn, self.share_events_table, r["id"], "dagster", "applied", msg)
+                out.append(f"{r['id']}: {msg}")
+        return out
+
     def search(self, query: str, top_k: int = 5, scope_user: Optional[str] = None) -> dict:
         """scope_user (in-process callers only; overrides the configured scope_user) -- see scope_metadata_key."""
         _check_required_env_var(
@@ -1443,8 +1607,10 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
         # own oversample_factor default (5): good headroom without turning a cheap top-k query into
         # an expensive near-full-collection scan.
-        scope = _scope_spec(self.scope_metadata_key, scope_user if scope_user is not None else self.scope_user,
-                            self.scope_shared_values, self.scope_include_unscoped)
+        _who = scope_user if scope_user is not None else self.scope_user
+        scope = _scope_spec(self.scope_metadata_key, _who,
+                            list(self.scope_shared_values or []) + (self.scope_groups(_who) if self.scope_metadata_key else []),
+                            self.scope_include_unscoped)
         fetch = top_k * _QUARANTINE_OVERSAMPLE * (_SCOPE_POSTFILTER_OVERSAMPLE if scope and self.provider in _SCOPE_POSTFILTER_PROVIDERS else 1)
         raw_hits = _query_vector_store(
             embedding, provider=self.provider, connection_string=self.connection_string,
@@ -1697,6 +1863,23 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     remember_table: str = Field(default="personal_notes", description="Personal notes: table (or schema.table) for remember(); created if missing.")
+    scope_groups_sql_url_env_var: Optional[str] = Field(default=None, description="Per-user scoping: env var with a SQLAlchemy URL for scope_groups_query (defaults to remember_sql_url_env_var).")
+    scope_groups_query: Optional[str] = Field(
+        default=None,
+        description="Per-user scoping: SQL returning the caller's groups (first column), :user bound to the caller, e.g. "
+                    "\"SELECT 'team:' || team FROM team_members WHERE lower(email) = :user\". A note shared with team:exec then "
+                    "reaches that team. If the lookup fails, the caller gets no groups.",
+    )
+    share_audiences: List[str] = Field(
+        default_factory=list,
+        description="Promotion: audiences a note may be shared with, 'value' or 'value|Label' (e.g. ['team:exec|Exec team', "
+                    "'everyone|Everyone']). Set (needs remember_sql_url_env_var), the MCP server offers share(note_id, audience), "
+                    "which files a request on the review site (static_site site_type: hitl), and this component adds a sensor "
+                    "that applies decided requests: approved changes the note's owner to the audience value.",
+    )
+    share_requests_table: str = Field(default="hitl_requests", description="Promotion: the review site's requests table (static_site hitl.requests_table).")
+    share_events_table: str = Field(default="hitl_events", description="Promotion: the review site's events table (static_site hitl.events_table).")
+    share_approvers: List[str] = Field(default_factory=list, description="Promotion: who may approve a share (emails or '@domain'); the person asking never can.")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -1729,6 +1912,13 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("KnowledgeSearchServerComponent: remember_sql_url_env_var needs scope_metadata_key")
         if not _REMEMBER_TABLE_RE.match(self.remember_table or ""):
             raise ValueError(f"KnowledgeSearchServerComponent: remember_table {self.remember_table!r} is not a valid table name")
+        if self.share_audiences and not self.remember_sql_url_env_var:
+            raise ValueError("KnowledgeSearchServerComponent: share_audiences needs remember_sql_url_env_var (it shares remembered notes)")
+        if self.scope_groups_query and not self.scope_metadata_key:
+            raise ValueError("KnowledgeSearchServerComponent: scope_groups_query needs scope_metadata_key")
+        for t in (self.share_requests_table, self.share_events_table):
+            if not _REMEMBER_TABLE_RE.match(t or ""):
+                raise ValueError(f"KnowledgeSearchServerComponent: table name {t!r} is not valid")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -1773,6 +1963,12 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             scope_include_unscoped=self.scope_include_unscoped,
             remember_sql_url_env_var=self.remember_sql_url_env_var,
             remember_table=self.remember_table,
+            scope_groups_sql_url_env_var=self.scope_groups_sql_url_env_var,
+            scope_groups_query=self.scope_groups_query,
+            share_audiences=list(self.share_audiences or []),
+            share_requests_table=self.share_requests_table,
+            share_events_table=self.share_events_table,
+            share_approvers=list(self.share_approvers or []),
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -1838,6 +2034,15 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             if self.remember_sql_url_env_var:
                 mcp_env["KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR"] = self.remember_sql_url_env_var
                 mcp_env["KNOWLEDGE_SEARCH_REMEMBER_TABLE"] = self.remember_table
+            if self.scope_groups_query:
+                mcp_env["KNOWLEDGE_SEARCH_SCOPE_GROUPS_QUERY"] = self.scope_groups_query
+                if self.scope_groups_sql_url_env_var:
+                    mcp_env["KNOWLEDGE_SEARCH_SCOPE_GROUPS_SQL_URL_ENV_VAR"] = self.scope_groups_sql_url_env_var
+            if self.share_audiences:
+                mcp_env["KNOWLEDGE_SEARCH_SHARE_AUDIENCES_JSON"] = json.dumps(list(self.share_audiences))
+                mcp_env["KNOWLEDGE_SEARCH_SHARE_REQUESTS_TABLE"] = self.share_requests_table
+                mcp_env["KNOWLEDGE_SEARCH_SHARE_EVENTS_TABLE"] = self.share_events_table
+                mcp_env["KNOWLEDGE_SEARCH_SHARE_APPROVERS_JSON"] = json.dumps(list(self.share_approvers or []))
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key,
                 type="stdio",
@@ -1850,7 +2055,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 # search time no matter how the component itself is configured. The SAME applies
                 # to receipts_sql_url_env_var: mcp_env above carries only its NAME (not a secret),
                 # so the actual URL value must also be passed through here.
-                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var) if v] + sql_connection_env_names,
+                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var, self.scope_groups_sql_url_env_var) if v] + sql_connection_env_names,
             )
 
         tags = dict(self.asset_tags or {})
@@ -1919,7 +2124,19 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 md["outcomes_recorded"] = MetadataValue.int(counts["outcomes"])
             context.add_output_metadata(md)
 
-        return Definitions(assets=[_inspection_asset], resources=resources)
+        sensors = []
+        if self.share_audiences:
+            share_resource = resource
+
+            @dg.sensor(name=f"{self.resource_key}_note_shares", minimum_interval_seconds=60,
+                       default_status=dg.DefaultSensorStatus.RUNNING,
+                       description="Applies share requests decided on the review site: approved changes the note's owner "
+                                   "to the audience; the next ingestion run re-indexes it.")
+            def _note_shares(context):
+                done = share_resource.apply_shares()
+                return dg.SkipReason("; ".join(done) if done else "no decided share requests")
+            sensors.append(_note_shares)
+        return Definitions(assets=[_inspection_asset], resources=resources, sensors=sensors)
 
 
 # ── identity for a remote (streamable-HTTP) MCP server ─────────────────────────────────
@@ -2070,6 +2287,14 @@ def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "know
             Fails if the server doesn't know who is asking. Returns {saved, note_id, owner}."""
             return _safe_call(resource.remember, note, who(ctx))
 
+        if getattr(resource, "share_audiences", None):
+            @mcp.tool()
+            def share(note_id: str, audience: str, ctx: _Ctx) -> dict:
+                """Ask to share one of the asker's own notes with a wider audience (one of the server's configured
+                audiences, e.g. a team or everyone). It files a request on the review site; the note stays private until
+                someone else approves it there. Returns {requested, request_id, status}."""
+                return _safe_call(resource.share, note_id, audience, who(ctx))
+
         @mcp.tool()
         def forget(note_id: str, ctx: _Ctx) -> dict:
             """Delete one of the asker's own notes by the note_id remember returned. Returns {deleted, note_id}."""
@@ -2188,6 +2413,12 @@ def main(argv: Optional[List[str]] = None) -> None:
         scope_include_unscoped=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED", "1") != "0",
         remember_sql_url_env_var=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR") or None,
         remember_table=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_TABLE") or "personal_notes",
+        scope_groups_sql_url_env_var=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_GROUPS_SQL_URL_ENV_VAR") or None,
+        scope_groups_query=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_GROUPS_QUERY") or None,
+        share_audiences=json.loads(os.environ.get("KNOWLEDGE_SEARCH_SHARE_AUDIENCES_JSON") or "[]"),
+        share_requests_table=os.environ.get("KNOWLEDGE_SEARCH_SHARE_REQUESTS_TABLE") or "hitl_requests",
+        share_events_table=os.environ.get("KNOWLEDGE_SEARCH_SHARE_EVENTS_TABLE") or "hitl_events",
+        share_approvers=json.loads(os.environ.get("KNOWLEDGE_SEARCH_SHARE_APPROVERS_JSON") or "[]"),
     )
     transport = os.environ.get("KNOWLEDGE_SEARCH_TRANSPORT", "stdio") or "stdio"
     if transport not in ("stdio", "streamable-http"):

@@ -343710,6 +343710,23 @@
           "title": "Receipts Sql Url Env Var",
           "ui:widget": "env_var"
         },
+        "remember_sql_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remember Sql Url Env Var"
+        },
+        "remember_table": {
+          "default": "personal_notes",
+          "title": "Remember Table",
+          "type": "string"
+        },
         "resource_key": {
           "default": "knowledge_search",
           "title": "Resource Key",
@@ -343826,6 +343843,8 @@
         "scope_user_template",
         "scope_shared_values",
         "scope_include_unscoped",
+        "remember_sql_url_env_var",
+        "remember_table",
         "run_id_template",
         "inspection_asset_name",
         "group_name",

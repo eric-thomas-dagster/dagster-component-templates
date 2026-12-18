@@ -31,9 +31,6 @@ from dagster import (
 from pydantic import Field
 
 
-# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
-
-
 def _import_dlt_verified_source(module: str, *names: str):
     """Load objects from one of dlt's verified sources.
 
@@ -64,6 +61,7 @@ def _import_dlt_verified_source(module: str, *names: str):
     )
 
 
+# BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
         return hash_salt

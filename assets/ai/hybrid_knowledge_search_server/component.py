@@ -1233,13 +1233,20 @@ def _pg_graph_tables(table_prefix):
     return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
 
 
+def _psycopg_url(url: str) -> str:
+    """psycopg takes postgresql:// URLs; the same env var often holds SQLAlchemy's postgresql+psycopg:// form
+    (the receipt store reads it through SQLAlchemy), so drop the +driver part."""
+    import re as _re
+    return _re.sub(r"^postgres(?:ql)?\+[A-Za-z0-9_]+://", "postgresql://", url.strip())
+
+
 def _pg_graph_url(cfg):
     import os
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:
         raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
-    return url
+    return _psycopg_url(url)
 
 
 def _pg_graph_ensure_tables(conn, nodes_t, edges_t):

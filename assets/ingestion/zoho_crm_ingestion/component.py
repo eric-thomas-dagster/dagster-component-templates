@@ -819,7 +819,7 @@ class ZohoCrmIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://www.zohoapis.com/crm/v3",
-                        "auth": {"type": "api_key", "api_key": f"Zoho-oauthtoken {self._resolve_secret("access_token", self.access_token, self.access_token_env_var)}", "name": "Authorization", "location": "header"},
+                        "auth": {"type": "api_key", "api_key": f"Zoho-oauthtoken {self._resolve_secret('access_token', self.access_token, self.access_token_env_var)}", "name": "Authorization", "location": "header"},
                     },
                     "resources": [],
                 }
@@ -967,7 +967,7 @@ class ZohoCrmIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://www.zohoapis.com/crm/v3",
-                    "auth": {"type": "api_key", "api_key": f"Zoho-oauthtoken {self._resolve_secret("access_token", self.access_token, self.access_token_env_var)}", "name": "Authorization", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": f"Zoho-oauthtoken {self._resolve_secret('access_token', self.access_token, self.access_token_env_var)}", "name": "Authorization", "location": "header"},
                 },
                 "resources": [],
             }

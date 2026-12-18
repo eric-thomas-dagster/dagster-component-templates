@@ -310378,6 +310378,24 @@
           "title": "Receipts Sql Url Env Var",
           "ui:widget": "env_var"
         },
+        "rerank_api_key_env_var": {
+          "default": "COHERE_API_KEY",
+          "title": "Rerank Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "rerank_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rerank Model"
+        },
         "resource_key": {
           "default": "hybrid_knowledge_search",
           "title": "Resource Key",
@@ -310469,6 +310487,8 @@
         "graph",
         "knowledge_base",
         "max_results",
+        "rerank_model",
+        "rerank_api_key_env_var",
         "receipts_db_path",
         "receipts_sql_url_env_var",
         "receipts_sql_connection",
@@ -343727,6 +343747,24 @@
           "title": "Remember Table",
           "type": "string"
         },
+        "rerank_api_key_env_var": {
+          "default": "COHERE_API_KEY",
+          "title": "Rerank Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "rerank_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rerank Model"
+        },
         "resource_key": {
           "default": "knowledge_search",
           "title": "Resource Key",
@@ -343897,6 +343935,8 @@
         "embed_provider",
         "embed_model",
         "embed_api_key_env_var",
+        "rerank_model",
+        "rerank_api_key_env_var",
         "text_metadata_key",
         "receipts_db_path",
         "receipts_sql_url_env_var",
@@ -363407,6 +363447,22 @@
           ],
           "default": null,
           "title": "Thinking Budget"
+        },
+        "tool_result_preview_chars": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 500,
+          "ge": 100,
+          "le": 20000,
+          "title": "Tool Result Preview Chars"
         }
       },
       "required": [
@@ -363435,6 +363491,7 @@
         "required_tool_calls",
         "on_required_tool_calls_missing",
         "skill_keys",
+        "tool_result_preview_chars",
         "include_reasoning",
         "group_name",
         "description",

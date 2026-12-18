@@ -108,7 +108,11 @@ SERVER = textwrap.dedent('''
         remember=lambda note, scope_user=None: {"saved": bool(kss._scope_user_value(scope_user)), "owner": kss._scope_user_value(scope_user)},
         forget=lambda note_id, scope_user=None: {"deleted": False, "owner": kss._scope_user_value(scope_user)})
     srv = kss.build_mcp_server(res, identity=kss.RequestIdentity.from_env())
-    srv.run(transport="streamable-http", host="127.0.0.1", port=int(sys.argv[2]), stateless_http=True)
+    try:  # mcp 2.x / fastmcp: transport options are run() kwargs
+        srv.run(transport="streamable-http", host="127.0.0.1", port=int(sys.argv[2]), stateless_http=True)
+    except TypeError:  # mcp 1.x: they are server settings (same fallback as the component's main())
+        srv.settings.host, srv.settings.port, srv.settings.stateless_http = "127.0.0.1", int(sys.argv[2]), True
+        srv.run(transport="streamable-http")
 ''')
 
 
@@ -142,21 +146,26 @@ def server(tmp_path):
     def start(env):
         port = _free_port()
         (tmp_path / "srv.py").write_text(SERVER)
+        # stderr to a file, not a PIPE nobody drains: mcp 1.x logs every request, and a full pipe blocks the server.
+        err = open(tmp_path / f"srv-{port}.err", "w+b")
         p = subprocess.Popen([sys.executable, str(tmp_path / "srv.py"), str(HERE / "component.py"), str(port)],
-                             env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        procs.append(p)
+                             env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=err)
+        procs.append((p, err))
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
                 return f"http://127.0.0.1:{port}/mcp"
             except OSError:
                 if p.poll() is not None:
-                    raise RuntimeError(p.stderr.read().decode()[-2000:])
+                    err.seek(0)
+                    raise RuntimeError(err.read().decode(errors="replace")[-2000:])
                 time.sleep(0.1)
         raise RuntimeError("server did not start")
     yield start
-    for p in procs:
+    for p, err in procs:
         p.kill()
+        p.wait()
+        err.close()
 
 
 def test_http_server_reads_identity_per_request(server):

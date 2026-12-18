@@ -31,15 +31,6 @@ import dagster as dg
 from pydantic import Field, model_validator
 
 
-# BEGIN announcement notifier (inlined per component; keep copies identical -- see
-# tests/test_announcement_notifier_drift.py). Posts one announcement to either Slack or Microsoft
-# Teams and returns the thread-identifying tags the matching reply asset (slack_reply / teams_reply)
-# already reads -- platform dispatch only, no new auth: Slack uses slack_sdk's WebClient (unchanged
-# from this component's own prior behavior); Teams uses the same delegated-OAuth2 refresh-token
-# Graph bearer flow teams_agent_request_sensor/teams_approval_gate already use, minus refresh-token-
-# rotation persistence (an announcement-only sensor has no existing state directory to put it in --
-# a rotated token is simply re-derived from the seed on the next call, same as teams_approval_gate's
-# own behavior when no approval_dir is configured).
 # BEGIN sibling defs (skip self)
 def _build_sibling_defs(context, search_path):
     """Build the components in `search_path` except the one being built now (and any folder that
@@ -72,6 +63,15 @@ def _build_sibling_defs(context, search_path):
 # END sibling defs (skip self)
 
 
+# BEGIN announcement notifier (inlined per component; keep copies identical -- see
+# tests/test_announcement_notifier_drift.py). Posts one announcement to either Slack or Microsoft
+# Teams and returns the thread-identifying tags the matching reply asset (slack_reply / teams_reply)
+# already reads -- platform dispatch only, no new auth: Slack uses slack_sdk's WebClient (unchanged
+# from this component's own prior behavior); Teams uses the same delegated-OAuth2 refresh-token
+# Graph bearer flow teams_agent_request_sensor/teams_approval_gate already use, minus refresh-token-
+# rotation persistence (an announcement-only sensor has no existing state directory to put it in --
+# a rotated token is simply re-derived from the seed on the next call, same as teams_approval_gate's
+# own behavior when no approval_dir is configured).
 class AnnouncementPostError(Exception):
     pass
 

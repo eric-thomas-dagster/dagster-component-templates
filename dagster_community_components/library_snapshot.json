@@ -363447,6 +363447,22 @@
           ],
           "default": null,
           "title": "Thinking Budget"
+        },
+        "tool_result_preview_chars": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 500,
+          "ge": 100,
+          "le": 20000,
+          "title": "Tool Result Preview Chars"
         }
       },
       "required": [
@@ -363475,6 +363491,7 @@
         "required_tool_calls",
         "on_required_tool_calls_missing",
         "skill_keys",
+        "tool_result_preview_chars",
         "include_reasoning",
         "group_name",
         "description",

@@ -211,8 +211,32 @@ With per-user scoping on, set `remember_sql_url_env_var` and the MCP server also
 Notes reach search through your own pipeline, like every other source: read the table (e.g. a SQL query asset), then
 `context_engineering_pipeline` with `id_column: id`, `text_column: note`, `metadata_columns: [owner]`, into the same
 store this server searches with `scope_metadata_key: owner`. So a note shows up after the next ingestion run, and only
-for its owner. Promoting a note to a team is changing its `owner` (e.g. to `team:exec`, listed in `scope_shared_values`
-for everyone, or matched by a group-aware identity).
+for its owner.
+
+### Promotion: sharing a note with a team or everyone (`share`)
+
+```yaml
+share_audiences: ["team:exec|Exec team", "everyone|Everyone"]   # what a note may be shared with
+share_approvers: ["@acme.com"]                                     # who may approve, on the review site
+share_requests_table: public.hitl_requests                         # the review site's tables (static_site site_type: hitl)
+share_events_table: public.hitl_events
+scope_shared_values: [everyone]                                    # so a note shared with everyone reaches everyone
+scope_groups_query: "SELECT 'team:' || team FROM team_members WHERE lower(email) = :user"
+```
+
+1. The owner asks: **`share(note_id, audience)`** files a request on the review site with the note, who asked and the
+   audience. Nothing changes yet. Only the note's owner can ask, and only for a listed audience.
+2. A reviewer approves or rejects it on the site, next to every other approval.
+3. The component's sensor (`<resource_key>_note_shares`, every minute) applies the decision once. On approval, the note's
+   `owner` becomes the audience value, but only if the person who asked still owns it, and never on their own approval
+   (that counts as a rejection). The next ingestion run re-indexes the note, and it reaches its new audience.
+
+Every step is in the events table: requested, the votes, applied (and what changed).
+
+**Teams:** `scope_groups_query` gives a caller their groups. `:user` is bound to the caller, lowercased, and the first
+column of each row is a group value they may see, so a note shared with `team:exec` reaches that team's members. The
+query runs on `scope_groups_sql_url_env_var` (default: the remember URL). If the lookup fails, the caller gets no groups:
+their own and shared chunks only, never everyone's.
 
 From the web chat: a signed-in `static_site` chat tags each run with `chat/user`, so set
 `scope_user_template: "{tag.chat/user}"`.
@@ -299,6 +323,11 @@ plays.
 | `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
 | `remember_sql_url_env_var` | `str` | — | Personal notes: env var with a SQLAlchemy URL; enables `remember`/`forget`. See "Personal notes". |
 | `remember_table` | `str` | `personal_notes` | Personal notes: table (or schema.table) for `remember`. |
+| `scope_groups_query` | `str` | — | Per-user scoping: SQL returning the caller's groups (`:user` bound). See "Teams". |
+| `scope_groups_sql_url_env_var` | `str` | — | Env var with the URL for `scope_groups_query` (default: `remember_sql_url_env_var`). |
+| `share_audiences` | `List[str]` | `[]` | Promotion: `value` or `value\|Label` audiences; enables `share` and the apply sensor. |
+| `share_approvers` | `List[str]` | `[]` | Promotion: who may approve a share (emails or `@domain`). |
+| `share_requests_table` / `share_events_table` | `str` | `hitl_requests` / `hitl_events` | Promotion: the review site's tables. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the KNOWLEDGE_SEAR… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label only -- the asset name of the context_engineering_pipeline step that built this index (its dagster-community/knowledge-base-name tag value). This component does not read that asset's config from… _(full docs in schema.json + component README)_ |
 | `provider` | `Literal['chromadb', 'pinecone', 'qdrant', 'faiss', 's3vecto…` | `"chromadb"` | Vector store the knowledge base lives in. |

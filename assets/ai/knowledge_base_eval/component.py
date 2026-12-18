@@ -147,11 +147,41 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
 # END upstream-asset-key normalization
 
 
+def _graph_resource_results(resource: Any, query: str, k: int, max_relations: int = 50) -> List[Dict[str, Any]]:
+    """A `KnowledgeGraphSearchResource` (knowledge_graph_search_server) has no `.search()`: it looks
+    entities up by name. So for a graph, a golden item names an `entity` (falls back to `question`),
+    and the "results" are that entity's relations, one per row, as text "subject relation object.
+    evidence" -- so `expected_terms` checks the graph knows the things it should connect to.
+    An exact (case-insensitive) name match wins; otherwise the top-k matches by mention count."""
+    found = resource.search_entities(query)
+    if not isinstance(found, dict) or "error" in found:
+        raise ValueError(f"graph search_entities({query!r}) failed: {found.get('error') if isinstance(found, dict) else found!r}")
+    entities = found.get("entities") or []
+    exact = [e for e in entities if str(e.get("name", "")).strip().lower() == query.strip().lower()]
+    picked = exact[:1] or sorted(entities, key=lambda e: -(e.get("mention_count") or 0))[:k]
+    results: List[Dict[str, Any]] = []
+    for e in picked:
+        ent = resource.get_entity(e["name"])
+        if not isinstance(ent, dict) or "error" in ent:
+            continue
+        rels = sorted(ent.get("relations") or [], key=lambda r: -(r.get("mention_count") or 0))[:max_relations]
+        for r in rels:
+            subj, obj = (ent["name"], r.get("other")) if r.get("direction") == "out" else (r.get("other"), ent["name"])
+            results.append({
+                "text": f"{subj} {r.get('relation')} {obj}. {r.get('evidence') or ''}".strip(),
+                "entity": ent["name"], "source": None, "doc_id": None, "chunk_id": None,
+            })
+    return results
+
+
 def _search_resource_results(resource: Any, question: str, k: int) -> List[Dict[str, Any]]:
     """Dispatches across the two real search-resource shapes this repo has: HybridKnowledgeSearchResource
     (`{"passages": [...], "triples": [...]}`) and KnowledgeSearchResource (`{"chunks": [...]}`). Both
     list items share chunk_id/text/score/source/doc_id. Raises a clear error for anything else rather
-    than silently returning an empty result set."""
+    than silently returning an empty result set. A graph resource (search_entities/get_entity, no
+    search) goes through `_graph_resource_results`."""
+    if not hasattr(resource, "search") and hasattr(resource, "search_entities") and hasattr(resource, "get_entity"):
+        return _graph_resource_results(resource, question, k)
     result = resource.search(question, top_k=k)
     if not isinstance(result, dict):
         raise ValueError(f"search_resource_key's .search() returned {type(result).__name__}, not a dict.")
@@ -183,11 +213,11 @@ def _source_matches(candidates: "set[str]", expected_set: "set[str]", match_mode
 
 
 def _score_question(resource: Any, question: str, expected_terms: List[str], expected_sources: List[str], k: int,
-                     match_mode: str = "exact") -> Dict[str, Any]:
+                     match_mode: str = "exact", query: Optional[str] = None) -> Dict[str, Any]:
     """Pure scoring logic, decoupled from Dagster so it's directly unit-testable: takes an
     already-resolved resource object (or a test double) and returns the per-question dict shape
     both the golden-set loop and the ad hoc {question} override use."""
-    results = _search_resource_results(resource, question, k)
+    results = _search_resource_results(resource, query or question, k)
     combined_text = "\n".join(str(r.get("text") or "") for r in results).lower()
     matched_terms = [t for t in expected_terms if t.lower() in combined_text]
     missing_terms = [t for t in expected_terms if t not in matched_terms]
@@ -206,11 +236,17 @@ def _score_question(resource: Any, question: str, expected_terms: List[str], exp
                 rank = i + 1
                 break
 
-    sources = [{"source": r.get("source"), "doc_id": r.get("doc_id"), "chunk_id": r.get("chunk_id")} for r in results]
-    return {
+    if results and "entity" in results[0]:  # graph: report the entities looked at, not empty source rows
+        sources = [{"entity": n} for n in dict.fromkeys(r["entity"] for r in results)]
+    else:
+        sources = [{"source": r.get("source"), "doc_id": r.get("doc_id"), "chunk_id": r.get("chunk_id")} for r in results]
+    out = {
         "question": question, "score": score, "hit": hit, "rank": rank,
         "matched_terms": matched_terms, "missing_terms": missing_terms, "sources": sources,
     }
+    if query and query != question:
+        out["query"] = query
+    return out
 
 
 class KnowledgeBaseEvalRunConfig(dg.Config):
@@ -254,7 +290,9 @@ class KnowledgeBaseEvalComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     golden_set: List[Dict[str, Any]] = Field(
         description=(
-            "List of {question: str, expected_terms?: [str], expected_sources?: [str]} dicts. "
+            "List of {question: str, expected_terms?: [str], expected_sources?: [str], entity?: str} dicts. "
+            "For a knowledge_graph_search_server resource, `entity` names the entity to look up (default: "
+            "the question text) and expected_terms are matched against its relations and their evidence. "
             "expected_terms are matched case-insensitively as substrings of the top-k results' "
             "text; expected_sources are matched against each result's source, doc_id, OR "
             "chunk_id (any one matching counts). Either (or both) may be omitted per question."
@@ -380,6 +418,7 @@ class KnowledgeBaseEvalComponent(dg.Component, dg.Model, dg.Resolvable):
                     [str(s) for s in (item.get("expected_sources") or [])],
                     k,
                     match_mode,
+                    str(item.get("entity") or "").strip() or None,
                 )
                 for item in golden_set
             ]

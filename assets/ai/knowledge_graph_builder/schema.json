@@ -118,6 +118,13 @@
       "required": false,
       "default": null
     },
+    "coverage_check": {
+      "type": "object",
+      "label": "Coverage Check",
+      "description": "Adds a graph_coverage asset check. Keys: min_chunk_yield (0-1 share of chunks with a relation), min_nodes, min_edges, severity (error|warn), blocking.",
+      "required": false,
+      "default": null
+    },
     "output_mode": {
       "type": "string",
       "default": "dataframe",

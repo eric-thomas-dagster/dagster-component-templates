@@ -190,6 +190,9 @@ from dagster import (
     Definitions,
     MetadataValue,
     Model,
+    AssetCheckResult,
+    AssetCheckSeverity,
+    AssetCheckSpec,
     MaterializeResult,
     Output,
     Resolvable,
@@ -2131,6 +2134,8 @@ def _do_extract(df: pd.DataFrame, step: dict, id_column: str, context) -> pd.Dat
     out.attrs["stats"] = {
         "chunks_extracted": len(to_extract), "chunks_reused": len(df) - len(to_extract), "triple_count": len(out),
         "extraction_method": method,
+        "chunks_total": len(df),
+        "chunks_with_triples": int(out["chunk_id"].nunique()) if len(out) and "chunk_id" in out.columns else 0,
     }
     out.attrs["filter_counts"] = filter_counts
     return out
@@ -3471,6 +3476,31 @@ def _build_partitions_def(
 # END scaffold partitions-def builder
 
 
+def _coverage_check_result(coverage: Dict[str, Any], cfg: Dict[str, Any]):
+    """`graph_coverage` check verdict from the numbers the build recorded (see coverage_check)."""
+    failures: List[str] = []
+    y = coverage.get("chunk_yield")
+    if cfg.get("min_chunk_yield") is not None:
+        if y is None:
+            failures.append("no chunks were extracted, so chunk yield is unknown")
+        elif y < float(cfg["min_chunk_yield"]):
+            failures.append(f"only {y:.0%} of chunks produced a relation (minimum {float(cfg['min_chunk_yield']):.0%})")
+    for key, label in (("min_nodes", "node_count"), ("min_edges", "edge_count")):
+        if cfg.get(key) is not None:
+            got = coverage.get(label)
+            if got is None or got < int(cfg[key]):
+                failures.append(f"{label} {got} < {key} {int(cfg[key])}")
+    md: Dict[str, Any] = {k: v for k, v in coverage.items() if isinstance(v, (int, float))}
+    if "chunk_yield" in md:
+        md["chunk_yield"] = round(md["chunk_yield"], 4)
+    if failures:
+        md["reason"] = "; ".join(failures)
+    return AssetCheckResult(
+        check_name="graph_coverage", passed=not failures, metadata=md,
+        severity=AssetCheckSeverity.WARN if cfg.get("severity") == "warn" else AssetCheckSeverity.ERROR,
+    )
+
+
 class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
     """Chunk text, extract (subject, relation, object) triples, resolve entity aliases, and
     write a provenance-carrying knowledge graph -- one YAML, a `steps:` list."""
@@ -3588,6 +3618,16 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "IO manager. 'metadata_only': record node/edge counts and samples as metadata and save no "
             "value -- use it when the graph lives in a store (write_graph) and nothing downstream loads "
             "this asset's value. It avoids a large IO-manager write at the end of a long run."
+        ),
+    )
+
+    coverage_check: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Adds a `graph_coverage` asset check that fails when the graph comes out thin -- e.g. the model "
+            "returned no relations for most chunks. Keys (all optional): min_chunk_yield (share of chunks "
+            "that produced at least one relation, 0-1), min_nodes, min_edges, severity ('error' default | "
+            "'warn'), blocking (default false). The yield is reported as metadata whether or not this is set."
         ),
     )
 
@@ -3734,6 +3774,21 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         pre_chunked = first_op == "extract"
         sql_dialect = self.sql_dialect
         output_mode = self.output_mode
+        coverage_cfg = dict(self.coverage_check) if self.coverage_check is not None else None
+        if coverage_cfg is not None:
+            unknown = set(coverage_cfg) - {"min_chunk_yield", "min_nodes", "min_edges", "severity", "blocking"}
+            if unknown:
+                raise ValueError(f"coverage_check: unknown key(s) {sorted(unknown)}")
+            if coverage_cfg.get("severity", "error") not in ("error", "warn"):
+                raise ValueError("coverage_check.severity must be 'error' or 'warn'")
+            if execution_mode == "sql":
+                raise ValueError("coverage_check is python execution_mode only (sql mode reports no per-chunk stats).")
+        _asset_key = AssetKey.from_user_string(asset_name)
+        check_specs = (
+            [AssetCheckSpec(name="graph_coverage", asset=_asset_key, blocking=bool(coverage_cfg.get("blocking", False)),
+                            description="Fails when too few chunks produced relations, or the graph has too few nodes/edges.")]
+            if coverage_cfg is not None else None
+        )
 
         tags = dict(self.asset_tags or {})
         for k in (self.kinds or ["ai", "knowledge-graph"]):
@@ -3752,8 +3807,15 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             backfill_policy=backfill_policy,
             ins=({"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))} if upstream_asset_key else None),
             required_resource_keys=({source_cfg["resource_key"]} if (source_cfg and source_cfg.get("resource_key")) else None),
+            check_specs=check_specs,
         )
         def _asset(context: AssetExecutionContext, **kwargs):
+            coverage: Dict[str, Any] = {}
+            yield _build(context, coverage, **kwargs)
+            if coverage_cfg is not None:
+                yield _coverage_check_result(coverage, coverage_cfg)
+
+        def _build(context: AssetExecutionContext, coverage: Dict[str, Any], **kwargs):
             if execution_mode == "sql":
                 return _run_knowledge_graph_sql_mode(context, steps_cfg, source_cfg, sql_dialect, id_column, text_column, partitioned)
             upstream = kwargs.get("upstream")
@@ -3802,6 +3864,9 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                     df_out = _drop_quarantined_chunks(df_out, quarantine_source, context)
                 elif op == "extract":
                     df_out = _do_extract(df_in, step, id_column, context)
+                    _xs = df_out.attrs.get("stats") or {}
+                    coverage["chunks_total"] = coverage.get("chunks_total", 0) + int(_xs.get("chunks_total", 0))
+                    coverage["chunks_with_triples"] = coverage.get("chunks_with_triples", 0) + int(_xs.get("chunks_with_triples", 0))
                     filter_counts = df_out.attrs.get("filter_counts") or {}
                     extraction_settings = {
                         "method": step.get("method", "llm"), "model": step.get("model"),
@@ -3831,7 +3896,13 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
                 "step_chain": MetadataValue.text(" → ".join(s["id"] for s in steps_cfg)),
                 "extraction_settings": MetadataValue.json(extraction_settings),
             }
+            if coverage.get("chunks_total"):
+                coverage["chunk_yield"] = coverage["chunks_with_triples"] / coverage["chunks_total"]
+                metadata["chunk_yield"] = MetadataValue.float(round(coverage["chunk_yield"], 4))
+                metadata["chunks_with_relations"] = MetadataValue.int(coverage["chunks_with_triples"])
+                metadata["chunks_total"] = MetadataValue.int(coverage["chunks_total"])
             if "node_count" in final_stats:
+                coverage["node_count"], coverage["edge_count"] = final_stats["node_count"], final_stats["edge_count"]
                 metadata["node_count"] = MetadataValue.int(final_stats["node_count"])
                 metadata["edge_count"] = MetadataValue.int(final_stats["edge_count"])
                 metadata["chunk_count"] = MetadataValue.int(final_stats.get("chunk_count", 0))

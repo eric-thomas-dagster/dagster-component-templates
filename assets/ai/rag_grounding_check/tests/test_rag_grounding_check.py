@@ -262,3 +262,60 @@ def test_review_logging_wired_into_real_asset_execution(mod, tmp_path):
         lines = [json.loads(line) for line in f]
     # margin=1.0 around threshold=0.0 covers the whole [0.0, 1.0] range -- both rows logged.
     assert len(lines) == 2
+
+
+# ─── source: {kind: agent_runs} -- check an agent's own answers from its runs ──
+
+def _agent_run(instance, answer, task, results, tool="search_knowledge"):
+    """Materializes a stand-in agent asset whose metadata has the shape litellm_agent writes."""
+    @dg.asset(name="support_agent")
+    def support_agent():
+        return dg.MaterializeResult(metadata={
+            "task": dg.MetadataValue.md(task),
+            "final_answer": dg.MetadataValue.md(answer),
+            "tool_calls": dg.MetadataValue.json([
+                {"iteration": 1, "tool": tool, "args": {"query": task}, "result_preview": json.dumps({"chunks": [{"text": t} for t in results]})},
+                {"iteration": 2, "tool": "send_email", "args": {}, "result_preview": "sent"},
+            ]),
+        })
+    assert dg.materialize([support_agent], instance=instance).success
+
+
+def test_source_agent_runs_scores_the_answers_an_agent_gave(mod):
+    instance = dg.DagsterInstance.ephemeral()
+    _agent_run(instance, "Customers can request a refund within 30 days of purchase.", "What is the refund policy?",
+               ["Our refund policy allows customers to request a refund within 30 days of purchase."])
+    _agent_run(instance, "Refunds take 90 days and cost $500.", "How long do refunds take?",
+               ["Shipping takes five to seven business days."])
+    comp = mod.RagGroundingCheckComponent(
+        asset_name="agent_grounding",
+        source={"kind": "agent_runs", "asset_key": "support_agent"},
+        min_grounding_score_threshold=0.0,
+    )
+    res = dg.materialize(comp.build_defs(None).assets, instance=instance, raise_on_error=False,
+                         resources={"io_manager": dg.InMemoryIOManager()})
+    events = res.get_asset_materialization_events()
+    assert events, "the grounding asset should materialize"
+    md = events[-1].materialization.metadata
+    assert md["n_scored"].value == 2
+    assert 0.0 < md["mean_grounding_score"].value < 1.0
+
+
+def test_source_agent_runs_ignores_non_search_tools_and_runs_without_sources(mod):
+    instance = dg.DagsterInstance.ephemeral()
+    _agent_run(instance, "An answer that never searched.", "Anything?", [], tool="search_knowledge")
+    frame = mod._ingest_agent_runs({"kind": "agent_runs", "asset_key": "support_agent"}, type("C", (), {"instance": instance})())
+    assert frame.empty
+    _agent_run(instance, "Refunds take 30 days.", "Refund policy?", ["Refunds take 30 days."])
+    frame = mod._ingest_agent_runs({"kind": "agent_runs", "asset_key": "support_agent"}, type("C", (), {"instance": instance})())
+    assert len(frame) == 1
+    assert frame.iloc[0]["query"] == "Refund policy?"
+    assert frame.iloc[0]["sources"] == ["Refunds take 30 days."]
+
+
+def test_search_result_texts_handles_chunks_passages_and_truncated_json(mod):
+    assert mod._search_result_texts('{"chunks": [{"text": "a"}, {"text": "b"}]}') == ["a", "b"]
+    assert mod._search_result_texts('{"passages": [{"text": "p"}]}') == ["p"]
+    assert mod._search_result_texts('{"chunks": [{"text": "cut off') == ['{"chunks": [{"text": "cut off']
+    assert mod._search_result_texts("") == []
+    assert mod._search_result_texts('{"chunks": []}') == []

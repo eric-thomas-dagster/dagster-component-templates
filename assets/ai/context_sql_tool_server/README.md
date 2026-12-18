@@ -91,6 +91,22 @@ Failures come back as `{"error": "..."}` from `call()`, never an exception.
 
 `run_metric`'s `filters` (`[{"column","op","value"}]`, `op` one of `= != < <= > >= in`) are composed into a parameterized `WHERE` fragment -- `column`/`op` are validated against a strict allowlist and interpolated directly as SQL text (never as a bind value; only `value` ever travels as a `?` placeholder), and the **composed SQL then goes through the exact same guardrail pipeline as `run_query`** -- so a filter naming a hidden column is still rejected, and one naming a masked column still gets redacted. `?` (qmark-style) placeholders are DuckDB-native; a `sql_resource_key` backend whose DBAPI driver doesn't accept qmark-style positional params (e.g. some psycopg2 configurations default to `%s`) can't use `filters` — a known limitation of this parameter mechanism, not solved generically here.
 
+## Per-user rows (`{caller}` in `required_filter`)
+
+A table's `required_filter` can name the person asking with `{caller}`:
+
+```yaml
+# context/tables/notes.yaml
+table: notes
+required_filter: "owner_email = {caller} OR owner_email IS NULL"   # my rows plus shared ones
+```
+
+- **Who is asking** is fixed by the server, never by the agent: `caller_template` (e.g. `{tag.requester_email}`) becomes `CONTEXT_SQL_TOOL_SERVER_CALLER` when the MCP server is spawned, or app code passes `call(..., caller=...)`. No tool takes a caller argument.
+- `{caller}` becomes the caller, trimmed and lowercased, as a quoted SQL literal (quotes inside it are escaped). Compare against a lowercase column, or write `lower(owner_email) = {caller}`.
+- **No identity** (none set, empty, or a tag the run didn't have) makes `{caller}` `NULL`, which matches nothing: personal rows disappear, while the filter's other branches (like `OR owner_email IS NULL`) still return shared rows.
+- **Tables whose filter doesn't use `{caller}` are unaffected**, so everyone keeps the same access to company tables.
+- It's the same AST rewrite as any `required_filter`, so it applies to every reference to the table: aliases, joins, CTEs and metrics. `context_applied` says whether it ran for a caller or with no identity.
+
 ## MCP server mode
 
 Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`: `component.py` is itself a stdio MCP server (`pip install mcp`; verified with mcp 1.30.0 and 2.3.0) -- **`duckdb_path` or `warehouse` backend only**. A standalone subprocess has no Dagster resource system to resolve `sql_resource_key` against, so `mcp_server_resource_key` and `sql_resource_key` are mutually exclusive (enforced at config-validation time); `warehouse` has no such restriction, since it needs no Dagster resource system in the first place. `build_defs` passes `warehouse`'s own config through to the spawned subprocess as `CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON` (one JSON object holding the warehouse type and its connection fields -- the credential fields inside it are env var NAMES, resolved from the environment at connect time, same as everywhere else in this component, never literal secrets), with every one of its `*_env_var` fields' real env vars passed through to the subprocess's environment automatically.
@@ -189,6 +205,7 @@ Every query result includes `context_sha`: a 7-char short SHA of the context rep
 | `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}."` |
 | `max_result_chars` | `int` | `20000` | Upper bound on the serialized size of any tool result. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to reso… _(full docs in schema.json + component README)_ |
+| `caller_template` | `str` | — | Per-user rows: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`; used by `{caller}` in `required_filter`. See "Per-user rows". |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env (context_github_token_env_var, if set, is always passed through). |
 
 [//]: # (FIELDS:END)

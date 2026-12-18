@@ -217,7 +217,31 @@ def _sql_build_filter_where(filters: Optional[List[Dict[str, Any]]]) -> (Optiona
     return " AND ".join(clauses), params
 
 
-def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, dialect: str = "duckdb") -> Dict[str, Any]:
+CALLER_TOKEN = "{caller}"
+
+
+def _caller_value(caller: Optional[str]) -> Optional[str]:
+    """Who is asking, normalized (trimmed, lowercased); None when there is none. An unresolved template
+    ('{tag.requester_email}' left as is because the run had no such tag) is no identity."""
+    if caller is None:
+        return None
+    c = str(caller).strip().lower()
+    return None if not c or "{" in c or "}" in c else c
+
+
+def _bind_caller(required_filter: str, caller: Optional[str], dialect: str) -> str:
+    """Put the caller into a required_filter as a quoted SQL literal (sqlglot escapes it), or NULL when there is no
+    caller. NULL never equals anything, so `owner_email = {caller}` matches no rows without an identity, while the
+    filter's other branches (e.g. `OR owner_email IS NULL` for shared rows) still apply. `'{caller}'` written with
+    quotes is accepted too."""
+    from sqlglot import exp
+    c = _caller_value(caller)
+    lit = exp.Literal.string(c).sql(dialect=dialect) if c is not None else "NULL"
+    return required_filter.replace("'" + CALLER_TOKEN + "'", lit).replace(CALLER_TOKEN, lit)
+
+
+def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, dialect: str = "duckdb",
+                              caller: Optional[str] = None) -> Dict[str, Any]:
     """The guardrail core. Returns {"sql": rewritten_sql, "applied": [...], "masked_columns": {...}, "error": None}
     on success, or {"sql": None, "applied": [], "masked_columns": set(), "error": "<reason>"} on rejection --
     functionally the hand-rolled reference's (rewritten_sql, applied_rules, rejection_reason) 3-tuple, as a
@@ -299,10 +323,15 @@ def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, di
         if not required_filter:
             continue
         alias_name = t.alias or t.name
-        inner = sqlglot.parse_one(f"SELECT * FROM {t.name} WHERE ({required_filter})", dialect=dialect)
+        per_caller = CALLER_TOKEN in required_filter
+        bound = _bind_caller(required_filter, caller, dialect) if per_caller else required_filter
+        inner = sqlglot.parse_one(f"SELECT * FROM {t.name} WHERE ({bound})", dialect=dialect)
         subq = exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier(alias_name)))
         t.replace(subq)
-        applied.append(f"required_filter applied to {tables[key]['table']}: {required_filter}")
+        note = ""
+        if per_caller:
+            note = " (for the caller)" if _caller_value(caller) else " (no caller identity: {caller} is NULL)"
+        applied.append(f"required_filter applied to {tables[key]['table']}: {required_filter}{note}")
 
     return {"sql": stmt.sql(dialect=dialect), "applied": applied, "masked_columns": masked_set, "error": None}
 # END SQL guardrail core
@@ -505,8 +534,13 @@ class ContextSqlTools:
         warehouse_cfg: Optional[dict] = None,
         allow: Optional[List[str]] = None, max_result_chars: int = 20000,
         audit: Optional[Callable[[str], None]] = None,
+        caller: Optional[str] = None,
     ):
         import logging
+        # Who is asking, for required_filter's {caller}. Set by the server (CONTEXT_SQL_TOOL_SERVER_CALLER, fixed when
+        # the MCP server is spawned) or by app code (call(..., caller=...)); no tool takes it as an argument.
+        self.caller = caller
+        self._call_caller: Optional[str] = None
         self.context_repo = context_repo
         self.context_ref = context_ref
         self.context_path = context_path.strip("/")
@@ -538,7 +572,16 @@ class ContextSqlTools:
     def tool_names(self) -> List[str]:
         return [t for t in ALL_TOOLS if t in self.allow]
 
-    def call(self, tool: str, args: Optional[Dict[str, Any]] = None, *, run_id: Optional[str] = None) -> Dict[str, Any]:
+    def call(self, tool: str, args: Optional[Dict[str, Any]] = None, *, run_id: Optional[str] = None,
+             caller: Optional[str] = None) -> Dict[str, Any]:
+        """caller (app code only; overrides the configured caller for this call) -- see required_filter's {caller}."""
+        self._call_caller = caller
+        try:
+            return self._call(tool, args)
+        finally:
+            self._call_caller = None
+
+    def _call(self, tool: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         import json
         args = dict(args or {})
         try:
@@ -633,7 +676,8 @@ class ContextSqlTools:
 
     # -- query execution -------------------------------------------------------------------------------------
     def _execute_guarded(self, sql: str, params: Optional[List[Any]] = None) -> Dict[str, Any]:
-        guard = _sql_validate_and_rewrite(sql, self._tables, dialect=self.sql_dialect)
+        guard = _sql_validate_and_rewrite(sql, self._tables, dialect=self.sql_dialect,
+                                          caller=self._call_caller if self._call_caller is not None else self.caller)
         if guard["error"]:
             raise ContextSqlToolError(guard["error"])
         columns, rows, truncated = _run_sql(
@@ -897,6 +941,17 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "then reference it via server_resource_key."
         ),
     )
+    caller_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user rows on the stdio MCP server: template for CONTEXT_SQL_TOOL_SERVER_CALLER (who is asking), resolved "
+            "by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. A "
+            "table's required_filter can then use {caller}, e.g. `owner_email = {caller} OR owner_email IS NULL`: it "
+            "becomes the caller as a quoted literal, or NULL when there is no identity (or the run lacks the tag), so "
+            "personal rows disappear and shared rows stay. Tables whose filter doesn't use {caller} are unaffected. "
+            "No tool takes a caller argument, so the agent can't ask as someone else."
+        ),
+    )
     mcp_extra_env_vars: Optional[List[str]] = Field(default=None, description="mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env (context_github_token_env_var, if set, is always passed through).")
 
     @model_validator(mode="before")
@@ -1003,6 +1058,8 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = context_github_token_env_var
             if allow:
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_ALLOW"] = ",".join(allow)
+            if self.caller_template:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CALLER"] = self.caller_template
             if seed_on_missing:
                 import json as _json
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_SEED_ON_MISSING_JSON"] = _json.dumps(seed_on_missing)
@@ -1092,7 +1149,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     sql_resource_key can't run standalone): CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR
     (exactly one), _CONTEXT_REF (default main), _CONTEXT_PATH (default context),
     _CONTEXT_GITHUB_TOKEN_ENV_VAR, _CONTEXT_TTL_SECONDS (default 15), _WAREHOUSE_MAX_ROWS (default 200),
-    _ALLOW (csv), _MAX_CHARS (default 20000), _SEED_ON_MISSING_JSON (optional, duckdb_path only, {table_name:
+    _ALLOW (csv), _MAX_CHARS (default 20000), _CALLER (optional -- who is asking, for required_filter's {caller}), _SEED_ON_MISSING_JSON (optional, duckdb_path only, {table_name:
     [row dicts]} JSON -- see seed_on_missing's own field docstring). Warehouse backend: set exactly one of
     _DUCKDB_PATH, or _WAREHOUSE (one of snowflake/bigquery/athena/redshift/databricks/postgresql/trino/
     motherduck) + _WAREHOUSE_CFG_JSON (the component's own per-warehouse fields, as one JSON object --
@@ -1127,6 +1184,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         warehouse_max_rows=int(os.environ.get("CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS", "200")),
         duckdb_path=duckdb_path, sql_resource_getter=None, warehouse_cfg=warehouse_cfg,
         allow=allow, max_result_chars=int(os.environ.get("CONTEXT_SQL_TOOL_SERVER_MAX_CHARS", "20000")),
+        caller=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CALLER"),
     )
     build_mcp_server(tools).run(transport="stdio")
 

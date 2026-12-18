@@ -1922,27 +1922,132 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         return Definitions(assets=[_inspection_asset], resources=resources)
 
 
+# ── identity for a remote (streamable-HTTP) MCP server ─────────────────────────────────
+# Over stdio the caller is fixed when the server is spawned (KNOWLEDGE_SEARCH_SCOPE_USER). A remote server answers many
+# people, so it reads the caller from each request instead. Every failure (no header, bad signature, expired token,
+# wrong audience, missing gateway secret) is "no identity": search returns shared chunks only and remember/forget refuse.
+IDENTITY_MODES = ("fixed", "jwt", "gateway_header")
+_JWT_ASYMMETRIC_ALGS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"]
+
+
+class RequestIdentity:
+    """Who is asking, per request. mode='fixed' (default): the server's configured scope_user, as over stdio.
+    mode='jwt': a signed `Authorization: Bearer <JWT>`, verified with a shared HS256 secret (jwt_secret_env_var) or the
+    issuer's published keys (jwks_url); audience is required and exp must be present; the caller is the `claim` (default
+    email). mode='gateway_header': an identity header (default x-user-email) set by a gateway in front of the server,
+    trusted only when the request also carries the gateway's shared secret (gateway_secret_header, checked against
+    gateway_secret_env_var) -- so a client that reaches the server directly can't claim to be anyone."""
+
+    def __init__(self, mode: str = "fixed", *, jwt_secret_env_var: Optional[str] = None, jwks_url: Optional[str] = None,
+                 audience: Optional[str] = None, issuer: Optional[str] = None, claim: str = "email",
+                 header: str = "x-user-email", gateway_secret_env_var: Optional[str] = None,
+                 gateway_secret_header: str = "x-gateway-secret"):
+        if mode not in IDENTITY_MODES:
+            raise ValueError(f"identity mode {mode!r} must be one of {', '.join(IDENTITY_MODES)}")
+        self.mode, self.claim, self.audience, self.issuer = mode, claim or "email", audience, issuer
+        self.header, self.gateway_secret_header = (header or "x-user-email").lower(), (gateway_secret_header or "x-gateway-secret").lower()
+        self._secret = self._jwks = None
+        if mode == "jwt":
+            if bool(jwt_secret_env_var) == bool(jwks_url):
+                raise ValueError("identity mode 'jwt' needs exactly one of jwt_secret_env_var (HS256) or jwks_url")
+            if not audience:
+                raise ValueError("identity mode 'jwt' needs an audience, so a token minted for another app is refused")
+            try:
+                import jwt  # noqa: F401  (PyJWT)
+            except ImportError as e:
+                raise ValueError("identity mode 'jwt' needs PyJWT (pip install 'pyjwt[crypto]')") from e
+            if jwt_secret_env_var:
+                self._secret = os.environ.get(jwt_secret_env_var)
+                if not self._secret:
+                    raise ValueError(f"env var {jwt_secret_env_var} (jwt_secret_env_var) is not set")
+            else:
+                from jwt import PyJWKClient
+                self._jwks = PyJWKClient(jwks_url, cache_keys=True)
+        elif mode == "gateway_header":
+            self._secret = os.environ.get(gateway_secret_env_var or "")
+            if not self._secret:
+                raise ValueError("identity mode 'gateway_header' needs gateway_secret_env_var naming a set env var: "
+                                 "without it anyone who reaches the server could claim any identity")
+
+    def user(self, headers: Optional[Dict[str, str]]) -> Optional[str]:
+        """None in mode 'fixed' (use the configured scope_user); otherwise the caller, or "" when there is none."""
+        if self.mode == "fixed":
+            return None
+        h = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+        if self.mode == "gateway_header":
+            import hmac
+            if not hmac.compare_digest(h.get(self.gateway_secret_header, "").encode(), self._secret.encode()):
+                return ""
+            return h.get(self.header, "").strip()
+        auth = h.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return ""
+        token = auth[7:].strip()
+        import jwt
+        try:
+            if self._jwks is not None:
+                key, algs = self._jwks.get_signing_key_from_jwt(token).key, _JWT_ASYMMETRIC_ALGS
+            else:
+                key, algs = self._secret, ["HS256"]
+            claims = jwt.decode(token, key, algorithms=algs, audience=self.audience, issuer=self.issuer,
+                                options={"require": ["exp"]})
+        except Exception:  # noqa: BLE001 -- any bad token is no identity, never an error that leaks why
+            return ""
+        v = claims.get(self.claim)
+        return str(v).strip() if isinstance(v, (str, int)) else ""
+
+    @classmethod
+    def from_env(cls) -> "RequestIdentity":
+        e = os.environ.get
+        return cls(e("KNOWLEDGE_SEARCH_IDENTITY", "fixed") or "fixed",
+                   jwt_secret_env_var=e("KNOWLEDGE_SEARCH_JWT_SECRET_ENV_VAR") or None, jwks_url=e("KNOWLEDGE_SEARCH_JWT_JWKS_URL") or None,
+                   audience=e("KNOWLEDGE_SEARCH_JWT_AUDIENCE") or None, issuer=e("KNOWLEDGE_SEARCH_JWT_ISSUER") or None,
+                   claim=e("KNOWLEDGE_SEARCH_JWT_CLAIM") or "email", header=e("KNOWLEDGE_SEARCH_IDENTITY_HEADER") or "x-user-email",
+                   gateway_secret_env_var=e("KNOWLEDGE_SEARCH_GATEWAY_SECRET_ENV_VAR") or None,
+                   gateway_secret_header=e("KNOWLEDGE_SEARCH_GATEWAY_SECRET_HEADER") or "x-gateway-secret")
+
+
+def _ctx_headers(ctx) -> Dict[str, str]:
+    """The HTTP request's headers inside a tool call: mcp 2.x Context.headers, mcp 1.x ctx.request_context.request.
+    Empty over stdio."""
+    try:
+        h = getattr(ctx, "headers", None)
+    except Exception:  # noqa: BLE001
+        h = None
+    if h is None:
+        try:
+            h = getattr(getattr(ctx.request_context, "request", None), "headers", None)
+        except Exception:  # noqa: BLE001
+            h = None
+    return dict(h or {})
+
+
 # ── stdio MCP server entrypoint:  python -m <dotted.path.to.this.module>  ───────────────
-def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "knowledge-search"):
+def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "knowledge-search",
+                     identity: Optional[RequestIdentity] = None):
     """MCP server (official `mcp` package) exposing search_knowledge. Works on mcp 1.x and
     2.x (same compat shim as dagster_instance_tools'/dagster_workflow_tools' own
     build_mcp_server)."""
     try:  # mcp 2.x renamed FastMCP -> MCPServer (mcp.server.fastmcp now raises ModuleNotFoundError)
-        from mcp.server.mcpserver import MCPServer as _Server
+        from mcp.server.mcpserver import MCPServer as _Server, Context as _Ctx
     except ImportError:  # mcp 1.x
-        from mcp.server.fastmcp import FastMCP as _Server
+        from mcp.server.fastmcp import FastMCP as _Server, Context as _Ctx
 
     mcp = _Server(server_name)
+    ident = identity or RequestIdentity("fixed")
+
+    def who(ctx) -> Optional[str]:
+        return ident.user(_ctx_headers(ctx))
 
     @mcp.tool()
-    def search_knowledge(query: str, top_k: int = 5) -> dict:
+    def search_knowledge(query: str, ctx: _Ctx, top_k: int = 5) -> dict:
         """Search the knowledge base for chunks relevant to `query`. Returns
         {"chunks": [{"chunk_id", "text", "score", "source", "doc_id"}, ...]} on success, or
         raises on failure (e.g. a missing API key env var) so the MCP transport reports a
         real isError result instead of a normal-looking one. When receipts_db_path is
         configured, also returns a receipt_id -- pass it to record_feedback to report an
         outcome."""
-        return _safe_search(resource, query, top_k)
+        return _safe_search(resource, query, top_k, who(ctx))
 
     # Real reported bug (Hooli, 0.10.213/214): this guard omitted receipts_sql_connection, so a
     # server configured ONLY with receipts_sql_connection (the Snowflake key-pair auth path) never
@@ -1959,16 +2064,16 @@ def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "know
 
     if resource.remember_sql_url_env_var and resource.scope_metadata_key:
         @mcp.tool()
-        def remember(note: str) -> dict:
+        def remember(note: str, ctx: _Ctx) -> dict:
             """Save a note for the person asking ("remember that I prefer weekly summaries"). It's saved under their own
             identity, fixed by the server, and only they will find it in search_knowledge, after the next ingestion run.
             Fails if the server doesn't know who is asking. Returns {saved, note_id, owner}."""
-            return _safe_call(resource.remember, note)
+            return _safe_call(resource.remember, note, who(ctx))
 
         @mcp.tool()
-        def forget(note_id: str) -> dict:
+        def forget(note_id: str, ctx: _Ctx) -> dict:
             """Delete one of the asker's own notes by the note_id remember returned. Returns {deleted, note_id}."""
-            return _safe_call(resource.forget, note_id)
+            return _safe_call(resource.forget, note_id, who(ctx))
 
     return mcp
 
@@ -1994,7 +2099,7 @@ def _sdk_tool_error_cls():
     return _SdkToolError
 
 
-def _safe_search(resource: "KnowledgeSearchResource", query: str, top_k: int) -> dict:
+def _safe_search(resource: "KnowledgeSearchResource", query: str, top_k: int, scope_user: Optional[str] = None) -> dict:
     """resource.search() can raise (e.g. a missing embed/vector-store API key env var) --
     re-raise as the MCP SDK's own ToolError so the `mcp` package's own exception handling
     (both fastmcp 1.x and mcp.server.mcpserver 2.x catch any exception from a registered tool
@@ -2003,7 +2108,7 @@ def _safe_search(resource: "KnowledgeSearchResource", query: str, top_k: int) ->
     is counting failed tool calls in the agent loop. See _sdk_tool_error_cls for why the
     exception class matters."""
     try:
-        return resource.search(query, top_k=top_k)
+        return resource.search(query, top_k=top_k, scope_user=scope_user)
     except Exception as e:  # noqa: BLE001 -- surface as a real MCP tool error, the agent loop must see the failure
         raise _sdk_tool_error_cls()(f"{type(e).__name__}: {e}") from e
 
@@ -2040,7 +2145,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON (optional -- a JSON-encoded
     lancedb_storage_options dict, provider='lancedb' only; needed on Dagster+ Hybrid since this
     server always runs as this stdio subprocess, with no other way to set remote-URI storage
-    options like S3/GCS/Azure credentials or region)."""
+    options like S3/GCS/Azure credentials or region).
+    Remote (streamable-HTTP) server: KNOWLEDGE_SEARCH_TRANSPORT=streamable-http (default stdio),
+    KNOWLEDGE_SEARCH_HOST (default 127.0.0.1) / KNOWLEDGE_SEARCH_PORT (default $PORT, then 8000) /
+    KNOWLEDGE_SEARCH_HTTP_PATH (default /mcp), and per-request identity: KNOWLEDGE_SEARCH_IDENTITY=fixed|jwt|gateway_header
+    with KNOWLEDGE_SEARCH_JWT_SECRET_ENV_VAR or KNOWLEDGE_SEARCH_JWT_JWKS_URL, KNOWLEDGE_SEARCH_JWT_AUDIENCE (required for
+    jwt), _JWT_ISSUER, _JWT_CLAIM (default email); or KNOWLEDGE_SEARCH_GATEWAY_SECRET_ENV_VAR, _GATEWAY_SECRET_HEADER
+    (default x-gateway-secret), _IDENTITY_HEADER (default x-user-email). See RequestIdentity."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     collection_name = os.environ.get("KNOWLEDGE_SEARCH_COLLECTION_NAME")
     if not collection_name:
@@ -2078,7 +2189,32 @@ def main(argv: Optional[List[str]] = None) -> None:
         remember_sql_url_env_var=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR") or None,
         remember_table=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_TABLE") or "personal_notes",
     )
-    build_mcp_server(resource).run(transport="stdio")
+    transport = os.environ.get("KNOWLEDGE_SEARCH_TRANSPORT", "stdio") or "stdio"
+    if transport not in ("stdio", "streamable-http"):
+        raise SystemExit("KNOWLEDGE_SEARCH_TRANSPORT must be stdio or streamable-http")
+    identity = RequestIdentity.from_env()
+    if transport == "stdio" and identity.mode != "fixed":
+        raise SystemExit("KNOWLEDGE_SEARCH_IDENTITY jwt/gateway_header reads HTTP headers: use KNOWLEDGE_SEARCH_TRANSPORT=streamable-http")
+    if identity.mode != "fixed" and resource.scope_user:
+        raise SystemExit("KNOWLEDGE_SEARCH_SCOPE_USER fixes one caller; leave it unset when identity comes from each request")
+    if transport != "stdio" and identity.mode == "fixed" and resource.scope_user and \
+            os.environ.get("KNOWLEDGE_SEARCH_ALLOW_FIXED_IDENTITY_OVER_HTTP") != "1":
+        raise SystemExit("A remote server with a fixed KNOWLEDGE_SEARCH_SCOPE_USER hands that person's notes to everyone who "
+                         "reaches it. Use KNOWLEDGE_SEARCH_IDENTITY=jwt or gateway_header, or, for a server only you can "
+                         "reach (your own host's sign-in in front of it), set KNOWLEDGE_SEARCH_ALLOW_FIXED_IDENTITY_OVER_HTTP=1.")
+    server = build_mcp_server(resource, identity=identity)
+    if transport == "stdio":
+        server.run(transport="stdio")
+        return
+    host = os.environ.get("KNOWLEDGE_SEARCH_HOST", "127.0.0.1")
+    port = int(os.environ.get("KNOWLEDGE_SEARCH_PORT") or os.environ.get("PORT") or 8000)
+    path = os.environ.get("KNOWLEDGE_SEARCH_HTTP_PATH", "/mcp")
+    try:  # mcp 2.x: transport options are run() kwargs; stateless suits serverless hosts (no sticky sessions)
+        server.run(transport="streamable-http", host=host, port=port, streamable_http_path=path, stateless_http=True)
+    except TypeError:  # mcp 1.x: they are server settings
+        server.settings.host, server.settings.port = host, port
+        server.settings.streamable_http_path, server.settings.stateless_http = path, True
+        server.run(transport="streamable-http")
 
 
 if __name__ == "__main__":

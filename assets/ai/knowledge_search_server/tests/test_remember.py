@@ -92,7 +92,7 @@ def test_component_wires_remember(mod):
 
 def test_main_reads_remember_env(mod, notes, monkeypatch):
     seen = {}
-    monkeypatch.setattr(mod, "build_mcp_server", lambda r: seen.setdefault("r", r) and type("S", (), {"run": lambda self, transport: None})())
+    monkeypatch.setattr(mod, "build_mcp_server", lambda r, identity=None: seen.setdefault("r", r) and type("S", (), {"run": lambda self, transport: None})())
     for k, v in {"KNOWLEDGE_SEARCH_COLLECTION_NAME": "kb", "KNOWLEDGE_SEARCH_PROVIDER": "lancedb",
                  "KNOWLEDGE_SEARCH_SCOPE_KEY": "owner", "KNOWLEDGE_SEARCH_SCOPE_USER": "ann@acme.com",
                  "KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR": "NOTES_URL"}.items():

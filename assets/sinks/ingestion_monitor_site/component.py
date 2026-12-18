@@ -1717,6 +1717,7 @@ header{background:var(--card);border-bottom:1px solid var(--border);position:sti
 .brand small{color:var(--muted);font-weight:500;font-size:13px}
 nav{display:flex;gap:4px;height:100%}nav a{display:flex;align-items:center;padding:0 12px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
 nav a:hover{color:var(--text);text-decoration:none}nav a.on{color:var(--text);border-bottom-color:var(--accent)}
+.navx{display:flex;align-items:center;gap:8px}.sites{position:relative}.sites summary{list-style:none;cursor:pointer}.sites summary::-webkit-details-marker{display:none}.sites[open] summary{border-color:var(--accent)}.sites .menu{position:absolute;right:0;top:calc(100% + 6px);min-width:190px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:6px;z-index:10}.sites .menu a{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:7px;color:var(--text);font-weight:600}.sites .menu a:hover{background:var(--bg);text-decoration:none}.sites .menu a span{color:var(--muted)}.btn.primary.on{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
 .right{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}
 main{max-width:1280px;margin:0 auto;padding:24px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}.sub{color:var(--muted);margin:0 0 20px}
@@ -1758,7 +1759,7 @@ details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad
 .steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.steps a{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;cursor:pointer}
 .steps a b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-size:12px}
 .steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:#fff}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
-.wiz{max-width:860px}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.wiz{}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .wizfoot{display:flex;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
 .choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choices.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.choices.grid .choice{min-width:0;height:100%;justify-content:flex-start}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
 .choice:hover{border-color:var(--accent)}.choice.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:var(--soft)}
@@ -1777,7 +1778,7 @@ svg text{fill:var(--muted);font-size:11px}
 </style></head>
 <body>
 <header><div class="bar"><div class="brand"><i></i><span id="title"></span><small id="tagline"></small></div>
-<nav id="nav"></nav><div class="right"><span id="updated"></span><button class="btn" id="refresh" title="Reload">&#8635;</button><button class="btn" id="theme" title="Theme">&#9680;</button></div></div></header>
+<nav id="nav"></nav><div class="right"><span id="updated"></span><span class="navx" id="navx"></span><button class="btn" id="refresh" title="Reload">&#8635;</button><button class="btn" id="theme" title="Theme">&#9680;</button></div></div></header>
 <main id="main"><div class="empty"><span class="spin"></span> Loading…</div></main>
 <script>
 (function () {
@@ -2095,13 +2096,17 @@ svg text{fill:var(--muted);font-size:11px}
     return { view: "overview" };
   }
   window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
+  document.addEventListener("click", function (ev) { var d = document.querySelector(".sites[open]"); if (d && !d.contains(ev.target)) d.removeAttribute("open"); });
   function nav(view) {
     var tabs = [["overview", "#/", "Overview"], ["assets", "#/assets", "Connectors"]];
     if (CFG.freshness) tabs.push(["freshness", "#/freshness", "Freshness"]);
     if (CFG.incidents) tabs.push(["incidents", "#/incidents", "Incidents"]);
-    if (CFG.new_pipeline) tabs.push(["new", "#/new", "New pipeline"]);
-    $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "asset" && t[0] === "assets") ? "on" : "") + '">' + t[2] + "</a>"; }).join("") +
-      (CFG.links || []).map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " &#8599;</a>"; }).join("");
+    $("nav").innerHTML = tabs.map(function (t) { return '<a href="' + t[1] + '" class="' + (view === t[0] || (view === "asset" && t[0] === "assets") ? "on" : "") + '">' + t[2] + "</a>"; }).join("");
+    // The page's own action is a button, and other sites sit in one menu, so the tab row stays short.
+    var links = CFG.links || [];
+    $("navx").innerHTML = (CFG.new_pipeline ? '<a class="btn primary' + (view === "new" ? " on" : "") + '" href="#/new">+ New pipeline</a>' : "") +
+      (links.length ? '<details class="sites"><summary class="btn" title="Other monitoring sites">Sites &#9662;</summary><div class="menu">' +
+        links.map(function (l) { return '<a href="' + esc(l.href) + '">' + esc(l.label) + " <span>&#8599;</span></a>"; }).join("") + "</div></details>" : "");
   }
   function render() {
     var r = route(); nav(r.view);

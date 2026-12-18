@@ -294,15 +294,15 @@ plays.
 
 | Field | Type | Description |
 |---|---|---|
-| `collection_name` | `str` | Collection/index name the knowledge base was written to (write_vector_store's own collection_name). |
+| `collection_name` | `str` | Collection/index name the knowledge base was written to (write_vector_store's own collection_name). pgvector: several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"knowledge_search"` | Dagster resource key the in-process KnowledgeSearchResource is registered under. |
-| `connection_string` | `str` | — | chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. lancedb: datab… _(full docs in schema.json + component README)_ |
-| `api_key_env_var` | `str` | — | Env var holding the vector store's API key (pinecone/qdrant). |
+| `connection_string` | `str` | — | chromadb: local path (default './chroma_db'). qdrant: server URL (default 'localhost'). faiss: local .faiss index path (default './{collection_name}.faiss'). s3vectors demo_mode: local JSON demo-file path. pgvector: unus… _(full docs in schema.json + component README)_ |
+| `api_key_env_var` | `str` | — | Env var holding the vector store's credential: the API key (pinecone/qdrant), or the Postgres connection URL (pgvector; default DATABASE_URL). |
 
 ### Catalog metadata
 
@@ -317,17 +317,6 @@ plays.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `scope_metadata_key` | `str` | — | Per-user scoping: chunk metadata field naming who may see a chunk. See "Per-user scoping". |
-| `scope_user_template` | `str` | — | Per-user scoping: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`. |
-| `scope_shared_values` | `List[str]` | `[]` | Per-user scoping: owner values everyone may see. |
-| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
-| `remember_sql_url_env_var` | `str` | — | Personal notes: env var with a SQLAlchemy URL; enables `remember`/`forget`. See "Personal notes". |
-| `remember_table` | `str` | `personal_notes` | Personal notes: table (or schema.table) for `remember`. |
-| `scope_groups_query` | `str` | — | Per-user scoping: SQL returning the caller's groups (`:user` bound). See "Teams". |
-| `scope_groups_sql_url_env_var` | `str` | — | Env var with the URL for `scope_groups_query` (default: `remember_sql_url_env_var`). |
-| `share_audiences` | `List[str]` | `[]` | Promotion: `value` or `value\|Label` audiences; enables `share` and the apply sensor. |
-| `share_approvers` | `List[str]` | `[]` | Promotion: who may approve a share (emails or `@domain`). |
-| `share_requests_table` / `share_events_table` | `str` | `hitl_requests` / `hitl_events` | Promotion: the review site's tables. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the KNOWLEDGE_SEAR… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label only -- the asset name of the context_engineering_pipeline step that built this index (its dagster-community/knowledge-base-name tag value). This component does not read that asset's config from… _(full docs in schema.json + component README)_ |
 | `provider` | `Literal['chromadb', 'pinecone', 'qdrant', 'faiss', 's3vecto…` | `"chromadb"` | Vector store the knowledge base lives in. |
@@ -338,12 +327,26 @@ plays.
 | `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | Must match the embed provider the knowledge base was built with (the embed step's own provider). |
 | `embed_model` | `str` | — | Must match the embed model the knowledge base was built with (the embed step's own model). |
 | `embed_api_key_env_var` | `str` | — | Env var holding the embed provider's API key (openai/cohere/litellm). |
+| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, search_knowledge re-ranks the nearest chunks by relevance to the query before returning the top_k, and each chunk's score becomes the rera… _(full docs in schema.json + component README)_ |
+| `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `text_metadata_key` | `str` | `"chunk_text"` | Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store exclu… _(full docs in schema.json + component README)_ |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search_knowledge records a retrieval receipt per search (chunk ids and scores only, never the query or chunk text) and a new record_feedback(receipt_id, signal, user_id?) tool is exposed so an… _(full docs in schema.json + component README)_ |
 | `receipts_sql_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most o… _(full docs in schema.json + component README)_ |
 | `receipts_sql_connection` | `Dict[str, Any]` | — | Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL cannot carry connect_args). Configure at most one… _(full docs in schema.json + component README)_ |
 | `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA). |
 | `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names. |
+| `scope_metadata_key` | `str` | — | Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'; carry it onto chunks with context_engineering_pipeline's metadata_columns). Searches then return only the caller's chunks, scope_shared… _(full docs in schema.json + component README)_ |
+| `scope_user_template` | `str` | — | Per-user scoping on the stdio MCP server: template for KNOWLEDGE_SEARCH_SCOPE_USER, resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}' from a Slack- or web-trigg… _(full docs in schema.json + component README)_ |
+| `scope_shared_values` | `List[str]` | `list()` | Per-user scoping: values of scope_metadata_key everyone may see (e.g. ['everyone']). |
+| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no scope_metadata_key (shared knowledge indexed without an owner). |
+| `remember_sql_url_env_var` | `str` | — | Personal notes: env var holding a SQLAlchemy URL. Set (needs scope_metadata_key), the MCP server also offers remember(note) and forget(note_id). A note is saved to remember_table with owner = the caller (scope_user_templ… _(full docs in schema.json + component README)_ |
+| `remember_table` | `str` | `"personal_notes"` | Personal notes: table (or schema.table) for remember(); created if missing. |
+| `scope_groups_sql_url_env_var` | `str` | — | Per-user scoping: env var with a SQLAlchemy URL for scope_groups_query (defaults to remember_sql_url_env_var). |
+| `scope_groups_query` | `str` | — | Per-user scoping: SQL returning the caller's groups (first column), :user bound to the caller, e.g. "SELECT 'team:' \|\| team FROM team_members WHERE lower(email) = :user". A note shared with team:exec then reaches that… _(full docs in schema.json + component README)_ |
+| `share_audiences` | `List[str]` | `list()` | Promotion: audiences a note may be shared with, 'value' or 'value\|Label' (e.g. ['team:exec\|Exec team', 'everyone\|Everyone']). Set (needs remember_sql_url_env_var), the MCP server offers share(note_id, audience), which… _(full docs in schema.json + component README)_ |
+| `share_requests_table` | `str` | `"hitl_requests"` | Promotion: the review site's requests table (static_site hitl.requests_table). |
+| `share_events_table` | `str` | `"hitl_events"` | Promotion: the review site's events table (static_site hitl.events_table). |
+| `share_approvers` | `List[str]` | `list()` | Promotion: who may approve a share (emails or '@domain'); the person asking never can. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the KNOWLEDGE_SEARCH_RUN_ID env var set on the stdio MCP server (only when mcp_server_resource_key is also set) -- the calling agent component's own generic {run_id}/{tag.*} substitution resolves it to the r… _(full docs in schema.json + component README)_ |
 | `inspection_asset_name` | `str` | `"knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
 

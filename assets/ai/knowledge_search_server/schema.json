@@ -287,6 +287,18 @@
       "label": "Lancedb Storage Options",
       "description": "provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded to the stdio MCP server spawned via mcp_server_resource_key (a dict value has no single-env-var round trip in this component's current env-passthrough shape) -- use the in-process resource_key resource directly, or a local filesystem URI, when running as a stdio server.",
       "required": false
+    },
+    "rerank_model": {
+      "type": "string",
+      "label": "Rerank Model",
+      "description": "Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, search_knowledge re-ranks the nearest chunks by relevance to the query before returning the top_k, and each chunk's score becomes the reranker's relevance score (higher is better) instead of the store's own similarity or distance. Costs one rerank call per search. Needs litellm in the code location.",
+      "required": false
+    },
+    "rerank_api_key_env_var": {
+      "type": "string",
+      "label": "Rerank Api Key Env Var",
+      "description": "Only used when rerank_model is set: env var holding the rerank provider's API key.",
+      "required": false
     }
   }
 }

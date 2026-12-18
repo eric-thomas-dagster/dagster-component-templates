@@ -203,6 +203,50 @@
       "required": false,
       "description": "Personal notes: table (or schema.table) for remember(); columns id, owner, note, created_at, run_id; created if missing."
     },
+    "scope_groups_sql_url_env_var": {
+      "type": "string",
+      "label": "Scope Groups SQL URL Env Var",
+      "required": false,
+      "description": "Per-user scoping: env var with a SQLAlchemy URL for scope_groups_query (defaults to remember_sql_url_env_var)."
+    },
+    "scope_groups_query": {
+      "type": "string",
+      "label": "Scope Groups Query",
+      "required": false,
+      "description": "Per-user scoping: SQL returning the caller's groups (first column), :user bound to the caller, e.g. \"SELECT 'team:' || team FROM team_members WHERE lower(email) = :user\". A note shared with team:exec then reaches that team. If the lookup fails, the caller gets no groups."
+    },
+    "share_audiences": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Share Audiences",
+      "required": false,
+      "description": "Promotion: audiences a note may be shared with, 'value' or 'value|Label' (e.g. ['team:exec|Exec team', 'everyone|Everyone']). Set (needs remember_sql_url_env_var), the MCP server offers share(note_id, audience), which files a request on the review site, and a sensor applies decided requests: approved changes the note's owner to the audience value."
+    },
+    "share_requests_table": {
+      "type": "string",
+      "label": "Share Requests Table",
+      "default": "hitl_requests",
+      "required": false,
+      "description": "Promotion: the review site's requests table (static_site hitl.requests_table)."
+    },
+    "share_events_table": {
+      "type": "string",
+      "label": "Share Events Table",
+      "default": "hitl_events",
+      "required": false,
+      "description": "Promotion: the review site's events table (static_site hitl.events_table)."
+    },
+    "share_approvers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Share Approvers",
+      "required": false,
+      "description": "Promotion: who may approve a share (emails or '@domain'); the person asking never can."
+    },
     "run_id_template": {
       "type": "string",
       "label": "Run Id Template",
@@ -242,6 +286,18 @@
       "type": "object",
       "label": "Lancedb Storage Options",
       "description": "provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded to the stdio MCP server spawned via mcp_server_resource_key (a dict value has no single-env-var round trip in this component's current env-passthrough shape) -- use the in-process resource_key resource directly, or a local filesystem URI, when running as a stdio server.",
+      "required": false
+    },
+    "rerank_model": {
+      "type": "string",
+      "label": "Rerank Model",
+      "description": "Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, search_knowledge re-ranks the nearest chunks by relevance to the query before returning the top_k, and each chunk's score becomes the reranker's relevance score (higher is better) instead of the store's own similarity or distance. Costs one rerank call per search. Needs litellm in the code location.",
+      "required": false
+    },
+    "rerank_api_key_env_var": {
+      "type": "string",
+      "label": "Rerank Api Key Env Var",
+      "description": "Only used when rerank_model is set: env var holding the rerank provider's API key.",
       "required": false
     }
   }

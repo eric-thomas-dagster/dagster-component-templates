@@ -1317,7 +1317,7 @@ def _quarantined_chunk_ids_from_pgvector(url_env_var: Optional[str], collection_
     out: set = set()
     stmt = sql.SQL("SELECT chunk_id FROM {} WHERE chunk_id = ANY(%s) AND (metadata->>'feedback_quarantined') = 'true'").format(
         sql.Identifier(*collection_name.split(".")))
-    with psycopg.connect(url) as conn:
+    with psycopg.connect(_psycopg_url(url)) as conn:
         for i in range(0, len(ids), 1000):
             out.update(r[0] for r in conn.execute(stmt, (ids[i:i + 1000],)).fetchall())
     return out
@@ -2378,13 +2378,20 @@ def _pg_graph_tables(table_prefix):
     return tuple(parts[:-1] + [parts[-1] + "_nodes"]), tuple(parts[:-1] + [parts[-1] + "_edges"])
 
 
+def _psycopg_url(url: str) -> str:
+    """psycopg takes postgresql:// URLs; the same env var often holds SQLAlchemy's postgresql+psycopg:// form
+    (the receipt store reads it through SQLAlchemy), so drop the +driver part."""
+    import re as _re
+    return _re.sub(r"^postgres(?:ql)?\+[A-Za-z0-9_]+://", "postgresql://", url.strip())
+
+
 def _pg_graph_url(cfg):
     import os
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:
         raise ValueError(f"provider='postgres': env var {var!r} (the Postgres URL) is not set or is empty.")
-    return url
+    return _psycopg_url(url)
 
 
 def _pg_graph_ensure_tables(conn, nodes_t, edges_t):

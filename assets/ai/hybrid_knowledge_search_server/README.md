@@ -189,20 +189,22 @@ id counts the overlap fraction was computed from.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `scope_metadata_key` | `str` | — | Per-user scoping: chunk metadata field naming who may see a chunk. See "Per-user scoping". |
-| `scope_user_template` | `str` | — | Per-user scoping: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`. |
-| `scope_shared_values` | `List[str]` | `[]` | Per-user scoping: owner values everyone may see. |
-| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key. |
 | `vector_store` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_search_server's KnowledgeSearchResource (provider [incl. lancedb], connection_string, collection_name [required], api_key_env_var, embed_provider, embed_model, embed_api_key_env_var, text_metadat… _(full docs in schema.json + component README)_ |
 | `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx\|postgres\|neo4j\|falkordb\|memgraph\|arcadedb\|sql_tables], path, uri, username_env_var, password_env_var, database, host… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label. |
 | `max_results` | `int` | `50` | Cap on rows returned by any list-returning method. |
+| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, the passages found by vector and graph search are re-ranked by relevance to the query before the top_k are returned, so a passage reached… _(full docs in schema.json + component README)_ |
+| `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search() records a retrieval receipt per call with a vector component (mode='vector' or 'hybrid') and a new record_feedback(receipt_id, signal, user_id?) tool is exposed. Quarantined chunks ar… _(full docs in schema.json + component README)_ |
 | `receipts_sql_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most o… _(full docs in schema.json + component README)_ |
 | `receipts_sql_connection` | `Dict[str, Any]` | — | Connect with the vendor's own Python connector, no SQLAlchemy URL needed -- a second alternative to receipts_db_path, needed for Snowflake key-pair auth (a SQLAlchemy URL cannot carry connect_args). Configure at most one… _(full docs in schema.json + component README)_ |
 | `receipts_sql_schema` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA). |
 | `receipts_sql_table_prefix` | `str` | — | receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names. |
+| `scope_metadata_key` | `str` | — | Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'; carry it onto chunks with context_engineering_pipeline's metadata_columns). See HybridKnowledgeSearchResource.scope_metadata_key and th… _(full docs in schema.json + component README)_ |
+| `scope_user_template` | `str` | — | Per-user scoping on the stdio MCP server: template for HYBRID_KG_SEARCH_SCOPE_USER (who is asking), resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. The tools… _(full docs in schema.json + component README)_ |
+| `scope_shared_values` | `List[str]` | `list()` | Per-user scoping: values of scope_metadata_key everyone may see. |
+| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no scope_metadata_key. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the HYBRID_KG_SEARCH_RUN_ID env var set on the stdio MCP server (only when mcp_server_resource_key is also set) -- the calling agent component's own generic {run_id}/{tag.*} substitution resolves it to the r… _(full docs in schema.json + component README)_ |
 | `inspection_asset_name` | `str` | `"hybrid_knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings and the corpus-overlap check. |
 

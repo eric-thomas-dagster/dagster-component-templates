@@ -458,6 +458,26 @@ def receipt_column_upgrades(dataset: str, prefix: str = "", dialect: str = "bigq
 # Candidates fetched per quarantined chunk expected to be dropped from a top_k search -- see search()'s
 # own comment for why this exists (the real reported bug: top_k wasn't honored once chunks were quarantined).
 _QUARANTINE_OVERSAMPLE = 5
+# Candidates handed to rerank_model per requested result: enough that the reranker can promote a
+# passage the embedding ranked low, without paying to rerank the whole oversampled fetch.
+_RERANK_CANDIDATES_PER_RESULT = 4
+
+
+def _apply_rerank_model(query_text: str, texts: List[str], model: str, api_key_env_var: str) -> List[float]:
+    """litellm.rerank() relevance scores, one per text, in input order (higher is better). A candidate
+    with no text is sent as an empty string, so a real reranker never favors it and the call never crashes."""
+    try:
+        import litellm
+    except ImportError:
+        raise ImportError("rerank_model requires litellm: pip install litellm")
+    resp = litellm.rerank(
+        model=model, query=query_text, documents=[t or "" for t in texts],
+        api_key=os.environ.get(api_key_env_var),
+    )
+    scores = [0.0] * len(texts)
+    for r in resp.results or []:
+        scores[r["index"]] = r["relevance_score"]
+    return scores
 
 
 # Outcome signals -> default value in [-1, 1] (same vocabulary as context_receipt_store's own
@@ -1278,6 +1298,8 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores (chromadb always has it via its own documents field regardless). Must match write_vector_store's own text_column if it was customized.")
+    rerank_model: Optional[str] = Field(default=None, description="Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, the nearest chunks are re-ranked by relevance to the query and each returned chunk's score becomes the reranker's relevance score (higher is better).")
+    rerank_api_key_env_var: str = Field(default="COHERE_API_KEY", description="Only used when rerank_model is set: env var holding the rerank provider's API key.")
     receipts_db_path: Optional[str] = Field(
         default=None,
         description=(
@@ -1624,7 +1646,19 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         # (resources/context_receipt_store/component.py) -- always, not just when receipts are
         # configured, since a quarantined chunk is a data-quality fact independent of whether
         # this particular search happens to be recorded.
-        hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")][:top_k]
+        live_hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")]
+        if self.rerank_model and live_hits:
+            candidates = live_hits[: top_k * _RERANK_CANDIDATES_PER_RESULT]
+            texts = [
+                h.get("document") if h.get("document") is not None else (h.get("metadata") or {}).get(self.text_metadata_key)
+                for h in candidates
+            ]
+            _check_required_env_var(self.rerank_api_key_env_var, label="rerank API key")
+            scores = _apply_rerank_model(query, texts, self.rerank_model, self.rerank_api_key_env_var)
+            order = sorted(range(len(candidates)), key=lambda i: scores[i], reverse=True)
+            hits = [{**candidates[i], "score": scores[i]} for i in order[:top_k]]
+        else:
+            hits = live_hits[:top_k]
         chunks = []
         items = []
         for rank, h in enumerate(hits):
@@ -1796,6 +1830,20 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
+    rerank_model: Optional[str] = Field(
+        default=None,
+        description=(
+            "Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'). When set, search_knowledge "
+            "re-ranks the nearest chunks by relevance to the query before returning the top_k, and each chunk's "
+            "score becomes the reranker's relevance score (higher is better) instead of the store's own "
+            "similarity or distance. Costs one rerank call per search. Needs litellm in the code location."
+        ),
+    )
+    rerank_api_key_env_var: str = Field(
+        default="COHERE_API_KEY",
+        description="Only used when rerank_model is set: env var holding the rerank provider's API key.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store excludes the text column from metadata by default.")
     receipts_db_path: Optional[str] = Field(
         default=None,
@@ -1949,6 +1997,8 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             embed_model=self.embed_model,
             embed_api_key_env_var=self.embed_api_key_env_var,
             text_metadata_key=self.text_metadata_key,
+            rerank_model=self.rerank_model,
+            rerank_api_key_env_var=self.rerank_api_key_env_var,
             vector_bucket_name=self.vector_bucket_name,
             aws_region=self.aws_region,
             demo_mode=self.demo_mode,
@@ -1992,6 +2042,9 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["KNOWLEDGE_SEARCH_API_KEY_ENV_VAR"] = self.api_key_env_var
             if self.embed_model:
                 mcp_env["KNOWLEDGE_SEARCH_EMBED_MODEL"] = self.embed_model
+            if self.rerank_model:
+                mcp_env["KNOWLEDGE_SEARCH_RERANK_MODEL"] = self.rerank_model
+                mcp_env["KNOWLEDGE_SEARCH_RERANK_API_KEY_ENV_VAR"] = self.rerank_api_key_env_var
             if self.lancedb_storage_options:
                 # Real reported gap (Hooli, 0.10.214): on Dagster+ Hybrid the search server always
                 # runs as this stdio subprocess, so without this, S3/GCS/Azure credentials or
@@ -2055,7 +2108,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 # search time no matter how the component itself is configured. The SAME applies
                 # to receipts_sql_url_env_var: mcp_env above carries only its NAME (not a secret),
                 # so the actual URL value must also be passed through here.
-                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var, self.scope_groups_sql_url_env_var) if v] + sql_connection_env_names,
+                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var, self.scope_groups_sql_url_env_var, self.rerank_api_key_env_var if self.rerank_model else None) if v] + sql_connection_env_names,
             )
 
         tags = dict(self.asset_tags or {})
@@ -2365,6 +2418,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_SCOPE_KEY / _SCOPE_USER / _SCOPE_SHARED_VALUES_JSON / _SCOPE_INCLUDE_UNSCOPED (optional --
     per-user scoping; see KnowledgeSearchResource.scope_metadata_key),
     KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR / _REMEMBER_TABLE (optional -- personal notes: remember/forget tools),
+    KNOWLEDGE_SEARCH_RERANK_MODEL / _RERANK_API_KEY_ENV_VAR (optional -- litellm rerank of the nearest chunks),
     KNOWLEDGE_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
     falls back to KNOWLEDGE_SEARCH_COLLECTION_NAME when unset),
     KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON (optional -- a JSON-encoded
@@ -2391,6 +2445,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         embed_model=os.environ.get("KNOWLEDGE_SEARCH_EMBED_MODEL"),
         embed_api_key_env_var=os.environ.get("KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"),
         text_metadata_key=os.environ.get("KNOWLEDGE_SEARCH_TEXT_METADATA_KEY", "chunk_text"),
+        rerank_model=os.environ.get("KNOWLEDGE_SEARCH_RERANK_MODEL") or None,
+        rerank_api_key_env_var=os.environ.get("KNOWLEDGE_SEARCH_RERANK_API_KEY_ENV_VAR") or "COHERE_API_KEY",
         vector_bucket_name=os.environ.get("KNOWLEDGE_SEARCH_VECTOR_BUCKET_NAME"),
         aws_region=os.environ.get("KNOWLEDGE_SEARCH_AWS_REGION"),
         demo_mode=os.environ.get("KNOWLEDGE_SEARCH_DEMO_MODE", "0") != "0",

@@ -832,7 +832,7 @@ class StatuspageIngestionComponent(Component, Model, Resolvable):
                 config = {
                     "client": {
                         "base_url": "https://api.statuspage.io/v1",
-                        "auth": {"type": "api_key", "api_key": f"OAuth {_resolve_secret(self.api_key, self.api_key_env_var, "api_key")}", "name": "Authorization", "location": "header"},
+                        "auth": {"type": "api_key", "api_key": f"OAuth {_resolve_secret(self.api_key, self.api_key_env_var, 'api_key')}", "name": "Authorization", "location": "header"},
                     },
                     "resources": [],
                 }
@@ -982,7 +982,7 @@ class StatuspageIngestionComponent(Component, Model, Resolvable):
             config = {
                 "client": {
                     "base_url": "https://api.statuspage.io/v1",
-                    "auth": {"type": "api_key", "api_key": f"OAuth {_resolve_secret(component.api_key, component.api_key_env_var, "api_key")}", "name": "Authorization", "location": "header"},
+                    "auth": {"type": "api_key", "api_key": f"OAuth {_resolve_secret(component.api_key, component.api_key_env_var, 'api_key')}", "name": "Authorization", "location": "header"},
                 },
                 "resources": [],
             }

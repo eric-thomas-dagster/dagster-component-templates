@@ -208,6 +208,11 @@ def build_derivable_fields(component_dir: Path, existing: dict | None = None,
         "schema_url": f"{BASE_URL}/{rel_str}/schema.json",
         "example_url": f"{BASE_URL}/{rel_str}/example.yaml",
     }
+    # The `type:` string a YAML resolves against (manifest consumers map it back to a component id).
+    # schema.json is authoritative; without this, entries inserted for new components had none.
+    component_type = schema.get("component_type") or existing.get("component_type")
+    if component_type:
+        entry["component_type"] = component_type
 
     requirements_file = component_dir / "requirements.txt"
     pip_deps: list[str] = []

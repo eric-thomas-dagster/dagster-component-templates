@@ -9572,6 +9572,7 @@
     },
     {
       "id": "azure_batch_task_asset",
+      "component_type": "dagster_community_components.AzureBatchTaskAssetComponent",
       "name": "Azure Batch Task",
       "category": "infrastructure",
       "description": "Run one command as an Azure Batch task on an existing pool (in a job created for the run, or an existing job), with resource files, environment and ADF extendedProperties, wait for it to complete and fail on a non-zero exit code; stdout / stderr tails go to the run log. The ADF / Synapse Custom activity.",
@@ -9772,6 +9773,7 @@
     },
     {
       "id": "azure_ml_pipeline_job_asset",
+      "component_type": "dagster_community_components.AzureMLPipelineJobAssetComponent",
       "name": "Azure ML Pipeline Run",
       "category": "infrastructure",
       "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml: the ADF / Synapse Machine Learning Execute Pipeline (AzureMLExecutePipeline) activity.",
@@ -12666,7 +12668,7 @@
         "wide-column"
       ],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cassandra_writer/schema.json",
-      "component_type": "dagster_community_components.cassandra_writer",
+      "component_type": "dagster_community_components.CassandraWriterComponent",
       "icon": "si:apachecassandra",
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cassandra_writer/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cassandra_writer/component.py",
@@ -16449,6 +16451,7 @@
     },
     {
       "id": "context_improvement_report",
+      "component_type": "dagster_community_components.ContextImprovementReportComponent",
       "name": "Context Improvement Report",
       "category": "ai",
       "description": "Proves what the context-receipt loop improved: reads receipts and outcomes from a context_receipt_store resource (SQLite, Postgres/MySQL/Snowflake/Databricks/DuckDB or BigQuery) and compares the last N days with the N days before. Per knowledge source, document and chunk: answers using it, positive/negative outcome rates, change vs the previous window, a trend label, withheld counts and quarantine status (the asset value). Plus cost per answer and per positive answer by model and prompt version, the answer-quality trend by day or week, and an A/B verdict per arm using ab_test_analysis's significance test (rag_pipeline shadow split, a receipt column, or ab_treatments' hash). Headline numbers, markdown tables and a markdown_summary go to metadata; an optional one-row summary asset feeds static_site and slack_message_send; optional write-back of every table to a database.",
@@ -17245,7 +17248,7 @@
         "document-database"
       ],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cosmosdb_writer/schema.json",
-      "component_type": "dagster_community_components.cosmosdb_writer",
+      "component_type": "dagster_community_components.CosmosdbWriterComponent",
       "icon": "si:microsoftazure",
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cosmosdb_writer/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cosmosdb_writer/component.py",
@@ -18966,6 +18969,7 @@
     },
     {
       "id": "dagster_plus_asset_check_events_ingestion",
+      "component_type": "dagster_community_components.DagsterPlusAssetCheckEventsIngestionComponent",
       "name": "Dagster+ Asset Check Events Ingestion",
       "category": "ingestion",
       "description": "Pull asset check executions from the Dagster+ GraphQL API (assetCheckExecutions, the query asset_check_monitor_site uses) into a DataFrame asset: one row per execution with asset_key, check_name, status, success, severity, timestamp (UTC), run_id, partition, description, execution_id, target_materialization_run_id and the evaluation's metadata as JSON. Filter by asset keys, groups and check names; keeps the last lookback_days. Land it in a warehouse table to keep data quality history (e.g. from enhanced_data_quality_checks), chart pass rates or alert on trends. The Dagster+ token is read from an env var.",
@@ -21279,6 +21283,7 @@
     },
     {
       "id": "dataframe_from_file_list",
+      "component_type": "dagster_community_components.DataframeFromFileListComponent",
       "name": "Dataframe From File List",
       "category": "source",
       "description": "Read every file listed in an upstream DataFrame's path column (CSV, TSV, Excel, Parquet, JSON, JSON Lines; by extension or set explicitly) and union them column-aligned, optionally adding each row's source file; or return one row per file with its raw bytes (read_mode: blob).",
@@ -21413,6 +21418,7 @@
     },
     {
       "id": "dataframe_from_spatial_file",
+      "component_type": "dagster_community_components.DataframeFromSpatialFileComponent",
       "name": "DataframeFromSpatialFile",
       "category": "source",
       "description": "Read a shapefile (pyshp; .shp or .zip) or GeoJSON file as a pandas DataFrame: attributes as columns plus a WKT or GeoJSON geometry column, reprojected to WGS84 (or target_crs) when the .prj says otherwise. No geopandas/GDAL needed.",
@@ -24722,6 +24728,7 @@
     },
     {
       "id": "dbt_semantic_layer_query",
+      "component_type": "dagster_community_components.DbtSemanticLayerQueryComponent",
       "name": "dbt Semantic Layer Query",
       "category": "analytics",
       "description": "Query dbt's Semantic Layer (governed MetricFlow metrics) through its GraphQL API and materialize the result as a pandas DataFrame: name metrics, group-bys (with time grains), where filters in dbt's Dimension()/TimeDimension() syntax, ordering and a limit, and dbt compiles and runs the SQL. Polls until the query finishes, fetches every page, and records row count, metrics, group-bys, query id, the compiled SQL and a preview. Partition tokens ({partition_date}, {partition_key}...) can scope each run's where filter. Works for pipelines and for agents (agentic_pipeline invoke_component) that should get numbers from metric definitions instead of ad-hoc SQL.",
@@ -29908,6 +29915,7 @@
     },
     {
       "id": "ensure_fields",
+      "component_type": "dagster_community_components.EnsureFieldsComponent",
       "name": "Ensure Fields",
       "category": "transformation",
       "description": "Add the listed columns that the input lacks, filled with a value and optionally typed; existing columns stay untouched (CReW Ensure Fields).",
@@ -33346,6 +33354,7 @@
     },
     {
       "id": "field_info",
+      "component_type": "dagster_community_components.FieldInfoComponent",
       "name": "Field Info",
       "category": "transformation",
       "description": "One row per input column with Name, Type (Alteryx type name), Size, Scale, Source and Description (Alteryx Field Info).",
@@ -34019,6 +34028,7 @@
     },
     {
       "id": "find_nearest",
+      "component_type": "dagster_community_components.FindNearestComponent",
       "name": "FindNearest",
       "category": "analytics",
       "description": "For each target row, find the N nearest universe objects (points, lines or polygons) within an optional maximum distance, with rank, geodesic distance (miles / km / m / feet) and direction columns.",
@@ -34564,7 +34574,7 @@
         "document-database"
       ],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/firestore_writer/schema.json",
-      "component_type": "dagster_community_components.firestore_writer",
+      "component_type": "dagster_community_components.FirestoreWriterComponent",
       "icon": "si:firebase",
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/firestore_writer/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/firestore_writer/component.py",
@@ -67956,7 +67966,7 @@
         "key-value"
       ],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/redis_writer/schema.json",
-      "component_type": "dagster_community_components.redis_writer",
+      "component_type": "dagster_community_components.RedisWriterComponent",
       "icon": "si:redis",
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/redis_writer/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/redis_writer/component.py",
@@ -68408,6 +68418,7 @@
     },
     {
       "id": "resource_gate_resource",
+      "component_type": "dagster_community_components.ResourceGateResourceComponent",
       "name": "Resource Gate Resource",
       "category": "resource",
       "description": "Named counters (N units each) and shared/exclusive locks that steps hold while they run, kept in a SQL table (SQLite on one host, Postgres/MySQL across hosts): Control-M quantitative and control resources.",
@@ -70776,6 +70787,7 @@
     },
     {
       "id": "salesforce_to_file_asset",
+      "component_type": "dagster_community_components.SalesforceToFileAssetComponent",
       "name": "Salesforce To File",
       "category": "ingestion",
       "description": "Run one SOQL query on a salesforce_resource (REST /query or /queryAll, or a Bulk API 2.0 query job) and write the rows to one file at an fsspec path (abfss, az, s3, gs, local) as CSV, JSON, JSON Lines or Parquet, with the sink's delimiter, quote, escape, header, encoding, line terminator and null text: the ADF Copy activity's Salesforce / SalesforceV2 source to a DelimitedText sink. Relationship fields become dotted columns (Account.Name).",
@@ -79424,6 +79436,7 @@
     },
     {
       "id": "stale_partition_rerun",
+      "component_type": "dagster_community_components.StalePartitionRerunComponent",
       "name": "Stale Partition Rerun",
       "category": "sensor",
       "description": "Change a prompt, model or config and rebuild only the affected results. Reads the latest materialization of every partition of the target asset(s), compares recorded metadata (llm/prompt_version by default; llm/model, a config hash, dagster/code_version, ...) with the current value from YAML, an env var, a repo file or an asset's code/data version, and requests reruns of only the mismatched partitions: one run per stale partition (run_key = partition + value fingerprint, so each change reruns once) or one backfill. Partition range / recency filters, max_partitions_per_tick, dry_run. Non-partitioned assets get one run when their value differs.",
@@ -80541,6 +80554,7 @@
     },
     {
       "id": "stripe_refund",
+      "component_type": "dagster_community_components.StripeRefundComponent",
       "name": "Stripe Refund",
       "category": "sink",
       "description": "Issue Stripe refunds for the rows of an upstream DataFrame: one refund per row against a charge or PaymentIntent, full or partial (minor units), with reason and metadata. Every refund carries an idempotency key (from a column or derived from charge id + amount) and, by default, the charge's existing refunds are checked first, so retries and re-runs never refund twice. Dry run, per-row error capture and fail_on_error. Outputs one row per input row with refund id and status.",
@@ -89080,6 +89094,7 @@
     },
     {
       "id": "webhook_callback_asset",
+      "component_type": "dagster_community_components.WebhookCallbackAssetComponent",
       "name": "Webhook With Callback",
       "category": "infrastructure",
       "description": "Send a request carrying a one-off callback URL (ADF / Synapse WebHook activity: callBackUri added to the JSON body), then wait up to a timeout for the called service to call it back; with report_status_on_callback a callback StatusCode >= 400 or Error fails the asset. The callback is received by the asset itself (listen mode) or through a webhook_inbox_receiver inbox.",
@@ -90529,6 +90544,7 @@
     },
     {
       "id": "zendesk_ticket_update",
+      "component_type": "dagster_community_components.ZendeskTicketUpdateComponent",
       "name": "Zendesk Ticket Update",
       "category": "sink",
       "description": "Write back to Zendesk tickets from the rows of an upstream DataFrame: one update per row with a comment (internal note by default, public reply when a column or default_public says so), status, priority, tags to add/remove, assignee and custom fields. Each update tags the ticket with a dagster-update-<hash> marker derived from an idempotency key (from a column or the ticket id + change set) and re-runs skip tickets that already carry it, so replies are never posted twice. Rows with nothing to change are skipped; dry run, HTTP 429 Retry-After handling, per-row error capture and fail_on_error. Outputs one row per input row with ticket id, action, status and error.",

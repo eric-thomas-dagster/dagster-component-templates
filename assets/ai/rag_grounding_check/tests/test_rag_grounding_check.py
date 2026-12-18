@@ -328,3 +328,10 @@ def test_a_server_prefixed_search_tool_name_counts_as_a_source(mod):
     _agent_run(instance, "Refunds take 30 days.", "Refund policy?", ["Refunds take 30 days."], tool="policy_kb_search__search_knowledge")
     frame = mod._ingest_agent_runs({"kind": "agent_runs", "asset_key": "support_agent"}, type("C", (), {"instance": instance})())
     assert len(frame) == 1
+
+
+def test_a_number_followed_by_punctuation_is_not_reported_as_fabricated(mod):
+    answer = "Wires above $250,000, the CFO must approve. Wires above $50,000. need two approvers."
+    source = "Wires above $50,000 need two approvers. Wires above $250,000 also need the CFO."
+    assert mod._fabricated_numbers(answer, source) == []
+    assert mod._fabricated_numbers("Wires above $75,000, need a manager.", source) == ["75,000"]

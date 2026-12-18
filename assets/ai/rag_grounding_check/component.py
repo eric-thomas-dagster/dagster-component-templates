@@ -298,10 +298,12 @@ def _fabricated_numbers(answer_text: str, source_text: str) -> List[str]:
     """Numbers that appear in the answer but nowhere in the sources -- a
     concrete, common hallucination pattern (an invented or transposed
     statistic). Deterministic, no model required."""
-    answer_nums = set(_NUMBER_RE.findall(answer_text))
+    # The pattern takes a trailing comma or period with the number ("$250,000, the CFO" matches "250,000,"),
+    # which would make the same figure look different in the answer and in the source.
+    answer_nums = {n.rstrip(",.") for n in _NUMBER_RE.findall(answer_text)}
     if not answer_nums:
         return []
-    source_nums = set(_NUMBER_RE.findall(source_text))
+    source_nums = {n.rstrip(",.") for n in _NUMBER_RE.findall(source_text)}
     return sorted(n for n in answer_nums if n not in source_nums)
 
 

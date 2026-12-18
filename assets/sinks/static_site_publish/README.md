@@ -52,12 +52,14 @@ also runs on these hosts, unchanged.
 | `protection.mode` | netlify | cloudflare_pages | aws_lambda | azure_static_web_apps | cloud_run |
 |---|---|---|---|---|---|
 | `password` | Edge Function `site-gate.js` on every path (any plan) | Pages middleware on every path (any plan) | the Lambda checks it first (any plan) | Static Web Apps' built-in password protection (Standard plan) | `server.js` checks it first (any plan) |
+| `signin` | company sign-in on the site (Google Workspace or any OpenID Connect provider, your email domains): Edge Function `site-gate.js` + `api/auth/*` (any plan) | — | the Lambda checks the session first, `api/auth/*` added (any plan) | — | `server.js` checks the session first, `api/auth/*` added (any plan) |
 | `cloudflare_access` | — | an Access application for `<project>.pages.dev` and its previews, allowing `allowed_email_domains` / `allowed_emails` (Zero Trust, free up to 50 users; the token needs Access: Apps and Policies: Edit) | — | — | — |
 | `azure_entra` | — | — | — | built-in sign-in limited to your Entra tenant (`azure_tenant_id`, plus an app registration's client ID/secret); every path needs a signed-in user (Standard plan) | — |
 | `iap` | — | — | — | — | Identity-Aware Proxy on the service, allowing `allowed_email_domains` / `allowed_emails` (`gcp_project` needed) |
 | `managed` | Netlify password protection or team login, set in the Netlify UI (Pro and up; no API for it) | Access or another gate you set up | function URL with `AWS_IAM` auth, with CloudFront + Cognito / Lambda@Edge in front | your own roles / invitations in Azure | service without unauthenticated access, with a load balancer + IAP or similar in front |
 
 - **`password`** is a browser password prompt, checked on the host for pages, files and functions alike. The password comes from `password_env_var` (at least 12 characters) and is stored on the host as the secret `SITE_PASSWORD`. Set `user` to require a user name too (not on Azure, which asks for the password only). With no `SITE_PASSWORD` on the host the site answers 500 instead of opening up.
+- **`signin`** is the same sign-in as `vercel_signin`, on Netlify, Lambda and Cloud Run: pages without a valid session redirect to `/api/auth/login`, functions answer 401, and only verified addresses at `signin.allowed_email_domains` (or in `allowed_emails`) get in. Settings go under `protection.signin`, with the same fields as `vercel_signin`. The client ID, client secret and session secret (at least 32 characters) are read from the env vars it names and stored on the host as `SIGNIN_CLIENT_ID`, `SIGNIN_CLIENT_SECRET` and `SIGNIN_SESSION_SECRET`. Register `https://<your site>/api/auth/callback` as the OAuth redirect URI (for Lambda, the function URL).
 - **`managed`** records `managed_by` (what protects the site) in the asset metadata. The publisher can't check it, so make sure it's in place.
 - **Vercel** keeps using `vercel_protection` and `vercel_signin`.
 
@@ -68,6 +70,17 @@ function_env: {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN, GITHUB_TOKEN: GIT
 protection:
   mode: cloudflare_access
   allowed_email_domains: [example.com]
+```
+
+```yaml
+target: aws_lambda
+lambda_function_name: acme-ingestion-monitor
+lambda_role_arn: arn:aws:iam::123456789012:role/site-lambda
+function_env: {DAGSTER_CLOUD_API_TOKEN: DAGSTER_CLOUD_API_TOKEN}
+protection:
+  mode: signin
+  signin:
+    allowed_email_domains: [example.com]    # Google Workspace by default; set issuer for Okta, Entra, Auth0...
 ```
 
 ```yaml
@@ -179,7 +192,7 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 | `cloud_run_region` | `str` | `us-central1` | cloud_run: region. |
 | `cloud_run_memory` | `str` | `512Mi` | cloud_run: memory per instance. |
 | `function_env` | `Dict[str, str]` | — | netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}, copied from the run's environment to the host. |
-| `protection` | `SiteProtection` | — | netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: password, cloudflare_access, azure_entra, iap or managed. Optional. See above. |
+| `protection` | `SiteProtection` | — | netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: password, signin, cloudflare_access, azure_entra, iap or managed. Optional. See above. |
 | `prefix` | `str` | — | Path inside the bucket / container / repo / folder, e.g. dashboards/stocks. |
 | `bucket` | `str` | — | s3 / gcs: bucket name. |
 

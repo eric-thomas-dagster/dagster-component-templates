@@ -417,7 +417,7 @@ def _notion_id(value: str) -> str:
 
 
 class VercelSignIn(dg.Model):
-    """vercel: sign-in on the site itself (OpenID Connect, e.g. Google Workspace), limited to company email domains."""
+    """Sign-in on the site itself (vercel_signin on vercel; protection mode signin on netlify, aws_lambda and cloud_run) (OpenID Connect, e.g. Google Workspace), limited to company email domains."""
 
     allowed_email_domains: List[str] = Field(default_factory=list, description="Email domains that may sign in, e.g. [example.com]. "
                                              "The address must be verified by the identity provider.")
@@ -441,18 +441,18 @@ class VercelSignIn(dg.Model):
     @model_validator(mode="after")
     def _check(self):
         if not self.allowed_email_domains and not self.allowed_emails:
-            raise ValueError("vercel_signin needs allowed_email_domains or allowed_emails")
+            raise ValueError("sign-in needs allowed_email_domains or allowed_emails")
         self.allowed_email_domains = [d.strip() if _ASK_TOKEN.search(d.strip()) else d.strip().lower().lstrip("@") for d in self.allowed_email_domains]
         if any(not d or "@" in d or "." not in d for d in self.allowed_email_domains if not _ASK_TOKEN.search(d)):
             raise ValueError("allowed_email_domains are bare domains, e.g. example.com")
         if not self.issuer.startswith("https://"):
             raise ValueError("issuer must be an https:// URL")
         if not 1 <= self.session_hours <= 720:
-            raise ValueError("vercel_signin.session_hours is 1 to 720")
+            raise ValueError("sign-in session_hours is 1 to 720")
         return self
 
     def site_config(self) -> Dict[str, Any]:
-        """What the generated files read. Env var NAMES on Vercel are fixed (SIGNIN_*); no values here."""
+        """What the generated files read. Env var NAMES on the host are fixed (SIGNIN_*); no values here."""
         return {"issuer": self.issuer.rstrip("/"), "domains": self.allowed_email_domains,
                 "emails": [e.strip().lower() for e in (self.allowed_emails or [])],
                 "hours": self.session_hours, "public": self.public_paths or [], "privacy_note": self.privacy_note or ""}
@@ -469,6 +469,12 @@ def signin_files(cfg: Dict[str, Any]) -> Dict[str, str]:
     return {"middleware.js": SIGNIN_MIDDLEWARE_JS.replace("__CFG__", blob), "api/auth/_lib.js": SIGNIN_LIB_JS.replace("__CFG__", blob),
             "api/auth/login.js": SIGNIN_LOGIN_JS, "api/auth/callback.js": SIGNIN_CALLBACK_JS, "api/auth/logout.js": SIGNIN_LOGOUT_JS,
             "api/auth/privacy.js": SIGNIN_PRIVACY_JS}
+
+
+def signin_host_files(cfg: Dict[str, Any]) -> Dict[str, bytes]:
+    """protection mode signin: the same auth functions as vercel_signin (run through the host shim); the gate that
+    vercel_signin's middleware.js does is done by the host's own gate (Netlify Edge Function, Lambda / Cloud Run server)."""
+    return {k: v.encode("utf-8") for k, v in signin_files(cfg).items() if k != "middleware.js"}
 
 
 SIGNIN_MIDDLEWARE_JS = r"""// middleware.js -- added by static_site_publish (vercel_signin). Runs before every request: no valid
@@ -540,7 +546,7 @@ let discovery = null;
 
 function env(name) {
   const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set on this Vercel project`);
+  if (!v) throw new Error(`${name} is not set on this site's host`);
   return v;
 }
 
@@ -717,9 +723,10 @@ module.exports = async (req, res) => {
 
 FUNCTION_HOSTS = ("netlify", "cloudflare_pages", "aws_lambda", "azure_static_web_apps", "cloud_run")
 # Which protection modes each function host offers.
-PROTECTION_MODES = {"netlify": ("password", "managed"), "cloudflare_pages": ("password", "cloudflare_access", "managed"),
-                    "aws_lambda": ("password", "managed"), "azure_static_web_apps": ("password", "azure_entra", "managed"),
-                    "cloud_run": ("password", "iap", "managed")}
+SIGNIN_HOSTS = ("netlify", "aws_lambda", "cloud_run")
+PROTECTION_MODES = {"netlify": ("password", "signin", "managed"), "cloudflare_pages": ("password", "cloudflare_access", "managed"),
+                    "aws_lambda": ("password", "signin", "managed"), "azure_static_web_apps": ("password", "azure_entra", "managed"),
+                    "cloud_run": ("password", "signin", "iap", "managed")}
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Files only Vercel reads: never served as static files on another host.
 _VERCEL_ONLY = ("package.json", "package-lock.json", "vercel.json", "middleware.js")
@@ -735,11 +742,20 @@ class SiteProtection(dg.Model):
     domains and addresses listed (Cloudflare Zero Trust; free for up to 50 users).
     azure_entra: Static Web Apps' built-in sign-in, limited to your Microsoft Entra tenant (Standard plan).
     iap: Google Identity-Aware Proxy in front of the Cloud Run service, open to the email domains and addresses listed.
+    signin: sign-in on the site itself, the same as vercel_signin (Google Workspace or any OpenID Connect provider, limited
+    to your email domains), on netlify, aws_lambda and cloud_run on any plan; configured under signin.
     managed: you protect the site yourself on the host; managed_by says how. On aws_lambda the function URL then needs IAM
     auth (AWS_IAM), and on cloud_run the service stops allowing unauthenticated calls."""
 
-    mode: Literal["password", "cloudflare_access", "azure_entra", "iap", "managed"] = Field(
-        description="password, cloudflare_access (cloudflare_pages), azure_entra (azure_static_web_apps), iap (cloud_run) or managed.")
+    mode: Literal["password", "signin", "cloudflare_access", "azure_entra", "iap", "managed"] = Field(
+        description="password, signin (netlify, aws_lambda, cloud_run), cloudflare_access (cloudflare_pages), azure_entra "
+                    "(azure_static_web_apps), iap (cloud_run) or managed.")
+    signin: Optional[VercelSignIn] = Field(
+        default=None,
+        description="signin: the same settings as vercel_signin (allowed_email_domains, issuer, client_id_env_var, "
+                    "client_secret_env_var, session_secret_env_var, session_hours, public_paths, privacy_note). Adds api/auth/* "
+                    "and a gate in front of every path, and stores SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and "
+                    "SIGNIN_SESSION_SECRET on the host. Register https://<site>/api/auth/callback as the OAuth redirect URI.")
     password_env_var: str = Field(default="SITE_PASSWORD", description="password: env var here holding the password; it is "
                                   "stored on the host as the secret SITE_PASSWORD, never written to the site files.",
                                   json_schema_extra={"ui:widget": "env_var"})
@@ -783,17 +799,30 @@ def _read_json(folder: str, rel: str, files: List[str]) -> Dict[str, Any]:
 
 
 def host_layout(folder: str, files: List[str], host: str, *, protection: Optional[str] = None, project: str = "site",
-                compatibility_date: str = "2025-09-01", azure_tenant_id: Optional[str] = None) -> Dict[str, bytes]:
+                compatibility_date: str = "2025-09-01", azure_tenant_id: Optional[str] = None,
+                signin: Optional[Dict[str, Any]] = None) -> Dict[str, bytes]:
     """The deployment folder for `host` as {relative path: bytes}. Static files go under public/, every file under api/
     (functions, their shared modules and JSON) under _src/api/ where no host serves it as a static file, and each
-    function gets an adapter in the host's own place. protection is "password" (adds the sign-in gate), or anything else."""
+    function gets an adapter in the host's own place. protection is "password" (adds the password gate), "signin" (adds
+    the auth functions and the sign-in gate; signin is VercelSignIn.site_config()), or anything else."""
     files = [f.replace("\\", "/") for f in files]
+    extra: Dict[str, bytes] = {}
+    if protection == "signin":
+        if host not in SIGNIN_HOSTS:
+            raise ValueError(f"protection signin works on {', '.join(SIGNIN_HOSTS)}")
+        clash = [f for f in files if f.startswith("api/auth/")]
+        if clash:
+            raise ValueError(f"protection signin adds api/auth/*; the site already has {', '.join(clash)}")
+        extra = signin_host_files(signin or {})
+        files = files + sorted(extra)
     if "middleware.js" in files:
         raise ValueError("middleware.js is Vercel Routing Middleware and only runs on vercel")
     routes = function_routes(files)
     out: Dict[str, bytes] = {}
 
     def read(rel):
+        if rel in extra:
+            return extra[rel]
         with open(os.path.join(folder, *rel.split("/")), "rb") as f:
             return f.read()
     for rel in files:
@@ -808,11 +837,13 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
     pkg.setdefault("dependencies", {})
     pkg.pop("type", None)  # the handlers are CommonJS
     out["package.json"] = (json.dumps(pkg, indent=2) + "\n").encode("utf-8")
-    shim = (HOST_SHIM_JS + GATE_CORE_JS + "module.exports = { makeReq, makeRes, run, fromWeb, toWeb, toAzure, nodeInvoke, "
-            "lambdaInvoke, passwordOk, CHALLENGE, loadEnv };\n")
+    signin_js = "const SIGNIN_CFG = " + json.dumps(signin or {"emails": [], "domains": [], "public": []}) + ";\n" + SIGNIN_GATE_JS
+    shim = (HOST_SHIM_JS + GATE_CORE_JS + signin_js + "module.exports = { makeReq, makeRes, run, fromWeb, toWeb, toAzure, nodeInvoke, "
+            "lambdaInvoke, passwordOk, CHALLENGE, loadEnv, signinGate };\n")
     out["_host/shim.js"] = shim.encode("utf-8")
-    out["_host/gate.mjs"] = (GATE_HEAD_MJS + GATE_CORE_JS + "export { passwordOk, CHALLENGE };\n").encode("utf-8")
+    out["_host/gate.mjs"] = (GATE_HEAD_MJS + GATE_CORE_JS + signin_js + "export { passwordOk, CHALLENGE, signinGate };\n").encode("utf-8")
     gate = protection == "password"
+    signin_on = "true" if protection == "signin" else "false"
 
     if host == "netlify":
         for route, rel in routes.items():
@@ -827,6 +858,8 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
         out["netlify.toml"] = ("\n".join(toml) + "\n").encode("utf-8")
         if gate:
             out["netlify/edge-functions/site-gate.js"] = NETLIFY_GATE_JS.encode("utf-8")
+        elif protection == "signin":
+            out["netlify/edge-functions/site-gate.js"] = NETLIFY_SIGNIN_GATE_JS.encode("utf-8")
     elif host == "cloudflare_pages":
         out["functions/package.json"] = b'{ "type": "module" }\n'
         for route, rel in routes.items():
@@ -846,11 +879,11 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
     elif host == "aws_lambda":
         out["_host/static.js"] = STATIC_JS.encode("utf-8")
         out["index.js"] = (LAMBDA_INDEX_JS.replace("__ROUTES__", json.dumps({r: "./_src/" + f for r, f in routes.items()}))
-                           .replace("__GATE__", "true" if gate else "false")).encode("utf-8")
+                           .replace("__GATE__", "true" if gate else "false").replace("__SIGNIN__", signin_on)).encode("utf-8")
     elif host == "cloud_run":
         out["_host/static.js"] = STATIC_JS.encode("utf-8")
         out["server.js"] = (CLOUD_RUN_SERVER_JS.replace("__ROUTES__", json.dumps({r: "./_src/" + f for r, f in routes.items()}))
-                            .replace("__GATE__", "true" if gate else "false")).encode("utf-8")
+                            .replace("__GATE__", "true" if gate else "false").replace("__SIGNIN__", signin_on)).encode("utf-8")
         out["Dockerfile"] = CLOUD_RUN_DOCKERFILE.encode("utf-8")
         out[".dockerignore"] = b"node_modules\n"
         out[".gcloudignore"] = b"node_modules/\n"
@@ -1143,6 +1176,64 @@ const CHALLENGE = { status: 401, body: "Sign in to open this site.\n",
   headers: { "WWW-Authenticate": 'Basic realm="site", charset="UTF-8"', "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" } };
 """
 
+SIGNIN_GATE_JS = r"""
+// ---- protection: signin (the same check as vercel_signin's middleware.js: a session cookie signed with the host's
+// SIGNIN_SESSION_SECRET, for an allowed email, not expired). null lets the request through; otherwise the response to send.
+function _b64urlToBytes(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(s + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+function signinAllowed(email) {
+  email = String(email || "").toLowerCase();
+  const at = email.lastIndexOf("@");
+  return at > 0 && (SIGNIN_CFG.emails.includes(email) || SIGNIN_CFG.domains.includes(email.slice(at + 1)));
+}
+async function signinVerify(token, secret) {
+  const dot = (token || "").indexOf(".");
+  if (!secret || dot < 1) return null;
+  const body = token.slice(0, dot), sig = token.slice(dot + 1);
+  const key = await subtle().importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  let ok = false;
+  try { ok = await subtle().verify("HMAC", key, _b64urlToBytes(sig), new TextEncoder().encode(body)); } catch (e) { ok = false; }
+  if (!ok) return null;
+  let v;
+  try { v = JSON.parse(new TextDecoder().decode(_b64urlToBytes(body))); } catch (e) { return null; }
+  if (!v || typeof v.e !== "string" || !(v.x > Date.now() / 1000)) return null;
+  return signinAllowed(v.e) ? v : null;
+}
+function _signinCookie(header) {
+  for (const part of String(header || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === "__Host-signin") { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch (e) { return null; } }
+  }
+  return null;
+}
+async function signinGate(method, pathname, search, accept, cookieHeader, secret) {
+  if (pathname.startsWith("/api/auth/")) return null;
+  if (SIGNIN_CFG.public.some((p) => (p.endsWith("*") ? pathname.startsWith(p.slice(0, -1)) : pathname === p))) return null;
+  if (!secret) return { status: 500, headers: { "content-type": "text/plain; charset=utf-8" }, body: "This site's SIGNIN_SESSION_SECRET is not set.\n" };
+  if (await signinVerify(_signinCookie(cookieHeader), secret)) return null;
+  const page = method === "GET" && !pathname.startsWith("/api/") && String(accept || "").includes("text/html");
+  if (page) return { status: 302, headers: { location: "/api/auth/login?next=" + encodeURIComponent(pathname + (search || "")), "cache-control": "no-store" }, body: "" };
+  return { status: 401, headers: { "content-type": "application/json", "cache-control": "no-store" },
+           body: JSON.stringify({ error: "Sign in to use this site.", signin: "/api/auth/login" }) };
+}
+"""
+
+NETLIFY_SIGNIN_GATE_JS = r"""// netlify/edge-functions/site-gate.js -- added by static_site_publish (protection: signin). Runs before every path
+// (pages, files and functions): no valid sign-in, no site. SIGNIN_* are the site's env vars.
+import { signinGate } from "../../_host/gate.mjs";
+
+export default async (request, context) => {
+  const url = new URL(request.url);
+  const r = await signinGate(request.method, url.pathname, url.search, request.headers.get("accept"), request.headers.get("cookie"),
+                             Netlify.env.get("SIGNIN_SESSION_SECRET"));
+  return r ? new Response(r.body, { status: r.status, headers: r.headers }) : context.next();
+};
+export const config = { path: "/*" };
+"""
+
 NETLIFY_GATE_JS = r"""// netlify/edge-functions/site-gate.js -- added by static_site_publish (protection: password). Runs before every
 // path (pages, files and functions): no password, no site. SITE_PASSWORD (and SITE_USER) are the site's env vars.
 import { passwordOk, CHALLENGE } from "../../_host/gate.mjs";
@@ -1178,6 +1269,7 @@ const files = require("./_host/static.js");
 
 const ROUTES = __ROUTES__;
 const GATE = __GATE__;
+const SIGNIN = __SIGNIN__;
 const PUBLIC = path.join(__dirname, "public");
 
 exports.handler = async (event) => {
@@ -1190,6 +1282,13 @@ exports.handler = async (event) => {
     const h = event.headers || {};
     if (!(await shim.passwordOk(h.authorization || h.Authorization, password, process.env.SITE_USER)))
       return { statusCode: shim.CHALLENGE.status, headers: Object.assign({}, shim.CHALLENGE.headers), body: shim.CHALLENGE.body };
+  }
+  if (SIGNIN) {
+    const h = event.headers || {};
+    const cookies = (event.cookies && event.cookies.length ? event.cookies.join("; ") : "") || h.cookie || h.Cookie || "";
+    const r = await shim.signinGate(method, urlPath, event.rawQueryString ? "?" + event.rawQueryString : "", h.accept || h.Accept, cookies,
+                                    process.env.SIGNIN_SESSION_SECRET);
+    if (r) return { statusCode: r.status, headers: r.headers, body: r.body };
   }
   const route = ROUTES[urlPath.replace(/\/+$/, "")];
   if (route) return shim.lambdaInvoke(require(route), event);
@@ -1243,6 +1342,7 @@ const files = require("./_host/static.js");
 
 const ROUTES = __ROUTES__;
 const GATE = __GATE__;
+const SIGNIN = __SIGNIN__;
 const PUBLIC = path.join(__dirname, "public");
 
 async function handle(req, res) {
@@ -1254,6 +1354,11 @@ async function handle(req, res) {
       res.writeHead(shim.CHALLENGE.status, shim.CHALLENGE.headers);
       return res.end(shim.CHALLENGE.body);
     }
+  }
+  if (SIGNIN) {
+    const u = new URL(req.url, "http://localhost");
+    const r = await shim.signinGate(req.method, urlPath, u.search, req.headers.accept, req.headers.cookie, process.env.SIGNIN_SESSION_SECRET);
+    if (r) { res.writeHead(r.status, r.headers); return res.end(r.body); }
   }
   const route = ROUTES[urlPath.replace(/\/+$/, "")];
   if (route) return shim.nodeInvoke(require(route), req, res);
@@ -1370,7 +1475,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: a login in front of the site. "
                     "Optional; without it anyone with the URL can open the site and call its functions (the publish says so). "
-                    "password, cloudflare_access, azure_entra, iap or managed.")
+                    "password, signin (company sign-in, like vercel_signin), cloudflare_access, azure_entra, iap or managed.")
     # vercel
     vercel_project: Optional[str] = Field(default=None, description="vercel: project name (created on first deploy if it doesn't exist).")
     vercel_team_id: Optional[str] = Field(default=None, description="vercel: team ID, when the project belongs to a team.")
@@ -1447,6 +1552,13 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("protection azure_entra needs azure_tenant_id (your Entra directory ID, a GUID)")
         if pr and pr.mode == "azure_entra" and not (ENV_NAME.match(pr.client_id_env_var) and ENV_NAME.match(pr.client_secret_env_var)):
             raise ValueError("protection client_id_env_var / client_secret_env_var must name environment variables")
+        if pr and pr.mode == "signin" and not pr.signin:
+            raise ValueError("protection signin needs signin: {allowed_email_domains: [...]} (the same settings as vercel_signin)")
+        if pr and pr.signin and pr.mode != "signin":
+            raise ValueError("protection.signin is for mode: signin")
+        if pr and pr.signin and not all(ENV_NAME.match(n) for n in (pr.signin.client_id_env_var, pr.signin.client_secret_env_var,
+                                                                     pr.signin.session_secret_env_var)):
+            raise ValueError("protection.signin *_env_var fields must name environment variables")
         if pr and pr.mode == "iap" and not self.gcp_project:
             raise ValueError("protection iap needs gcp_project")
         if self.target == "azure_static_web_apps" and not self.azure_resource_group and (
@@ -1464,6 +1576,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(f"function_env maps env var names to env var names here (not values): {name}")
             if name in ("SITE_PASSWORD", "SITE_USER"):
                 raise ValueError(f"function_env: {name} is set by protection: password")
+            if name in ("SIGNIN_CLIENT_ID", "SIGNIN_CLIENT_SECRET", "SIGNIN_SESSION_SECRET"):
+                raise ValueError(f"function_env: {name} is set by protection: signin")
         if self.function_env and self.target not in FUNCTION_HOSTS:
             raise ValueError("function_env works with targets netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and "
                              "cloud_run (on vercel use vercel_env)")
@@ -1765,12 +1879,21 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             out["SITE_PASSWORD"] = pw
             if pr.user:
                 out["SITE_USER"] = pr.user
+        if pr and pr.mode == "signin":
+            si = pr.signin
+            out["SIGNIN_CLIENT_ID"] = self._env(si.client_id_env_var)
+            out["SIGNIN_CLIENT_SECRET"] = self._env(si.client_secret_env_var)
+            secret = self._env(si.session_secret_env_var)
+            if len(secret) < 32:
+                raise ValueError(f"{si.session_secret_env_var} must be at least 32 characters (e.g. openssl rand -hex 32)")
+            out["SIGNIN_SESSION_SECRET"] = secret
         return out
 
     def _layout(self, folder: str, files: List[str]) -> Dict[str, bytes]:
         pr = self.protection
         return host_layout(folder, files, self.target, protection=pr.mode if pr else None, project=self.cloudflare_project or "site",
-                           azure_tenant_id=pr.azure_tenant_id if pr else None)
+                           azure_tenant_id=pr.azure_tenant_id if pr else None,
+                           signin=pr.signin.site_config() if pr and pr.signin else None)
 
     def _build_host_dir(self, folder: str, files: List[str]) -> str:
         """Write the host layout to a temp folder and install the functions' npm dependencies (needs npm on PATH)."""

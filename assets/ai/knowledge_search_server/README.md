@@ -200,6 +200,23 @@ attributes:
 - **Filtered in the store where it can be.** pgvector, lancedb, qdrant and pinecone filter inside the query, so a person with few chunks in a big collection still gets a full `top_k`. faiss, s3vectors and chromadb (with unowned chunks included) filter after a larger fetch, so a small partition can come back short there. Every hit is checked again after the query on every provider.
 - Owners are compared lowercased; store them lowercase (emails) so the in-store filter matches too.
 
+## Personal notes (`remember` / `forget`)
+
+With per-user scoping on, set `remember_sql_url_env_var` and the MCP server also offers:
+
+- **`remember(note)`** saves the note to `remember_table` (default `personal_notes`: `id, owner, note, created_at, run_id`, created if missing) with `owner` = the caller. The caller comes from the server (`scope_user_template`), never from the agent.
+- **`forget(note_id)`** deletes one of the caller's own notes. Another person's `note_id` deletes nothing.
+- **No identity means nothing is saved.** The tool says it doesn't know who is asking.
+
+Notes reach search through your own pipeline, like every other source: read the table (e.g. a SQL query asset), then
+`context_engineering_pipeline` with `id_column: id`, `text_column: note`, `metadata_columns: [owner]`, into the same
+store this server searches with `scope_metadata_key: owner`. So a note shows up after the next ingestion run, and only
+for its owner. Promoting a note to a team is changing its `owner` (e.g. to `team:exec`, listed in `scope_shared_values`
+for everyone, or matched by a group-aware identity).
+
+From the web chat: a signed-in `static_site` chat tags each run with `chat/user`, so set
+`scope_user_template: "{tag.chat/user}"`.
+
 ## Catalog visibility: the inspection asset
 
 Resources have no tag mechanism of their own (confirmed via direct
@@ -246,6 +263,8 @@ plays.
 | `scope_user_template` | `str` | — | Per-user scoping: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`. |
 | `scope_shared_values` | `List[str]` | `[]` | Per-user scoping: owner values everyone may see. |
 | `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
+| `remember_sql_url_env_var` | `str` | — | Personal notes: env var with a SQLAlchemy URL; enables `remember`/`forget`. See "Personal notes". |
+| `remember_table` | `str` | `personal_notes` | Personal notes: table (or schema.table) for `remember`. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the KNOWLEDGE_SEAR… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label only -- the asset name of the context_engineering_pipeline step that built this index (its dagster-community/knowledge-base-name tag value). This component does not read that asset's config from… _(full docs in schema.json + component README)_ |
 | `provider` | `Literal['chromadb', 'pinecone', 'qdrant', 'faiss', 's3vecto…` | `"chromadb"` | Vector store the knowledge base lives in. |

@@ -1193,6 +1193,11 @@ def _scope_allows(meta: Dict[str, Any], scope: Optional[dict]) -> bool:
     return any(str(x).strip().lower() in scope["values"] for x in vals)
 
 
+# ---- remember: personal notes the pipelines index -------------------------------------------------------------
+_REMEMBER_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+REMEMBER_MAX_CHARS = 2000
+
+
 class KnowledgeSearchResource(dg.ConfigurableResource):
     """Embeds a query with the same provider/model a knowledge base was built with, queries
     its vector store for the nearest chunks, and returns them as plain JSON-able dicts --
@@ -1283,6 +1288,19 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             "indexed without an owner). Set false to make every chunk opt-in."
         ),
     )
+    remember_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Env var holding a SQLAlchemy URL for the personal notes inbox. Set (with scope_metadata_key), the server "
+            "offers remember(note) and forget(note_id): a note is saved with owner = the caller (scope_user), and "
+            "your ingestion pipeline indexes the table with owner as the scope_metadata_key, so only that person sees "
+            "it in search until it's promoted. No caller identity: nothing is saved."
+        ),
+    )
+    remember_table: str = Field(
+        default="personal_notes",
+        description="Table (optionally schema.table) for remember(): columns id, owner, note, created_at, run_id. Created if missing.",
+    )
     run_id: Optional[str] = Field(
         default=None,
         description=(
@@ -1354,6 +1372,60 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                 "exclusive alternatives for the same receipt store."
             )
         return self
+
+    def _remember_target(self, scope_user: Optional[str]):
+        if not self.remember_sql_url_env_var:
+            raise ValueError("remember is not configured (remember_sql_url_env_var is unset)")
+        if not self.scope_metadata_key:
+            raise ValueError("remember needs per-user scoping (scope_metadata_key), so notes stay private to their owner")
+        if not _REMEMBER_TABLE_RE.match(self.remember_table or ""):
+            raise ValueError(f"remember_table {self.remember_table!r} is not a valid table name")
+        owner = _scope_user_value(scope_user if scope_user is not None else self.scope_user)
+        if not owner:
+            raise ValueError("I don't know who is asking (no signed-in identity reached this run), so I can't save a "
+                             "note for them. Nothing was saved.")
+        url = os.environ.get(self.remember_sql_url_env_var)
+        if not url:
+            raise ValueError(f"env var {self.remember_sql_url_env_var} (remember_sql_url_env_var) is not set")
+        return _create_receipt_sql_engine(url), owner
+
+    def _remember_ddl(self, sa, conn) -> None:
+        conn.execute(sa.text(
+            f"CREATE TABLE IF NOT EXISTS {self.remember_table} (id VARCHAR(64) PRIMARY KEY, owner VARCHAR(320) NOT NULL, "
+            "note TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, run_id VARCHAR(64))"))
+
+    def remember(self, note: str, scope_user: Optional[str] = None) -> dict:
+        """Save a note for the caller (owner = scope_user, fixed by the server). It reaches search after the next
+        ingestion run indexes remember_table with owner as scope_metadata_key."""
+        import datetime as _dt
+        import uuid
+        import sqlalchemy as sa
+        text = str(note or "").strip()
+        if not text:
+            raise ValueError("Nothing to remember: the note is empty.")
+        if len(text) > REMEMBER_MAX_CHARS:
+            raise ValueError(f"Keep a note under {REMEMBER_MAX_CHARS} characters (this one is {len(text)}).")
+        engine, owner = self._remember_target(scope_user)
+        note_id = uuid.uuid4().hex
+        with engine.begin() as conn:
+            self._remember_ddl(sa, conn)
+            conn.execute(sa.text(f"INSERT INTO {self.remember_table} (id, owner, note, created_at, run_id) "
+                                 "VALUES (:id, :owner, :note, :created_at, :run_id)"),
+                         {"id": note_id, "owner": owner, "note": text, "run_id": self.run_id,
+                          "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")})
+        return {"saved": True, "note_id": note_id, "owner": owner,
+                "visible": "only to you, in search after the next ingestion run"}
+
+    def forget(self, note_id: str, scope_user: Optional[str] = None) -> dict:
+        """Delete one of the caller's own notes (another person's note_id deletes nothing). Search stops returning it
+        after the next ingestion run."""
+        import sqlalchemy as sa
+        engine, owner = self._remember_target(scope_user)
+        with engine.begin() as conn:
+            self._remember_ddl(sa, conn)
+            n = conn.execute(sa.text(f"DELETE FROM {self.remember_table} WHERE id = :id AND owner = :owner"),
+                             {"id": str(note_id or ""), "owner": owner}).rowcount
+        return {"deleted": bool(n), "note_id": note_id}
 
     def search(self, query: str, top_k: int = 5, scope_user: Optional[str] = None) -> dict:
         """scope_user (in-process callers only; overrides the configured scope_user) -- see scope_metadata_key."""
@@ -1615,6 +1687,16 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     scope_shared_values: List[str] = Field(default_factory=list, description="Per-user scoping: values of scope_metadata_key everyone may see (e.g. ['everyone']).")
     scope_include_unscoped: bool = Field(default=True, description="Per-user scoping: also return chunks with no scope_metadata_key (shared knowledge indexed without an owner).")
+    remember_sql_url_env_var: Optional[str] = Field(
+        default=None,
+        description=(
+            "Personal notes: env var holding a SQLAlchemy URL. Set (needs scope_metadata_key), the MCP server also offers "
+            "remember(note) and forget(note_id). A note is saved to remember_table with owner = the caller "
+            "(scope_user_template, e.g. '{tag.chat/user}'); index that table with your ingestion pipeline, carrying "
+            "owner as the scope metadata, so only its owner finds it. No caller identity: nothing is saved."
+        ),
+    )
+    remember_table: str = Field(default="personal_notes", description="Personal notes: table (or schema.table) for remember(); created if missing.")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -1643,6 +1725,10 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("KnowledgeSearchServerComponent: scope_metadata_key must be a plain field name (letters, digits, _)")
         if self.scope_user_template and not self.scope_metadata_key:
             raise ValueError("KnowledgeSearchServerComponent: scope_user_template needs scope_metadata_key")
+        if self.remember_sql_url_env_var and not self.scope_metadata_key:
+            raise ValueError("KnowledgeSearchServerComponent: remember_sql_url_env_var needs scope_metadata_key")
+        if not _REMEMBER_TABLE_RE.match(self.remember_table or ""):
+            raise ValueError(f"KnowledgeSearchServerComponent: remember_table {self.remember_table!r} is not a valid table name")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -1685,6 +1771,8 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             scope_metadata_key=self.scope_metadata_key,
             scope_shared_values=list(self.scope_shared_values or []),
             scope_include_unscoped=self.scope_include_unscoped,
+            remember_sql_url_env_var=self.remember_sql_url_env_var,
+            remember_table=self.remember_table,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -1747,6 +1835,9 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED"] = "1" if self.scope_include_unscoped else "0"
                 if self.scope_user_template:
                     mcp_env["KNOWLEDGE_SEARCH_SCOPE_USER"] = self.scope_user_template
+            if self.remember_sql_url_env_var:
+                mcp_env["KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR"] = self.remember_sql_url_env_var
+                mcp_env["KNOWLEDGE_SEARCH_REMEMBER_TABLE"] = self.remember_table
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key,
                 type="stdio",
@@ -1759,7 +1850,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 # search time no matter how the component itself is configured. The SAME applies
                 # to receipts_sql_url_env_var: mcp_env above carries only its NAME (not a secret),
                 # so the actual URL value must also be passed through here.
-                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var) if v] + sql_connection_env_names,
+                live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var) if v] + sql_connection_env_names,
             )
 
         tags = dict(self.asset_tags or {})
@@ -1866,7 +1957,27 @@ def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "know
             double-counting a changed mind."""
             return _safe_record_feedback(resource, receipt_id, signal, user_id)
 
+    if resource.remember_sql_url_env_var and resource.scope_metadata_key:
+        @mcp.tool()
+        def remember(note: str) -> dict:
+            """Save a note for the person asking ("remember that I prefer weekly summaries"). It's saved under their own
+            identity, fixed by the server, and only they will find it in search_knowledge, after the next ingestion run.
+            Fails if the server doesn't know who is asking. Returns {saved, note_id, owner}."""
+            return _safe_call(resource.remember, note)
+
+        @mcp.tool()
+        def forget(note_id: str) -> dict:
+            """Delete one of the asker's own notes by the note_id remember returned. Returns {deleted, note_id}."""
+            return _safe_call(resource.forget, note_id)
+
     return mcp
+
+
+def _safe_call(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001 -- surface as a real MCP tool error
+        raise _sdk_tool_error_cls()(f"{type(e).__name__}: {e}") from e
 
 
 def _sdk_tool_error_cls():
@@ -1923,6 +2034,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
     KNOWLEDGE_SEARCH_SCOPE_KEY / _SCOPE_USER / _SCOPE_SHARED_VALUES_JSON / _SCOPE_INCLUDE_UNSCOPED (optional --
     per-user scoping; see KnowledgeSearchResource.scope_metadata_key),
+    KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR / _REMEMBER_TABLE (optional -- personal notes: remember/forget tools),
     KNOWLEDGE_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
     falls back to KNOWLEDGE_SEARCH_COLLECTION_NAME when unset),
     KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON (optional -- a JSON-encoded
@@ -1963,6 +2075,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         scope_user=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_USER"),
         scope_shared_values=json.loads(os.environ.get("KNOWLEDGE_SEARCH_SCOPE_SHARED_VALUES_JSON") or "[]"),
         scope_include_unscoped=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED", "1") != "0",
+        remember_sql_url_env_var=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_SQL_URL_ENV_VAR") or None,
+        remember_table=os.environ.get("KNOWLEDGE_SEARCH_REMEMBER_TABLE") or "personal_notes",
     )
     build_mcp_server(resource).run(transport="stdio")
 

@@ -1937,6 +1937,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                     put(rel, text)
             else:
                 put("api/ask.js", self.chat_function())
+                put("api/_who.js", DIRECT_WHO_JS)
                 put("vercel.json", json.dumps({"headers": self._chat_frame_headers()}, indent=2) + "\n")
             if self.chat.embed_allowed_origins:
                 put("embed.js", self.chat_embed_js())
@@ -3829,7 +3830,11 @@ CHAT_FUNCTION_JS = r"""// api/ask.js -- written by the static_site component (si
 // GET  ?run_id=...          -> {status, answer, run_url} for a run this page launched.
 // The Dagster+ API token comes from the host's env (CFG.token_env_var) and never reaches the browser;
 // the function can only launch the one asset below, with the question as a run tag.
+// Signed in (static_site_publish vercel_signin): the run also gets chat/user = the verified email from the session cookie
+// (never from the request body), so the agent can use the asker's own context ({tag.chat/user}), and only that person
+// can read the answer back.
 const CFG = __CONFIG__;
+const { signedInEmail } = require("./_who.js");
 
 const LAUNCH = `mutation Launch($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename
   ... on LaunchRunSuccess { run { runId } }
@@ -3859,7 +3864,7 @@ function readBody(req) {
 
 __ORIGIN_CHECK__
 
-async function launch(body) {
+async function launch(body, req) {
   const question = String(body.question || "").trim();
   if (!question) return [400, { error: "Ask a question." }];
   if (question.length > CFG.max_question_chars) return [400, { error: `Keep questions under ${CFG.max_question_chars} characters.` }];
@@ -3867,6 +3872,9 @@ async function launch(body) {
   let history = turns.map((t) => `Q: ${String((t && t.q) || "")}\nA: ${String((t && t.a) || "")}`).join("\n\n");
   if (history.length > CFG.max_history_chars) history = history.slice(-CFG.max_history_chars);
   const tags = Object.assign({}, CFG.run_tags, { "chat/question": question, "chat/history": history || "(none)", "chat/source": "web" });
+  delete tags["chat/user"];
+  const user = req ? signedInEmail(req) : null;
+  if (user) tags["chat/user"] = user;
   const p = {
     selector: { repositoryLocationName: CFG.location_name, repositoryName: CFG.repository_name, jobName: CFG.job_name,
                 assetSelection: [{ path: CFG.asset_key }] },
@@ -3881,10 +3889,12 @@ async function launch(body) {
   return [200, { run_id: r.run.runId }];
 }
 
-async function result(runId) {
+async function result(runId, req) {
   if (!/^[0-9a-f-]{36}$/.test(runId)) return [400, { error: "bad run_id" }];
   const run = (await gql(RUN, { id: runId })).runOrError;
   if (run.__typename !== "Run" || !run.tags.some((t) => t.key === "chat/source" && t.value === "web")) return [404, { error: "not found" }];
+  const owner = run.tags.find((t) => t.key === "chat/user");  // a signed-in person's answer may use their own context
+  if (owner && owner.value !== (req ? signedInEmail(req) : null)) return [404, { error: "not found" }];
   const key = CFG.asset_key.join("/");
   const mat = run.assetMaterializations.find((m) => m.assetKey.path.join("/") === key);
   const entry = mat && mat.metadataEntries.find((e) => e.label === CFG.answer_metadata_key);
@@ -3899,9 +3909,9 @@ async function handler(req, res) {
     let out;
     if (req.method === "POST") {
       const body = readBody(req), refused = originError(req, body);
-      out = refused ? [403, { error: refused }] : await launch(body);
+      out = refused ? [403, { error: refused }] : await launch(body, req);
     }
-    else if (req.method === "GET") out = await result(String((req.query || {}).run_id || ""));
+    else if (req.method === "GET") out = await result(String((req.query || {}).run_id || ""), req);
     else { res.setHeader("Allow", "GET, POST"); out = [405, { error: "method not allowed" }]; }
     res.status(out[0]).json(out[1]);
   } catch (e) {
@@ -3912,6 +3922,8 @@ async function handler(req, res) {
 module.exports = handler;
 module.exports.CFG = CFG;
 module.exports.originError = originError;  // for tests
+module.exports.launch = launch;
+module.exports.result = result;
 """
 
 

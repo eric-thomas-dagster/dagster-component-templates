@@ -172,6 +172,34 @@ Outcomes recorded via `record_feedback` are real-time, in-session feedback. For 
 arrive later from an external system (a support ticket's resolution, a CSV export, a warehouse
 query), use `receipt_outcome_ingestion` instead -- the two are complementary, not alternatives.
 
+## Per-user scoping (personal context)
+
+One knowledge base can hold everyone's shared knowledge plus each person's own context (notes, priorities, past
+decisions), with each person only ever getting their own. Tag each chunk with who may see it, then tell the server
+who is asking:
+
+```yaml
+# the pipeline that builds the index carries an owner column onto every chunk
+type: dagster_community_components.ContextEngineeringPipelineComponent
+attributes:
+  metadata_columns: [owner]          # e.g. ann@acme.com, or "everyone", or empty for shared knowledge
+---
+type: dagster_community_components.KnowledgeSearchServerComponent
+attributes:
+  provider: pgvector
+  collection_name: public.context_chunks
+  mcp_server_resource_key: context_search_mcp
+  scope_metadata_key: owner
+  scope_user_template: "{tag.requester_email}"   # set on the run by the Slack / web / API trigger
+  scope_shared_values: [everyone]
+```
+
+- A search returns the caller's chunks, `scope_shared_values` chunks and chunks with no owner (`scope_include_unscoped: false` makes every chunk opt-in).
+- **The agent can't choose the user.** `search_knowledge` has no user argument. The identity comes from `KNOWLEDGE_SEARCH_SCOPE_USER`, fixed when the server is spawned (from `scope_user_template`), or from `search(..., scope_user=...)` in your own code.
+- **It fails closed.** With no identity, or a template whose tag the run doesn't have, a search returns shared chunks only.
+- **Filtered in the store where it can be.** pgvector, lancedb, qdrant and pinecone filter inside the query, so a person with few chunks in a big collection still gets a full `top_k`. faiss, s3vectors and chromadb (with unowned chunks included) filter after a larger fetch, so a small partition can come back short there. Every hit is checked again after the query on every provider.
+- Owners are compared lowercased; store them lowercase (emails) so the in-store filter matches too.
+
 ## Catalog visibility: the inspection asset
 
 Resources have no tag mechanism of their own (confirmed via direct
@@ -214,6 +242,10 @@ plays.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `scope_metadata_key` | `str` | — | Per-user scoping: chunk metadata field naming who may see a chunk. See "Per-user scoping". |
+| `scope_user_template` | `str` | — | Per-user scoping: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`. |
+| `scope_shared_values` | `List[str]` | `[]` | Per-user scoping: owner values everyone may see. |
+| `scope_include_unscoped` | `bool` | `true` | Per-user scoping: also return chunks with no owner. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the KNOWLEDGE_SEAR… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label only -- the asset name of the context_engineering_pipeline step that built this index (its dagster-community/knowledge-base-name tag value). This component does not read that asset's config from… _(full docs in schema.json + component README)_ |
 | `provider` | `Literal['chromadb', 'pinecone', 'qdrant', 'faiss', 's3vecto…` | `"chromadb"` | Vector store the knowledge base lives in. |

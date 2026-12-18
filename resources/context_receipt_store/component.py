@@ -4901,18 +4901,27 @@ def _query_vector_store(
     embedding: list[float], *, provider: str, connection_string: Optional[str], collection_name: str,
     top_k: int, api_key_env_var: Optional[str],
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
-    lancedb_storage_options: Optional[dict] = None,
+    lancedb_storage_options: Optional[dict] = None, scope: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
     """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb/pgvector for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
-    quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
+    quarantine-filtered or reranked (`KnowledgeSearch.search` does that).
+
+    scope (optional) -- {"key": metadata field, "values": [allowed values], "include_unscoped": bool}: the store
+    returns only chunks whose `key` is one of `values` (or, with include_unscoped, has no `key` at all). Pushed into
+    the query on pgvector, lancedb, qdrant and pinecone (and chromadb without include_unscoped), so a small
+    partition in a big collection still fills top_k. faiss, s3vectors and chromadb with include_unscoped can't
+    express it and return unfiltered hits: the caller must filter them (KnowledgeSearchResource.search always does)."""
     import os
+    if scope is not None and not scope.get("values") and not scope.get("include_unscoped"):
+        return []  # nothing this caller may see
 
     if provider == "chromadb":
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
-        res = collection.query(query_embeddings=[embedding], n_results=top_k)
+        where = {scope["key"]: {"$in": list(scope["values"])}} if scope is not None and not scope.get("include_unscoped") else None
+        res = collection.query(query_embeddings=[embedding], n_results=top_k, **({"where": where} if where else {}))
         out = []
         for i in range(len(res["ids"][0])):
             out.append({
@@ -4927,13 +4936,24 @@ def _query_vector_store(
         from pinecone import Pinecone
         pc = Pinecone(api_key=os.environ.get(api_key_env_var or "PINECONE_API_KEY"))
         index = pc.Index(collection_name)
-        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True)
+        flt = None
+        if scope is not None:
+            ors = ([{scope["key"]: {"$in": list(scope["values"])}}] if scope.get("values") else []) + (
+                [{scope["key"]: {"$exists": False}}] if scope.get("include_unscoped") else [])
+            flt = ors[0] if len(ors) == 1 else {"$or": ors}
+        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True, **({"filter": flt} if flt else {}))
         return [{"id": m["id"], "metadata": m.get("metadata") or {}, "document": None, "score": m.get("score")} for m in resp["matches"]]
 
     if provider == "qdrant":
         from qdrant_client import QdrantClient
         client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
-        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k)
+        qfilter = None
+        if scope is not None:
+            from qdrant_client import models as qm
+            should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
+                [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
+            qfilter = qm.Filter(should=should)
+        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {}))
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
 
     if provider == "faiss":
@@ -4968,7 +4988,19 @@ def _query_vector_store(
 
         db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
         tbl = db.open_table(collection_name)
-        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        q = tbl.search(embedding)
+        if scope is not None:
+            key = scope["key"]
+            if key in tbl.schema.names:
+                conds = []
+                if scope.get("values"):
+                    conds.append(f"{key} IN (" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in scope["values"]) + ")")
+                if scope.get("include_unscoped"):
+                    conds.append(f"{key} IS NULL")
+                q = q.where(" OR ".join(conds), prefilter=True)
+            elif not scope.get("include_unscoped"):
+                return []  # no chunk has the scope column, so none is anybody's
+        hits_df = q.limit(top_k).to_pandas()
         out = []
         for _, hit in hits_df.iterrows():
             metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
@@ -4998,17 +5030,27 @@ def _query_vector_store(
         # Several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base:
         # the nearest top_k across all of them.
         tables = [t.strip() for t in collection_name.split(",") if t.strip()]
-        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s)")
-        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+        where, where_args = sql.SQL(""), []
+        if scope is not None:
+            conds = []
+            if scope.get("values"):
+                conds.append(sql.SQL("metadata->>%s = ANY(%s)"))
+                where_args += [scope["key"], list(scope["values"])]
+            if scope.get("include_unscoped"):
+                conds.append(sql.SQL("metadata->>%s IS NULL"))
+                where_args.append(scope["key"])
+            where = sql.SQL(" WHERE ") + sql.SQL(" OR ").join(conds)
+        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {tbl}{where} ORDER BY distance LIMIT %s)")
+        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
             if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
                 tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
                 if not tables:
                     return []
-                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                          + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
-            rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
+            rows = conn.execute(query, [a for _ in tables for a in (vec, *where_args, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
             for r in rows

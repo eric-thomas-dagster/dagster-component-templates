@@ -40953,7 +40953,7 @@
   },
   "AssetCheckMonitorSiteComponent": {
     "deps_missing": false,
-    "doc": "Asset check monitoring site for a Dagster+ deployment: overview, every check with its status, severity and blocking flag,\n    a page per check with its thresholds, observed values and history, and a Run now button. Built around\n    enhanced_data_quality_checks' metadata. Live data through its own Vercel functions; the token stays in the host's env.",
+    "doc": "Asset check monitoring site for a Dagster+ deployment: overview, every check with its status, severity and blocking flag,\n    a page per check with its thresholds, observed values and history, and a Run now button. Built around\n    enhanced_data_quality_checks' metadata. Live data through its own server-side functions; the token stays in the host's env.",
     "module": "dagster_community_components.assets.sinks.asset_check_monitor_site.component",
     "schema": {
       "$defs": {
@@ -319604,7 +319604,7 @@
   },
   "IngestionMonitorSiteComponent": {
     "deps_missing": false,
-    "doc": "Fivetran-style ingestion monitoring site for a Dagster+ deployment: overview, every ingestion asset with its schedule,\n    status and next tick, a page per asset (runs, failures, metadata, lineage), a Run now button and a New pipeline tab that\n    opens a pull request. Live data through its own Vercel functions; tokens stay in the host's env vars.",
+    "doc": "Fivetran-style ingestion monitoring site for a Dagster+ deployment: overview, every ingestion asset with its schedule,\n    status and next tick, a page per asset (runs, failures, metadata, lineage), a Run now button and a New pipeline tab that\n    opens a pull request. Live data through its own server-side functions; tokens stay in the host's env vars.",
     "module": "dagster_community_components.assets.sinks.ingestion_monitor_site.component",
     "schema": {
       "$defs": {
@@ -588604,7 +588604,7 @@
       "$defs": {
         "SiteProtection": {
           "additionalProperties": false,
-          "description": "Who may open the site, on netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run (on vercel use\nvercel_protection or vercel_signin). Optional. One of:\npassword: a browser password prompt on every path, checked on the host against a password it keeps as a secret\n(netlify, cloudflare_pages, aws_lambda and cloud_run on any plan, through a Netlify Edge Function, a Pages middleware or\nthe server itself; azure_static_web_apps through its built-in password protection, Standard plan).\ncloudflare_access: a Cloudflare Access application in front of <project>.pages.dev and its previews, open to the email\ndomains and addresses listed (Cloudflare Zero Trust; free for up to 50 users).\nazure_entra: Static Web Apps' built-in sign-in, limited to your Microsoft Entra tenant (Standard plan).\niap: Google Identity-Aware Proxy in front of the Cloud Run service, open to the email domains and addresses listed.\nmanaged: you protect the site yourself on the host; managed_by says how. On aws_lambda the function URL then needs IAM\nauth (AWS_IAM), and on cloud_run the service stops allowing unauthenticated calls.",
+          "description": "Who may open the site, on netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run (on vercel use\nvercel_protection or vercel_signin). Optional. One of:\npassword: a browser password prompt on every path, checked on the host against a password it keeps as a secret\n(netlify, cloudflare_pages, aws_lambda and cloud_run on any plan, through a Netlify Edge Function, a Pages middleware or\nthe server itself; azure_static_web_apps through its built-in password protection, Standard plan).\ncloudflare_access: a Cloudflare Access application in front of <project>.pages.dev and its previews, open to the email\ndomains and addresses listed (Cloudflare Zero Trust; free for up to 50 users).\nazure_entra: Static Web Apps' built-in sign-in, limited to your Microsoft Entra tenant (Standard plan).\niap: Google Identity-Aware Proxy in front of the Cloud Run service, open to the email domains and addresses listed.\nsignin: sign-in on the site itself, the same as vercel_signin (Google Workspace or any OpenID Connect provider, limited\nto your email domains), on netlify, aws_lambda and cloud_run on any plan; configured under signin.\nmanaged: you protect the site yourself on the host; managed_by says how. On aws_lambda the function URL then needs IAM\nauth (AWS_IAM), and on cloud_run the service stops allowing unauthenticated calls.",
           "properties": {
             "allowed_email_domains": {
               "anyOf": [
@@ -588679,9 +588679,10 @@
               "title": "Managed By"
             },
             "mode": {
-              "description": "password, cloudflare_access (cloudflare_pages), azure_entra (azure_static_web_apps), iap (cloud_run) or managed.",
+              "description": "password, signin (netlify, aws_lambda, cloud_run), cloudflare_access (cloudflare_pages), azure_entra (azure_static_web_apps), iap (cloud_run) or managed.",
               "enum": [
                 "password",
+                "signin",
                 "cloudflare_access",
                 "azure_entra",
                 "iap",
@@ -588702,6 +588703,18 @@
               "description": "cloudflare_access: how long a sign-in lasts, e.g. 24h or 30m.",
               "title": "Session Duration",
               "type": "string"
+            },
+            "signin": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VercelSignIn"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "signin: the same settings as vercel_signin (allowed_email_domains, issuer, client_id_env_var, client_secret_env_var, session_secret_env_var, session_hours, public_paths, privacy_note). Adds api/auth/* and a gate in front of every path, and stores SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the host. Register https://<site>/api/auth/callback as the OAuth redirect URI."
             },
             "user": {
               "anyOf": [
@@ -588725,7 +588738,7 @@
         },
         "VercelSignIn": {
           "additionalProperties": false,
-          "description": "vercel: sign-in on the site itself (OpenID Connect, e.g. Google Workspace), limited to company email domains.",
+          "description": "Sign-in on the site itself (vercel_signin on vercel; protection mode signin on netlify, aws_lambda and cloud_run) (OpenID Connect, e.g. Google Workspace), limited to company email domains.",
           "properties": {
             "allowed_email_domains": {
               "description": "Email domains that may sign in, e.g. [example.com]. The address must be verified by the identity provider.",

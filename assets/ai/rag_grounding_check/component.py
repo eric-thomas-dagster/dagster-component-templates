@@ -134,6 +134,73 @@ def _ingest_warehouse_query(source_config: dict, context) -> "pd.DataFrame":
     raise ValueError("source requires 'resource_key' OR 'database_url_env_var'")
 
 
+def _metadata_value(entry: Any) -> Any:
+    """The plain value of a MetadataValue (or the value itself)."""
+    return getattr(entry, "value", entry)
+
+
+def _search_result_texts(preview: Any) -> List[str]:
+    """The passages in one search tool's result. Knowledge search servers return
+    {"chunks": [{"text": ...}]} or {"passages": [...]}; a preview cut short by tool_result_preview_chars
+    isn't valid JSON, so fall back to the raw text rather than dropping it."""
+    if not isinstance(preview, str) or not preview.strip():
+        return []
+    try:
+        data = json.loads(preview)
+    except ValueError:
+        return [preview]
+    if not isinstance(data, dict):
+        return [preview]
+    for field in ("chunks", "passages"):
+        if isinstance(data.get(field), list):
+            # An empty list is a search that found nothing: no sources, not one source of "[]".
+            return [str(i.get("text")) for i in data[field] if isinstance(i, dict) and i.get("text")]
+    return [preview]
+
+
+def _ingest_agent_runs(source_config: dict, context) -> "pd.DataFrame":
+    """One row per recent run of an agent asset: the task it was given (`task` metadata, else the
+    query argument of its first search call), its final answer, and the passages its search tools
+    returned (from the `tool_calls` metadata). Runs with no answer or no search results are left out,
+    because there is nothing to compare. Reads the event log, so it needs no resource.
+    source: {kind: agent_runs, asset_key, max_runs (default 50), source_tools (glob patterns, default
+    ["search*"])}."""
+    from fnmatch import fnmatch
+    from dagster import DagsterEventType, EventRecordsFilter
+
+    key = AssetKey.from_user_string(source_config["asset_key"])
+    patterns = source_config.get("source_tools") or ["search*"]
+    records = context.instance.get_event_records(
+        EventRecordsFilter(event_type=DagsterEventType.ASSET_MATERIALIZATION, asset_key=key),
+        limit=int(source_config.get("max_runs", 50)), ascending=False,
+    )
+    rows = []
+    for record in records:
+        materialization = record.asset_materialization
+        metadata = materialization.metadata if materialization else {}
+        answer = _metadata_value(metadata.get("final_answer"))
+        if not isinstance(answer, str) or not answer.strip() or answer.strip() == "_(empty)_":
+            continue
+        calls = _metadata_value(metadata.get("tool_calls")) or []
+        query = _metadata_value(metadata.get("task")) or ""
+        sources: List[str] = []
+        for call in calls if isinstance(calls, list) else []:
+            if not isinstance(call, dict) or call.get("is_error") or call.get("error"):
+                continue
+            if not any(fnmatch(str(call.get("tool", "")), pattern) for pattern in patterns):
+                continue
+            args = call.get("args") if isinstance(call.get("args"), dict) else {}
+            if not query:
+                query = next((str(args[k]) for k in ("query", "question", "q") if args.get(k)), "")
+            sources.extend(_search_result_texts(call.get("result_preview")))
+        if sources:
+            rows.append({
+                "query": query, "answer": answer, "sources": sources,
+                "run_id": record.event_log_entry.run_id, "timestamp": record.event_log_entry.timestamp,
+            })
+    return pd.DataFrame(rows, columns=["query", "answer", "sources", "run_id", "timestamp"])
+
+
 def _build_partitions_def(partition_type, partition_start, partition_values, dynamic_partition_name,
     cron_schedule=None,
     cron_fmt="%Y-%m-%d",
@@ -460,8 +527,11 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
             "resource_key must point at a resource exposing .get_engine() (SQLAlchemy) or "
             ".get_connection() (DB-API); alternatively set `database_url_env_var` to a bare "
             "SQLAlchemy connection string from an environment variable when no Dagster "
-            "resource is registered. Mutually exclusive with `upstream_asset_key` -- set "
-            "exactly one."
+            "resource is registered. Or check an agent's own answers: {kind: agent_runs, asset_key: <agent asset>, "
+            "max_runs: 50, source_tools: ['search*']} reads the agent's recent runs from the event log -- its task, "
+            "final answer, and what its search tools returned -- so no answers table is needed. (Raise the agent's "
+            "tool_result_preview_chars, default 500, so more of each result is kept.) Mutually exclusive with "
+            "`upstream_asset_key` -- set exactly one."
         ),
     )
     query_column: Union[str, int] = Field(default="query", description="Column containing the original query.")
@@ -689,7 +759,11 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         def _grounding_asset(context: AssetExecutionContext, **kwargs) -> Output:
             upstream = kwargs.get("upstream")
             if upstream is None:
-                upstream = _ingest_warehouse_query(source_cfg, context)
+                upstream = (
+                    _ingest_agent_runs(source_cfg, context)
+                    if source_cfg.get("kind") == "agent_runs"
+                    else _ingest_warehouse_query(source_cfg, context)
+                )
             if hasattr(upstream, "value") and hasattr(upstream, "metadata"):
                 upstream = upstream.value
             if isinstance(upstream, dict):

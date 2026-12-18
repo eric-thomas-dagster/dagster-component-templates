@@ -635,6 +635,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         default=None,
         description="SkillResource resource_keys (from SkillResourceComponent) to make available to this agent. Each listed skill's name/description go into the agent's context up front; the full SKILL.md only loads if the agent actually calls load_skill.",
     )
+    tool_result_preview_chars: int = Field(default=500, ge=100, le=20000, description="How many characters of each tool result are kept in the run's tool_calls metadata (and result). The default keeps metadata small; raise it when something reads the results back, like a grounding check that compares answers against the passages a search tool returned.")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the transcript and final_answer; when true it is also returned as a 'reasoning' key in the result dict (all iterations joined) and as asset metadata.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -771,6 +772,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         on_required_tool_calls_missing = self.on_required_tool_calls_missing
         skill_keys = self.skill_keys
         include_reasoning = self.include_reasoning
+        tool_result_preview_chars = self.tool_result_preview_chars
         group_name = self.group_name
         description = self.description
         owners = self.owners or []
@@ -927,6 +929,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
                         thinking_budget=thinking_budget,
                         prompt_caching=prompt_caching,
                         include_reasoning=include_reasoning,
+                        tool_result_preview_chars=tool_result_preview_chars,
                         skill_resources=skill_resources,
                         allowed_tools=allowed_tools,
                         required_tool_calls=required_tool_calls,
@@ -952,6 +955,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
                 )
 
             md = {
+                "task": MetadataValue.md(resolved_prompt[:4000]),
                 "final_answer": MetadataValue.md(result["final_answer"] or "_(empty)_"),
                 "iterations": MetadataValue.int(result["iterations"]),
                 "tool_calls_made": MetadataValue.int(result["tool_calls_made"]),
@@ -1253,6 +1257,7 @@ async def _run_agent(
     thinking_budget: Optional[int] = None,
     prompt_caching: bool = False,
     include_reasoning: bool = False,
+    tool_result_preview_chars: int = 500,
     skill_resources: Optional[Dict[str, Any]] = None,
     allowed_tools: Optional[List[str]] = None,
     required_tool_calls: Optional[List[Any]] = None,
@@ -1624,7 +1629,7 @@ async def _run_agent(
                             "iteration": iterations,
                             "tool": fn_name,
                             "args": fn_args,
-                            "result_preview": tool_output[:500],
+                            "result_preview": tool_output[:tool_result_preview_chars],
                             "is_error": is_error,
                         }
                     )
@@ -1681,7 +1686,7 @@ async def _run_agent(
                         "iteration": iterations,
                         "tool": fn_name,
                         "args": fn_args,
-                        "result_preview": tool_output[:500],
+                        "result_preview": tool_output[:tool_result_preview_chars],
                         "is_error": is_error,
                     }
                 )

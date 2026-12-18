@@ -360,6 +360,12 @@
       "label": "Model",
       "description": "LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
       "required": false
+    },
+    "tool_result_preview_chars": {
+      "type": "integer",
+      "label": "Tool Result Preview Chars",
+      "description": "How many characters of each tool result are kept in the run's tool_calls metadata (and result). The default keeps metadata small; raise it when something reads the results back, like a grounding check that compares answers against the passages a search tool returned.",
+      "required": false
     }
   },
   "tags": [

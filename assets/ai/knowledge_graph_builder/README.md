@@ -317,6 +317,21 @@ retried or failed run picks up where it stopped. Changing a chunk or the prompt
 settings re-extracts it. Filters such as `min_confidence` are applied again on
 reuse, so changing one doesn't cost a re-extraction.
 
+## Coverage check
+
+Every run records `chunk_yield` (the share of chunks that produced at least one
+relation), `chunks_with_relations` and `chunks_total` as metadata. A graph can
+"succeed" while the model returned nothing for most chunks; `coverage_check`
+turns that into a failing asset check:
+
+```yaml
+coverage_check:
+  min_chunk_yield: 0.4   # fail if fewer than 40% of chunks produced a relation
+  min_edges: 1000
+  severity: warn         # error (default) | warn
+  blocking: false        # true stops downstream assets on failure
+```
+
 ## Progress
 
 LLM extraction logs a line about every 30 seconds or every 250 chunks

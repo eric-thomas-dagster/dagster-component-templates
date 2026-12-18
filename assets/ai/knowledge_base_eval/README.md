@@ -35,6 +35,24 @@ fields may be omitted per question:
   Both are `None` (not `False`/`0`) when a question has no `expected_sources` -- "not
   applicable" is tracked separately from "missed".
 
+## Knowledge graphs
+
+Point `search_resource_key` at a `knowledge_graph_search_server` resource to
+check a graph instead of a vector index. A graph looks entities up by name, so
+each golden item names an `entity` (default: the question text). The eval loads
+that entity's relations and matches `expected_terms` against them and their
+evidence, so it checks that the graph connects the things it should:
+
+```yaml
+golden_set:
+  - question: What does a schedule connect to?
+    entity: schedule
+    expected_terms: [job, cron]
+```
+
+An exact name match is used when there is one; otherwise the top `k` matching
+entities by mention count. `expected_sources` doesn't apply to graphs.
+
 ## Metadata
 
 - `eval_summary` (JSON): `{score, hit_rate, questions, passed, k}` -- `score` is the mean

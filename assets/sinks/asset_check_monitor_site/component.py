@@ -12,7 +12,7 @@ functions (vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps,
 The page reads live data on open through its own functions (api/state.js, api/check.js), which query the Dagster+ GraphQL API
 with a token from the host's env var (token_env_var). Run now (api/run.js) executes just that check through the same API.
 No token is written into the files, and none reaches the browser. Deploy it behind Vercel protection (vercel_protection: all) or a company sign-in (static_site_publish vercel_signin), or on
-another host with static_site_publish's protection (password, Cloudflare Access, Entra sign-in, IAP).
+another host with static_site_publish's protection (company sign-in, password, Cloudflare Access, Entra sign-in, IAP).
 """
 import json
 import os

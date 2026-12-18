@@ -146,8 +146,8 @@ def test_protection_is_optional_and_unprotected_functions_are_flagged(mod, fsite
 
 
 @pytest.mark.parametrize("kw,msg", [
-    (dict(target="netlify", site_id="s", protection={"mode": "cloudflare_access", "allowed_emails": ["a@b.co"]}), "offers password, managed"),
-    (dict(target="cloud_run", cloud_run_service="m", protection={"mode": "azure_entra"}), "offers password, iap, managed"),
+    (dict(target="netlify", site_id="s", protection={"mode": "cloudflare_access", "allowed_emails": ["a@b.co"]}), "offers password, signin, managed"),
+    (dict(target="cloud_run", cloud_run_service="m", protection={"mode": "azure_entra"}), "offers password, signin, iap, managed"),
     (dict(target="cloud_run", cloud_run_service="m", gcp_project="p", protection={"mode": "iap"}), "allowed_email_domains"),
     (dict(target="cloud_run", cloud_run_service="m", protection={"mode": "iap", "allowed_emails": ["a@b.co"]}), "gcp_project"),
     (dict(target="azure_static_web_apps", azure_static_web_app="m", azure_resource_group="rg",

@@ -309,18 +309,23 @@
       "type": "object",
       "label": "Protection",
       "required": false,
-      "description": "netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: a login in front of the site. Optional; without it anyone with the URL can open the site and call its functions (the publish says so). password, cloudflare_access, azure_entra, iap or managed.",
+      "description": "netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: a login in front of the site. Optional; without it anyone with the URL can open the site and call its functions (the publish says so). password, signin (company sign-in, like vercel_signin), cloudflare_access, azure_entra, iap or managed.",
       "properties": {
         "mode": {
           "type": "string",
           "enum": [
             "password",
+            "signin",
             "cloudflare_access",
             "azure_entra",
             "iap",
             "managed"
           ],
-          "description": "password: a browser password prompt on every path (Netlify Edge Function, Cloudflare Pages middleware, the Lambda or the Cloud Run server, any plan; Azure Static Web Apps' built-in password protection, Standard plan). cloudflare_access: a Cloudflare Access application (Zero Trust, free up to 50 users). azure_entra: Static Web Apps sign-in limited to your Entra tenant (Standard plan). iap: Identity-Aware Proxy on the Cloud Run service. managed: you protect it on the host."
+          "description": "password: a browser password prompt on every path (Netlify Edge Function, Cloudflare Pages middleware, the Lambda or the Cloud Run server, any plan; Azure Static Web Apps' built-in password protection, Standard plan). signin: company sign-in on the site, the same as vercel_signin (netlify, aws_lambda, cloud_run; any plan), set under signin. cloudflare_access: a Cloudflare Access application (Zero Trust, free up to 50 users). azure_entra: Static Web Apps sign-in limited to your Entra tenant (Standard plan). iap: Identity-Aware Proxy on the Cloud Run service. managed: you protect it on the host."
+        },
+        "signin": {
+          "type": "object",
+          "description": "signin: the same settings as vercel_signin (allowed_email_domains, allowed_emails, issuer, client_id_env_var, client_secret_env_var, session_secret_env_var, session_hours, public_paths, privacy_note). Stores SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the host. Register https://<site>/api/auth/callback as the OAuth redirect URI."
         },
         "password_env_var": {
           "type": "string",

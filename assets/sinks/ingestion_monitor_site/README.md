@@ -28,7 +28,7 @@ adapter. See `static_site_publish`'s README.
   `assets/ingestion/`, rejects a literal value in any secret-looking field (use `{{ env.NAME }}`), refuses to overwrite an existing
   `defs.yaml`, and always opens a pull request on a new branch. It never pushes to the base branch.
 - **POSTs must be same-origin.** A page on another site can't launch runs or open PRs.
-- **Keep the site private.** Publish with `vercel_protection: all` so only your Vercel team can open it, or with `vercel_signin` (and `vercel_protection: off`) so anyone with an email at your company's domain can sign in. On the other hosts, set `static_site_publish`'s `protection` (a password on any plan, Cloudflare Access, Entra sign-in, IAP, or your own), since Run now and Open pull request act on your behalf.
+- **Keep the site private.** Publish with `vercel_protection: all` so only your Vercel team can open it, or with `vercel_signin` (and `vercel_protection: off`) so anyone with an email at your company's domain can sign in. On the other hosts, set `static_site_publish`'s `protection` (company sign-in with `mode: signin` on Netlify, Lambda or Cloud Run, a password on any plan, Cloudflare Access, Entra sign-in, IAP, or your own), since Run now and Open pull request act on your behalf.
 
 ## Example
 

@@ -55,6 +55,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -217,18 +218,27 @@ def _query_vector_store(
     embedding: list[float], *, provider: str, connection_string: Optional[str], collection_name: str,
     top_k: int, api_key_env_var: Optional[str],
     vector_bucket_name: Optional[str] = None, aws_region: Optional[str] = None, demo_mode: bool = False,
-    lancedb_storage_options: Optional[dict] = None,
+    lancedb_storage_options: Optional[dict] = None, scope: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
     """Queries chromadb/pinecone/qdrant/faiss/s3vectors/lancedb/pgvector for the nearest `top_k` vectors. Returns a list of
     `{"id", "metadata", "distance_or_score"}` dicts -- the raw provider result, not yet
-    quarantine-filtered or reranked (`KnowledgeSearch.search` does that)."""
+    quarantine-filtered or reranked (`KnowledgeSearch.search` does that).
+
+    scope (optional) -- {"key": metadata field, "values": [allowed values], "include_unscoped": bool}: the store
+    returns only chunks whose `key` is one of `values` (or, with include_unscoped, has no `key` at all). Pushed into
+    the query on pgvector, lancedb, qdrant and pinecone (and chromadb without include_unscoped), so a small
+    partition in a big collection still fills top_k. faiss, s3vectors and chromadb with include_unscoped can't
+    express it and return unfiltered hits: the caller must filter them (KnowledgeSearchResource.search always does)."""
     import os
+    if scope is not None and not scope.get("values") and not scope.get("include_unscoped"):
+        return []  # nothing this caller may see
 
     if provider == "chromadb":
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
-        res = collection.query(query_embeddings=[embedding], n_results=top_k)
+        where = {scope["key"]: {"$in": list(scope["values"])}} if scope is not None and not scope.get("include_unscoped") else None
+        res = collection.query(query_embeddings=[embedding], n_results=top_k, **({"where": where} if where else {}))
         out = []
         for i in range(len(res["ids"][0])):
             out.append({
@@ -243,13 +253,24 @@ def _query_vector_store(
         from pinecone import Pinecone
         pc = Pinecone(api_key=os.environ.get(api_key_env_var or "PINECONE_API_KEY"))
         index = pc.Index(collection_name)
-        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True)
+        flt = None
+        if scope is not None:
+            ors = ([{scope["key"]: {"$in": list(scope["values"])}}] if scope.get("values") else []) + (
+                [{scope["key"]: {"$exists": False}}] if scope.get("include_unscoped") else [])
+            flt = ors[0] if len(ors) == 1 else {"$or": ors}
+        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True, **({"filter": flt} if flt else {}))
         return [{"id": m["id"], "metadata": m.get("metadata") or {}, "document": None, "score": m.get("score")} for m in resp["matches"]]
 
     if provider == "qdrant":
         from qdrant_client import QdrantClient
         client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
-        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k)
+        qfilter = None
+        if scope is not None:
+            from qdrant_client import models as qm
+            should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
+                [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
+            qfilter = qm.Filter(should=should)
+        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {}))
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
 
     if provider == "faiss":
@@ -284,7 +305,19 @@ def _query_vector_store(
 
         db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
         tbl = db.open_table(collection_name)
-        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        q = tbl.search(embedding)
+        if scope is not None:
+            key = scope["key"]
+            if key in tbl.schema.names:
+                conds = []
+                if scope.get("values"):
+                    conds.append(f"{key} IN (" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in scope["values"]) + ")")
+                if scope.get("include_unscoped"):
+                    conds.append(f"{key} IS NULL")
+                q = q.where(" OR ".join(conds), prefilter=True)
+            elif not scope.get("include_unscoped"):
+                return []  # no chunk has the scope column, so none is anybody's
+        hits_df = q.limit(top_k).to_pandas()
         out = []
         for _, hit in hits_df.iterrows():
             metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
@@ -314,17 +347,27 @@ def _query_vector_store(
         # Several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base:
         # the nearest top_k across all of them.
         tables = [t.strip() for t in collection_name.split(",") if t.strip()]
-        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s)")
-        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+        where, where_args = sql.SQL(""), []
+        if scope is not None:
+            conds = []
+            if scope.get("values"):
+                conds.append(sql.SQL("metadata->>%s = ANY(%s)"))
+                where_args += [scope["key"], list(scope["values"])]
+            if scope.get("include_unscoped"):
+                conds.append(sql.SQL("metadata->>%s IS NULL"))
+                where_args.append(scope["key"])
+            where = sql.SQL(" WHERE ") + sql.SQL(" OR ").join(conds)
+        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {tbl}{where} ORDER BY distance LIMIT %s)")
+        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
             if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
                 tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
                 if not tables:
                     return []
-                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                          + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
-            rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
+            rows = conn.execute(query, [a for _ in tables for a in (vec, *where_args, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
             for r in rows
@@ -1115,6 +1158,41 @@ def _check_required_env_var(var_name: Optional[str], *, label: str) -> None:
         )
 
 
+# ---- per-user scoping ------------------------------------------------------------------------------------------
+_SCOPE_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Providers that can't push the scope into the query: hits are filtered here, after an over-fetch this many times larger.
+_SCOPE_POSTFILTER_PROVIDERS = ("faiss", "s3vectors", "chromadb")
+_SCOPE_POSTFILTER_OVERSAMPLE = 4
+
+
+def _scope_user_value(user: Optional[str]) -> Optional[str]:
+    """The caller's identity, normalized; None when there is none. An unresolved template ('{tag.user}' left as is
+    because the run had no such tag) is no identity: scoping fails closed to shared chunks, never to everyone's."""
+    if user is None:
+        return None
+    u = str(user).strip().lower()
+    return None if not u or "{" in u or "}" in u else u
+
+
+def _scope_spec(key: Optional[str], user: Optional[str], shared_values: Optional[List[str]], include_unscoped: bool) -> Optional[dict]:
+    if not key:
+        return None
+    values = [v for v in [_scope_user_value(user)] + [str(x).strip().lower() for x in (shared_values or [])] if v]
+    return {"key": key, "values": sorted(set(values)), "include_unscoped": bool(include_unscoped)}
+
+
+def _scope_allows(meta: Dict[str, Any], scope: Optional[dict]) -> bool:
+    """True when a chunk's metadata lets this caller see it. Runs on every hit whatever the provider did, so a store
+    that ignored the filter still can't hand one person's chunk to another."""
+    if scope is None:
+        return True
+    v = (meta or {}).get(scope["key"])
+    if v is None or v == "" or (isinstance(v, float) and v != v):  # missing, empty, or NaN (lancedb via pandas)
+        return bool(scope["include_unscoped"])
+    vals = v if isinstance(v, (list, tuple)) else [v]
+    return any(str(x).strip().lower() in scope["values"] for x in vals)
+
+
 class KnowledgeSearchResource(dg.ConfigurableResource):
     """Embeds a query with the same provider/model a knowledge base was built with, queries
     its vector store for the nearest chunks, and returns them as plain JSON-able dicts --
@@ -1173,6 +1251,36 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             "NOT register or require a Dagster resource itself: the stdio MCP subprocess that "
             "actually runs search_knowledge has no Dagster context.resources to resolve one "
             "from, so it opens this file directly instead."
+        ),
+    )
+    scope_metadata_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner', an email address, "
+            "written by context_engineering_pipeline's metadata_columns). When set, a search returns only chunks whose "
+            "field is the caller (scope_user) or one of scope_shared_values, plus chunks without the field when "
+            "scope_include_unscoped is true. With no caller identity it fails closed: shared chunks only. Values are "
+            "compared lowercased; store them lowercase so the filter pushed into the vector store matches too."
+        ),
+    )
+    scope_user: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user scoping: who is asking (matched against scope_metadata_key). Set by the server, never by the agent: "
+            "on the stdio MCP server it comes from KNOWLEDGE_SEARCH_SCOPE_USER, fixed when the server is spawned (the "
+            "component's scope_user_template, e.g. '{tag.requester_email}'); in-process, pass search(scope_user=...). "
+            "The search_knowledge tool has no user argument, so a prompt can't ask for someone else's chunks."
+        ),
+    )
+    scope_shared_values: List[str] = Field(
+        default_factory=list,
+        description="Per-user scoping: values of scope_metadata_key that everyone may see (e.g. ['everyone', 'company']).",
+    )
+    scope_include_unscoped: bool = Field(
+        default=True,
+        description=(
+            "Per-user scoping: also return chunks that have no scope_metadata_key at all (shared company knowledge "
+            "indexed without an owner). Set false to make every chunk opt-in."
         ),
     )
     run_id: Optional[str] = Field(
@@ -1236,6 +1344,8 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
 
     @model_validator(mode="after")
     def _validate_receipts_config(self):
+        if self.scope_metadata_key and not _SCOPE_KEY_RE.match(self.scope_metadata_key):
+            raise ValueError("KnowledgeSearchResource: scope_metadata_key must be a plain field name (letters, digits, _)")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -1245,7 +1355,8 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             )
         return self
 
-    def search(self, query: str, top_k: int = 5) -> dict:
+    def search(self, query: str, top_k: int = 5, scope_user: Optional[str] = None) -> dict:
+        """scope_user (in-process callers only; overrides the configured scope_user) -- see scope_metadata_key."""
         _check_required_env_var(
             self.embed_api_key_env_var or _EMBED_DEFAULT_API_KEY_ENV_VAR.get(self.embed_provider),
             label="embed API key",
@@ -1260,12 +1371,16 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
         # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
         # own oversample_factor default (5): good headroom without turning a cheap top-k query into
         # an expensive near-full-collection scan.
+        scope = _scope_spec(self.scope_metadata_key, scope_user if scope_user is not None else self.scope_user,
+                            self.scope_shared_values, self.scope_include_unscoped)
+        fetch = top_k * _QUARANTINE_OVERSAMPLE * (_SCOPE_POSTFILTER_OVERSAMPLE if scope and self.provider in _SCOPE_POSTFILTER_PROVIDERS else 1)
         raw_hits = _query_vector_store(
             embedding, provider=self.provider, connection_string=self.connection_string,
-            collection_name=self.collection_name, top_k=top_k * _QUARANTINE_OVERSAMPLE, api_key_env_var=self.api_key_env_var,
+            collection_name=self.collection_name, top_k=fetch, api_key_env_var=self.api_key_env_var,
             vector_bucket_name=self.vector_bucket_name, aws_region=self.aws_region, demo_mode=self.demo_mode,
-            lancedb_storage_options=self.lancedb_storage_options,
+            lancedb_storage_options=self.lancedb_storage_options, scope=scope,
         )
+        raw_hits = [h for h in raw_hits if _scope_allows(h.get("metadata") or {}, scope)]
         eligible_count = len(raw_hits)
         # Honor quarantine the same way the FastMCP gateway's own KnowledgeSearch.search() does
         # (resources/context_receipt_store/component.py) -- always, not just when receipts are
@@ -1480,6 +1595,26 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA).")
     receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names.")
+    scope_metadata_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'; carry it onto chunks "
+            "with context_engineering_pipeline's metadata_columns). Searches then return only the caller's chunks, "
+            "scope_shared_values chunks and (scope_include_unscoped) chunks without the field. No caller identity "
+            "means shared chunks only. See KnowledgeSearchResource.scope_metadata_key."
+        ),
+    )
+    scope_user_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-user scoping on the stdio MCP server: template for KNOWLEDGE_SEARCH_SCOPE_USER, resolved by the calling "
+            "agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}' from a Slack- or "
+            "web-triggered run. Fixed for the server's lifetime; the agent can't change it. A tag the run doesn't have "
+            "leaves the placeholder, which counts as no identity (shared chunks only)."
+        ),
+    )
+    scope_shared_values: List[str] = Field(default_factory=list, description="Per-user scoping: values of scope_metadata_key everyone may see (e.g. ['everyone']).")
+    scope_include_unscoped: bool = Field(default=True, description="Per-user scoping: also return chunks with no scope_metadata_key (shared knowledge indexed without an owner).")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -1504,6 +1639,10 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_receipts_config(self):
+        if self.scope_metadata_key and not _SCOPE_KEY_RE.match(self.scope_metadata_key):
+            raise ValueError("KnowledgeSearchServerComponent: scope_metadata_key must be a plain field name (letters, digits, _)")
+        if self.scope_user_template and not self.scope_metadata_key:
+            raise ValueError("KnowledgeSearchServerComponent: scope_user_template needs scope_metadata_key")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -1543,6 +1682,9 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             receipts_sql_connection=self.receipts_sql_connection,
             receipts_sql_schema=self.receipts_sql_schema,
             receipts_sql_table_prefix=self.receipts_sql_table_prefix,
+            scope_metadata_key=self.scope_metadata_key,
+            scope_shared_values=list(self.scope_shared_values or []),
+            scope_include_unscoped=self.scope_include_unscoped,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -1599,6 +1741,12 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"] = self.embed_api_key_env_var
             if self.run_id_template:
                 mcp_env["KNOWLEDGE_SEARCH_RUN_ID"] = self.run_id_template
+            if self.scope_metadata_key:
+                mcp_env["KNOWLEDGE_SEARCH_SCOPE_KEY"] = self.scope_metadata_key
+                mcp_env["KNOWLEDGE_SEARCH_SCOPE_SHARED_VALUES_JSON"] = json.dumps(list(self.scope_shared_values or []))
+                mcp_env["KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED"] = "1" if self.scope_include_unscoped else "0"
+                if self.scope_user_template:
+                    mcp_env["KNOWLEDGE_SEARCH_SCOPE_USER"] = self.scope_user_template
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
                 name=self.mcp_server_resource_key,
                 type="stdio",
@@ -1773,6 +1921,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     references, e.g. private_key_env_var, must be in this subprocess's own live_env_passthrough or
     the real secret never reaches it),
     KNOWLEDGE_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
+    KNOWLEDGE_SEARCH_SCOPE_KEY / _SCOPE_USER / _SCOPE_SHARED_VALUES_JSON / _SCOPE_INCLUDE_UNSCOPED (optional --
+    per-user scoping; see KnowledgeSearchResource.scope_metadata_key),
     KNOWLEDGE_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
     falls back to KNOWLEDGE_SEARCH_COLLECTION_NAME when unset),
     KNOWLEDGE_SEARCH_LANCEDB_STORAGE_OPTIONS_JSON (optional -- a JSON-encoded
@@ -1809,6 +1959,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         receipts_sql_schema=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_SCHEMA", ""),
         receipts_sql_table_prefix=os.environ.get("KNOWLEDGE_SEARCH_RECEIPTS_SQL_TABLE_PREFIX", ""),
         run_id=os.environ.get("KNOWLEDGE_SEARCH_RUN_ID"),
+        scope_metadata_key=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_KEY") or None,
+        scope_user=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_USER"),
+        scope_shared_values=json.loads(os.environ.get("KNOWLEDGE_SEARCH_SCOPE_SHARED_VALUES_JSON") or "[]"),
+        scope_include_unscoped=os.environ.get("KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED", "1") != "0",
     )
     build_mcp_server(resource).run(transport="stdio")
 

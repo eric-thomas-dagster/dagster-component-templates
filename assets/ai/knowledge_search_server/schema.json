@@ -162,6 +162,34 @@
       "description": "SQLite file path. When set, search_knowledge records a retrieval receipt per search (chunk ids and scores only, never the query or chunk text) and a new record_feedback(receipt_id, signal, user_id?) tool is exposed so an agent or app can report thumbs_up/thumbs_down/accepted/edited/escalated/... Quarantined chunks are always dropped before being returned, whether or not this is set. See KnowledgeSearchResource.receipts_db_path's own docs for why this is a plain file path rather than a Dagster resource_key -- the stdio MCP subprocess that answers searches has no Dagster context to resolve one from.",
       "required": false
     },
+    "scope_metadata_key": {
+      "type": "string",
+      "label": "Scope Metadata Key",
+      "required": false,
+      "description": "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner', an email address; carry it onto chunks with context_engineering_pipeline's metadata_columns). Searches then return only the caller's chunks, scope_shared_values chunks and (scope_include_unscoped) chunks without the field. The filter is pushed into the query on pgvector, lancedb, qdrant and pinecone; every hit is also checked after the query on every provider. No caller identity means shared chunks only. Store values lowercase."
+    },
+    "scope_user_template": {
+      "type": "string",
+      "label": "Scope User Template",
+      "required": false,
+      "description": "Per-user scoping on the stdio MCP server: template for KNOWLEDGE_SEARCH_SCOPE_USER (who is asking), resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. Fixed for the server's lifetime: the search_knowledge tool has no user argument, so the agent can't ask for someone else's chunks. A tag the run doesn't have counts as no identity (shared chunks only)."
+    },
+    "scope_shared_values": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Scope Shared Values",
+      "required": false,
+      "description": "Per-user scoping: values of scope_metadata_key everyone may see (e.g. ['everyone'])."
+    },
+    "scope_include_unscoped": {
+      "type": "boolean",
+      "label": "Scope Include Unscoped",
+      "default": true,
+      "required": false,
+      "description": "Per-user scoping: also return chunks with no scope_metadata_key (shared knowledge indexed without an owner). Set false to make every chunk opt-in."
+    },
     "run_id_template": {
       "type": "string",
       "label": "Run Id Template",

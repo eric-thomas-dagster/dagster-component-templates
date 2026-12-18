@@ -343744,6 +343744,30 @@
           "default": "{run_id}",
           "title": "Run Id Template"
         },
+        "scope_groups_query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Groups Query"
+        },
+        "scope_groups_sql_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Groups Sql Url Env Var"
+        },
         "scope_include_unscoped": {
           "anyOf": [
             {
@@ -343795,6 +343819,46 @@
           "default": null,
           "title": "Scope User Template"
         },
+        "share_approvers": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Share Approvers"
+        },
+        "share_audiences": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Share Audiences"
+        },
+        "share_events_table": {
+          "default": "hitl_events",
+          "title": "Share Events Table",
+          "type": "string"
+        },
+        "share_requests_table": {
+          "default": "hitl_requests",
+          "title": "Share Requests Table",
+          "type": "string"
+        },
         "text_metadata_key": {
           "default": "chunk_text",
           "title": "Text Metadata Key",
@@ -343845,6 +343909,12 @@
         "scope_include_unscoped",
         "remember_sql_url_env_var",
         "remember_table",
+        "scope_groups_sql_url_env_var",
+        "scope_groups_query",
+        "share_audiences",
+        "share_requests_table",
+        "share_events_table",
+        "share_approvers",
         "run_id_template",
         "inspection_asset_name",
         "group_name",

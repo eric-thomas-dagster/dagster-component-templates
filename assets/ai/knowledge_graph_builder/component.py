@@ -190,6 +190,7 @@ from dagster import (
     Definitions,
     MetadataValue,
     Model,
+    MaterializeResult,
     Output,
     Resolvable,
     RetryPolicy,
@@ -1537,6 +1538,126 @@ def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], 
     return parsed
 
 
+class _ExtractCheckpoint:
+    """`extract`'s optional `checkpoint: {provider: postgres|sqlite, ...}`: one row per chunk the LLM
+    has processed -- INCLUDING chunks that yielded no triples -- keyed by chunk_id, with the chunk's
+    content_hash and a fingerprint of the extraction settings. Rows are written in batches while
+    extraction runs, so:
+
+      * a failed or retried run resumes where it stopped instead of paying for every chunk again;
+      * chunks that came back empty are not re-sent to the model on every run (`reuse_from` only
+        remembers chunks that produced at least one triple, because it reads the written graph).
+
+    A row is only reused when chunk_id, content_hash AND the settings fingerprint (model, entity /
+    relation types, entity_schema) all match, so editing the chunk or the prompt re-extracts it.
+    Stored triples are the model's raw output; filters (min_confidence, entity_filter, ...) are
+    re-applied on reuse, so changing a filter needs no re-extraction."""
+
+    _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+
+    def __init__(self, cfg: Dict[str, Any], fingerprint: str):
+        self.provider = cfg.get("provider", "postgres")
+        self.fingerprint = fingerprint
+        self.flush_every = max(1, int(cfg.get("flush_every", 100)))
+        self._buf: List[Tuple[str, str, str]] = []
+        table = cfg.get("table") or "kg_extract_checkpoint"
+        if not self._IDENT.match(table):
+            raise ValueError(f"extract checkpoint: table {table!r} must be a plain [schema.]name identifier.")
+        if self.provider == "postgres":
+            import psycopg
+            from psycopg import sql as _sql
+            env = cfg.get("url_env_var")
+            url = os.environ.get(env) if env else None
+            if not url:
+                raise ValueError(f"extract checkpoint: provider postgres needs url_env_var set to a Postgres URL (got {env!r}).")
+            self._conn = psycopg.connect(_psycopg_url(url), autocommit=True)
+            self._tbl = _sql.Identifier(*table.split("."))
+            self._sql = _sql
+            self._ph = "%s"
+        elif self.provider == "sqlite":
+            import sqlite3
+            path = cfg.get("path")
+            if not path:
+                raise ValueError("extract checkpoint: provider sqlite needs `path`.")
+            self._conn = sqlite3.connect(path, check_same_thread=False)
+            self._tbl = table.replace(".", "_")
+            self._ph = "?"
+        else:
+            raise ValueError(f"extract checkpoint: provider must be 'postgres' or 'sqlite', got {self.provider!r}.")
+        self._exec(
+            "CREATE TABLE IF NOT EXISTS {t} (chunk_id TEXT PRIMARY KEY, content_hash TEXT, "
+            "fingerprint TEXT, triples TEXT, extracted_at TEXT)"
+        )
+
+    def _q(self, template: str):
+        if self.provider == "postgres":
+            return self._sql.SQL(template).format(t=self._tbl)
+        return template.format(t=self._tbl)
+
+    def _exec(self, template: str, params=None, many: bool = False):
+        cur = self._conn.cursor()
+        q = self._q(template)
+        if many:
+            cur.executemany(q, params)
+        else:
+            cur.execute(q, params or ())
+        if self.provider == "sqlite":
+            self._conn.commit()
+        return cur
+
+    def load(self, hashes: Dict[str, str]) -> Dict[str, list]:
+        """chunk_id -> stored triples, for chunks whose content_hash and fingerprint still match."""
+        out: Dict[str, list] = {}
+        ids = list(hashes)
+        step = 5000 if self.provider == "postgres" else 500
+        for k in range(0, len(ids), step):
+            batch = ids[k:k + step]
+            if self.provider == "postgres":
+                cur = self._exec("SELECT chunk_id, content_hash, fingerprint, triples FROM {t} WHERE chunk_id = ANY(%s)", (batch,))
+            else:
+                marks = ",".join("?" * len(batch))
+                cur = self._exec("SELECT chunk_id, content_hash, fingerprint, triples FROM {t} WHERE chunk_id IN (" + marks + ")", batch)
+            for cid, h, fp, triples in cur.fetchall():
+                if h == hashes.get(cid) and fp == self.fingerprint:
+                    try:
+                        out[cid] = json.loads(triples) or []
+                    except (TypeError, ValueError):
+                        continue
+        return out
+
+    def add(self, chunk_id: str, content_hash: str, triples: list) -> None:
+        self._buf.append((chunk_id, content_hash, json.dumps(triples, default=str)))
+        if len(self._buf) >= self.flush_every:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self._buf:
+            return
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        ph = self._ph
+        rows = [(c, h, self.fingerprint, t, now) for c, h, t in self._buf]
+        self._exec(
+            "INSERT INTO {t} (chunk_id, content_hash, fingerprint, triples, extracted_at) "
+            f"VALUES ({ph}, {ph}, {ph}, {ph}, {ph}) ON CONFLICT (chunk_id) DO UPDATE SET "
+            "content_hash = excluded.content_hash, fingerprint = excluded.fingerprint, "
+            "triples = excluded.triples, extracted_at = excluded.extracted_at",
+            rows, many=True,
+        )
+        self._buf = []
+
+    def close(self) -> None:
+        try:
+            self.flush()
+        finally:
+            self._conn.close()
+
+
+def _extract_fingerprint(step: dict) -> str:
+    keys = ("method", "model", "entity_types", "relation_types", "entity_schema", "closed_vocabulary", "lens", "lenses")
+    return _sha256(json.dumps({k: step.get(k) for k in keys}, sort_keys=True, default=str))[:16]
+
+
 def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str, context) -> pd.DataFrame:
     model = step.get("model")
     if not model:
@@ -1575,8 +1696,75 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
 
     _texts = {i: (str(r[text_column]) if pd.notna(r.get(text_column)) else "") for i, r in df.iterrows()}
     _todo = [i for i, t in _texts.items() if t.strip()]
-    with ThreadPoolExecutor(max_workers=max_concurrency) as _pool:
-        _results = dict(zip(_todo, _pool.map(lambda i: _call(_texts[i]), _todo)))
+    _results: Dict[Any, Any] = {}
+
+    # Optional checkpoint (see _ExtractCheckpoint): reuse chunks a previous run already sent to the
+    # model, empty results included, and record each new result as it arrives.
+    ckpt: Optional[_ExtractCheckpoint] = None
+    _cids: Dict[Any, str] = {}
+    _hashes: Dict[Any, str] = {}
+    if step.get("checkpoint") and _todo:
+        if "chunk_id" not in df.columns:
+            context.log.warning("extract checkpoint: upstream has no chunk_id column; checkpointing is off for this run.")
+        else:
+            ckpt = _ExtractCheckpoint(step["checkpoint"], _extract_fingerprint(step))
+            for i in _todo:
+                _cids[i] = str(df.at[i, "chunk_id"])
+                h = df.at[i, "content_hash"] if "content_hash" in df.columns else None
+                _hashes[i] = str(h) if h is not None and pd.notna(h) else _sha256(_texts[i])
+            cached = ckpt.load({_cids[i]: _hashes[i] for i in _todo})
+            empty = 0
+            for i in _todo:
+                if _cids[i] in cached:
+                    _results[i] = (cached[_cids[i]], None)
+                    empty += int(not cached[_cids[i]])
+            if cached:
+                context.log.info(
+                    f"extract checkpoint: {len(cached):,} chunk(s) already extracted by an earlier run "
+                    f"({empty:,} of them had no triples); skipping them."
+                )
+
+    # Progress: one log line every `progress_log_seconds` (default 30) or `progress_log_every`
+    # chunks (default 250), whichever comes first, so a long extraction isn't silent until the end.
+    import time as _time
+    from concurrent.futures import as_completed
+    _pending = [i for i in _todo if i not in _results]
+    log_every_s = float(step.get("progress_log_seconds", 30))
+    log_every_n = max(1, int(step.get("progress_log_every", 250)))
+    _total, _done, _failed = len(_pending), 0, 0
+    _t0 = _last_t = _time.monotonic()
+    _last_n = 0
+    if _total:
+        context.log.info(f"extract (llm): sending {_total:,} chunk(s) to {model} ({max_concurrency} at a time)")
+    try:
+        with ThreadPoolExecutor(max_workers=max_concurrency) as _pool:
+            _futs = {_pool.submit(_call, _texts[i]): i for i in _pending}
+            for _f in as_completed(_futs):
+                i = _futs[_f]
+                res = _f.result()
+                _results[i] = res
+                _done += 1
+                if res[1] is not None:
+                    _failed += 1
+                elif ckpt is not None:
+                    ckpt.add(_cids[i], _hashes[i], res[0] or [])
+                _now = _time.monotonic()
+                if _done == _total or _done - _last_n >= log_every_n or _now - _last_t >= log_every_s:
+                    _elapsed = _now - _t0
+                    _rate = _done / _elapsed if _elapsed >= 1 else None
+                    _msg = f"extract (llm): {_done:,}/{_total:,} chunks ({100 * _done / _total:.0f}%), {_failed} failed"
+                    if _rate:
+                        _msg += f", {_rate:.1f}/s"
+                    if _done == _total:
+                        _msg += f", done in {int(_elapsed // 60)}m {int(_elapsed % 60)}s"
+                    elif _rate:
+                        _eta = (_total - _done) / _rate
+                        _msg += f", about {int(_eta // 60)}m {int(_eta % 60)}s left"
+                    context.log.info(_msg)
+                    _last_t, _last_n = _now, _done
+    finally:
+        if ckpt is not None:
+            ckpt.close()
     for i, row in df.iterrows():
         if i not in _results:
             continue
@@ -3393,6 +3581,16 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the Dagster catalog. Defaults to ['ai', 'knowledge-graph'] if unset.")
     deps: Optional[List[str]] = Field(default=None, description="Lineage-only upstream asset keys (no data passed at runtime).")
 
+    output_mode: Literal["dataframe", "metadata_only"] = Field(
+        default="dataframe",
+        description=(
+            "'dataframe' (default): the asset's value is the final step's triples DataFrame, saved by the "
+            "IO manager. 'metadata_only': record node/edge counts and samples as metadata and save no "
+            "value -- use it when the graph lives in a store (write_graph) and nothing downstream loads "
+            "this asset's value. It avoids a large IO-manager write at the end of a long run."
+        ),
+    )
+
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: str = Field(
@@ -3535,6 +3733,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         partitioned = partitions_def is not None
         pre_chunked = first_op == "extract"
         sql_dialect = self.sql_dialect
+        output_mode = self.output_mode
 
         tags = dict(self.asset_tags or {})
         for k in (self.kinds or ["ai", "knowledge-graph"]):
@@ -3649,6 +3848,8 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             sample_cols = [c for c in ("subject", "relation", "object", "confidence") if c in final_df.columns]
             if sample_cols:
                 metadata["sample_triples"] = MetadataValue.json(final_df[sample_cols].head(10).to_dict("records"))
+            if output_mode == "metadata_only":
+                return MaterializeResult(metadata=metadata)
             return Output(value=final_df, metadata=metadata)
 
         return Definitions(assets=[_asset])

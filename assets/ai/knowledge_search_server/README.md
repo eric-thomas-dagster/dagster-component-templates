@@ -204,7 +204,7 @@ attributes:
 
 With per-user scoping on, set `remember_sql_url_env_var` and the MCP server also offers:
 
-- **`remember(note)`** saves the note to `remember_table` (default `personal_notes`: `id, owner, note, created_at, run_id`, created if missing) with `owner` = the caller. The caller comes from the server (`scope_user_template`), never from the agent.
+- **`remember(note)`** saves the note to `remember_table` (default `personal_notes`: `id, owner, note, created_at, run_id`, created if missing) with `owner` = the caller. The caller comes from the server (`scope_user_template`), or on a remote server from each request (see "A remote MCP server"), never from the agent.
 - **`forget(note_id)`** deletes one of the caller's own notes. Another person's `note_id` deletes nothing.
 - **No identity means nothing is saved.** The tool says it doesn't know who is asking.
 
@@ -216,6 +216,40 @@ for everyone, or matched by a group-aware identity).
 
 From the web chat: a signed-in `static_site` chat tags each run with `chat/user`, so set
 `scope_user_template: "{tag.chat/user}"`.
+
+## A remote MCP server (personal memory for any agent)
+
+The same module serves over streamable HTTP, so an agent outside Dagster (Claude Desktop, Claude Code, a web chat, a
+gateway) can search with and write to one person's context. Dagster still builds and refreshes the index; this server
+only reads it, and `remember` writes notes that the next ingestion run picks up.
+
+```bash
+KNOWLEDGE_SEARCH_TRANSPORT=streamable-http KNOWLEDGE_SEARCH_HOST=0.0.0.0 KNOWLEDGE_SEARCH_PORT=8000 \
+KNOWLEDGE_SEARCH_COLLECTION_NAME=... KNOWLEDGE_SEARCH_SCOPE_KEY=owner \
+KNOWLEDGE_SEARCH_IDENTITY=jwt KNOWLEDGE_SEARCH_JWT_JWKS_URL=https://<your-idp>/.well-known/jwks.json \
+KNOWLEDGE_SEARCH_JWT_AUDIENCE=knowledge-search \
+python -m <dotted.path.to>.knowledge_search_server.component      # serves http://<host>:8000/mcp (stateless)
+```
+
+A remote server answers many people, so **who is asking comes from each request** (`KNOWLEDGE_SEARCH_IDENTITY`):
+
+| Mode | Who is asking | Use it when |
+|---|---|---|
+| `jwt` | The `email` claim (`KNOWLEDGE_SEARCH_JWT_CLAIM`) of a signed `Authorization: Bearer` token, verified with the issuer's keys (`KNOWLEDGE_SEARCH_JWT_JWKS_URL`) or a shared HS256 secret (`KNOWLEDGE_SEARCH_JWT_SECRET_ENV_VAR`). The audience is required, `exp` must be present, and `KNOWLEDGE_SEARCH_JWT_ISSUER` is checked when set. | Clients sign in with your identity provider (OAuth), or your own app mints short-lived tokens for its users. |
+| `gateway_header` | A header (`KNOWLEDGE_SEARCH_IDENTITY_HEADER`, default `x-user-email`) set by a gateway in front of the server. It's trusted only when the request also carries the gateway's shared secret (`KNOWLEDGE_SEARCH_GATEWAY_SECRET_HEADER`, default `x-gateway-secret`, checked against `KNOWLEDGE_SEARCH_GATEWAY_SECRET_ENV_VAR`). | An MCP gateway signs people in and forwards who they are. |
+| `fixed` (default) | `KNOWLEDGE_SEARCH_SCOPE_USER`, one person for the whole server. | stdio, or a server only you can reach. Over HTTP it refuses to start with a scope user unless `KNOWLEDGE_SEARCH_ALLOW_FIXED_IDENTITY_OVER_HTTP=1`, because everyone who reaches it would get that person's notes. |
+
+**It fails closed.** A missing, expired, forged or wrong-audience token, or a missing gateway secret, means no identity:
+search returns shared chunks only and `remember`/`forget` save and delete nothing. The tools never take a user argument,
+so an agent can't ask as someone else. The server also refuses to start with `jwt` or `gateway_header` over stdio (there
+are no headers), with a `KNOWLEDGE_SEARCH_SCOPE_USER` next to a per-request mode, or with a `jwt` mode that has no audience.
+
+Where to run it: anywhere that runs a Python process and keeps it up (Cloud Run, a container, a VM, or a managed MCP
+host or gateway). It uses `$PORT` when `KNOWLEDGE_SEARCH_PORT` is unset, and stateless HTTP, so it needs no sticky
+sessions. `jwt` needs `pip install 'pyjwt[crypto]'`.
+
+Locally, the stdio server with `scope_user_template` (or `KNOWLEDGE_SEARCH_SCOPE_USER`) set to you is already a personal
+memory MCP for Claude Desktop or Claude Code: no hosting needed.
 
 ## Catalog visibility: the inspection asset
 

@@ -182,14 +182,16 @@ def test_pgvector_query_binds_the_scope_in_order(mod, monkeypatch):
 def test_mcp_server_takes_identity_from_its_env_not_the_tool(mod, monkeypatch):
     import inspect
     tool_src = inspect.getsource(mod.build_mcp_server)
-    assert "def search_knowledge(query: str, top_k: int = 5) -> dict:" in tool_src  # no user argument for the agent to set
+    # no user argument for the agent to set: the caller comes from the server (stdio env) or the request (HTTP headers)
+    assert "def search_knowledge(query: str, ctx: _Ctx, top_k: int = 5) -> dict:" in tool_src
+    assert "user" not in tool_src.split("def search_knowledge(")[1].split(")")[0]
     built = {}
     for k, v in {"KNOWLEDGE_SEARCH_COLLECTION_NAME": "kb", "KNOWLEDGE_SEARCH_PROVIDER": "lancedb",
                  "KNOWLEDGE_SEARCH_SCOPE_KEY": "owner", "KNOWLEDGE_SEARCH_SCOPE_USER": "ann@acme.com",
                  "KNOWLEDGE_SEARCH_SCOPE_SHARED_VALUES_JSON": json.dumps(["everyone"]),
                  "KNOWLEDGE_SEARCH_SCOPE_INCLUDE_UNSCOPED": "0"}.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.setattr(mod, "build_mcp_server", lambda res: (built.__setitem__("r", res), types.SimpleNamespace(run=lambda **k: None))[1])
+    monkeypatch.setattr(mod, "build_mcp_server", lambda res, identity=None: (built.__setitem__("r", res), types.SimpleNamespace(run=lambda **k: None))[1])
     mod.main([])
     r = built["r"]
     assert (r.scope_metadata_key, r.scope_user, r.scope_shared_values, r.scope_include_unscoped) == ("owner", "ann@acme.com", ["everyone"], False)

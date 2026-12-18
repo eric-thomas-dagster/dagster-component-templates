@@ -211,7 +211,7 @@ def test_main_builds_matching_resource_from_env(mod, monkeypatch):
 
     captured = {}
 
-    def fake_build_mcp_server(resource, server_name="knowledge-search"):
+    def fake_build_mcp_server(resource, server_name="knowledge-search", identity=None):
         captured["resource"] = resource
 
         class _FakeServer:

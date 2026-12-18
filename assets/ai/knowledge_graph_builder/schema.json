@@ -118,6 +118,14 @@
       "required": false,
       "default": null
     },
+    "output_mode": {
+      "type": "string",
+      "default": "dataframe",
+      "label": "Output Mode",
+      "description": "'dataframe' (default): save the final triples DataFrame as the asset value. 'metadata_only': record counts as metadata and save no value (use when the graph lives in a store and nothing downstream loads it).",
+      "enum": ["dataframe", "metadata_only"],
+      "ui:widget": "select"
+    },
     "retry_policy_delay_seconds": {
       "type": "integer",
       "label": "Retry Policy Delay Seconds",

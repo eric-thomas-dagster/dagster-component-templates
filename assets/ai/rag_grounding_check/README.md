@@ -52,7 +52,7 @@ attributes:
     kind: agent_runs
     asset_key: support_agent      # the agent asset
     max_runs: 50                  # most recent runs to score (default 50)
-    source_tools: ["search*"]     # tools whose results count as the sources (default search*)
+    source_tools: ["*search*"]    # tools whose results count as the sources (default *search*)
 ```
 
 Each run becomes one row: the `task` the agent was given, its `final_answer`, and the passages its search tools

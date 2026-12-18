@@ -317,5 +317,14 @@ def test_search_result_texts_handles_chunks_passages_and_truncated_json(mod):
     assert mod._search_result_texts('{"chunks": [{"text": "a"}, {"text": "b"}]}') == ["a", "b"]
     assert mod._search_result_texts('{"passages": [{"text": "p"}]}') == ["p"]
     assert mod._search_result_texts('{"chunks": [{"text": "cut off') == ['{"chunks": [{"text": "cut off']
+    # A preview cut mid-way still yields the passages that arrived whole.
+    assert mod._search_result_texts('{"chunks": [{"text": "first \\"one\\""}, {"text": "second is cut') == ['first "one"']
     assert mod._search_result_texts("") == []
     assert mod._search_result_texts('{"chunks": []}') == []
+
+
+def test_a_server_prefixed_search_tool_name_counts_as_a_source(mod):
+    instance = dg.DagsterInstance.ephemeral()
+    _agent_run(instance, "Refunds take 30 days.", "Refund policy?", ["Refunds take 30 days."], tool="policy_kb_search__search_knowledge")
+    frame = mod._ingest_agent_runs({"kind": "agent_runs", "asset_key": "support_agent"}, type("C", (), {"instance": instance})())
+    assert len(frame) == 1

@@ -190,6 +190,19 @@
       "required": false,
       "description": "Per-user scoping: also return chunks with no scope_metadata_key (shared knowledge indexed without an owner). Set false to make every chunk opt-in."
     },
+    "remember_sql_url_env_var": {
+      "type": "string",
+      "label": "Remember SQL URL Env Var",
+      "required": false,
+      "description": "Personal notes: env var holding a SQLAlchemy URL. Set (needs scope_metadata_key), the MCP server also offers remember(note) and forget(note_id). A note is saved to remember_table with owner = the caller (scope_user_template, e.g. '{tag.chat/user}'); index that table with your ingestion pipeline, carrying owner as the scope metadata, so only its owner finds it. No caller identity: nothing is saved."
+    },
+    "remember_table": {
+      "type": "string",
+      "label": "Remember Table",
+      "default": "personal_notes",
+      "required": false,
+      "description": "Personal notes: table (or schema.table) for remember(); columns id, owner, note, created_at, run_id; created if missing."
+    },
     "run_id_template": {
       "type": "string",
       "label": "Run Id Template",

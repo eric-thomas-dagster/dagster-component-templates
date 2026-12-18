@@ -145,7 +145,7 @@ def test_chat_page_and_function_hold_no_token(mod, tmp_path, monkeypatch):
         _site(mod, tmp_path, site_type="chat")
     c = _site(mod, tmp_path, site_type="chat", chat=CHAT, site_title="Ask Dagster")
     out = c.write(now=NOW)
-    assert sorted(out["files"]) == ["api/ask.js", "index.html", "vercel.json"]
+    assert sorted(out["files"]) == ["api/_who.js", "api/ask.js", "index.html", "vercel.json"]
     html, js = _read(tmp_path, "index.html"), _read(tmp_path, "api/ask.js")
     assert 'id="askform"' in html and "What is an asset?" in html and "<strong>Dagster</strong>" in html and "api/ask" in html
     assert "secret-token-value" not in html + js and "DAGSTER_API_TOKEN" in js

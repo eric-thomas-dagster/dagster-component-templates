@@ -53,14 +53,35 @@
       "label": "Only Changed",
       "description": "Publish only the files the upstream wrote this run (ignored by netlify, vercel, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run, which deploy the whole folder).",
       "required": false,
-      "default": true
+      "default": true,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3",
+          "gcs",
+          "azure_blob",
+          "github_pages",
+          "notion",
+          "local"
+        ]
+      }
     },
     "prefix": {
       "type": "string",
       "label": "Prefix",
       "description": "Path inside the bucket / container / repo / folder, e.g. dashboards/stocks.",
       "required": false,
-      "default": ""
+      "default": "",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3",
+          "gcs",
+          "azure_blob",
+          "github_pages",
+          "local"
+        ]
+      }
     },
     "public_url": {
       "type": "string",
@@ -73,7 +94,15 @@
       "label": "Cache Control",
       "description": "Cache-Control for uploaded objects (s3, gcs, azure_blob).",
       "required": false,
-      "default": "max-age=300"
+      "default": "max-age=300",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3",
+          "gcs",
+          "azure_blob"
+        ]
+      }
     },
     "dry_run": {
       "type": "boolean",
@@ -86,26 +115,52 @@
       "type": "string",
       "label": "Bucket",
       "description": "s3 / gcs: bucket name.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3",
+          "gcs"
+        ]
+      }
     },
     "region": {
       "type": "string",
       "label": "Region",
-      "description": "s3: AWS region (default: the SDK's).",
-      "required": false
+      "description": "s3 / aws_lambda: AWS region (default: the SDK's).",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3",
+          "aws_lambda"
+        ]
+      }
     },
     "cloudfront_distribution_id": {
       "type": "string",
       "label": "Cloudfront Distribution Id",
       "description": "s3: CloudFront distribution to invalidate after upload.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "s3"
+        ]
+      }
     },
     "container": {
       "type": "string",
       "label": "Container",
       "description": "azure_blob: container ($web serves the static website).",
       "required": false,
-      "default": "$web"
+      "default": "$web",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_blob"
+        ]
+      }
     },
     "connection_string_env_var": {
       "type": "string",
@@ -113,20 +168,38 @@
       "description": "azure_blob: env var with the storage connection string.",
       "required": false,
       "default": "AZURE_STORAGE_CONNECTION_STRING",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_blob"
+        ]
+      }
     },
     "repo": {
       "type": "string",
       "label": "Repo",
       "description": "github_pages: owner/name of the repository.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "github_pages"
+        ]
+      }
     },
     "branch": {
       "type": "string",
       "label": "Branch",
       "description": "github_pages: branch Pages serves from.",
       "required": false,
-      "default": "gh-pages"
+      "default": "gh-pages",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "github_pages"
+        ]
+      }
     },
     "github_token_env_var": {
       "type": "string",
@@ -134,14 +207,26 @@
       "description": "github_pages: env var with a token that can write contents.",
       "required": false,
       "default": "GITHUB_TOKEN",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "github_pages"
+        ]
+      }
     },
     "create_repo": {
       "type": "boolean",
       "label": "Create Repo",
       "description": "github_pages: create the repository (empty; PUBLIC unless repo_visibility: private) when it doesn't exist yet. The token then needs permission to create repositories: a classic token with `repo` (or `public_repo`), or a fine-grained token with 'All repositories' access and Administration: write. A fine-grained token limited to selected repositories can't create one; the run then fails with HTTP 403 asking you to create the repo by hand first.",
       "default": true,
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "github_pages"
+        ]
+      }
     },
     "repo_visibility": {
       "type": "string",
@@ -153,20 +238,46 @@
       "description": "github_pages with create_repo: visibility of a repository this component creates. Default 'public' (unchanged). 'private' keeps the source private; GitHub Pages from a private repo needs a paid plan (Pro / Team / Enterprise), and the published site itself is still public except on Enterprise Cloud. Never changes an existing repository.",
       "default": "public",
       "required": false,
-      "ui:widget": "select"
+      "ui:widget": "select",
+      "x-dagster-visible-when": [
+        {
+          "field": "target",
+          "values": [
+            "github_pages"
+          ]
+        },
+        {
+          "field": "create_repo",
+          "values": [
+            true
+          ]
+        }
+      ]
     },
     "commit_message": {
       "type": "string",
       "label": "Commit Message",
       "description": "github_pages: commit message.",
       "required": false,
-      "default": "Update dashboard"
+      "default": "Update dashboard",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "github_pages"
+        ]
+      }
     },
     "site_id": {
       "type": "string",
       "label": "Site Id",
       "description": "netlify: site ID (or name.netlify.app).",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify"
+        ]
+      }
     },
     "netlify_token_env_var": {
       "type": "string",
@@ -174,19 +285,37 @@
       "description": "netlify: env var with a personal access token.",
       "required": false,
       "default": "NETLIFY_AUTH_TOKEN",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify"
+        ]
+      }
     },
     "cloudflare_project": {
       "type": "string",
       "label": "Cloudflare Project",
       "required": false,
-      "description": "cloudflare_pages: Pages project name (created on first deploy); the site is https://<project>.pages.dev."
+      "description": "cloudflare_pages: Pages project name (created on first deploy); the site is https://<project>.pages.dev.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
     },
     "cloudflare_account_id": {
       "type": "string",
       "label": "Cloudflare Account ID",
       "required": false,
-      "description": "cloudflare_pages: account ID (default: env var CLOUDFLARE_ACCOUNT_ID)."
+      "description": "cloudflare_pages: account ID (default: env var CLOUDFLARE_ACCOUNT_ID).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
     },
     "cloudflare_token_env_var": {
       "type": "string",
@@ -194,65 +323,125 @@
       "required": false,
       "default": "CLOUDFLARE_API_TOKEN",
       "description": "cloudflare_pages: env var with an API token (Pages: Edit; plus Access: Apps and Policies: Edit for protection cloudflare_access).",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
     },
     "cloudflare_branch": {
       "type": "string",
       "label": "Cloudflare Branch",
       "required": false,
       "default": "main",
-      "description": "cloudflare_pages: branch to deploy as (the project's production branch)."
+      "description": "cloudflare_pages: branch to deploy as (the project's production branch).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
     },
     "lambda_function_name": {
       "type": "string",
       "label": "Lambda Function Name",
       "required": false,
-      "description": "aws_lambda: function name (created on first deploy). Credentials come from the standard AWS env vars / profile; region from region."
+      "description": "aws_lambda: function name (created on first deploy). Credentials come from the standard AWS env vars / profile; region from region.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
     },
     "lambda_role_arn": {
       "type": "string",
       "label": "Lambda Role ARN",
       "required": false,
-      "description": "aws_lambda: execution role ARN, needed when the function is created (e.g. one with AWSLambdaBasicExecutionRole)."
+      "description": "aws_lambda: execution role ARN, needed when the function is created (e.g. one with AWSLambdaBasicExecutionRole).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
     },
     "lambda_memory_mb": {
       "type": "integer",
       "label": "Lambda Memory (MB)",
       "required": false,
       "default": 512,
-      "description": "aws_lambda: memory size in MB (128 to 10240)."
+      "description": "aws_lambda: memory size in MB (128 to 10240).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
     },
     "lambda_runtime": {
       "type": "string",
       "label": "Lambda Runtime",
       "required": false,
       "default": "nodejs22.x",
-      "description": "aws_lambda: Node runtime."
+      "description": "aws_lambda: Node runtime.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
     },
     "azure_static_web_app": {
       "type": "string",
       "label": "Azure Static Web App",
       "required": false,
-      "description": "azure_static_web_apps: the Static Web App's name."
+      "description": "azure_static_web_apps: the Static Web App's name.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "azure_resource_group": {
       "type": "string",
       "label": "Azure Resource Group",
       "required": false,
-      "description": "azure_static_web_apps: its resource group. With it the publisher manages the app through Azure Resource Manager (DefaultAzureCredential): creates it, sets function_env and protection, and gets the deployment token. Without it, only deploys, with the token in azure_deployment_token_env_var."
+      "description": "azure_static_web_apps: its resource group. With it the publisher manages the app through Azure Resource Manager (DefaultAzureCredential): creates it, sets function_env and protection, and gets the deployment token. Without it, only deploys, with the token in azure_deployment_token_env_var.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "azure_subscription_id": {
       "type": "string",
       "label": "Azure Subscription ID",
       "required": false,
-      "description": "azure_static_web_apps: subscription ID (default: env var AZURE_SUBSCRIPTION_ID)."
+      "description": "azure_static_web_apps: subscription ID (default: env var AZURE_SUBSCRIPTION_ID).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "azure_location": {
       "type": "string",
       "label": "Azure Location",
       "required": false,
       "default": "eastus2",
-      "description": "azure_static_web_apps: region for a new app."
+      "description": "azure_static_web_apps: region for a new app.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "azure_sku": {
       "type": "string",
@@ -263,7 +452,13 @@
         "Standard"
       ],
       "default": "Free",
-      "description": "azure_static_web_apps: plan for a new app (protection password and azure_entra need Standard)."
+      "description": "azure_static_web_apps: plan for a new app (protection password and azure_entra need Standard).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "azure_deployment_token_env_var": {
       "type": "string",
@@ -271,39 +466,82 @@
       "required": false,
       "default": "AZURE_STATIC_WEB_APPS_API_TOKEN",
       "description": "azure_static_web_apps: env var with the app's deployment token, when there is no azure_resource_group.",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
     },
     "cloud_run_service": {
       "type": "string",
       "label": "Cloud Run Service",
       "required": false,
-      "description": "cloud_run: service name (created on first deploy). Deploys with `gcloud run deploy --source` (gcloud on the machine; credentials from gcloud or GOOGLE_APPLICATION_CREDENTIALS)."
+      "description": "cloud_run: service name (created on first deploy). Deploys with `gcloud run deploy --source` (gcloud on the machine; credentials from gcloud or GOOGLE_APPLICATION_CREDENTIALS).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
     },
     "gcp_project": {
       "type": "string",
       "label": "GCP Project",
       "required": false,
-      "description": "cloud_run: Google Cloud project (default: gcloud's)."
+      "description": "cloud_run: Google Cloud project (default: gcloud's).",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
     },
     "cloud_run_region": {
       "type": "string",
       "label": "Cloud Run Region",
       "required": false,
       "default": "us-central1",
-      "description": "cloud_run: region."
+      "description": "cloud_run: region.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
     },
     "cloud_run_memory": {
       "type": "string",
       "label": "Cloud Run Memory",
       "required": false,
       "default": "512Mi",
-      "description": "cloud_run: memory per instance, e.g. 512Mi or 1Gi."
+      "description": "cloud_run: memory per instance, e.g. 512Mi or 1Gi.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
     },
     "function_env": {
       "type": "object",
       "label": "Function Env",
       "required": false,
-      "description": "netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}; each value is read from this run's environment and stored on the host (Netlify env vars, Cloudflare secrets, Lambda environment, Static Web App settings, Cloud Run env vars), e.g. {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the files."
+      "description": "netlify / cloudflare_pages / aws_lambda / azure_static_web_apps / cloud_run: env vars the functions read, as {NAME_ON_HOST: ENV_VAR_HERE}; each value is read from this run's environment and stored on the host (Netlify env vars, Cloudflare secrets, Lambda environment, Static Web App settings, Cloud Run env vars), e.g. {DAGSTER_CHAT_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the files.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify",
+          "cloudflare_pages",
+          "aws_lambda",
+          "azure_static_web_apps",
+          "cloud_run"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "protection": {
       "type": "object",
@@ -325,64 +563,199 @@
         },
         "signin": {
           "type": "object",
-          "description": "signin: the same settings as vercel_signin (allowed_email_domains, allowed_emails, issuer, client_id_env_var, client_secret_env_var, session_secret_env_var, session_hours, public_paths, privacy_note). Stores SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the host. Register https://<site>/api/auth/callback as the OAuth redirect URI."
+          "description": "signin: the same settings as vercel_signin (allowed_email_domains, allowed_emails, issuer, client_id_env_var, client_secret_env_var, session_secret_env_var, session_hours, public_paths, privacy_note). Stores SIGNIN_CLIENT_ID, SIGNIN_CLIENT_SECRET and SIGNIN_SESSION_SECRET on the host. Register https://<site>/api/auth/callback as the OAuth redirect URI.",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "signin"
+            ]
+          },
+          "properties": {
+            "allowed_email_domains": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Email domains that may sign in, e.g. [example.com]. The address must be verified by the identity provider."
+            },
+            "allowed_emails": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Single addresses that may also sign in (e.g. a contractor)."
+            },
+            "issuer": {
+              "type": "string",
+              "default": "https://accounts.google.com",
+              "description": "OpenID Connect issuer: Google (default), or Okta, Microsoft Entra, Auth0, Clerk and the like."
+            },
+            "client_id_env_var": {
+              "type": "string",
+              "default": "SIGNIN_CLIENT_ID",
+              "description": "Env var with the OAuth client ID.",
+              "ui:widget": "env_var"
+            },
+            "client_secret_env_var": {
+              "type": "string",
+              "default": "SIGNIN_CLIENT_SECRET",
+              "description": "Env var with the OAuth client secret.",
+              "ui:widget": "env_var"
+            },
+            "session_secret_env_var": {
+              "type": "string",
+              "default": "SIGNIN_SESSION_SECRET",
+              "description": "Env var with a long random string (32+ characters) that signs the session cookie. Changing it signs everyone out.",
+              "ui:widget": "env_var"
+            },
+            "session_hours": {
+              "type": "integer",
+              "default": 12,
+              "minimum": 1,
+              "maximum": 720,
+              "description": "How long a sign-in lasts."
+            },
+            "public_paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Paths anyone may open without signing in, e.g. [/robots.txt]; a trailing * matches a prefix."
+            },
+            "privacy_note": {
+              "type": "string",
+              "description": "Extra sentence(s) for the /api/auth/privacy page, for anything else the site keeps, e.g. 'Your questions and the answers are kept, with your email, to improve the bot.' (static_site chat with log_answers)."
+            }
+          }
         },
         "password_env_var": {
           "type": "string",
           "default": "SITE_PASSWORD",
           "description": "password: env var here holding the password (at least 12 characters); stored on the host as the secret SITE_PASSWORD.",
-          "ui:widget": "env_var"
+          "ui:widget": "env_var",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "password"
+            ]
+          }
         },
         "user": {
           "type": "string",
-          "description": "password: the user name to ask for (default: any user name)."
+          "description": "password: the user name to ask for (default: any user name).",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "password"
+            ]
+          }
         },
         "allowed_email_domains": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "cloudflare_access / iap: email domains that may sign in, e.g. [example.com]."
+          "description": "cloudflare_access / iap: email domains that may sign in, e.g. [example.com].",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "cloudflare_access",
+              "iap"
+            ]
+          }
         },
         "allowed_emails": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "cloudflare_access / iap: single addresses that may also sign in."
+          "description": "cloudflare_access / iap: single addresses that may also sign in.",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "cloudflare_access",
+              "iap"
+            ]
+          }
         },
         "session_duration": {
           "type": "string",
           "default": "24h",
-          "description": "cloudflare_access: how long a sign-in lasts, e.g. 24h or 30m."
+          "description": "cloudflare_access: how long a sign-in lasts, e.g. 24h or 30m.",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "cloudflare_access"
+            ]
+          }
         },
         "managed_by": {
           "type": "string",
-          "description": "managed: what protects the site, e.g. 'Netlify password protection (Pro)' or 'CloudFront + Cognito'. Recorded in the asset's metadata."
+          "description": "managed: what protects the site, e.g. 'Netlify password protection (Pro)' or 'CloudFront + Cognito'. Recorded in the asset's metadata.",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "managed"
+            ]
+          }
         },
         "azure_tenant_id": {
           "type": "string",
-          "description": "azure_entra: your Microsoft Entra tenant (directory) ID; only accounts in it can sign in."
+          "description": "azure_entra: your Microsoft Entra tenant (directory) ID; only accounts in it can sign in.",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "azure_entra"
+            ]
+          }
         },
         "client_id_env_var": {
           "type": "string",
           "default": "AZURE_SIGNIN_CLIENT_ID",
           "description": "azure_entra: env var with the Entra app registration's client ID (stored on the app as AAD_CLIENT_ID).",
-          "ui:widget": "env_var"
+          "ui:widget": "env_var",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "azure_entra"
+            ]
+          }
         },
         "client_secret_env_var": {
           "type": "string",
           "default": "AZURE_SIGNIN_CLIENT_SECRET",
           "description": "azure_entra: env var with its client secret (stored on the app as AAD_CLIENT_SECRET).",
-          "ui:widget": "env_var"
+          "ui:widget": "env_var",
+          "x-dagster-visible-when": {
+            "field": "mode",
+            "values": [
+              "azure_entra"
+            ]
+          }
         }
+      },
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify",
+          "cloudflare_pages",
+          "aws_lambda",
+          "azure_static_web_apps",
+          "cloud_run"
+        ]
       }
     },
     "dest_dir": {
       "type": "string",
       "label": "Dest Dir",
       "description": "local: folder to copy into (e.g. a web server's docroot or a mounted share).",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "local"
+        ]
+      }
     },
     "group_name": {
       "type": "string",
@@ -420,13 +793,25 @@
       "type": "string",
       "label": "Vercel Project",
       "description": "vercel: project name (created on first deploy if it doesn't exist).",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
     },
     "vercel_team_id": {
       "type": "string",
       "label": "Vercel Team Id",
       "description": "vercel: team ID, when the project belongs to a team.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
     },
     "vercel_token_env_var": {
       "type": "string",
@@ -434,20 +819,41 @@
       "description": "vercel: env var with an access token.",
       "required": false,
       "default": "VERCEL_TOKEN",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
     },
     "vercel_production": {
       "type": "boolean",
       "label": "Vercel Production",
       "description": "vercel: deploy to production (the project's domain); false makes a preview deployment.",
       "required": false,
-      "default": true
+      "default": true,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
     },
     "vercel_env": {
       "type": "object",
       "label": "Vercel Env",
       "description": "vercel: env vars to set on the project before deploying, as {NAME_ON_VERCEL: ENV_VAR_HERE}; each value is read from this run's environment and stored encrypted for production and preview. Use it for a function's secrets, e.g. a chat site's {DAGSTER_API_TOKEN: DAGSTER_CHAT_API_TOKEN}. Values never appear in YAML or the site files.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "vercel_protection": {
       "type": "string",
@@ -458,7 +864,13 @@
       ],
       "label": "Vercel Protection",
       "description": "vercel: require Vercel login (your team) to open the site: 'all' deployments including production (needs a plan that allows it), 'previews' only, or 'off'. Unset leaves the project's setting alone.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
     },
     "vercel_signin": {
       "type": "object",
@@ -521,24 +933,51 @@
           "type": "string",
           "description": "Extra sentence(s) for the /api/auth/privacy page, for anything else the site keeps, e.g. 'Your questions and the answers are kept, with your email, to improve the bot.' (static_site chat with log_answers)."
         }
+      },
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
       }
     },
     "notion_page_id": {
       "type": "string",
       "required": false,
-      "description": "notion: the page that becomes the site's home page (its ID or URL). index.html replaces its content and every other page becomes a child page under it. Share the page with your Notion integration first."
+      "description": "notion: the page that becomes the site's home page (its ID or URL). index.html replaces its content and every other page becomes a child page under it. Share the page with your Notion integration first.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "notion"
+        ]
+      }
     },
     "notion_token_env_var": {
       "type": "string",
       "required": false,
       "default": "NOTION_API_KEY",
       "description": "notion: env var with the integration's secret.",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "notion"
+        ]
+      }
     },
     "notion_page_map": {
       "type": "object",
       "required": false,
-      "description": "notion: {file path: page ID} from an earlier publish, so pages update in place. Filled in from the asset's last materialization automatically."
+      "description": "notion: {file path: page ID} from an earlier publish, so pages update in place. Filled in from the asset's last materialization automatically.",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "notion"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
     }
   }
 }

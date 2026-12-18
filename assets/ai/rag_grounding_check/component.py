@@ -148,7 +148,14 @@ def _search_result_texts(preview: Any) -> List[str]:
     try:
         data = json.loads(preview)
     except ValueError:
-        return [preview]
+        # Cut short by tool_result_preview_chars: keep every passage whose text is complete.
+        found = []
+        for raw in re.findall(r'"text":\s*("(?:[^"\\]|\\.)*")', preview):
+            try:
+                found.append(json.loads(raw))
+            except ValueError:
+                continue
+        return found or [preview]
     if not isinstance(data, dict):
         return [preview]
     for field in ("chunks", "passages"):
@@ -164,12 +171,12 @@ def _ingest_agent_runs(source_config: dict, context) -> "pd.DataFrame":
     returned (from the `tool_calls` metadata). Runs with no answer or no search results are left out,
     because there is nothing to compare. Reads the event log, so it needs no resource.
     source: {kind: agent_runs, asset_key, max_runs (default 50), source_tools (glob patterns, default
-    ["search*"])}."""
+    ["*search*"], which also matches a server-prefixed name like policy_kb_search__search_knowledge)}."""
     from fnmatch import fnmatch
     from dagster import DagsterEventType, EventRecordsFilter
 
     key = AssetKey.from_user_string(source_config["asset_key"])
-    patterns = source_config.get("source_tools") or ["search*"]
+    patterns = source_config.get("source_tools") or ["*search*"]
     records = context.instance.get_event_records(
         EventRecordsFilter(event_type=DagsterEventType.ASSET_MATERIALIZATION, asset_key=key),
         limit=int(source_config.get("max_runs", 50)), ascending=False,
@@ -528,7 +535,7 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
             ".get_connection() (DB-API); alternatively set `database_url_env_var` to a bare "
             "SQLAlchemy connection string from an environment variable when no Dagster "
             "resource is registered. Or check an agent's own answers: {kind: agent_runs, asset_key: <agent asset>, "
-            "max_runs: 50, source_tools: ['search*']} reads the agent's recent runs from the event log -- its task, "
+            "max_runs: 50, source_tools: ['*search*']} reads the agent's recent runs from the event log -- its task, "
             "final answer, and what its search tools returned -- so no answers table is needed. (Raise the agent's "
             "tool_result_preview_chars, default 500, so more of each result is kept.) Mutually exclusive with "
             "`upstream_asset_key` -- set exactly one."

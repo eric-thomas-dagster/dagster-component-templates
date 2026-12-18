@@ -1,7 +1,7 @@
 # Asset Check Monitor Site
 
 A data-quality monitoring page for the asset checks in a Dagster+ (or OSS) deployment. It is built around
-`enhanced_data_quality_checks` but works with any asset check. It is live: the page asks its own Vercel functions, and they read
+`enhanced_data_quality_checks` but works with any asset check. It is live: the page asks its own server-side functions, and they read
 the Dagster GraphQL API on every load.
 
 | Page | What it shows |
@@ -12,7 +12,7 @@ the Dagster GraphQL API on every load.
 | **Flaky** | Checks ranked by how often they flip between pass and fail, with their recent outcomes, flip rate and fail share |
 | **Incidents** | Failed evaluations grouped into incidents with start, end, duration, what ran the passing evaluation (retry, schedule, sensor or manual) and links to the runs |
 
-The asset writes a folder (`index.html` plus `api/*.js` Vercel functions) and returns `{output_dir, index_path, files, pages, snapshot}`.
+The asset writes a folder (`index.html` plus `api/*.js` server-side functions, in Vercel's format) and returns `{output_dir, index_path, files, pages, snapshot}`.
 That is the shape `static_site_publish` takes, so publish it with `target: vercel`, or with `target: netlify`,
 `cloudflare_pages`, `aws_lambda`, `azure_static_web_apps` or `cloud_run`: there the same functions run through a small
 adapter. See `static_site_publish`'s README.
@@ -36,7 +36,7 @@ still show their history and full metadata.
 
 - **No secrets in YAML.** `token_env_var` names the environment variable that holds the Dagster+ token. Only the functions read it.
   The page never sees the token, the variable name or the GraphQL URL.
-- **Server-side only.** Run now is a Vercel function, and it executes only checks the page monitors. A check that must run with its
+- **Server-side only.** Run now is a server-side function, and it executes only checks the page monitors. A check that must run with its
   asset (`REQUIRES_MATERIALIZATION`) launches together with that asset.
 - **Keep the site private.** Publish with `vercel_protection: all` (your Vercel team), or `vercel_signin` with `allowed_email_domains` and `vercel_protection: off` (anyone at your company). On the other hosts, set `static_site_publish`'s `protection` (a password on any plan, Cloudflare Access, Entra sign-in, IAP, or your own), since Run now and Open pull request act on your behalf.
 - **New check** (when on) reads the GitHub token from `github_token_env_var` on the host. Previews never call GitHub.
@@ -154,7 +154,7 @@ deployment that runs the sensor, not on the site.
 | `incidents` | on | `gap_minutes` (30), `include_warnings` (false); `null` = off |
 | `new_check` | off | The New check tab (below): `repo`, `defs_path`, `base_branch`, `github_token_env_var`, `branch_prefix`, `vendor`, `database_resource_key`, `checks` (allow-list of check types), `connections` (allow-list of new-connection types) |
 | `subscriptions` | off | Notify me (above): `repo`, `base_branch`, `defs_path`, `github_token_env_var`, `branch_prefix`, `folder_prefix`, `component_type`, `channels`, `notify_on_recovery`, `allowed_email_domains` |
-| `max_duration_seconds` | `60` | Vercel function time limit |
+| `max_duration_seconds` | `60` | Function time limit, written to vercel.json; static_site_publish also uses it on aws_lambda and cloud_run (Netlify, Cloudflare and Azure use their own plan limits) |
 
 ## New check
 
@@ -180,7 +180,7 @@ copies those components into the repo when they're missing. The PR lists the env
 check shows up here once the PR is merged and deployed.
 
 **Who opened it.** The PR is opened with the token in `github_token_env_var`, so GitHub shows that account (use a bot or service
-account) as the author. Vercel protection doesn't tell the function who is using the page, so the review step asks for a GitHub
+account) as the author. The host's sign-in doesn't tell the function who is using the page, so the review step asks for a GitHub
 username. The PR body @mentions that user and marks it as typed into the form, not verified.
 
 ### Check types

@@ -1,6 +1,7 @@
 """ingestion_monitor_site: a Fivetran-style monitoring site for the ingestion assets of a Dagster+ deployment.
 
-The asset writes a folder (index.html + Vercel functions) that static_site_publish (target: vercel) deploys:
+The asset writes a folder (index.html + server-side functions) that static_site_publish deploys to any host that runs
+functions (vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps, cloud_run):
 
   /                   Overview: ingestion assets, healthy vs failing, last sync, rows, run success rate, runs per day.
   /#/assets           Every ingestion asset with its schedule or sensor, last sync, status, sync history and next tick.
@@ -199,13 +200,13 @@ class NavLink(dg.Model):
 class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Fivetran-style ingestion monitoring site for a Dagster+ deployment: overview, every ingestion asset with its schedule,
     status and next tick, a page per asset (runs, failures, metadata, lineage), a Run now button and a New pipeline tab that
-    opens a pull request. Live data through its own Vercel functions; tokens stay in the host's env vars."""
+    opens a pull request. Live data through its own server-side functions; tokens stay in the host's env vars."""
 
     asset_name: str = Field(description="Name of the asset that writes the site folder.")
     output_dir: str = Field(description="Folder to write the site into (index.html, api/*.js, package.json, vercel.json).")
     graphql_url: str = Field(description="Dagster+ GraphQL endpoint of the deployment, e.g. "
                              "https://my-org.dagster.cloud/prod/graphql.")
-    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var on the host (Vercel) holding a Dagster+ user "
+    token_env_var: str = Field(default="DAGSTER_CLOUD_API_TOKEN", description="Env var on the host (Vercel, Netlify, ...) holding a Dagster+ user "
                                "token. Read by the functions only; it never reaches the page.")
     ui_url: Optional[str] = Field(default=None, description="Dagster+ UI base for links (default: graphql_url without /graphql).")
     selection: AssetSelection = Field(default_factory=AssetSelection, description="Which assets are ingestion assets.")
@@ -231,7 +232,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     links: Optional[List[NavLink]] = Field(default=None, description="Extra header links, e.g. to the check monitor site.")
     subscriptions: Optional[SubscriptionsConfig] = Field(default=None, description="Notify me: a button on each asset page that opens a "
                                                          "pull request subscribing a channel to its failures (failure_alert_sensor). Off unless set.")
-    max_duration_seconds: int = Field(default=60, description="Vercel function time limit.")
+    max_duration_seconds: int = Field(default=60, description="Function time limit, written to vercel.json; static_site_publish also uses it on aws_lambda and cloud_run (Netlify, Cloudflare and Azure use their own plan limits).")
     group_name: Optional[str] = Field(default=None, description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -377,7 +378,7 @@ def _esc(s: str) -> str:
 
 
 # =====================================================================================================================
-# Vercel functions (Node 18+). Files starting with _ are not routes.
+# Functions in Vercel's Node format (Node 18+); static_site_publish runs the same files on its other function hosts. Files starting with _ are not routes.
 # =====================================================================================================================
 
 DAGSTER_JS = r"""// api/_dagster.js -- written by the ingestion_monitor_site component. Shared by api/state.js, api/asset.js and api/run.js.
@@ -1364,7 +1365,7 @@ async function vendorInto(branch, entry, changed) {
   if (after !== before) { await putFile(branch, initPath, after, `Export ${R.className(entry.component_type)}`, init && init.sha); changed.push(initPath); }
 }
 
-// Who asked for it. The PR is opened with the host's token (a bot or service account), and Vercel protection doesn't pass
+// Who asked for it. The PR is opened with the host's token (a bot or service account), and the host's sign-in doesn't pass
 // the visitor's identity to functions, so the form asks. Shown in the PR as typed into the form, not as verified.
 function requester(body) {
   const r = body.requested_by || {};

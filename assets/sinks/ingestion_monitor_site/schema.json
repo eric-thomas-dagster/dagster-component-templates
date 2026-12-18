@@ -44,7 +44,7 @@
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
-      "description": "Env var on the host (Vercel) holding a Dagster+ user token. Read by the functions only; it never reaches the page.",
+      "description": "Env var on the host (Vercel, Netlify, ...) holding a Dagster+ user token. Read by the functions only; it never reaches the page.",
       "required": false,
       "default": "DAGSTER_CLOUD_API_TOKEN"
     },
@@ -491,7 +491,7 @@
     "max_duration_seconds": {
       "type": "integer",
       "label": "Max Duration Seconds",
-      "description": "Vercel function time limit.",
+      "description": "Function time limit, written to vercel.json; static_site_publish also uses it on aws_lambda and cloud_run (Netlify, Cloudflare and Azure use their own plan limits).",
       "required": false,
       "default": 60
     },

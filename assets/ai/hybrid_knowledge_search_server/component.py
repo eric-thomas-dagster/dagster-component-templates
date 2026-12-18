@@ -45,6 +45,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -200,12 +201,16 @@ class _DemoS3VectorsClient:
 
 def _query_vector_store(embedding, *, provider, connection_string, collection_name, top_k, api_key_env_var,
                          vector_bucket_name=None, aws_region=None, demo_mode=False,
-                         lancedb_storage_options=None) -> list:
+                         lancedb_storage_options=None, scope=None) -> list:
+    # scope (optional): {"key", "values", "include_unscoped"} -- see knowledge_search_server's _query_vector_store.
+    if scope is not None and not scope.get("values") and not scope.get("include_unscoped"):
+        return []
     if provider == "chromadb":
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
-        res = collection.query(query_embeddings=[embedding], n_results=top_k)
+        where = {scope["key"]: {"$in": list(scope["values"])}} if scope is not None and not scope.get("include_unscoped") else None
+        res = collection.query(query_embeddings=[embedding], n_results=top_k, **({"where": where} if where else {}))
         out = []
         for i in range(len(res["ids"][0])):
             out.append({
@@ -219,12 +224,23 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
         from pinecone import Pinecone
         pc = Pinecone(api_key=os.environ.get(api_key_env_var or "PINECONE_API_KEY"))
         index = pc.Index(collection_name)
-        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True)
+        flt = None
+        if scope is not None:
+            ors = ([{scope["key"]: {"$in": list(scope["values"])}}] if scope.get("values") else []) + (
+                [{scope["key"]: {"$exists": False}}] if scope.get("include_unscoped") else [])
+            flt = ors[0] if len(ors) == 1 else {"$or": ors}
+        resp = index.query(vector=embedding, top_k=top_k, include_metadata=True, **({"filter": flt} if flt else {}))
         return [{"id": m["id"], "metadata": m.get("metadata") or {}, "document": None, "score": m.get("score")} for m in resp["matches"]]
     if provider == "qdrant":
         from qdrant_client import QdrantClient
         client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
-        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k)
+        qfilter = None
+        if scope is not None:
+            from qdrant_client import models as qm
+            should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
+                [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
+            qfilter = qm.Filter(should=should)
+        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {}))
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
     if provider == "faiss":
         import faiss
@@ -256,7 +272,19 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
         import lancedb
         db = lancedb.connect(connection_string or "./lancedb_data", storage_options=lancedb_storage_options)
         tbl = db.open_table(collection_name)
-        hits_df = tbl.search(embedding).limit(top_k).to_pandas()
+        q = tbl.search(embedding)
+        if scope is not None:
+            key = scope["key"]
+            if key in tbl.schema.names:
+                conds = []
+                if scope.get("values"):
+                    conds.append(f"{key} IN (" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in scope["values"]) + ")")
+                if scope.get("include_unscoped"):
+                    conds.append(f"{key} IS NULL")
+                q = q.where(" OR ".join(conds), prefilter=True)
+            elif not scope.get("include_unscoped"):
+                return []
+        hits_df = q.limit(top_k).to_pandas()
         out = []
         for _, hit in hits_df.iterrows():
             metadata = {c: hit[c] for c in hits_df.columns if c not in ("vector", "_distance")}
@@ -285,17 +313,27 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
         # Several tables, comma-separated (one per source, same embedding model), are searched as one knowledge base:
         # the nearest top_k across all of them.
         tables = [t.strip() for t in collection_name.split(",") if t.strip()]
-        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {} ORDER BY distance LIMIT %s)")
-        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+        where, where_args = sql.SQL(""), []
+        if scope is not None:
+            conds = []
+            if scope.get("values"):
+                conds.append(sql.SQL("metadata->>%s = ANY(%s)"))
+                where_args += [scope["key"], list(scope["values"])]
+            if scope.get("include_unscoped"):
+                conds.append(sql.SQL("metadata->>%s IS NULL"))
+                where_args.append(scope["key"])
+            where = sql.SQL(" WHERE ") + sql.SQL(" OR ").join(conds)
+        one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {tbl}{where} ORDER BY distance LIMIT %s)")
+        query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
         with psycopg.connect(url) as conn:
             if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
                 tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
                 if not tables:
                     return []
-                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(sql.Identifier(*t.split("."))) for t in tables)
+                query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                          + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
-            rows = conn.execute(query, [a for _ in tables for a in (vec, top_k)] + [top_k]).fetchall()
+            rows = conn.execute(query, [a for _ in tables for a in (vec, *where_args, top_k)] + [top_k]).fetchall()
         return [
             {"id": r[0], "metadata": r[2] if isinstance(r[2], dict) else json.loads(r[2] or "{}"), "document": r[1], "score": float(r[3])}
             for r in rows
@@ -1428,6 +1466,42 @@ def _drop_none(d: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None}
 
 
+# ---- per-user scoping (same rules as knowledge_search_server) ----------------------------------------------------
+_SCOPE_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SCOPE_POSTFILTER_PROVIDERS = ("faiss", "s3vectors", "chromadb")
+_SCOPE_POSTFILTER_OVERSAMPLE = 4
+# Vector stores this server can look a chunk's owner up in, by chunk_id. A chunk reached only through the graph is
+# returned under scoping only when its owner can be checked; on any other store graph-only chunks are dropped.
+_SCOPE_LOOKUP_PROVIDERS = ("pgvector", "chromadb", "lancedb")
+_SCOPE_GRAPH_TOOLS_REFUSED = (
+    "not available with per-user scoping: entity names, relations and evidence come from every person's chunks. "
+    "Use search(), get_chunks_for_entity() or get_graph_context(), which only return chunks this caller may see.")
+
+
+def _scope_user_value(user: Optional[str]) -> Optional[str]:
+    if user is None:
+        return None
+    u = str(user).strip().lower()
+    return None if not u or "{" in u or "}" in u else u
+
+
+def _scope_spec(key: Optional[str], user: Optional[str], shared_values: Optional[List[str]], include_unscoped: bool) -> Optional[dict]:
+    if not key:
+        return None
+    values = [v for v in [_scope_user_value(user)] + [str(x).strip().lower() for x in (shared_values or [])] if v]
+    return {"key": key, "values": sorted(set(values)), "include_unscoped": bool(include_unscoped)}
+
+
+def _scope_allows(meta: Dict[str, Any], scope: Optional[dict]) -> bool:
+    if scope is None:
+        return True
+    v = (meta or {}).get(scope["key"])
+    if v is None or v == "" or (isinstance(v, float) and v != v):
+        return bool(scope["include_unscoped"])
+    vals = v if isinstance(v, (list, tuple)) else [v]
+    return any(str(x).strip().lower() in scope["values"] for x in vals)
+
+
 class HybridKnowledgeSearchResource(dg.ConfigurableResource):
     """Combined vector + graph retrieval over one corpus joined by chunk_id."""
 
@@ -1464,6 +1538,18 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             "why this is a plain file path rather than a Dagster resource_key."
         ),
     )
+    scope_metadata_key: Optional[str] = Field(default=None, description=(
+        "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'). search() then returns only "
+        "the caller's chunks, scope_shared_values chunks and (scope_include_unscoped) unowned chunks -- by every path: "
+        "vector hits are filtered in the store where it can, chunks reached through the graph are checked against "
+        "their owner in the vector store (pgvector, chromadb, lancedb; dropped on other stores), and triples only come "
+        "from chunks the caller may see. search_entities / get_entity / get_neighbors / find_path are refused, because "
+        "entity names and evidence come from everyone's chunks. No caller identity means shared chunks only."))
+    scope_user: Optional[str] = Field(default=None, description=(
+        "Per-user scoping: who is asking. Set by the server, never by the agent: HYBRID_KG_SEARCH_SCOPE_USER on the stdio "
+        "server (the component's scope_user_template), or search(scope_user=...) in-process."))
+    scope_shared_values: List[str] = Field(default_factory=list, description="Per-user scoping: values of scope_metadata_key everyone may see.")
+    scope_include_unscoped: bool = Field(default=True, description="Per-user scoping: also return chunks with no scope_metadata_key.")
     run_id: Optional[str] = Field(
         default=None,
         description=(
@@ -1524,6 +1610,8 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
 
     @model_validator(mode="after")
     def _validate_receipts_config(self):
+        if self.scope_metadata_key and not _SCOPE_KEY_RE.match(self.scope_metadata_key):
+            raise ValueError("HybridKnowledgeSearchResource: scope_metadata_key must be a plain field name (letters, digits, _)")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -1601,7 +1689,59 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
 
     # ─── vector primitive ───────────────────────────────────────────────
 
-    def _vector_search(self, query: str, top_k: int) -> Tuple[List[Dict[str, Any]], int]:
+    def _scope(self, scope_user: Optional[str] = None) -> Optional[dict]:
+        return _scope_spec(self.scope_metadata_key, scope_user if scope_user is not None else self.scope_user,
+                           self.scope_shared_values, self.scope_include_unscoped)
+
+    def _visible_chunks(self, chunk_ids, scope: Optional[dict]) -> set:
+        """The chunk ids in `chunk_ids` this caller may see, by their owner metadata in the vector store. Fails closed:
+        a store without a lookup, a failed lookup or a chunk not found means not visible."""
+        ids = [str(c) for c in dict.fromkeys(chunk_ids)]
+        if scope is None:
+            return set(ids)
+        if not ids:
+            return set()
+        vcfg = self._vector_cfg()
+        metas: Dict[str, Dict[str, Any]] = {}
+        try:
+            if vcfg["provider"] == "pgvector":
+                import psycopg
+                from psycopg import sql
+                url = os.environ.get(vcfg["api_key_env_var"] or "DATABASE_URL")
+                if not url:
+                    return set()
+                tables = [t.strip() for t in (vcfg["collection_name"] or "").split(",") if t.strip()]
+                with psycopg.connect(url) as conn:
+                    for t in tables:
+                        if len(tables) > 1 and conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is None:
+                            continue
+                        for cid, meta in conn.execute(
+                                sql.SQL("SELECT chunk_id, metadata FROM {} WHERE chunk_id = ANY(%s)").format(sql.Identifier(*t.split("."))),
+                                [ids]).fetchall():
+                            metas[str(cid)] = meta if isinstance(meta, dict) else json.loads(meta or "{}")
+            elif vcfg["provider"] == "chromadb":
+                import chromadb
+                client = chromadb.PersistentClient(path=vcfg["connection_string"] or "./chroma_db")
+                res = client.get_collection(name=vcfg["collection_name"]).get(ids=ids, include=["metadatas"])
+                for cid, meta in zip(res.get("ids") or [], res.get("metadatas") or []):
+                    metas[str(cid)] = meta or {}
+            elif vcfg["provider"] == "lancedb":
+                import lancedb
+                tbl = lancedb.connect(vcfg["connection_string"] or "./lancedb_data",
+                                      storage_options=vcfg["lancedb_storage_options"]).open_table(vcfg["collection_name"])
+                cols = [c for c in ("chunk_id", scope["key"]) if c in tbl.schema.names]
+                if "chunk_id" not in cols:
+                    return set()
+                in_list = ", ".join("'" + c.replace("'", "''") + "'" for c in ids)
+                for row in tbl.search().where(f"chunk_id IN ({in_list})").select(cols).limit(len(ids)).to_list():
+                    metas[str(row["chunk_id"])] = row
+            else:
+                return set()
+        except Exception:  # noqa: BLE001 -- an owner we can't check is an owner we don't trust
+            return set()
+        return {c for c in ids if c in metas and _scope_allows(metas[c], scope)}
+
+    def _vector_search(self, query: str, top_k: int, scope: Optional[dict] = None) -> Tuple[List[Dict[str, Any]], int]:
         """Returns (hits, eligible_count). `eligible_count` is the raw hit count BEFORE
         quarantine filtering -- quarantined chunks (`feedback_quarantined` metadata, the same
         field `write_vector_store`'s receipts policy stamps) are dropped here, honoring
@@ -1615,12 +1755,14 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         # caller's requested top_k -- the real reported bug: with 3 of the top 4 hits quarantined,
         # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
         # own oversample_factor default (5).
+        fetch = top_k * _QUARANTINE_OVERSAMPLE * (_SCOPE_POSTFILTER_OVERSAMPLE if scope and vcfg["provider"] in _SCOPE_POSTFILTER_PROVIDERS else 1)
         raw_hits = _query_vector_store(
             embedding, provider=vcfg["provider"], connection_string=vcfg["connection_string"],
-            collection_name=vcfg["collection_name"], top_k=top_k * _QUARANTINE_OVERSAMPLE, api_key_env_var=vcfg["api_key_env_var"],
+            collection_name=vcfg["collection_name"], top_k=fetch, api_key_env_var=vcfg["api_key_env_var"],
             vector_bucket_name=vcfg["vector_bucket_name"], aws_region=vcfg["aws_region"], demo_mode=vcfg["demo_mode"],
-            lancedb_storage_options=vcfg["lancedb_storage_options"],
+            lancedb_storage_options=vcfg["lancedb_storage_options"], scope=scope,
         )
+        raw_hits = [h for h in raw_hits if _scope_allows(h.get("metadata") or {}, scope)]
         eligible_count = len(raw_hits)
         hits = [h for h in raw_hits if not (h.get("metadata") or {}).get("feedback_quarantined")][:top_k]
         out = []
@@ -1710,6 +1852,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
     # ─── graph primitives (same shape as knowledge_graph_search_server) ──
 
     def search_entities(self, query: str, type: Optional[str] = None) -> dict:
+        if self.scope_metadata_key:
+            raise ValueError(f"search_entities is {_SCOPE_GRAPH_TOOLS_REFUSED}")
+        return self._search_entities(query, type)
+
+    def _search_entities(self, query: str, type: Optional[str] = None) -> dict:
         gcfg = self._graph_cfg()
         q = query.lower()
         q_norm = _singularize_for_match(query)
@@ -1742,6 +1889,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         return {"entities": records}
 
     def get_entity(self, name: str) -> dict:
+        if self.scope_metadata_key:
+            raise ValueError(f"get_entity is {_SCOPE_GRAPH_TOOLS_REFUSED}")
+        return self._get_entity(name)
+
+    def _get_entity(self, name: str) -> dict:
         gcfg = self._graph_cfg()
         if gcfg["provider"] == "sql_tables":
             nodes_tbl, edges_tbl = self._sql_tables(gcfg)
@@ -1791,6 +1943,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         return {"name": name, "type": base["type"], "aliases": base["aliases"], "mention_count": base["mention_count"], "relations": relations}
 
     def get_neighbors(self, name: str, hops: int = 1, relation: Optional[str] = None) -> dict:
+        if self.scope_metadata_key:
+            raise ValueError(f"get_neighbors is {_SCOPE_GRAPH_TOOLS_REFUSED}")
+        return self._get_neighbors(name, hops, relation)
+
+    def _get_neighbors(self, name: str, hops: int = 1, relation: Optional[str] = None) -> dict:
         gcfg = self._graph_cfg()
         hops = max(1, min(int(hops), 3))
         if gcfg["provider"] == "sql_tables":
@@ -1834,6 +1991,11 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         return {"neighbors": records}
 
     def find_path(self, source: str, target: str, max_hops: int = 4) -> dict:
+        if self.scope_metadata_key:
+            raise ValueError(f"find_path is {_SCOPE_GRAPH_TOOLS_REFUSED}")
+        return self._find_path(source, target, max_hops)
+
+    def _find_path(self, source: str, target: str, max_hops: int = 4) -> dict:
         gcfg = self._graph_cfg()
         max_hops = max(1, min(int(max_hops), 6))
         if gcfg["provider"] == "sql_tables":
@@ -1870,7 +2032,15 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
 
     # ─── hybrid-specific primitives ───────────────────────────────────────
 
-    def get_chunks_for_entity(self, name: str) -> dict:
+    def get_chunks_for_entity(self, name: str, scope_user: Optional[str] = None) -> dict:
+        out = self._get_chunks_for_entity(name)
+        scope = self._scope(scope_user)
+        if scope is not None and "chunk_ids" in out:
+            visible = self._visible_chunks(out["chunk_ids"], scope)
+            out = {**out, "chunk_ids": [c for c in out["chunk_ids"] if str(c) in visible]}
+        return out
+
+    def _get_chunks_for_entity(self, name: str) -> dict:
         gcfg = self._graph_cfg()
         if gcfg["provider"] == "sql_tables":
             nodes_tbl, edges_tbl = self._sql_tables(gcfg)
@@ -1899,7 +2069,13 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         chunk_ids = sorted({cid for row in records for cid in (row.get("chunk_ids") or [])})
         return {"entity": name, "chunk_ids": chunk_ids[: self.max_results]}
 
-    def get_graph_context(self, chunk_id: str) -> dict:
+    def get_graph_context(self, chunk_id: str, scope_user: Optional[str] = None) -> dict:
+        scope = self._scope(scope_user)
+        if scope is not None and str(chunk_id) not in self._visible_chunks([chunk_id], scope):
+            return {"chunk_id": chunk_id, "entities": [], "triples": []}  # same answer as a chunk with no graph context
+        return self._get_graph_context(chunk_id)
+
+    def _get_graph_context(self, chunk_id: str) -> dict:
         gcfg = self._graph_cfg()
         if gcfg["provider"] == "sql_tables":
             _, edges_tbl = self._sql_tables(gcfg)
@@ -1930,9 +2106,12 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
 
     # ─── composed hybrid search ────────────────────────────────────────
 
-    def search(self, query: str, top_k: int = 5, hops: int = 1, mode: Literal["hybrid", "vector", "graph"] = "hybrid") -> dict:
+    def search(self, query: str, top_k: int = 5, hops: int = 1, mode: Literal["hybrid", "vector", "graph"] = "hybrid",
+               scope_user: Optional[str] = None) -> dict:
+        """scope_user (in-process callers only; overrides the configured scope_user) -- see scope_metadata_key."""
         if mode not in ("hybrid", "vector", "graph"):
             raise ValueError(f"mode must be 'hybrid', 'vector', or 'graph', got {mode!r}")
+        scope = self._scope(scope_user)
         passages: Dict[str, Dict[str, Any]] = {}
         triples: List[Dict[str, Any]] = []
         seen_triple_keys: set = set()
@@ -1941,7 +2120,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
             return passages.setdefault(cid, {"chunk_id": cid, "text": None, "score": None, "source": None, "doc_id": None, "paths": []})
 
         def _add_triples_for_chunk(cid: str, path_label: str) -> None:
-            ctx = self.get_graph_context(cid)
+            ctx = self._get_graph_context(cid)  # cid is already a chunk this caller may see (checked before it's added)
             for t in ctx.get("triples", []):
                 key = (t["subject"], t["relation"], t["object"], cid)
                 if key not in seen_triple_keys:
@@ -1951,7 +2130,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         vector_hits: List[Dict[str, Any]] = []
         eligible_count: Optional[int] = None
         if mode in ("vector", "hybrid"):
-            vector_hits, eligible_count = self._vector_search(query, top_k)
+            vector_hits, eligible_count = self._vector_search(query, top_k, scope)
             for h in vector_hits:
                 rec = _passage(h["chunk_id"])
                 for field in ("text", "score", "source", "doc_id"):
@@ -1960,9 +2139,9 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 rec["paths"].append("vector")
 
         if mode in ("graph", "hybrid"):
-            seed_entities = {e["name"] for e in self.search_entities(query).get("entities", [])}
+            seed_entities = {e["name"] for e in self._search_entities(query).get("entities", [])}
             for cid in list(passages):
-                ctx = self.get_graph_context(cid)
+                ctx = self._get_graph_context(cid)
                 seed_entities.update(ctx.get("entities", []))
 
             visited: set = set()
@@ -1973,14 +2152,18 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                     if name in visited:
                         continue
                     visited.add(name)
-                    for cid in self.get_chunks_for_entity(name).get("chunk_ids", []):
+                    entity_chunks = self._get_chunks_for_entity(name).get("chunk_ids", [])
+                    if scope is not None:
+                        visible = self._visible_chunks(entity_chunks, scope)
+                        entity_chunks = [c for c in entity_chunks if str(c) in visible]
+                    for cid in entity_chunks:
                         rec = _passage(cid)
                         label = f"graph:hop_{d}:{name}"
                         if label not in rec["paths"]:
                             rec["paths"].append(label)
                         _add_triples_for_chunk(cid, f"graph:hop_{d}")
                     if d < hops:
-                        for nb in self.get_neighbors(name, hops=1).get("neighbors", []):
+                        for nb in self._get_neighbors(name, hops=1).get("neighbors", []):
                             if nb["name"] not in visited:
                                 next_frontier.add(nb["name"])
                 frontier = next_frontier
@@ -2205,6 +2388,16 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
     )
     receipts_sql_schema: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- namespace holding the five receipt tables. Must already exist (this writer never issues CREATE SCHEMA).")
     receipts_sql_table_prefix: str = Field(default="", description="receipts_sql_url_env_var/receipts_sql_connection only -- prefix for the five receipt table names.")
+    scope_metadata_key: Optional[str] = Field(default=None, description=(
+        "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'; carry it onto chunks with "
+        "context_engineering_pipeline's metadata_columns). See HybridKnowledgeSearchResource.scope_metadata_key and the "
+        "README's 'Per-user scoping' section."))
+    scope_user_template: Optional[str] = Field(default=None, description=(
+        "Per-user scoping on the stdio MCP server: template for HYBRID_KG_SEARCH_SCOPE_USER (who is asking), resolved by "
+        "the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. The tools "
+        "have no user argument. A tag the run doesn't have counts as no identity (shared chunks only)."))
+    scope_shared_values: List[str] = Field(default_factory=list, description="Per-user scoping: values of scope_metadata_key everyone may see.")
+    scope_include_unscoped: bool = Field(default=True, description="Per-user scoping: also return chunks with no scope_metadata_key.")
     run_id_template: Optional[str] = Field(
         default="{run_id}",
         description=(
@@ -2229,6 +2422,10 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
 
     @model_validator(mode="after")
     def _validate_receipts_config(self):
+        if self.scope_metadata_key and not _SCOPE_KEY_RE.match(self.scope_metadata_key):
+            raise ValueError("HybridKnowledgeSearchServerComponent: scope_metadata_key must be a plain field name (letters, digits, _)")
+        if self.scope_user_template and not self.scope_metadata_key:
+            raise ValueError("HybridKnowledgeSearchServerComponent: scope_user_template needs scope_metadata_key")
         set_count = sum(bool(x) for x in (self.receipts_db_path, self.receipts_sql_url_env_var, self.receipts_sql_connection))
         if set_count > 1:
             raise ValueError(
@@ -2261,6 +2458,9 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
             receipts_sql_connection=self.receipts_sql_connection,
             receipts_sql_schema=self.receipts_sql_schema,
             receipts_sql_table_prefix=self.receipts_sql_table_prefix,
+            scope_metadata_key=self.scope_metadata_key,
+            scope_shared_values=list(self.scope_shared_values or []),
+            scope_include_unscoped=self.scope_include_unscoped,
         )
         resources: Dict[str, Any] = {self.resource_key: resource}
 
@@ -2290,6 +2490,12 @@ class HybridKnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable
                     mcp_env["HYBRID_KG_SEARCH_RECEIPTS_SQL_TABLE_PREFIX"] = self.receipts_sql_table_prefix
             if self.run_id_template:
                 mcp_env["HYBRID_KG_SEARCH_RUN_ID"] = self.run_id_template
+            if self.scope_metadata_key:
+                mcp_env["HYBRID_KG_SEARCH_SCOPE_KEY"] = self.scope_metadata_key
+                mcp_env["HYBRID_KG_SEARCH_SCOPE_SHARED_VALUES_JSON"] = json.dumps(list(self.scope_shared_values or []))
+                mcp_env["HYBRID_KG_SEARCH_SCOPE_INCLUDE_UNSCOPED"] = "1" if self.scope_include_unscoped else "0"
+                if self.scope_user_template:
+                    mcp_env["HYBRID_KG_SEARCH_SCOPE_USER"] = self.scope_user_template
             for field, env_key in _VECTOR_ENV_KEYS.items():
                 v = self.vector_store.get(field)
                 if v is not None:
@@ -2407,6 +2613,36 @@ def build_mcp_server(resource: HybridKnowledgeSearchResource, server_name: str =
         {"passages": [{chunk_id, text, score, source, doc_id, paths}, ...], "triples": [...]}."""
         return _safe(resource.search, query, top_k, hops, mode)
 
+    if not resource.scope_metadata_key:  # under per-user scoping the raw entity tools aren't offered at all
+        _register_entity_tools(mcp, resource)
+
+    @mcp.tool()
+    def get_chunks_for_entity(name: str) -> dict:
+        """Every chunk_id a given entity appears in (only chunks this caller may see, under per-user scoping)."""
+        return _safe(resource.get_chunks_for_entity, name)
+
+    @mcp.tool()
+    def get_graph_context(chunk_id: str) -> dict:
+        """Entities + triples associated with a given chunk_id (empty for a chunk this caller may not see)."""
+        return _safe(resource.get_graph_context, chunk_id)
+
+    # Real reported bug (Hooli, 0.10.213/214): this guard omitted receipts_sql_connection, so a
+    # server configured ONLY with receipts_sql_connection (the Snowflake key-pair auth path) never
+    # registered record_feedback on the stdio server at all -- "Unknown tool: record_feedback".
+    if resource.receipts_db_path or resource.receipts_sql_url_env_var or resource.receipts_sql_connection:
+        @mcp.tool()
+        def record_feedback(receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:
+            """Record an outcome against a prior search() call's receipt_id: signal is one of
+            thumbs_up, thumbs_down, accepted, edited, escalated, reopened, closed_won,
+            closed_lost, reformulated. user_id (optional) scopes the outcome so a later call
+            with the same user_id for the same receipt supersedes the earlier one instead of
+            double-counting a changed mind."""
+            return _safe(resource.record_feedback, receipt_id, signal, user_id)
+
+    return mcp
+
+
+def _register_entity_tools(mcp, resource: "HybridKnowledgeSearchResource") -> None:
     @mcp.tool()
     def search_entities(query: str, type: Optional[str] = None) -> dict:
         """Fuzzy name/alias search over graph entities."""
@@ -2426,31 +2662,6 @@ def build_mcp_server(resource: HybridKnowledgeSearchResource, server_name: str =
     def find_path(source: str, target: str, max_hops: int = 4) -> dict:
         """Shortest path (capped at 6 hops) between two entities."""
         return _safe(resource.find_path, source, target, max_hops)
-
-    @mcp.tool()
-    def get_chunks_for_entity(name: str) -> dict:
-        """Every chunk_id a given entity appears in."""
-        return _safe(resource.get_chunks_for_entity, name)
-
-    @mcp.tool()
-    def get_graph_context(chunk_id: str) -> dict:
-        """Entities + triples associated with a given chunk_id."""
-        return _safe(resource.get_graph_context, chunk_id)
-
-    # Real reported bug (Hooli, 0.10.213/214): this guard omitted receipts_sql_connection, so a
-    # server configured ONLY with receipts_sql_connection (the Snowflake key-pair auth path) never
-    # registered record_feedback on the stdio server at all -- "Unknown tool: record_feedback".
-    if resource.receipts_db_path or resource.receipts_sql_url_env_var or resource.receipts_sql_connection:
-        @mcp.tool()
-        def record_feedback(receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:
-            """Record an outcome against a prior search() call's receipt_id: signal is one of
-            thumbs_up, thumbs_down, accepted, edited, escalated, reopened, closed_won,
-            closed_lost, reformulated. user_id (optional) scopes the outcome so a later call
-            with the same user_id for the same receipt supersedes the earlier one instead of
-            double-counting a changed mind."""
-            return _safe(resource.record_feedback, receipt_id, signal, user_id)
-
-    return mcp
 
 
 def _sdk_tool_error_cls():
@@ -2509,6 +2720,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     references, e.g. private_key_env_var, must be in this subprocess's own live_env_passthrough or
     the real secret never reaches it).
     HYBRID_KG_SEARCH_RUN_ID (optional -- stamped onto each receipt's dagster_run_id column),
+    HYBRID_KG_SEARCH_SCOPE_KEY / _SCOPE_USER / _SCOPE_SHARED_VALUES_JSON / _SCOPE_INCLUDE_UNSCOPED (optional --
+    per-user scoping; see HybridKnowledgeSearchResource.scope_metadata_key),
     HYBRID_KG_SEARCH_KNOWLEDGE_BASE (optional -- the knowledge base's own identifying asset key;
     falls back to vector_store.collection_name when unset)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
@@ -2571,6 +2784,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         receipts_sql_schema=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_SCHEMA", ""),
         receipts_sql_table_prefix=os.environ.get("HYBRID_KG_SEARCH_RECEIPTS_SQL_TABLE_PREFIX", ""),
         run_id=os.environ.get("HYBRID_KG_SEARCH_RUN_ID"),
+        scope_metadata_key=os.environ.get("HYBRID_KG_SEARCH_SCOPE_KEY") or None,
+        scope_user=os.environ.get("HYBRID_KG_SEARCH_SCOPE_USER"),
+        scope_shared_values=json.loads(os.environ.get("HYBRID_KG_SEARCH_SCOPE_SHARED_VALUES_JSON") or "[]"),
+        scope_include_unscoped=os.environ.get("HYBRID_KG_SEARCH_SCOPE_INCLUDE_UNSCOPED", "1") != "0",
     )
     build_mcp_server(resource).run(transport="stdio")
 

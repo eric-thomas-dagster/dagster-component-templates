@@ -94,6 +94,34 @@
       "description": "SQLite file path. When set, search() records a retrieval receipt per call with a vector component (mode='vector' or 'hybrid') and a new record_feedback(receipt_id, signal, user_id?) tool is exposed. Quarantined chunks are always dropped from vector results, whether or not this is set. See HybridKnowledgeSearchResource.receipts_db_path's own docs for why this is a plain file path, not a Dagster resource_key -- the stdio MCP subprocess that answers searches has no Dagster context to resolve one from.",
       "required": false
     },
+    "scope_metadata_key": {
+      "type": "string",
+      "label": "Scope Metadata Key",
+      "required": false,
+      "description": "Per-user scoping: the chunk metadata field naming who may see a chunk (e.g. 'owner'). search() returns only the caller's chunks, scope_shared_values chunks and (scope_include_unscoped) unowned chunks by every path: vector hits are filtered in the store where it can (pgvector, lancedb, qdrant, pinecone), chunks reached through the graph are checked against their owner in the vector store (pgvector, chromadb, lancedb; dropped on other stores), and triples only come from chunks the caller may see. search_entities, get_entity, get_neighbors and find_path are refused (and not offered on the MCP server), because entity names and evidence come from everyone's chunks. No caller identity means shared chunks only."
+    },
+    "scope_user_template": {
+      "type": "string",
+      "label": "Scope User Template",
+      "required": false,
+      "description": "Per-user scoping on the stdio MCP server: template for HYBRID_KG_SEARCH_SCOPE_USER (who is asking), resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. The tools have no user argument. A tag the run doesn't have counts as no identity (shared chunks only)."
+    },
+    "scope_shared_values": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Scope Shared Values",
+      "required": false,
+      "description": "Per-user scoping: values of scope_metadata_key everyone may see (e.g. ['everyone'])."
+    },
+    "scope_include_unscoped": {
+      "type": "boolean",
+      "label": "Scope Include Unscoped",
+      "default": true,
+      "required": false,
+      "description": "Per-user scoping: also return chunks with no scope_metadata_key."
+    },
     "run_id_template": {
       "type": "string",
       "label": "Run Id Template",

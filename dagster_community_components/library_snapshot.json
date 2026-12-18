@@ -585727,6 +585727,46 @@
               "default": null,
               "description": "Record a retrieval receipt per answer and accept thumbs-up/down on it (api/feedback). Omit for no receipts or ratings."
             },
+            "remember_table": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Personal context: a table (schema.table) in this database for notes. Claude gets remember and forget tools for a signed-in person (\"remember that I prefer weekly summaries\"): a note is saved with owner = their email (id, owner, note, created_at, run_id; created if missing; the same table knowledge_search_server's remember writes). Index it with your pipeline, owner as scope_metadata_key, so only they find it. Needs scope_metadata_key. Not signed in: the tools aren't offered.",
+              "title": "Remember Table"
+            },
+            "scope_include_unscoped": {
+              "default": true,
+              "description": "Personal context: also return chunks with no owner (company knowledge indexed without one).",
+              "title": "Scope Include Unscoped",
+              "type": "boolean"
+            },
+            "scope_metadata_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Personal context: the chunk metadata field naming who may see a chunk (e.g. owner, carried by context_engineering_pipeline's metadata_columns). Every search (the first one and the agent's search_<name>) then returns only chunks owned by the signed-in person (the static_site_publish vercel_signin email, read from the verified session cookie), scope_shared_values chunks and, with scope_include_unscoped, chunks with no owner. Not signed in: shared chunks only. Values are compared lowercased.",
+              "title": "Scope Metadata Key"
+            },
+            "scope_shared_values": {
+              "description": "Personal context: owner values everyone may see, e.g. [everyone, team:all].",
+              "items": {
+                "type": "string"
+              },
+              "title": "Scope Shared Values",
+              "type": "array"
+            },
             "share_links": {
               "default": true,
               "description": "A Share link button: saves a frozen snapshot of the conversation (api/share, in this database) and gives a ?share=<id> link that opens it read-only, ready for follow-ups. Copy as Markdown is always there.",

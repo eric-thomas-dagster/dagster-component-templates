@@ -107900,6 +107900,18 @@
           "default": null,
           "title": "Bigquery Project Id"
         },
+        "caller_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caller Template"
+        },
         "context_github_token_env_var": {
           "anyOf": [
             {
@@ -108486,6 +108498,7 @@
         "allow",
         "max_result_chars",
         "mcp_server_resource_key",
+        "caller_template",
         "mcp_extra_env_vars"
       ],
       "x-app-managed": true

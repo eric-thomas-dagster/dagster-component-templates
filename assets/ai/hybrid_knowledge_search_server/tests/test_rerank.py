@@ -87,3 +87,32 @@ def test_the_stdio_server_gets_the_rerank_settings(mod, tmp_path):
     assert server.env["HYBRID_KG_SEARCH_RERANK_MODEL"] == "cohere/rerank-english-v3.0"
     assert server.env["HYBRID_KG_SEARCH_RERANK_API_KEY_ENV_VAR"] == "MY_RERANK_KEY"
     assert "MY_RERANK_KEY" in server.live_env_passthrough
+
+
+# ─── llm/<chat model>: a chat model scores the passages ────────────────────
+
+def _fake_chat(monkeypatch, reply):
+    calls = []
+
+    def completion(model, messages, temperature=None, api_key=None):
+        calls.append({"model": model, "prompt": messages[0]["content"], "api_key": api_key})
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=reply))])
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=completion))
+    return calls
+
+
+def test_a_chat_model_can_score_the_passages(mod, monkeypatch):
+    calls = _fake_chat(monkeypatch, "Scores: [0.2, 0.9, 1.5]")
+    scores = mod._apply_rerank_model("refund?", ["a", "b", "c"], "llm/gpt-4o-mini", "OPENAI_API_KEY")
+    assert scores == [0.2, 0.9, 1.0]  # clamped to 0-1
+    assert calls[0]["model"] == "gpt-4o-mini"
+    assert "Question: refund?" in calls[0]["prompt"]
+    assert "[2] c" in calls[0]["prompt"]
+
+
+def test_a_malformed_chat_reply_raises_instead_of_keeping_the_old_order(mod, monkeypatch):
+    for reply in ("no numbers here", "[0.1, 0.2]", '["a", "b", "c"]'):
+        _fake_chat(monkeypatch, reply)
+        with pytest.raises(ValueError, match="JSON array of 3 numbers"):
+            mod._apply_rerank_model("q", ["a", "b", "c"], "llm/gpt-4o-mini", "OPENAI_API_KEY")

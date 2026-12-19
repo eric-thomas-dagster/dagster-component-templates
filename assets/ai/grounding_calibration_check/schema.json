@@ -25,12 +25,14 @@
     "labeled_review_path": {
       "type": "string",
       "label": "Labeled Review Path",
-      "required": true,
+      "required": false,
       "description": "Path to the human-labeled JSONL review log: a copy of rag_grounding_check's review_output_path, with a `label` field added to each row -- one of 'grounded', 'not_grounded', or 'cant_tell'."
     },
     "candidate_thresholds": {
       "type": "array",
-      "items": { "type": "number" },
+      "items": {
+        "type": "number"
+      },
       "label": "Candidate Thresholds",
       "required": false,
       "default": null,
@@ -52,7 +54,9 @@
     },
     "deps": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Deps",
       "required": false,
       "default": null,
@@ -60,7 +64,9 @@
     },
     "owners": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "required": false,
       "default": null,
@@ -75,7 +81,9 @@
     },
     "kinds": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Kinds",
       "required": false,
       "default": null,

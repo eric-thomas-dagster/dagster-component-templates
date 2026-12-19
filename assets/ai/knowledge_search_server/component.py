@@ -2272,7 +2272,10 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
 # Over stdio the caller is fixed when the server is spawned (KNOWLEDGE_SEARCH_SCOPE_USER). A remote server answers many
 # people, so it reads the caller from each request instead. Every failure (no header, bad signature, expired token,
 # wrong audience, missing gateway secret) is "no identity": search returns shared chunks only and remember/forget refuse.
-IDENTITY_MODES = ("fixed", "jwt", "gateway_header")
+IDENTITY_MODES = ("fixed", "jwt", "gateway_header", "dagster_plus_token")
+_DAGSTER_PLUS_TTL = 300.0   # seconds a verified token is remembered
+_DAGSTER_PLUS_BAD_TTL = 30.0  # seconds a refused token is remembered
+_DAGSTER_PLUS_MAX = 1000
 _JWT_ASYMMETRIC_ALGS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"]
 
 
@@ -2287,12 +2290,19 @@ class RequestIdentity:
     def __init__(self, mode: str = "fixed", *, jwt_secret_env_var: Optional[str] = None, jwks_url: Optional[str] = None,
                  audience: Optional[str] = None, issuer: Optional[str] = None, claim: str = "email",
                  header: str = "x-user-email", gateway_secret_env_var: Optional[str] = None,
-                 gateway_secret_header: str = "x-gateway-secret"):
+                 gateway_secret_header: str = "x-gateway-secret", dagster_plus_url: Optional[str] = None):
         if mode not in IDENTITY_MODES:
             raise ValueError(f"identity mode {mode!r} must be one of {', '.join(IDENTITY_MODES)}")
         self.mode, self.claim, self.audience, self.issuer = mode, claim or "email", audience, issuer
         self.header, self.gateway_secret_header = (header or "x-user-email").lower(), (gateway_secret_header or "x-gateway-secret").lower()
         self._secret = self._jwks = None
+        self._dp_url, self._dp_cache = (dagster_plus_url or "").strip(), {}
+        if mode == "dagster_plus_token":
+            from urllib.parse import urlparse
+            u = urlparse(self._dp_url)
+            if not (u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1"))) or not u.hostname:
+                raise ValueError("identity mode 'dagster_plus_token' needs dagster_plus_url, the https GraphQL URL of your "
+                                 "deployment (like https://acme.dagster.cloud/prod/graphql)")
         if mode == "jwt":
             if bool(jwt_secret_env_var) == bool(jwks_url):
                 raise ValueError("identity mode 'jwt' needs exactly one of jwt_secret_env_var (HS256) or jwks_url")
@@ -2329,6 +2339,8 @@ class RequestIdentity:
         if not auth.lower().startswith("bearer "):
             return ""
         token = auth[7:].strip()
+        if self.mode == "dagster_plus_token":
+            return self._dagster_plus_email(token)
         import jwt
         try:
             if self._jwks is not None:
@@ -2342,6 +2354,31 @@ class RequestIdentity:
         v = claims.get(self.claim)
         return str(v).strip() if isinstance(v, (str, int)) else ""
 
+    def _dagster_plus_email(self, token: str) -> str:
+        """The email Dagster+ gives this user token, or "" for anything else. Only the configured URL is called."""
+        import hashlib
+        import urllib.request
+        if not token:
+            return ""
+        key, now = hashlib.sha256(token.encode()).hexdigest(), time.monotonic()
+        hit = self._dp_cache.get(key)
+        if hit and hit[1] > now:
+            return hit[0]
+        email = ""
+        try:
+            req = urllib.request.Request(
+                self._dp_url, data=json.dumps({"query": "{ identity { viewer { email } } }"}).encode(),
+                headers={"Content-Type": "application/json", "Dagster-Cloud-Api-Token": token}, method="POST")
+            with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310 -- scheme checked in __init__
+                viewer = (((json.loads(r.read()).get("data") or {}).get("identity") or {}).get("viewer") or {})
+            email = str(viewer.get("email") or "").strip()
+        except Exception:  # noqa: BLE001 -- a refused token, a network error and a bad answer are all no identity
+            email = ""
+        if len(self._dp_cache) >= _DAGSTER_PLUS_MAX:
+            self._dp_cache.clear()
+        self._dp_cache[key] = (email, now + (_DAGSTER_PLUS_TTL if email else _DAGSTER_PLUS_BAD_TTL))
+        return email
+
     @classmethod
     def from_env(cls) -> "RequestIdentity":
         e = os.environ.get
@@ -2350,7 +2387,8 @@ class RequestIdentity:
                    audience=e("KNOWLEDGE_SEARCH_JWT_AUDIENCE") or None, issuer=e("KNOWLEDGE_SEARCH_JWT_ISSUER") or None,
                    claim=e("KNOWLEDGE_SEARCH_JWT_CLAIM") or "email", header=e("KNOWLEDGE_SEARCH_IDENTITY_HEADER") or "x-user-email",
                    gateway_secret_env_var=e("KNOWLEDGE_SEARCH_GATEWAY_SECRET_ENV_VAR") or None,
-                   gateway_secret_header=e("KNOWLEDGE_SEARCH_GATEWAY_SECRET_HEADER") or "x-gateway-secret")
+                   gateway_secret_header=e("KNOWLEDGE_SEARCH_GATEWAY_SECRET_HEADER") or "x-gateway-secret",
+                   dagster_plus_url=e("KNOWLEDGE_SEARCH_DAGSTER_PLUS_URL") or None)
 
 
 def _ctx_headers(ctx) -> Dict[str, str]:
@@ -2516,7 +2554,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     options like S3/GCS/Azure credentials or region).
     Remote (streamable-HTTP) server: KNOWLEDGE_SEARCH_TRANSPORT=streamable-http (default stdio),
     KNOWLEDGE_SEARCH_HOST (default 127.0.0.1) / KNOWLEDGE_SEARCH_PORT (default $PORT, then 8000) /
-    KNOWLEDGE_SEARCH_HTTP_PATH (default /mcp), and per-request identity: KNOWLEDGE_SEARCH_IDENTITY=fixed|jwt|gateway_header
+    KNOWLEDGE_SEARCH_HTTP_PATH (default /mcp), and per-request identity: KNOWLEDGE_SEARCH_IDENTITY=fixed|jwt|gateway_header|dagster_plus_token
     with KNOWLEDGE_SEARCH_JWT_SECRET_ENV_VAR or KNOWLEDGE_SEARCH_JWT_JWKS_URL, KNOWLEDGE_SEARCH_JWT_AUDIENCE (required for
     jwt), _JWT_ISSUER, _JWT_CLAIM (default email); or KNOWLEDGE_SEARCH_GATEWAY_SECRET_ENV_VAR, _GATEWAY_SECRET_HEADER
     (default x-gateway-secret), _IDENTITY_HEADER (default x-user-email). See RequestIdentity."""
@@ -2570,7 +2608,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         raise SystemExit("KNOWLEDGE_SEARCH_TRANSPORT must be stdio or streamable-http")
     identity = RequestIdentity.from_env()
     if transport == "stdio" and identity.mode != "fixed":
-        raise SystemExit("KNOWLEDGE_SEARCH_IDENTITY jwt/gateway_header reads HTTP headers: use KNOWLEDGE_SEARCH_TRANSPORT=streamable-http")
+        raise SystemExit("KNOWLEDGE_SEARCH_IDENTITY jwt/gateway_header/dagster_plus_token reads HTTP headers: use KNOWLEDGE_SEARCH_TRANSPORT=streamable-http")
     if identity.mode != "fixed" and resource.scope_user:
         raise SystemExit("KNOWLEDGE_SEARCH_SCOPE_USER fixes one caller; leave it unset when identity comes from each request")
     if transport != "stdio" and identity.mode == "fixed" and resource.scope_user and \

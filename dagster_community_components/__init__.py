@@ -1203,6 +1203,7 @@ _CLASS_PATHS: dict[str, str] = {
     "PandaDocResourceComponent": "resources/pandadoc_resource/component.py",
     "PandasDataframeCheckComponent": "asset_checks/pandas_dataframe_check/component.py",
     "PandasPipelineComponent": "assets/transforms/pandas_pipeline/component.py",
+    "PandasPipelineEngineComponent": "assets/transforms/pandas_pipeline_engine/component.py",
     "PanderaAssetCheckComponent": "asset_checks/pandera_asset_check/component.py",
     "PapertrailResourceComponent": "resources/papertrail_resource/component.py",
     "ParametricDataGeneratorComponent": "assets/source/parametric_data_generator/component.py",

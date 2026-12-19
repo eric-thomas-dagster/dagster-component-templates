@@ -1,0 +1,159 @@
+{
+  "component_type": "dagster_community_components.PandasPipelineEngineComponent",
+  "name": "Pipeline Engine (pandas)",
+  "description": "Run a whole ADF-style pipeline as one Dagster asset (built as the ADF converter's target): parameters from run config, variables, steps with depends_on Succeeded/Failed/Completed/Skipped, retry, timeout and ADF's inactive mark; control flow (filter, foreach, if, switch, until, set/append variable, fail, wait, execute_pipeline); pandas data steps (read, filter_rows, derive, select, sort, join, aggregate, union, pivot, distinct, limit, lookup, write) and steps that call existing registry components (invoke_component), Dagster resources (call_resource) or project functions (call_python). ADF @expressions; a SQL expression subset for rows; each write with an asset_key is its own asset.",
+  "category": "transformation",
+  "icon": "Workflow",
+  "version": "0.1.0",
+  "author": "Eric Thomas",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "output_dataset's DataFrame (else None); metadata: step_log, steps_succeeded/failed/skipped, parameters, variables, outputs, writes, datasets. Write steps with asset_key materialize their own assets."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key of the pipeline asset (and the op name its run config is keyed by).",
+      "required": true
+    },
+    "parameters": {
+      "type": "object",
+      "label": "Parameters",
+      "description": "Pipeline parameters: name -> {type: string|int|float|bool|array|object, default, description} (or name -> default). They become the asset's run config; a parameter with no default is required at launch. Read them as @pipeline().parameters.<name>.",
+      "required": false
+    },
+    "variables": {
+      "type": "object",
+      "label": "Variables",
+      "description": "Pipeline variables: name -> {type, default} (or name -> default). Changed by set_variable / append_variable; read as @variables('<name>').",
+      "required": false
+    },
+    "steps": {
+      "type": "object",
+      "label": "Steps",
+      "description": "The pipeline's steps, run in order. Each has name, op and the op's fields, plus optional depends_on ({step: [Succeeded|Failed|Completed|Skipped]}), retry and retry_interval_seconds. See the README for every op.",
+      "required": true,
+      "items": {
+        "type": "object"
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "label": "Outputs",
+      "description": "name -> @expression evaluated after the last step (ADF's pipelineReturnValue); shown in the asset's metadata.",
+      "required": false
+    },
+    "output_dataset": {
+      "type": "string",
+      "label": "Output Dataset",
+      "description": "Name of a dataset (a top-level data step's name or 'as:') to return as the pipeline asset's value, so downstream DataFrame components can take it as their upstream asset. Unset: the asset returns None (its writes are the result).",
+      "required": false
+    },
+    "pipelines": {
+      "type": "object",
+      "label": "Pipelines",
+      "description": "Child pipelines for execute_pipeline (ADF ExecutePipeline): name -> {parameters, variables, steps, outputs}, each with its own step names, variables and scope. Their outputs are the caller's activity('x').output.pipelineReturnValue.",
+      "required": false
+    },
+    "global_parameters": {
+      "type": "object",
+      "label": "Global Parameters",
+      "description": "ADF global parameters, read as @pipeline().globalParameters.<name> (by every pipeline, children included).",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false,
+      "default": "pipelines"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Upstream Dagster asset keys the pipeline depends on (lineage and ordering only).",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
+      "required": false
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
+      "required": false
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog (default: pandas).",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "type": "number",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries of the whole pipeline on failure (per-step retries are the step's own retry field).",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "number",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default), 'linear', or 'exponential'.",
+      "required": false,
+      "default": "fixed"
+    },
+    "freshness_max_lag_minutes": {
+      "type": "number",
+      "label": "Freshness Max Lag Minutes",
+      "description": "Freshness policy: the asset is stale if not materialized within this many minutes.",
+      "required": false
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "description": "Cron schedule for the freshness policy, e.g. '0 9 * * 1-5'.",
+      "required": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level).",
+      "required": false
+    }
+  },
+  "dependencies": {
+    "pip": [
+      "dagster",
+      "pandas",
+      "pyarrow",
+      "fsspec"
+    ]
+  },
+  "tags": [
+    "pipeline",
+    "control-flow",
+    "adf",
+    "pandas",
+    "foreach",
+    "orchestration",
+    "run-config"
+  ]
+}

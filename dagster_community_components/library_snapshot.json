@@ -291667,9 +291667,28 @@
           "title": "Kinds"
         },
         "labeled_review_path": {
-          "description": "Path to the human-labeled JSONL review log: a copy of rag_grounding_check's review_output_path, with a `label` field added to each row -- one of 'grounded', 'not_grounded', or 'cant_tell'.",
-          "title": "Labeled Review Path",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labeled Review Path"
+        },
+        "labels_asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels Asset"
         },
         "owners": {
           "anyOf": [
@@ -291688,17 +291707,30 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "review_asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Asset"
         }
       },
       "required": [
-        "asset_name",
-        "labeled_review_path"
+        "asset_name"
       ],
       "title": "Grounding Calibration Check",
       "type": "object",
       "ui:order": [
         "asset_name",
         "labeled_review_path",
+        "review_asset",
+        "labels_asset",
         "candidate_thresholds",
         "group_name",
         "description",

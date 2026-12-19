@@ -146,8 +146,16 @@ def _load_event_records(review_asset: str, labels_asset: str, context) -> List[D
         ascending=True,
     )
     for record in records:
-        meta = record.asset_materialization.metadata if record.asset_materialization else {}
+        mat = record.asset_materialization
+        meta = mat.metadata if mat else {}
         row_id, label = _plain(meta.get("row_id")), _plain(meta.get("label"))
+        if not row_id and mat is not None and mat.description:
+            # Events reported without metadata (the UI's runless events) carry JSON in the description.
+            try:
+                parsed = json.loads(mat.description)
+                row_id, label = parsed.get("row_id"), parsed.get("label")
+            except (ValueError, AttributeError):
+                pass
         if row_id:
             labels[str(row_id)] = str(label or "")
     return [{**row, "label": labels.get(str(row.get("row_id")))} for row in rows]
@@ -266,7 +274,7 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
     labels_asset: Optional[str] = Field(
         default=None,
         description=(
-            "Asset key that labels are reported on, as events with `row_id` and `label` metadata "
+            "Asset key that labels are reported on, as events with `row_id` and `label` in their metadata or JSON description "
             "(the labeling page in the UI writes these). Required with review_asset."
         ),
     )

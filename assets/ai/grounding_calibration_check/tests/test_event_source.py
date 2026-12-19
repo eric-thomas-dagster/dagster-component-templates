@@ -57,3 +57,18 @@ def test_labels_asset_is_declared_and_feeds_the_report():
     defs = comp.build_defs(context=None)
     keys = {k.to_user_string() for a in defs.assets for k in (a.keys if hasattr(a, "keys") else [a.key])}
     assert keys == {"cal", "kb_labels"}
+
+
+def test_labels_in_the_event_description_are_read():
+    import json as _json
+
+    with dg.DagsterInstance.ephemeral() as instance:
+        _materialize(instance, "kb_grounding", {"review_rows": dg.MetadataValue.json(ROWS)})
+        instance.report_runless_asset_event(
+            dg.AssetMaterialization(
+                asset_key=dg.AssetKey("kb_labels"),
+                description=_json.dumps({"row_id": "c", "label": "grounded"}),
+            )
+        )
+        records = mod._load_event_records("kb_grounding", "kb_labels", _Ctx(instance))
+    assert {r["row_id"]: r["label"] for r in records}["c"] == "grounded"

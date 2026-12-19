@@ -200,13 +200,15 @@ attributes:
 - **Filtered in the store where it can be.** pgvector, lancedb, qdrant and pinecone filter inside the query, so a person with few chunks in a big collection still gets a full `top_k`. faiss, s3vectors and chromadb (with unowned chunks included) filter after a larger fetch, so a small partition can come back short there. Every hit is checked again after the query on every provider.
 - Owners are compared lowercased; store them lowercase (emails) so the in-store filter matches too.
 
-## Personal notes (`remember` / `forget`)
+## Personal notes (`remember` / `forget` / `my_notes`)
 
 With per-user scoping on, set `remember_sql_url_env_var` and the MCP server also offers:
 
 - **`remember(note)`** saves the note to `remember_table` (default `personal_notes`: `id, owner, note, created_at, run_id`, created if missing) with `owner` = the caller. The caller comes from the server (`scope_user_template`), or on a remote server from each request (see "A remote MCP server"), never from the agent.
 - **`forget(note_id)`** deletes one of the caller's own notes. Another person's `note_id` deletes nothing.
-- **No identity means nothing is saved.** The tool says it doesn't know who is asking.
+- **`my_notes()`** lists the caller's own notes, newest first, with the `note_id` to pass to `forget` or `share`. It never returns another person's notes. A note whose share was approved belongs to its audience and no longer appears.
+- **`my_shares()`** (when `share_audiences` is set) lists the caller's own share requests and whether each is pending, approved or rejected.
+- **No identity means nothing is saved or listed.** The tool says it doesn't know who is asking.
 
 Notes reach search through your own pipeline, like every other source: read the table (e.g. a SQL query asset), then
 `context_engineering_pipeline` with `id_column: id`, `text_column: note`, `metadata_columns: [owner]`, into the same

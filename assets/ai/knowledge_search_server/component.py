@@ -1550,6 +1550,42 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                              {"id": str(note_id or ""), "owner": owner}).rowcount
         return {"deleted": bool(n), "note_id": note_id}
 
+    def my_notes(self, scope_user: Optional[str] = None, limit: int = 50) -> dict:
+        """The caller's own notes, newest first (never another person's). A note whose share was approved now belongs
+        to its audience, so it no longer appears here."""
+        import sqlalchemy as sa
+        engine, owner = self._remember_target(scope_user)
+        n = max(1, min(int(limit or 50), 200))
+        with engine.begin() as conn:
+            self._remember_ddl(sa, conn)
+            rows = conn.execute(sa.text(f"SELECT id, note, created_at FROM {self.remember_table} WHERE owner = :owner "
+                                        "ORDER BY created_at DESC LIMIT :n"), {"owner": owner, "n": n}).fetchall()
+        return {"owner": owner, "notes": [{"note_id": r[0], "note": r[1], "created_at": r[2]} for r in rows]}
+
+    def my_shares(self, scope_user: Optional[str] = None, limit: int = 50) -> dict:
+        """The caller's own share requests with their status, newest first."""
+        import json as _json
+        import sqlalchemy as sa
+        self._share_check()
+        engine, owner = self._remember_target(scope_user)
+        n = max(1, min(int(limit or 50), 200))
+        with engine.begin() as conn:
+            _share_tables_ddl(sa, conn, self.share_requests_table, self.share_events_table)
+            rows = conn.execute(sa.text(
+                f"SELECT id, approval_key, fingerprint, status, decided_by, created_at, updated_at, applied_at, context "
+                f"FROM {self.share_requests_table} WHERE source = :src ORDER BY created_at DESC"), {"src": SHARE_SOURCE}).fetchall()
+        mine = []
+        for r in rows:
+            try:
+                fp = _json.loads(r[2] or "{}")
+            except ValueError:
+                continue
+            if str(fp.get("owner", "")).lower() != owner:
+                continue
+            mine.append({"request_id": r[0], "note_id": r[1], "audience": fp.get("audience"), "status": r[3],
+                         "decided_by": r[4], "requested_at": r[5], "updated_at": r[6], "applied_at": r[7], "note": r[8]})
+        return {"owner": owner, "shares": mine[:n]}
+
     def scope_groups(self, user: Optional[str]) -> List[str]:
         """The caller's groups from scope_groups_query ([] when unset, no caller, or the lookup fails)."""
         u = _scope_user_value(user)
@@ -2387,6 +2423,19 @@ def build_mcp_server(resource: KnowledgeSearchResource, server_name: str = "know
                 audiences, e.g. a team or everyone). It files a request on the review site; the note stays private until
                 someone else approves it there. Returns {requested, request_id, status}."""
                 return _safe_call(resource.share, note_id, audience, who(ctx))
+
+            @mcp.tool()
+            def my_shares(ctx: _Ctx, limit: int = 50) -> dict:
+                """List the asker's own share requests and whether each is pending, approved or rejected. Returns
+                {owner, shares: [{request_id, note_id, audience, status, decided_by, requested_at, updated_at,
+                applied_at, note}]}."""
+                return _safe_call(resource.my_shares, who(ctx), limit)
+
+        @mcp.tool()
+        def my_notes(ctx: _Ctx, limit: int = 50) -> dict:
+            """List the asker's own notes, newest first, with the note_id to pass to forget or share. Never returns
+            another person's notes. Returns {owner, notes: [{note_id, note, created_at}]}."""
+            return _safe_call(resource.my_notes, who(ctx), limit)
 
         @mcp.tool()
         def forget(note_id: str, ctx: _Ctx) -> dict:

@@ -317,7 +317,7 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
             group_name=self.group_name,
             tags=_all_tags,
             owners=self.owners or None,
-            deps=[AssetKey.from_user_string(k) for k in (self.deps or [])] or None,
+            deps=[AssetKey.from_user_string(k) for k in [*(self.deps or []), *([labels_asset] if labels_asset else [])]] or None,
         )
         def _calibration_asset(context: AssetExecutionContext) -> Output:
             if review_asset:
@@ -353,4 +353,14 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
             }
             return Output(value=report, metadata=metadata)
 
-        return Definitions(assets=[_calibration_asset])
+        specs: List[Any] = []
+        if labels_asset:
+            from dagster import AssetSpec
+
+            specs.append(AssetSpec(
+                key=AssetKey.from_user_string(labels_asset),
+                description="Reviewer labels for uncertain grounding rows, reported as events (row_id, label).",
+                group_name=self.group_name,
+                kinds={"ai"},
+            ))
+        return Definitions(assets=[_calibration_asset, *specs])

@@ -48,3 +48,12 @@ def test_no_materialization_is_an_error():
     with dg.DagsterInstance.ephemeral() as instance:
         with pytest.raises(ValueError, match="no materialization"):
             mod._load_event_records("missing", "kb_labels", _Ctx(instance))
+
+
+def test_labels_asset_is_declared_and_feeds_the_report():
+    comp = mod.GroundingCalibrationCheckComponent(
+        asset_name="cal", review_asset="kb_grounding", labels_asset="kb_labels"
+    )
+    defs = comp.build_defs(context=None)
+    keys = {k.to_user_string() for a in defs.assets for k in (a.keys if hasattr(a, "keys") else [a.key])}
+    assert keys == {"cal", "kb_labels"}

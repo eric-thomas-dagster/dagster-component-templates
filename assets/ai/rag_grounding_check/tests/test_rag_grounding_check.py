@@ -184,15 +184,26 @@ def test_max_fabrication_rate_fails_check(mod):
 
 # ─── review_margin/review_output_path (uncertain-band calibration logging) ──
 
-def test_review_margin_requires_review_output_path(mod):
-    with pytest.raises(ValueError, match="must be set together"):
-        mod.RagGroundingCheckComponent(
-            asset_name="x", upstream_asset_key="up", review_margin=0.1,
-        ).build_defs(context=None)
+def test_review_margin_alone_publishes_rows_as_metadata(mod):
+    mod.RagGroundingCheckComponent(
+        asset_name="x", upstream_asset_key="up", review_margin=0.1,
+    ).build_defs(context=None)
+
+
+def test_uncertain_band_records_carry_a_stable_row_id(mod):
+    import pandas as pd
+
+    df = pd.DataFrame({
+        "q": ["a", "b"], "ans": ["x", "y"], "src": ["s", "s"],
+        "grounding_score": [0.31, 0.9], "grounded": [True, True],
+    })
+    rows = mod._uncertain_band_records(df, "ans", "src", "q", 0.3, 0.1, "overlap")
+    assert [r["query"] for r in rows] == ["a"]
+    assert rows[0]["row_id"] == mod._review_row_id("a", "x")
 
 
 def test_review_output_path_requires_review_margin(mod):
-    with pytest.raises(ValueError, match="must be set together"):
+    with pytest.raises(ValueError, match="needs `review_margin`"):
         mod.RagGroundingCheckComponent(
             asset_name="x", upstream_asset_key="up", review_output_path="/tmp/review.jsonl",
         ).build_defs(context=None)

@@ -40,6 +40,7 @@ Feed the labeled copy to the sibling `grounding_calibration_check` component to 
 precision/recall/F1 at the threshold actually used, plus a sweep recommending a
 better one.
 """
+import hashlib
 import json
 import os
 import re
@@ -307,6 +308,36 @@ def _fabricated_numbers(answer_text: str, source_text: str) -> List[str]:
     return sorted(n for n in answer_nums if n not in source_nums)
 
 
+_REVIEW_ROWS_METADATA_LIMIT = 100
+
+
+def _review_row_id(query: Any, answer: Any) -> str:
+    """Stable id for a reviewed row, so a label survives re-materializing the check."""
+    return hashlib.sha1(f"{query}\x1f{answer}".encode("utf-8")).hexdigest()[:16]
+
+
+def _uncertain_band_records(
+    df: pd.DataFrame, answer_column: str, sources_column: str, query_column: str,
+    threshold: float, margin: float, mode: str,
+) -> List[Dict[str, Any]]:
+    """Rows whose grounding_score is within [threshold - margin, threshold + margin], as records."""
+    lo, hi = threshold - margin, threshold + margin
+    in_band = df[df["grounding_score"].apply(lambda s: s is not None and lo <= s <= hi)]
+    out: List[Dict[str, Any]] = []
+    for _, row in in_band.iterrows():
+        query = row[query_column] if query_column in row.index else None
+        out.append({
+            "row_id": _review_row_id(query, row[answer_column]),
+            "query": query,
+            "answer": row[answer_column],
+            "sources_preview": "\n".join(_extract_source_texts(row[sources_column]))[:500],
+            "grounding_score": float(row["grounding_score"]),
+            "grounded": bool(row["grounded"]),
+            "mode": mode,
+        })
+    return out
+
+
 def _log_uncertain_band_rows(
     df: pd.DataFrame, answer_column: str, sources_column: str, query_column: str,
     threshold: float, margin: float, output_path: str, mode: str, context,
@@ -328,8 +359,10 @@ def _log_uncertain_band_rows(
         for _, row in in_band.iterrows():
             source_texts = _extract_source_texts(row[sources_column])
             preview = "\n".join(source_texts)[:500]
+            _q = row[query_column] if query_column in row.index else None
             record = {
-                "query": row[query_column] if query_column in row.index else None,
+                "row_id": _review_row_id(_q, row[answer_column]),
+                "query": _q,
                 "answer": row[answer_column],
                 "sources_preview": preview,
                 "grounding_score": float(row["grounding_score"]),
@@ -566,17 +599,17 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
     review_margin: Optional[float] = Field(
         default=None,
         description=(
-            "When set (requires review_output_path): every row whose grounding_score falls "
-            "within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + "
-            "review_margin] is appended to review_output_path as a JSONL record for human "
-            "calibration review -- both near-miss grounded and near-miss not-grounded rows."
+            "When set: every row whose grounding_score falls within [per_row_grounded_threshold - "
+            "review_margin, per_row_grounded_threshold + review_margin] is published as the "
+            "`review_rows` metadata of the materialization (up to 100, each with a stable row_id) "
+            "for human calibration review, and also appended to review_output_path when that is set."
         ),
     )
     review_output_path: Optional[str] = Field(
         default=None,
         description=(
-            "JSONL file path for review_margin's uncertain-band row log (append mode, parent "
-            "dirs created as needed). Required when review_margin is set. A human adds a "
+            "Optional JSONL file for review_margin's uncertain-band row log (append mode, parent "
+            "dirs created as needed). A human adds a "
             "`label` field (grounded/not_grounded/cant_tell) to a copy of this file and feeds "
             "it to the sibling `grounding_calibration_check` component."
         ),
@@ -688,9 +721,9 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
             raise ValueError(f"RagGroundingCheckComponent: mode must be 'overlap' or 'llm_judge', got {self.mode!r}.")
         if bool(self.upstream_asset_key) == bool(self.source):
             raise ValueError("RagGroundingCheckComponent: set exactly one of `upstream_asset_key` or `source`.")
-        if bool(self.review_margin is not None) != bool(self.review_output_path):
+        if self.review_output_path and self.review_margin is None:
             raise ValueError(
-                "RagGroundingCheckComponent: `review_margin` and `review_output_path` must be set together."
+                "RagGroundingCheckComponent: `review_output_path` needs `review_margin`."
             )
 
         asset_name = self.asset_name
@@ -816,11 +849,17 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
                 df = _do_llm_judge_grounding(upstream, answer_column, sources_column, llm_model, llm_api_key_env_var, llm_max_retries, llm_prompt_prefix, context)
 
             df["grounded"] = df["grounding_score"].apply(lambda s: bool(s is not None and s >= per_row_grounded_threshold))
+            review_records: List[Dict[str, Any]] = []
             if review_margin is not None:
-                _log_uncertain_band_rows(
+                review_records = _uncertain_band_records(
                     df, answer_column, sources_column, query_column,
-                    per_row_grounded_threshold, review_margin, review_output_path, mode, context,
+                    per_row_grounded_threshold, review_margin, mode,
                 )
+                if review_output_path:
+                    _log_uncertain_band_rows(
+                        df, answer_column, sources_column, query_column,
+                        per_row_grounded_threshold, review_margin, review_output_path, mode, context,
+                    )
             scored = df["grounding_score"].dropna()
             mean_score = float(scored.mean()) if len(scored) else 0.0
             fabrication_rate = float((df["fabricated_numbers"].apply(len) > 0).mean()) if len(df) else 0.0
@@ -839,6 +878,8 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
                 "min_threshold": MetadataValue.float(min_grounding_score_threshold),
                 "regression_pct_threshold": MetadataValue.float(regression_pct_threshold),
             }
+            if review_margin is not None:
+                metadata["review_rows"] = MetadataValue.json(review_records[:_REVIEW_ROWS_METADATA_LIMIT])
             if include_preview and len(df) > 0:
                 try:
                     _prev_cols = [c for c in (query_column, answer_column, "grounding_score", "grounded", "fabricated_numbers") if c in df.columns]

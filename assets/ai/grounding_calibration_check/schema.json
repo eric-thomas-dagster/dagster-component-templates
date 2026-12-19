@@ -80,6 +80,18 @@
       "required": false,
       "default": null,
       "description": "Asset kinds for the Dagster catalog. Defaults to ['ai', 'eval'] if unset."
+    },
+    "review_asset": {
+      "type": "string",
+      "label": "Review Asset",
+      "description": "Asset key of the rag_grounding_check asset whose latest `review_rows` metadata (published when it sets review_margin) are the rows to calibrate against.",
+      "required": false
+    },
+    "labels_asset": {
+      "type": "string",
+      "label": "Labels Asset",
+      "description": "Asset key that labels are reported on, as events with `row_id` and `label` metadata (the labeling page in the UI writes these). Required with review_asset.",
+      "required": false
     }
   }
 }

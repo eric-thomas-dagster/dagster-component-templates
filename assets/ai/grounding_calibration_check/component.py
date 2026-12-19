@@ -118,6 +118,41 @@ def _load_labeled_review_records(path: str, context) -> List[Dict[str, Any]]:
     return records
 
 
+def _plain(value: Any) -> Any:
+    """The plain value of a MetadataValue (or the value itself)."""
+    return getattr(value, "value", getattr(value, "data", value))
+
+
+def _load_event_records(review_asset: str, labels_asset: str, context) -> List[Dict[str, Any]]:
+    """Joins the review rows in the grounding check's latest materialization (`review_rows`
+    metadata) with the labels reported on `labels_asset` (`row_id` + `label` metadata per event,
+    newest label wins)."""
+    from dagster import DagsterEventType, EventRecordsFilter
+
+    instance = context.instance
+    latest = instance.get_latest_materialization_event(AssetKey.from_user_string(review_asset))
+    if latest is None or latest.asset_materialization is None:
+        raise ValueError(f"review_asset {review_asset!r} has no materialization yet.")
+    rows = _plain(latest.asset_materialization.metadata.get("review_rows")) or []
+    if isinstance(rows, str):
+        rows = json.loads(rows)
+
+    labels: Dict[str, str] = {}
+    records = instance.get_event_records(
+        EventRecordsFilter(
+            event_type=DagsterEventType.ASSET_MATERIALIZATION,
+            asset_key=AssetKey.from_user_string(labels_asset),
+        ),
+        ascending=True,
+    )
+    for record in records:
+        meta = record.asset_materialization.metadata if record.asset_materialization else {}
+        row_id, label = _plain(meta.get("row_id")), _plain(meta.get("label"))
+        if row_id:
+            labels[str(row_id)] = str(label or "")
+    return [{**row, "label": labels.get(str(row.get("row_id")))} for row in rows]
+
+
 def _split_by_label(records: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     """Buckets records by label: 'grounded', 'not_grounded', 'cant_tell', or 'unlabeled'
     (missing/empty/unrecognized label -- treated as not-yet-labeled, same bucket either way)."""
@@ -213,12 +248,27 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
     per_row_grounded_threshold decision, plus a threshold-sweep recommendation."""
 
     asset_name: str = Field(description="Output Dagster asset name.")
-    labeled_review_path: str = Field(
+    labeled_review_path: Optional[str] = Field(
+        default=None,
         description=(
             "Path to the human-labeled JSONL review log: a copy of rag_grounding_check's "
             "review_output_path, with a `label` field added to each row -- one of "
-            "'grounded', 'not_grounded', or 'cant_tell'."
-        )
+            "'grounded', 'not_grounded', or 'cant_tell'. Set this, or review_asset + labels_asset."
+        ),
+    )
+    review_asset: Optional[str] = Field(
+        default=None,
+        description=(
+            "Asset key of the rag_grounding_check asset whose latest `review_rows` metadata "
+            "(published when it sets review_margin) are the rows to calibrate against."
+        ),
+    )
+    labels_asset: Optional[str] = Field(
+        default=None,
+        description=(
+            "Asset key that labels are reported on, as events with `row_id` and `label` metadata "
+            "(the labeling page in the UI writes these). Required with review_asset."
+        ),
     )
     candidate_thresholds: Optional[List[float]] = Field(
         default=None,
@@ -246,8 +296,14 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label="Grounding Calibration Check", editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if bool(self.labeled_review_path) == bool(self.review_asset):
+            raise ValueError("GroundingCalibrationCheckComponent: set exactly one of `labeled_review_path` or `review_asset`.")
+        if self.review_asset and not self.labels_asset:
+            raise ValueError("GroundingCalibrationCheckComponent: `review_asset` needs `labels_asset`.")
         asset_name = self.asset_name
         labeled_review_path = self.labeled_review_path
+        review_asset = self.review_asset
+        labels_asset = self.labels_asset
         candidate_thresholds = self.candidate_thresholds or _default_candidate_thresholds()
 
         _inferred_kinds = self.kinds or ["ai", "eval"]
@@ -257,14 +313,17 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
 
         @asset(
             key=AssetKey.from_user_string(asset_name),
-            description=self.description or f"Grounding-threshold calibration report over {labeled_review_path!r}",
+            description=self.description or f"Grounding-threshold calibration report over {labeled_review_path or review_asset!r}",
             group_name=self.group_name,
             tags=_all_tags,
             owners=self.owners or None,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])] or None,
         )
         def _calibration_asset(context: AssetExecutionContext) -> Output:
-            records = _load_labeled_review_records(labeled_review_path, context)
+            if review_asset:
+                records = _load_event_records(review_asset, labels_asset, context)
+            else:
+                records = _load_labeled_review_records(labeled_review_path, context)
             report = _compute_calibration_report(records, candidate_thresholds, context)
 
             context.log.info(
@@ -290,7 +349,7 @@ class GroundingCalibrationCheckComponent(Component, Model, Resolvable):
                 "n_cant_tell": MetadataValue.int(report["n_cant_tell"]),
                 "n_unlabeled": MetadataValue.int(report["n_unlabeled"]),
                 "n_total": MetadataValue.int(report["n_total"]),
-                "labeled_review_path": MetadataValue.path(labeled_review_path),
+                "labeled_review_path": MetadataValue.path(labeled_review_path) if labeled_review_path else MetadataValue.text(f"{review_asset} + {labels_asset}"),
             }
             return Output(value=report, metadata=metadata)
 

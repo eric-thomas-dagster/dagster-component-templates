@@ -6,14 +6,19 @@ HERE = Path(__file__).resolve().parent.parent
 ROOT = HERE.parent.parent
 
 
-def test_schema_describes_check_types_blocking_severity_and_sources():
+def test_schema_description_is_concise_and_check_types_are_still_searchable():
+    """The description used to literally be the first enum's docstring ("Comparison operators...")
+    -- a real bug, still guarded against below. It was then fixed into a single ~1900-character
+    sentence naming every check type by its snake_case field name, which a user flagged directly
+    as "TOO long and doesn't say what it can really do." The description is now short, human
+    prose; check-type keyword coverage for search lives in `tags` (already duplicated into
+    manifest.json's own `tags`/`keywords`, covered by test_manifest_keywords_cover_check_type_searches
+    below), not crammed into the free-text description."""
     schema = json.loads((HERE / "schema.json").read_text(encoding="utf-8"))
     desc = schema["description"]
     assert "Comparison operators" not in desc and "Comparison operators" not in schema["summary"]
-    for word in ("row_count_check", "null_check", "uniqueness_check", "cross_table_validation", "custom_sql_check",
-                 "anomaly_detection", "blocking", "severity", "data_source_type", "Snowflake"):
-        assert word in desc, word
-    for tag in ("referential integrity", "volume anomaly", "row count check", "null check"):
+    assert len(desc) < 600, f"description regressed back toward a wall of text ({len(desc)} chars)"
+    for tag in ("referential integrity", "volume anomaly", "row count check", "null check", "snowflake"):
         assert tag in schema["tags"], tag
 
 

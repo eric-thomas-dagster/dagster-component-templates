@@ -1,7 +1,7 @@
 {
   "name": "Asset Check Alert Sensor",
   "component_type": "dagster_community_components.AssetCheckAlertSensorComponent",
-  "description": "Alert on INDIVIDUAL asset checks by name, not every check of an asset. Rules pick checks by <asset key>:<check name> (globs like orders:revenue_* or *:not_null_*, with excludes), choose what counts as failing (failed ERROR, failed WARN, execution failure; default ERROR + execution failure) and route to Slack (webhook or bot token), Microsoft Teams, PagerDuty Events v2 (trigger, resolve on recovery, dedup_key per asset+check(+partition)) or a generic webhook. Reads check events incrementally from the instance with a storage-id cursor; alerts on state change, with optional re-alerts while failing, recovery notices and per-partition or rolled-up partitions. Message has the asset, check, severity, partition, description, metadata and a link to the check in the Dagster UI. dry_run logs payloads and sends nothing.",
+  "description": "Alerts on specific named asset checks, not every check on an asset, routing failures to Slack, Microsoft Teams, PagerDuty, or a webhook — with rules for which checks count as failing, and a recovery notice once they pass again.",
   "summary": "Page on one asset check, not every check of its asset.",
   "category": "sensor",
   "icon": "BellRing",

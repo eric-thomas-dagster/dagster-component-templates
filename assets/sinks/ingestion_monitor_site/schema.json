@@ -1,7 +1,7 @@
 {
   "name": "Ingestion Monitor Site",
   "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
-  "description": "A Fivetran-style monitoring site for the ingestion assets of a Dagster+ deployment: an overview (healthy vs failing, last sync, rows, run success rate, runs per day), every ingestion asset with its schedule or sensor, last sync, status, sync history and next tick, and a page per asset with its recent runs and durations, failures with their error, metadata and upstream/downstream lineage. Run now launches an asset through the Dagster+ GraphQL API, and the New pipeline tab builds a defs.yaml for any ingestion component in this registry (a schema-driven form, or a small agent scoped to those components that fills it in) and opens a pull request. The page reads live data through its own Vercel functions; the Dagster+, GitHub and Anthropic keys stay in the host env vars and never reach the browser. Publish with static_site_publish target: vercel and either vercel_protection: all (your Vercel team only) or vercel_signin with allowed_email_domains (anyone at your company, on any Vercel plan; then vercel_protection: off).",
+  "description": "A monitoring dashboard for every ingestion asset in a Dagster+ deployment: overall health, per-asset sync history and status, launching a run, and scaffolding a new ingestion pipeline — all from one hosted site.",
   "summary": "Fivetran-style ingestion monitoring site for Dagster+, with Run now and a New pipeline tab that opens a PR.",
   "category": "sinks",
   "icon": "Activity",

@@ -1,7 +1,7 @@
 {
   "name": "Context Improvement Report",
   "component_type": "dagster_community_components.ContextImprovementReportComponent",
-  "description": "Proves what the context-receipt loop improved: reads receipts and outcomes from a context_receipt_store resource (SQLite, Postgres/MySQL/Snowflake/Databricks/DuckDB or BigQuery) and compares the last N days with the N days before. Per knowledge source, document and chunk: answers using it, positive/negative outcome rates, change vs the previous window, a trend label, withheld counts and quarantine status (the asset value). Plus cost per answer and per positive answer by model and prompt version, the answer-quality trend by day or week, and an A/B verdict per arm using ab_test_analysis's significance test (rag_pipeline shadow split, a receipt column, or ab_treatments' hash). Headline numbers, markdown tables and a markdown_summary go to metadata; an optional one-row summary asset feeds static_site and slack_message_send; optional write-back of every table to a database.",
+  "description": "Reports whether the context your AI agent is retrieving is actually improving over time: compares recent answer outcomes against the prior period, per knowledge source and per model/prompt version, and can run an A/B significance test between two configurations.",
   "summary": "Before/after report of context quality, cost and A/B results from receipts.",
   "category": "ai",
   "icon": "TrendingUp",

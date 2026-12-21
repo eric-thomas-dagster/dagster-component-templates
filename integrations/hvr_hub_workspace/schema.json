@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.HvrHubWorkspaceComponent",
-  "description": "HVR Hub 6.x workspace — auto-discovers every channel + replicated table on a standalone HVR Hub server and emits one Dagster asset per (channel × target-location × table). Full Fivetran-shape: canonical `workspace:` block (HvrHubResource), `channel_selector:` filter, `translation:` callable hook, `polling_sensor` opt-in, StateBackedComponent (discovery cached to disk; refresh via `dg utils refresh-defs-state`), `action:` field for `noop` (default; HVR CDC is continuous) OR `refresh` (materialize triggers `POST /channels/{c}/refresh` + polls, Fivetran-style). Optional per-asset check `integrate_lag_within_sla` for freshness SLA enforcement. Complements — does NOT overlap — the official dagster-fivetran package, which only reaches Fivetran-platform-managed HVR (Enterprise tier). This component is for customers running standalone HVR Hub on their own hardware.",
+  "description": "Connects to a standalone HVR Hub 6.x server and turns every replicated channel and table into a Dagster asset, so HVR's continuous data replication shows up in the Dagster asset catalog alongside everything else. Can also trigger an HVR refresh, or start/suspend its Capture and Integrate jobs, directly from Dagster.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

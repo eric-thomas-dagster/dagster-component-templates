@@ -1,7 +1,7 @@
 {
   "name": "Static Site",
   "component_type": "dagster_community_components.StaticSiteComponent",
-  "description": "Build a small, good-looking static WEBSITE from data with the same design every run: a blog / newsletter (index, post pages, RSS, archive that grows run to run), a searchable and filterable directory or leaderboard (cards, chips, sort, ranks, optional detail pages), a landing page (hero, stats, features, testimonials, FAQ, call to action, and a sign-up / registration form posting to a form endpoint you own), a changelog (typed changes, RSS), a map (Leaflet + OpenStreetMap with a side list) or an interactive dashboard (40 chart types, pivot tables, maps, tabs, filters and cross-filtering). Content comes from DataFrame rows (map columns) and/or an agent-written document; styled with theme/auto/toggle, accent, colors, font and CSS, or your own template via template_url. Writes index.html, pages, feed.xml, sitemap.xml and data.json; pair with static_site_publish to host it.",
+  "description": "Builds a small, good-looking static website from your data — a blog, directory, landing page, changelog, map, or interactive dashboard — with a consistent design every time it runs.",
   "summary": "Static website (blog, directory, landing page, changelog or map) from data, same design every run.",
   "category": "sink",
   "icon": "Globe",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RejectionFeedbackLoopComponent",
-  "description": "Sensor that watches an approval-token directory for `approved: false` tokens with a `feedback: \"...\"` field, and re-triggers an upstream job with that feedback captured as new input — letting the agent revise based on the human's specific rejection reason. Bounded by `max_iterations` so a stubborn agent can't loop forever. Composes with HumanApprovalGate / SlackApprovalGate / TeamsApprovalGate via shared `approval_dir`. Writes feedback to `{approval_dir}/.feedback/{partition_key}.txt` — pipeline reads it via a `synthesize` step (typed input `feedback: {from: <file-reader-step>}`) OR a plain `source: {kind: file, path: ...}`. Moves consumed rejection tokens to `.consumed/` so they aren't re-processed. Persists iteration state in `.state/{partition_key}.json`. Optional companion state DataFrame asset for observability into which partitions are mid-loop.",
+  "description": "When a human rejects something an agent produced and leaves a reason why, this re-runs the agent's job with that reason as new input — so the agent can try again with the specific feedback instead of just failing.",
   "category": "ai",
   "icon": "Loop",
   "x-dagster-io": {

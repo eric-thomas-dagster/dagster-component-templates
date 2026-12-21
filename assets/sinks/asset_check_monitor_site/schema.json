@@ -3,7 +3,7 @@
   "component_type": "dagster_community_components.AssetCheckMonitorSiteComponent",
   "description": "A monitoring dashboard for every asset check in a Dagster+ deployment: which checks are passing, failing, or warning, their history and thresholds, and a way to re-run any check straight from the dashboard.",
   "summary": "Data quality monitoring site for Dagster+ asset checks: thresholds, history, blocking vs warning, Run now.",
-  "category": "sinks",
+  "category": "sink",
   "icon": "ShieldCheck",
   "tags": [
     "monitoring",

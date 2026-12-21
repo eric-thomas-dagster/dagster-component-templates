@@ -1,0 +1,17 @@
+type: dagster_community_components.TeamsPrApprovalWatcherComponent
+attributes:
+  sensor_name: teams_pr_approval_watcher
+  repo: your-org/your-repo
+  token_env_var: GITHUB_TOKEN
+  reviewer_token_env_var: GITHUB_REVIEWER_TOKEN   # a SECOND identity's token -- required to record an approval
+  reviewer_login: your-reviewer-bot
+  branch_prefix: agent/
+  teams_team_id: your-teams-team-id
+  teams_channel_id: your-teams-channel-id
+  teams_tenant_id_env_var: TEAMS_TENANT_ID
+  teams_client_id_env_var: TEAMS_CLIENT_ID
+  teams_client_secret_env_var: TEAMS_CLIENT_SECRET
+  teams_refresh_token_env_var: TEAMS_REFRESH_TOKEN
+  auto_merge: false
+  minimum_interval_seconds: 30
+  default_status: RUNNING

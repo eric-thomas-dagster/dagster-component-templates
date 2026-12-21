@@ -3,7 +3,7 @@
   "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
   "description": "A monitoring dashboard for every ingestion asset in a Dagster+ deployment: overall health, per-asset sync history and status, launching a run, and scaffolding a new ingestion pipeline — all from one hosted site.",
   "summary": "Fivetran-style ingestion monitoring site for Dagster+, with Run now and a New pipeline tab that opens a PR.",
-  "category": "sinks",
+  "category": "sink",
   "icon": "Activity",
   "tags": [
     "monitoring",

@@ -6905,7 +6905,7 @@
         "connect"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "Live-validated against a real self-hosted arangodb Docker container (ARANGO_NO_AUTH=1): created a real collection, inserted a real document via AQL INSERT, and read it back via a real FOR...RETURN AQL query through execute_aql().",
         "last_validated": "2026-12-02"
       },
@@ -7445,7 +7445,7 @@
       "id": "asset_check_monitor_site",
       "component_type": "dagster_community_components.AssetCheckMonitorSiteComponent",
       "name": "Asset Check Monitor Site",
-      "category": "sinks",
+      "category": "sink",
       "description": "A monitoring dashboard for every asset check in a Dagster+ deployment: which checks are passing, failing, or warning, their history and thresholds, and a way to re-run any check straight from the dashboard.",
       "path": "assets/sinks/asset_check_monitor_site",
       "tags": [
@@ -10214,7 +10214,7 @@
       "id": "base64_transform",
       "component_type": "dagster_community_components.Base64TransformComponent",
       "name": "Base64 Transform",
-      "category": "transform",
+      "category": "transformation",
       "description": "Base64 encode or decode one or more DataFrame columns, StreamSets Base64-stage compatible (field pairs, URL-safe variant, string-field record-error semantics).",
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -22635,7 +22635,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_kafka/requirements.txt",
       "icon": "si:apachekafka",
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "assets/sinks/dataframe_to_kafka/tests/test_dataframe_to_kafka.py",
         "last_validated": "2026-11-25"
       },
@@ -24313,7 +24313,7 @@
         ]
       },
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "Unit tests on local fsspec folders: upload after the dbt asset with manifest metadata, upload skipped when the dbt asset fails, missing manifest fails, download_at_load fills state_path and survives a missing store.",
         "last_validated": "2026-12-14"
       },
@@ -24672,7 +24672,7 @@
         ]
       },
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "Unit tests with a fake dbt executable (a real subprocess writing the docs files): publish to a local fsspec folder, --static single page, dbt failure uploads nothing, missing dbt fails with the install hint.",
         "last_validated": "2026-12-14"
       },
@@ -25178,7 +25178,7 @@
       },
       "icon": "Clock",
       "validation": {
-        "level": "infra",
+        "level": "code",
         "last_validated": "2026-12-07"
       },
       "produces": [
@@ -29284,7 +29284,7 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/email_inbox_sensor/requirements.txt",
       "validation": {
-        "level": "unit_tested",
+        "level": "unit",
         "evidence": "sensors/email_inbox_sensor/tests/",
         "last_validated": "2026-12-07"
       },
@@ -35879,7 +35879,7 @@
         "connect"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Validated end-to-end (upload, list, file_exists, download byte-identical content, delete) against a real self-hosted FTP server (delfer/alpine-ftp-server Docker image) via the full component.py -> build_defs -> EnvVar-resolved resource path, not mocks. Mocked ftplib test suite (9 tests) covers the committed regression layer."
       },
@@ -35959,7 +35959,7 @@
         }
       ],
       "validation": {
-        "level": "infra",
+        "level": "code",
         "evidence": "Unit tests against a local pyftpdlib FTP server through FTPResource: send / receive / delete_remote, wildcards (directories skipped), overwrite on both sides, ASCII CRLF conversion, no-match handling, dry_run with no resource.",
         "last_validated": "2026-12-14"
       },
@@ -40624,7 +40624,7 @@
         "connect"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Validated end-to-end against a real local 2-node Hadoop cluster (bde2020/hadoop-namenode + hadoop-datanode, Hadoop 3.2.1, WebHDFS enabled): real make_dir, upload_file (two-step CREATE), list_files, file_exists, download_file (byte-identical round-trip, two-step OPEN), and delete_file -- run from inside the cluster Docker network so the DataNode redirect hostname resolved."
       },
@@ -41114,7 +41114,7 @@
         ]
       },
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "Unit tests: request filing, site votes -> token -> unchanged HumanApprovalGateComponent passing the edit downstream, timeouts, other-channel answers, agentic fingerprint binding/stale/withdrawn, sensor RunRequest; static_site test_hitl runs api/hitl.js under node.",
         "last_validated": "2026-12-14"
       },
@@ -41800,7 +41800,7 @@
         }
       ],
       "validation": {
-        "level": "infra",
+        "level": "code",
         "evidence": "Unit tests against a local http.server: GET streamed to a local path, POST with JSON body / headers / query, raw string body, error status writes nothing, overwrite=false checked before the request, template_vars, http_resource bearer auth + base_url, memory:// destination with env-var storage options, verify_ssl / ca_bundle_path passed to requests, dry_run.",
         "last_validated": "2026-12-14"
       },
@@ -43780,7 +43780,7 @@
       "id": "ingestion_monitor_site",
       "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
       "name": "Ingestion Monitor Site",
-      "category": "sinks",
+      "category": "sink",
       "description": "A monitoring dashboard for every ingestion asset in a Dagster+ deployment: overall health, per-asset sync history and status, launching a run, and scaffolding a new ingestion pipeline — all from one hosted site.",
       "path": "assets/sinks/ingestion_monitor_site",
       "tags": [
@@ -55545,7 +55545,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/mysql_cdc_monitor/requirements.txt",
       "icon": "si:mysql",
       "validation": {
-        "level": "unverified",
+        "level": "code",
         "evidence": "Mocked tests only (mysql-replication's BinLogStreamReader mocked at the library boundary) -- not yet validated against a real MySQL server with live binlog replication."
       },
       "vendor": "MySQL",
@@ -55737,7 +55737,7 @@
         "automation platform"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Live end-to-end run against a real self-hosted n8n 3.4.1 Docker instance: created a real workflow via the public API (Webhook -> NoOp), activated it, triggered it via trigger_webhook(), and confirmed the resulting execution via list_executions()/get_execution() (real execution id, status success). Also confirmed activate_workflow/deactivate_workflow require two DIFFERENT API-key scopes against the real instance (a 403 on deactivate with only the activate scope granted)."
       },
@@ -56751,7 +56751,7 @@
         "flow management"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Live-validated against a real locally self-hosted apache/nifi 2.13.0 Docker instance: real single-user-auth token exchange (POST /nifi-api/access/token), real root process-group status read (GET /nifi-api/flow/process-groups/root/status), and real start/stop of the root process group (PUT /nifi-api/flow/process-groups/root with state=RUNNING/STOPPED). Confirmed the real NIFI_WEB_PROXY_HOST requirement for a proxied/mapped host:port (421 Invalid Port Requested otherwise) and that the state-change endpoint needs no revision object."
       },
@@ -59285,7 +59285,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/oracle_cdc_monitor/requirements.txt",
       "icon": "si:oracle",
       "validation": {
-        "level": "unverified",
+        "level": "code",
         "evidence": "Mocked tests only (oracledb/LogMiner mocked at the library boundary via a fake module -- no real Oracle server reachable here) -- not yet validated against a real Oracle database with live LogMiner mining."
       },
       "vendor": "Oracle",
@@ -60195,7 +60195,7 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline/requirements.txt",
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "assets/transforms/pandas_pipeline/tests/test_pandas_pipeline.py",
         "last_validated": "2026-11-25"
       },
@@ -63154,7 +63154,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/postgres_cdc_monitor/requirements.txt",
       "icon": "si:postgresql",
       "validation": {
-        "level": "unverified",
+        "level": "code",
         "evidence": "Mocked tests only (psycopg2.connect and pgoutput.sql.read_changes mocked at the library boundary; event classification exercises the real pgoutput Insert/Update/Delete/Converter) -- not yet validated against a real PostgreSQL server with live logical replication."
       },
       "vendor": "PostgreSQL",
@@ -64004,7 +64004,7 @@
         "connect"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Live-validated against a self-hosted prestodb/presto Docker image: real SELECT 1, SHOW CATALOGS, CREATE TABLE/INSERT/SELECT round trip against the memory catalog, via the real presto-python-client (prestodb.dbapi.connect), not mocks."
       },
@@ -70994,7 +70994,7 @@
         "airflow sambahook"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-01",
         "evidence": "Live-validated against a real self-hosted dperson/samba container (real smbprotocol/smbclient wire protocol, not mocked): upload, list, exists, byte-identical download, delete, and make_dir all round-tripped correctly. Committed test suite (resources/samba_resource/tests/) mocks the smbclient module boundary for fast CI."
       },
@@ -79000,7 +79000,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/sqlserver_cdc_monitor/requirements.txt",
       "icon": "si:microsoftsqlserver",
       "validation": {
-        "level": "unverified",
+        "level": "code",
         "evidence": "Mocked tests only (pymssql's connection/cursor surface faked via sys.modules injection, the module isn't installed in this environment) -- not yet validated against a real SQL Server instance with live CDC enabled."
       },
       "vendor": "Microsoft SQL Server",
@@ -86504,7 +86504,7 @@
         "requires_pip": []
       },
       "validation": {
-        "level": "tested",
+        "level": "code",
         "evidence": "Unit tests: command line, inputs/deps wiring, missing-uv failure; a real run of a script through uv + PipesSubprocessClient passing an upstream DataFrame and extras and returning the custom message as the value.",
         "last_validated": "2026-12-14"
       },
@@ -87267,7 +87267,7 @@
         "document retrieval"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "last_validated": "2026-12-02",
         "evidence": "Live-validated against a real local vespaengine/vespa container deployed via pyvespa VespaDocker with a minimal schema: real feed_data_point -> query (userQuery) -> get_data -> delete_data -> get_data (confirms 404) round-tripped correctly. Found and fixed two real integration bugs in the process: userQuery() needs a schema fieldset naming searchable fields (documented in README), and pyvespa does not default port to 8080 on its own when left None against a plain host URL (tries port 80 and fails) -- port now defaults to 8080 here specifically because of this."
       },
@@ -87515,7 +87515,7 @@
       "id": "video_compose",
       "component_type": "dagster_community_components.VideoComposeComponent",
       "name": "Video Compose",
-      "category": "transforms",
+      "category": "transformation",
       "description": "Join per-scene clips (e.g. veo_video_generation), voice-overs (e.g. litellm_text_to_speech) and captions into one H.264/AAC MP4 with ffmpeg, plus an index.html that plays it and lists the storyboard. Each scene is scaled and cropped to 9:16, 16:9 or 1:1, its narration laid over it (holding the last frame if the narration runs long) and its caption burned in with Pillow, so no font file is needed. Returns {output_dir, files, video_path}, the shape static_site_publish takes, so the page can go straight to GitHub Pages. ffmpeg comes from PATH or imageio-ffmpeg's bundled binary, so it works on Dagster+ Serverless.",
       "path": "assets/transforms/video_compose",
       "tags": [

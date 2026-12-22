@@ -102011,6 +102011,22 @@
           "default": null,
           "title": "Decision Asset Key"
         },
+        "decision_value": {
+          "anyOf": [
+            {
+              "enum": [
+                "summary",
+                "result"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "summary",
+          "title": "Decision Value"
+        },
         "deps": {
           "anyOf": [
             {
@@ -102218,6 +102234,7 @@
         "asset_key",
         "branches",
         "decision_asset_key",
+        "decision_value",
         "group_name",
         "description",
         "owners",
@@ -197322,6 +197339,18 @@
           "default": null,
           "title": "Group Name"
         },
+        "item_arg": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Arg"
+        },
         "items_from": {
           "anyOf": [
             {
@@ -197397,6 +197426,18 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
         },
         "process_callable_path": {
           "description": "'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs).",
@@ -197518,6 +197559,8 @@
         "collect_callable_path",
         "mapping_key_field",
         "max_concurrent_tag_value",
+        "pool",
+        "item_arg",
         "retry_max_retries",
         "retry_delay_seconds",
         "retry_backoff",

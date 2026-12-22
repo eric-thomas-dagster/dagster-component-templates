@@ -112593,7 +112593,7 @@
     }
   },
   "CosmosDBResource": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": null,
     "module": "dagster_community_components.resources.cosmosdb_resource.component",
     "schema": null,
@@ -112606,10 +112606,48 @@
     }
   },
   "CosmosDBResourceComponent": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": "Register an Azure Cosmos DB resource for use by other components.",
     "module": "dagster_community_components.resources.cosmosdb_resource.component",
-    "schema": null,
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "database_name": {
+          "default": "",
+          "title": "Database Name",
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "Cosmos DB account endpoint, e.g. 'https://my-account.documents.azure.com:443/'",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "key_env_var": {
+          "description": "Environment variable holding the Cosmos DB account key",
+          "title": "Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "cosmosdb_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "key_env_var"
+      ],
+      "title": "Cosmos DB Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "endpoint",
+        "key_env_var",
+        "database_name"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -142527,6 +142565,25 @@
           "default": 0,
           "title": "Sheet Name"
         },
+        "sinks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sinks"
+        },
         "skiprows": {
           "anyOf": [
             {
@@ -142591,6 +142648,7 @@
         "parse_dates",
         "file_name_field",
         "file_name_format",
+        "sinks",
         "group_name",
         "partition_type",
         "partition_cron_schedule",
@@ -145724,6 +145782,25 @@
           ],
           "default": null,
           "title": "Retry Policy Max Retries"
+        },
+        "sinks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sinks"
         }
       },
       "required": [
@@ -145739,6 +145816,7 @@
         "if_missing",
         "file_name_field",
         "file_name_format",
+        "sinks",
         "group_name",
         "partition_type",
         "partition_cron_schedule",

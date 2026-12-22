@@ -1,9 +1,0 @@
-dagster
-pandas
-pyarrow
-fsspec
-
-# optional, per what the steps use:
-#   sqlalchemy (+ a driver)   # read/write/lookup with query/table (ships with dagster)
-#   openpyxl                  # format: excel
-#   s3fs / gcsfs / adlfs      # s3:// / gs:// / abfss:// paths

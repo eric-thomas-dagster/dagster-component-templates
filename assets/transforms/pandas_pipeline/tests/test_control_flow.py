@@ -2,16 +2,16 @@
 import dagster as dg
 import pytest
 
-from .conftest import example_docs, failure_metadata, metadata, run
+from .pipeline_helpers import example_doc, failure_metadata, metadata, run
 
 
 def _component(mod, **attrs):
-    return mod.PandasPipelineEngineComponent(asset_name="p", **attrs)
+    return mod.PandasPipelineComponent(asset_name="p", **attrs)
 
 
 def test_microsoft_filter_foreach_sample_defaults(mod):
-    doc = example_docs()[0]
-    result = run(mod.PandasPipelineEngineComponent(**doc["attributes"]))
+    doc = example_doc("filter_foreach")
+    result = run(mod.PandasPipelineComponent(**doc["attributes"]))
     md = metadata(result)
     # Filter keeps 4, 5, 6; the ForEach (batch_count 1) sets test to each in turn, so it ends at "6".
     assert md["variables"] == {"test": "6"}
@@ -21,8 +21,8 @@ def test_microsoft_filter_foreach_sample_defaults(mod):
 
 
 def test_microsoft_sample_takes_inputs_from_run_config(mod):
-    doc = example_docs()[0]
-    result = run(mod.PandasPipelineEngineComponent(**doc["attributes"]),
+    doc = example_doc("filter_foreach")
+    result = run(mod.PandasPipelineComponent(**doc["attributes"]),
                  run_config={"ops": {"filter_foreach_sample": {"config": {"inputs": [10, 2, 7]}}}})
     assert metadata(result)["outputs"] == {"kept": 2, "last_value": "7"}
 
@@ -121,7 +121,7 @@ def test_step_retry(mod, tmp_path):
     marker = tmp_path / "flag.csv"
     # read fails until the file exists; a foreach-free way to fail once: lookup of a missing file, retried
     c = _component(mod, variables={"v": ""}, steps=[
-        {"name": "look", "op": "lookup", "path": str(marker), "retry": 1, "retry_interval_seconds": 0},
+        {"name": "look", "op": "lookup", "source": {"kind": "file", "path": str(marker), "format": "csv"}, "retry": 1, "retry_interval_seconds": 0},
         {"name": "set", "op": "set_variable", "variable": "v", "value": "@string(activity('look').output.firstRow.a)", "depends_on": "look"}])
     result = run(c, raise_on_error=False)
     assert not result.success

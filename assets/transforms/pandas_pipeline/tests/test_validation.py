@@ -1,11 +1,14 @@
-"""Mistakes in the step list fail when the component is built (dg check defs), not mid-run."""
+"""Mistakes in a pipeline-mode step list fail when the definitions load (dg check defs), not mid-run."""
 import dagster as dg
 import pytest
-from pydantic import ValidationError
 
 
 def _build(mod, steps, **kw):
-    return mod.PandasPipelineEngineComponent(asset_name="p", steps=steps, **kw)
+    return mod.PandasPipelineComponent(asset_name="p", steps=steps, **kw)
+
+
+def _load(mod, steps, **kw):
+    return _build(mod, steps, **kw).build_defs(None)
 
 
 @pytest.mark.parametrize("steps,variables,match", [
@@ -15,27 +18,27 @@ def _build(mod, steps, **kw):
     ([{"name": "a", "op": "set_variable", "variable": "nope", "value": 1}], {"v": 1}, "not declared"),
     ([{"name": "a", "op": "filter", "items": "@pipeline().parameters.x", "condition": "@greater(item(), 3"}], None, "expected"),
     ([{"name": "a", "op": "foreach", "items": "@createArray(1)", "steps": [{"name": "a2", "op": "wait", "seconds": "@{bad syntax"}]}], None, "unclosed"),
-    ([{"name": "a", "op": "filter_rows", "input": "x", "where": "amount >"}], None, "ends too early"),
-    ([{"name": "a", "op": "aggregate", "input": "x", "aggregations": {"t": "lower(name)"}}], None, "must be one of"),
-    ([{"name": "a", "op": "read"}], None, "needs path"),
+    ([{"id": "a", "source": {"kind": "file", "path": "x.csv"}, "operations": [{"op": "explode"}], "retry": 1}], None, "not supported"),
+    ([{"id": "a", "source": {"kind": "file", "path": "x.csv"}, "operations": [{"op": "filter", "predicate": "x > @{bad"}], "retry": 1}], None, "unclosed"),
+    ([{"name": "a", "op": "lookup"}], None, "lookup needs"),
+    ([{"name": "a", "op": "write", "input": "x"}], None, "write needs path"),
     ([{"name": "a", "op": "foreach", "items": "@createArray(1)"}], None, "needs steps"),
     ([{"name": "a", "op": "wait", "seconds": 1, "depends_on": {"x": "Done"}}], None, "Succeeded, Failed"),
-    ([{"name": "a", "op": "join", "input": "x", "right": "y"}], None, "join needs on"),
 ])
 def test_rejected_at_load(mod, steps, variables, match):
-    with pytest.raises(ValidationError, match=match):
-        _build(mod, steps, variables=variables)
+    with pytest.raises(ValueError, match=match):
+        _load(mod, steps, variables=variables)
 
 
 def test_nested_names_are_unique_pipeline_wide(mod):
-    with pytest.raises(ValidationError, match="unique"):
-        _build(mod, [{"name": "x", "op": "wait", "seconds": 0},
+    with pytest.raises(ValueError, match="unique"):
+        _load(mod, [{"name": "x", "op": "wait", "seconds": 0},
                      {"name": "loop", "op": "foreach", "items": "@createArray(1)", "steps": [{"name": "x", "op": "wait", "seconds": 0}]}])
 
 
-def test_output_dataset_must_name_a_data_step(mod):
-    with pytest.raises(ValidationError, match="output_dataset"):
-        _build(mod, [{"name": "w", "op": "wait", "seconds": 0}], output_dataset="w")
+def test_primary_step_must_name_a_data_step(mod):
+    with pytest.raises(ValueError, match="primary_step"):
+        _load(mod, [{"name": "w", "op": "wait", "seconds": 0}], primary_step="w")
 
 
 def test_parameter_types_become_run_config(mod):
@@ -48,8 +51,8 @@ def test_parameter_types_become_run_config(mod):
 
 
 def test_write_asset_keys_become_extra_assets(mod):
-    c = _build(mod, [{"name": "r", "op": "read", "path": "x.csv", "asset_key": "raw/x"},
-                     {"name": "w", "op": "write", "input": "r", "path": "y.parquet", "asset_key": "clean/y"}])
+    c = _build(mod, [{"id": "r", "source": {"kind": "upstream", "upstream_asset_key": "raw/x"}},
+                     {"name": "w", "op": "write", "from": "r", "path": "y.parquet", "asset_key": "clean/y"}])
     asset = c.build_defs(None).assets[0]
     assert {k.to_user_string() for k in asset.keys} == {"p", "clean/y"}
-    assert {d.to_user_string() for d in asset.asset_deps[dg.AssetKey("p")]} == {"raw/x"}   # a read's asset_key is lineage
+    assert {d.to_user_string() for d in asset.asset_deps[dg.AssetKey("p")]} == {"raw/x"}   # an upstream source is an input

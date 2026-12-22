@@ -5,15 +5,14 @@ import pathlib
 import dagster as dg
 import pandas as pd
 import pytest
-from pydantic import ValidationError
 
-from .conftest import failure_metadata, metadata, run
+from .pipeline_helpers import failure_metadata, metadata, run
 
 REPO = pathlib.Path(__file__).resolve().parents[4]
 
 
 def _c(mod, **attrs):
-    return mod.PandasPipelineEngineComponent(asset_name="p", **attrs)
+    return mod.PandasPipelineComponent(asset_name="p", **attrs)
 
 
 @pytest.mark.parametrize("mark,succeeds,log", [
@@ -82,13 +81,13 @@ def test_execute_pipeline_failure_and_missing_parameter(mod):
     ({}, [{"name": "c", "op": "wait", "seconds": 0, "state": "Inactive", "on_inactive_mark_as": "Done"}], "on_inactive_mark_as"),
 ])
 def test_converter_shapes_rejected_at_load(mod, pipelines, steps, match):
-    with pytest.raises(ValidationError, match=match):
-        _c(mod, pipelines=pipelines, steps=steps)
+    with pytest.raises(ValueError, match=match):
+        _c(mod, pipelines=pipelines, steps=steps).build_defs(None)
 
 
 def test_step_names_may_repeat_across_pipelines(mod):
     _c(mod, pipelines={"child": {"steps": [{"name": "Wait1", "op": "wait", "seconds": 0}]}},
-       steps=[{"name": "Wait1", "op": "execute_pipeline", "pipeline": "child"}])
+       steps=[{"name": "Wait1", "op": "execute_pipeline", "pipeline": "child"}]).build_defs(None)
 
 
 def test_step_timeout(mod):
@@ -109,7 +108,7 @@ class Warehouse(dg.ConfigurableResource):
 
 
 def test_call_resource_frame_and_scalar(mod):
-    c = _c(mod, variables={"n": 0}, output_dataset="q", steps=[
+    c = _c(mod, variables={"n": 0}, primary_step="q", steps=[
         {"name": "q", "op": "call_resource", "resource_key": "wh", "method": "query", "args": ["select 1"]},
         {"name": "count", "op": "call_resource", "resource_key": "wh", "method": "row_count", "kwargs": {"table": "t", "scale": 1}},
         {"name": "set", "op": "set_variable", "variable": "n", "value": "@activity('count').output.value", "depends_on": "count"}])
@@ -122,8 +121,8 @@ def test_invoke_registry_component_on_a_dataset(mod, tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(REPO))                          # dagster_community_components from this checkout
     src = tmp_path / "people.csv"
     pd.DataFrame({"name": ["a", "b", "c"], "age": [10, 30, 50]}).to_csv(src, index=False)
-    c = _c(mod, parameters={"min_age": 18}, output_dataset="adults", steps=[
-        {"name": "people", "op": "read", "path": str(src)},
+    c = _c(mod, parameters={"min_age": 18}, primary_step="adults", steps=[
+        {"id": "people", "source": {"kind": "file", "path": str(src)}},
         {"name": "adults", "op": "invoke_component", "depends_on": "people", "input": "people",
          "component_type": "dagster_community_components.FilterComponent",
          "attributes": {"condition": "age > @{pipeline().parameters.min_age}"}, "asset_key": "adult_people"},
@@ -157,7 +156,7 @@ def test_call_python_for_activities_without_a_step(mod, tmp_path, monkeypatch):
         "def frame(rows):\n"
         "    return pd.DataFrame({'i': list(range(rows))})\n")
     monkeypatch.syspath_prepend(str(tmp_path))
-    c = _c(mod, parameters={"n": 2}, variables={"code": 0}, output_dataset="f", steps=[
+    c = _c(mod, parameters={"n": 2}, variables={"code": 0}, primary_step="f", steps=[
         {"name": "Web1", "op": "call_python", "function": "adf_steps_demo:web", "kwargs": {"url": "https://x/@{pipeline().parameters.n}"},
          "pass_context": True},
         {"name": "set", "op": "set_variable", "variable": "code", "value": "@activity('Web1').output.statusCode", "depends_on": "Web1"},

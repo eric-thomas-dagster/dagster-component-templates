@@ -1,0 +1,35 @@
+# Control flow + data: read a CSV, keep large orders, total them per region, write Parquet as its own asset.
+# Data steps keep this component's {id, source, operations} shape; `@{...}` inside a SQL predicate becomes a SQL
+# literal, so a run-config value cannot inject SQL.
+type: dagster_community_components.PandasPipelineComponent
+attributes:
+  asset_name: orders_by_region_pipeline
+  parameters:
+    source_path: {type: string, default: data/orders.csv}
+    min_amount: {type: float, default: 100}
+    output_path: {type: string, default: out/orders_by_region.parquet}
+  steps:
+    - id: by_region
+      source: {kind: file, path: "@pipeline().parameters.source_path", format: csv}
+      operations:
+        - op: filter
+          predicate: "amount >= @{pipeline().parameters.min_amount} AND status <> 'cancelled'"
+        - op: group_by
+          group_by: [region]
+          aggregations:
+            orders: {col: order_id, agg: count}
+            total_amount: {col: amount, agg: sum}
+            avg_amount: {col: amount, agg: mean}
+        - op: sort
+          by: [total_amount]
+          descending: true
+    - name: save
+      op: write
+      depends_on: by_region
+      from: by_region
+      kind: parquet
+      path: "@pipeline().parameters.output_path"
+      asset_key: orders_by_region
+  primary_step: by_region
+  outputs:
+    regions: "@activity('by_region').output.rowCount"

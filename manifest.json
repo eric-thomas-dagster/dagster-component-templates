@@ -61529,7 +61529,7 @@
       "component_type": "dagster_community_components.PandasPipelineComponent",
       "name": "Pandas Pipeline",
       "category": "transformation",
-      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline.",
+      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pandas_pipeline",
@@ -61549,8 +61549,8 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline/requirements.txt",
       "validation": {
         "level": "code",
-        "evidence": "assets/transforms/pandas_pipeline/tests/test_pandas_pipeline.py",
-        "last_validated": "2026-11-25"
+        "evidence": "assets/transforms/pandas_pipeline/tests/test_pandas_pipeline.py, assets/transforms/pandas_pipeline/tests/test_control_flow.py, assets/transforms/pandas_pipeline/tests/test_pipeline_data.py",
+        "last_validated": "2026-12-22"
       },
       "agent_hints": {
         "inputs": "DataFrame(s) \u2014 accepts pandas or polars (converted automatically).",
@@ -61561,68 +61561,14 @@
       "icon": "Shuffle",
       "keywords": [
         "transform",
-        "reshape"
+        "reshape",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "first_added": "2026-11-25T19:21:58+00:00",
       "summary": "Run a multi-step pandas transform pipeline in one Dagster asset."
-    },
-    {
-      "id": "pandas_pipeline_engine",
-      "component_type": "dagster_community_components.PandasPipelineEngineComponent",
-      "name": "Pipeline Engine (pandas)",
-      "category": "transformation",
-      "description": "Run a whole ADF-style pipeline as one Dagster asset: parameters from run config, variables, steps with depends_on conditions (Succeeded/Failed/Completed/Skipped), control flow (filter, foreach, if, switch, until, set/append variable, fail, wait) and pandas data steps (read, filter_rows, derive, select, sort, join, aggregate, union, pivot, distinct, limit, lookup, write). ADF-style @expressions for control flow, a SQL expression subset for rows; each write with an asset_key is its own asset.",
-      "version": "0.1.0",
-      "author": "Eric Thomas",
-      "path": "assets/transforms/pandas_pipeline_engine",
-      "tags": [
-        "pipeline",
-        "control-flow",
-        "adf",
-        "pandas",
-        "foreach",
-        "orchestration",
-        "run-config"
-      ],
-      "dependencies": {
-        "pip": [
-          "dagster",
-          "pandas",
-          "pyarrow",
-          "fsspec"
-        ]
-      },
-      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline_engine/README.md",
-      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline_engine/component.py",
-      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline_engine/schema.json",
-      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline_engine/example.yaml",
-      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline_engine/requirements.txt",
-      "icon": "Workflow",
-      "validation": {
-        "level": "unit",
-        "last_validated": "2026-12-13",
-        "evidence": "tests/ in the component dir: dg.materialize runs of Microsoft's Filter + ForEach sample (defaults and run-config inputs), a CSV -> filter_rows -> aggregate -> Parquet pipeline compared with hand-computed pandas, a lookup-driven parallel foreach writing one file per region, SQLite write + lookup, ADF dependency/leaf-rule semantics (try/catch, Completed, Skipped), if/switch/until/wait/fail, SQL NULL semantics; load-time rejection of bad expressions and step lists."
-      },
-      "produces": [
-        "asset"
-      ],
-      "agent_hints": {
-        "when_to_use": "Port an ADF / Fabric / Synapse pipeline (or any parameterized control-flow job) as ONE asset whose parameters come from run config: Filter, ForEach, If, Switch, Until, Set/Append Variable, Fail, Wait with depends_on Succeeded/Failed/Completed/Skipped, plus in-memory pandas read/transform/write steps.",
-        "not_for": "Pure multi-step DataFrame transforms with no control flow (use pandas_pipeline / polars_pipeline); data too big for one machine's memory (use pyspark_pipeline / warehouse_pipeline); pipelines where every step must be its own asset for retries and lineage (use separate components wired with deps).",
-        "outputs": "output_dataset's DataFrame (else None); metadata step_log, steps_succeeded/failed/skipped, parameters, variables, outputs, writes, datasets; each write with asset_key is its own asset."
-      },
-      "keywords": [
-        "adf",
-        "azure data factory",
-        "foreach",
-        "filter activity",
-        "control flow",
-        "run config",
-        "pipeline parameters",
-        "variables",
-        "until",
-        "switch"
-      ]
     },
     {
       "id": "pandera_asset_check",

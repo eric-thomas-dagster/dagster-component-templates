@@ -311,7 +311,7 @@ class DagsterPlusToSiemJobComponent(dg.Component, dg.Model, dg.Resolvable):
         def _fetch_op(context):
             return _fetch(context)
 
-        @dg.op
+        @dg.op(name=f"{self.job_name}_normalize")
         def _normalize_op(context, df: pd.DataFrame) -> pd.DataFrame:
             if _self.normalize_to == "none" or len(df) == 0:
                 return df
@@ -321,7 +321,7 @@ class DagsterPlusToSiemJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 return _normalize_ecs(df)
             return df
 
-        @dg.op
+        @dg.op(name=f"{self.job_name}_ship")
         def _ship_op(context, df: pd.DataFrame):
             if len(df) == 0:
                 context.log.info("nothing to ship — skipping")

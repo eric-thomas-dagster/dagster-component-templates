@@ -45,3 +45,11 @@ Cron-driven Iceberg maintenance — OPTIMIZE (compaction), expire snapshots, rem
 
 ## See also
 - [Schema](schema.json) · [Example](example.yaml)
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_op`), so any number of instances can share one
+project. Earlier versions used the fixed op names `_maintenance`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_maintenance` is now `weekly_iceberg_maintenance_op`); update any run-log queries, alert filters or op
+selections that matched the old names.

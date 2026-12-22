@@ -142,3 +142,11 @@ attributes:
 - This job uses `dg.materialize` against the asset def loaded at runtime,
   so each per-partition run is a Dagster sub-execution (visible in the
   UI as a step within the backfill run, not a separate top-level run).
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_discover_partitions`, `<job_name>_materialize_partition`, `<job_name>_op` (summary)), so any number of instances can share one
+project. Earlier versions used the fixed op names `_discover_partitions` / `_materialize_partition`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_materialize_partition[2024_01_01]` is now `weekly_sales_backfill_materialize_partition[2024_01_01]`); update any run-log queries, alert filters or op
+selections that matched the old names.

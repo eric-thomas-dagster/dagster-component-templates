@@ -6,6 +6,7 @@
 
 - **One asset per case** (per partition). The ReAct loop lives *inside* the compute — each iteration is a `plan_step_N` op that shows up in the run view (not the asset graph). Any step declaring `done` short-circuits the rest.
 - **Multi-output branches.** A `classify_and_emit` op at the end picks which of the declared `outputs:` apply to this case and emits only those. Every emitted output carries the full trajectory in materialization metadata.
+- **Op names are per instance.** Every op is prefixed with `asset_name` (non-`[A-Za-z0-9_]` characters become `_`): `<asset_name>__plan_step_N`, `<asset_name>__build_task`, `<asset_name>__classify_and_emit` / `__classify_and_register`, and in `fanout_mode` `<asset_name>__fan_out_cases` / `__triage_one_case` / `__collect_batch`. Earlier versions used the bare names, so two routers in one project failed `dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step keys changed with the op names (e.g. `plan_step_1` → `baggage_triage_agent__plan_step_1`); update any run-log queries or op selections that matched the old names.
 - **Downstream lineage stays honest.** A sink downstream of `voucher_issued` only shows partitions for cases where the agent actually issued a voucher.
 
 **When to reach for this vs `iterative_supervisor_agent`:**

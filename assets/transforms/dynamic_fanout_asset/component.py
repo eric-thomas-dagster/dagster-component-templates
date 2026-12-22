@@ -9,13 +9,13 @@ catalog with proper lineage:
   <upstream_asset_key>  (optional — loaded and passed to discover)
         │
         ▼  @dg.graph_asset  <asset_name>
-              _discover  (@op, DynamicOut)  ← emits N items
+              <asset>__discover  (@op, DynamicOut)  ← emits N items
                 │
-                ├── _process[key1]  ← via .map()  } run in parallel per the
-                ├── _process[key2]  ← via .map()  } run executor's slot count
-                └── _process[keyN]  ← via .map()  }
+                ├── <asset>__process[key1]  ← via .map()  } run in parallel per the
+                ├── <asset>__process[key2]  ← via .map()  } run executor's slot count
+                └── <asset>__process[keyN]  ← via .map()  }
                 │
-                _collect(list_of_results)  ← optional aggregation
+                <asset>__collect(list_of_results)  ← optional aggregation
         │
         ▼  downstream assets consume the asset's materialized value
 
@@ -51,6 +51,7 @@ When to reach for this vs DynamicFanoutJobComponent:
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from typing import Any, Dict, List, Optional
@@ -508,7 +509,12 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if _skip_on_empty else dg.DynamicOut()
         )
 
-        @dg.op(out=_discover_out, ins=_discover_ins)
+        # Op names are prefixed with the (sanitized) asset name: Dagster requires node
+        # definition names to be unique across a code location, so two instances with
+        # fixed names ("_discover"/"process"/"collect") clashed in the implicit asset job.
+        _op_prefix = re.sub(r"[^A-Za-z0-9_]", "_", self.asset_name) or "fanout"
+
+        @dg.op(name=f"{_op_prefix}__discover", out=_discover_out, ins=_discover_ins)
         def _discover(context, **_ignored):
             items = _get_items(context)
             source = (
@@ -547,7 +553,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         _item_out = dg.Out(is_required=False) if self.skip_on_exit_code is not None else dg.Out()
 
-        @dg.op(retry_policy=retry, tags=op_tags, name="process", pool=self.pool, out=_item_out)
+        @dg.op(retry_policy=retry, tags=op_tags, name=f"{_op_prefix}__process", pool=self.pool, out=_item_out)
         def _process(context, item):
             if _self.process_command:
                 proc = _run_command(context, item)
@@ -571,7 +577,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _collect_ins = {"nonempty": dg.In(dg.Nothing)} if _skip_on_empty else {}
         _collect_out = dg.Out(is_required=False) if (_skip_on_empty or self.skip_on_exit_code is not None) else dg.Out()
 
-        @dg.op(name="collect", ins=_collect_ins, out=_collect_out)
+        @dg.op(name=f"{_op_prefix}__collect", ins=_collect_ins, out=_collect_out)
         def _collect(context, results: list):
             if _self.collect_callable_path:
                 fn = _resolve(_self.collect_callable_path)

@@ -49,3 +49,11 @@ behind the scenes.
 
 ## See also
 - [Schema](schema.json) · [Example config](example.yaml)
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_op` (fetch), `<job_name>_normalize`, `<job_name>_ship`), so any number of instances can share one
+project. Earlier versions used the fixed op names `_normalize` / `_ship`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_ship` is now `okta_to_splunk_export_ship`); update any run-log queries, alert filters or op
+selections that matched the old names.

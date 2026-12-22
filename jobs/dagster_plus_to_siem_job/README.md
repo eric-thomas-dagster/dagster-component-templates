@@ -67,3 +67,11 @@ For Sentinel: `sink_config.workspace_id`, `workspace_key_env`, optional `log_typ
 For Datadog: `sink_config.api_key_env`, optional `site`/`service`.
 For Sumo: `sink_config.collector_url_env`.
 For S3: `sink_config.bucket`, optional `prefix`/`region_name`.
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_op` (fetch), `<job_name>_normalize`, `<job_name>_ship`), so any number of instances can share one
+project. Earlier versions used the fixed op names `_normalize_op` / `_ship_op`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_ship_op` is now `dagster_plus_audit_to_splunk_ship`); update any run-log queries, alert filters or op
+selections that matched the old names.

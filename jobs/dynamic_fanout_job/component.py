@@ -92,7 +92,7 @@ class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
         op_tags = {"dagster/concurrency_key": self.max_concurrent_tag_value} if self.max_concurrent_tag_value else None
 
-        @dg.op(out=dg.DynamicOut())
+        @dg.op(name=f"{self.job_name}_discover", out=dg.DynamicOut())
         def _discover(context):
             fn = _resolve(_self.discover_callable_path)
             items = fn(**(_self.discover_kwargs or {}))
@@ -108,7 +108,7 @@ class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 # mapping keys must be unique within the run — Dagster enforces this
                 yield dg.DynamicOutput(item, mapping_key=key)
 
-        @dg.op(retry_policy=retry, tags=op_tags)
+        @dg.op(name=f"{self.job_name}_process", retry_policy=retry, tags=op_tags)
         def _process(context, item):
             fn = _resolve(_self.process_callable_path)
             extra = _self.process_kwargs or {}

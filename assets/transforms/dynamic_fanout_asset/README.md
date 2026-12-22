@@ -8,16 +8,25 @@
 <upstream_asset_key>  (optional)
       │
       ▼  @graph_asset  <asset_name>
-            _discover  ← @op(out=DynamicOut()), yields N items
+            <asset>__discover  ← @op(out=DynamicOut()), yields N items
               │
-              ├── _process[key_1]  ← @op via .map(), runs in parallel
-              ├── _process[key_2]
-              └── _process[key_N]
+              ├── <asset>__process[key_1]  ← @op via .map(), runs in parallel
+              ├── <asset>__process[key_2]
+              └── <asset>__process[key_N]
               │
-            _collect(results)      ← optional aggregation via .collect()
+            <asset>__collect(results)      ← optional aggregation via .collect()
       │
       ▼  materialized value → consumed by downstream assets
 ```
+
+**Op names are per instance.** The ops are named `<asset>__discover`, `<asset>__process` and
+`<asset>__collect`, where `<asset>` is `asset_name` with every character outside `[A-Za-z0-9_]`
+replaced by `_`. This lets any number of `dynamic_fanout_asset` instances live in one project
+(Dagster requires op names to be unique across a code location; earlier versions used the fixed
+names `_discover` / `process` / `collect`, so a second instance failed `dg check defs` with
+*conflicting node definitions with the same name "_discover"*). **Behaviour change:** step keys
+changed with the op names — e.g. `map_me.process[3]` is now `map_me.map_me__process[3]`. Update
+any run-log queries, alert filters or op-selection strings that matched the old step keys.
 
 **Set `mapping_key_field`** when items are dicts and one field is a stable id — DynamicOutput mapping_keys become stable across retries.
 

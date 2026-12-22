@@ -64,3 +64,11 @@ List files in S3/GCS/ADLS matching a pattern, run a callable per file in paralle
 
 ## See also
 - [Schema](schema.json) · [Example](example.yaml)
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_discover`, `<job_name>_process`, `<job_name>_op` (summary)), so any number of instances can share one
+project. Earlier versions used the fixed op names `_discover` / `_process`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_process[0]` is now `process_inbox_csvs_process[0]`); update any run-log queries, alert filters or op
+selections that matched the old names.

@@ -7833,6 +7833,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -7927,7 +7932,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -51128,6 +51134,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -51222,7 +51233,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -70438,6 +70450,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -70533,7 +70550,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -280184,6 +280202,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -280294,7 +280317,8 @@
         "generate_dashboard_job",
         "generate_reconciliation",
         "reconciliation_cron",
-        "translation"
+        "translation",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -311255,6 +311279,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -311361,7 +311390,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -327690,6 +327720,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -327784,7 +327819,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -329342,6 +329378,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -329436,7 +329477,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -427646,6 +427688,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "opcon_password_env": {
           "default": "OPCON_PASSWORD",
           "title": "Opcon Password Env",
@@ -427751,7 +427798,8 @@
         "generate_hold_release_cancel_jobs",
         "generate_reconciliation",
         "reconciliation_cron",
-        "translation"
+        "translation",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -468885,6 +468933,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -468994,7 +469047,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -511297,6 +511351,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "observed_chains": {
           "anyOf": [
             {
@@ -511535,7 +511594,8 @@
         "status_path",
         "output_path",
         "event_path",
-        "api_key_env"
+        "api_key_env",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -511716,6 +511776,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "output_retrieval": {
           "anyOf": [
             {
@@ -511827,7 +511892,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -593209,6 +593275,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "output_retrieval": {
           "anyOf": [
             {
@@ -593325,7 +593396,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },
@@ -641030,6 +641102,11 @@
           "default": 2,
           "title": "Max Retries"
         },
+        "name_prefix": {
+          "default": "",
+          "title": "Name Prefix",
+          "type": "string"
+        },
         "partition_start_date": {
           "default": "2024-01-01",
           "title": "Partition Start Date",
@@ -641133,7 +641210,8 @@
         "max_retries",
         "retry_delay_seconds",
         "partition_start_date",
-        "reconciliation_cron"
+        "reconciliation_cron",
+        "name_prefix"
       ],
       "x-app-managed": true
     },

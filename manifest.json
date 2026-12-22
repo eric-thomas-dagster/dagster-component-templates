@@ -64252,7 +64252,7 @@
       "component_type": "dagster_community_components.PolarsPipelineComponent",
       "name": "Polars Pipeline",
       "category": "transformation",
-      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps).",
+      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/polars_pipeline",
@@ -64293,7 +64293,11 @@
         "upsert",
         "idempotent write",
         "partition rewrite",
-        "backfill"
+        "backfill",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "Shuffle",

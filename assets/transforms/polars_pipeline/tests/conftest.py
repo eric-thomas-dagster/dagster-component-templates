@@ -11,3 +11,11 @@ def load_component_module() -> ModuleType:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def mod():
+    return load_component_module()

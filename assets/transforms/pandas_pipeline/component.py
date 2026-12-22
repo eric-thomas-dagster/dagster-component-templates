@@ -2072,6 +2072,7 @@ def _op_wait(run, scope, st):
 
 
 def _frame_out(run, scope, st, frame):
+    frame = run.engine.as_frame(frame)                  # e.g. a pandas result on the polars engine
     scope.datasets[st.get("as") or st["name"]] = frame
     return {"rowCount": run.engine.count(frame), "columns": run.engine.columns(frame)}
 
@@ -2251,10 +2252,8 @@ def _op_invoke_component(run, scope, st):
     if hasattr(result, "metadata") and (hasattr(result, "value") or type(result).__name__ == "MaterializeResult"):
         metadata = {k: getattr(v, "value", v) for k, v in (result.metadata or {}).items()}
         result = getattr(result, "value", None)
-    if result is not None and hasattr(result, "to_pandas") and not run.engine.is_frame(result):
-        result = result.to_pandas()
-    if result is not None and type(result).__name__ == "DataFrame":
-        out = {**_frame_out(run, scope, st, run.engine.from_pandas(result)), "metadata": _jsonable(metadata)}
+    if result is not None and run.engine.is_frame(result):
+        out = {**_frame_out(run, scope, st, result), "metadata": _jsonable(metadata)}
     else:
         out = {"value": _jsonable(result), "metadata": _jsonable(metadata)}
     if st.get("asset_key"):                               # like write: the invoked component's result is its own asset
@@ -2299,91 +2298,46 @@ def coerce_param(value, ptype: str):
         return _json.loads(value) if value.strip() else ([] if ptype == "array" else {})
     return value
 
-# END pipeline-engine interpreter
+def compile_pipeline(component: str, asset_name: str, steps, parameters, variables, pipelines, outputs):
+    """Validate a component's pipeline-mode config at load: (parameters, variables, steps, child pipelines). Checks every
+    step list, the outputs' expressions, that write asset keys differ from the asset, and that execute_pipeline targets
+    exist without a call cycle."""
+    variables = normalize_decls(variables, "variable")
+    steps = normalize_steps(steps, {k: v["default"] for k, v in variables.items()})
+    children = {}
+    for name, spec in (pipelines or {}).items():
+        if not isinstance(spec, dict) or not spec.get("steps"):
+            raise ValueError(f"pipelines.{name}: a child pipeline needs steps")
+        cvars = normalize_decls(spec.get("variables"), f"pipelines.{name} variable")
+        for k, v in (spec.get("outputs") or {}).items():
+            _check_px(v, f"pipelines.{name}.outputs.{k}")
+        children[str(name)] = {"parameters": normalize_decls(spec.get("parameters"), f"pipelines.{name} parameter"), "variables": cvars,
+                               "steps": normalize_steps(spec["steps"], {k: v["default"] for k, v in cvars.items()}, path=f"pipelines.{name}.steps"),
+                               "outputs": spec.get("outputs") or {}}
+    for k, v in (outputs or {}).items():
+        _check_px(v, f"outputs.{k}")
+    every = steps + [s for c in children.values() for s in c["steps"]]
+    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")]:
+        raise ValueError(f"{component}: a write step's asset_key must differ from asset_name")
+    calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
+    graph: Dict[str, set] = {}
+    for caller, sts in calls.items():
+        graph[caller] = set()
+        for st in _collect(sts, "pipeline"):
+            if st["op"] != "execute_pipeline" or not isinstance(st["pipeline"], str) or st["pipeline"].startswith("@"):
+                continue
+            target = _ci_key(children, st["pipeline"])
+            if target not in children:
+                raise ValueError(f"{component}: step {st['name']!r} executes pipeline {st['pipeline']!r}, which is not under pipelines:")
+            graph[caller].add(target)
 
-
-
-# ---- control-flow mode: the pandas engine behind the interpreter ------------------------------------------------
-
-# Fields of an operation that hold SQL text: '@{...}' in them becomes a SQL literal (see _resolve_sql).
-_SQL_OP_FIELDS = {"filter": ("predicate",), "with_columns": ("expressions",), "sql": ("sql",)}
-# Fields never resolved: python_expressions is Python source run by eval, so a parameter must not be spliced into it.
-_LITERAL_OP_FIELDS = ("python_expressions",)
-# Top-level fields and step keys that switch the component into control-flow mode.
-_ENGINE_FIELDS = ("parameters", "variables", "outputs", "pipelines", "global_parameters")
-_ENVELOPE_KEYS = ("op", "depends_on", "retry", "retry_interval_seconds", "timeout_seconds", "state", "inactive", "on_inactive_mark_as")
-
-
-def _acquire_connection(resource, resource_key: str):
-    from contextlib import nullcontext
-    if hasattr(resource, "get_connection"):
-        gc = resource.get_connection()
-        return gc if hasattr(gc, "__enter__") else nullcontext(gc)
-    if hasattr(resource, "get_engine"):
-        eng = resource.get_engine()
-        return eng if hasattr(eng, "__enter__") else nullcontext(eng)
-    raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
-
-
-class _PandasStepEngine:
-    """What the interpreter calls for data: run a data step with this component's own source reading and ops, write
-    through its sinks, and read a lookup. One per asset run (it holds the run's upstreams and partition)."""
-
-    def __init__(self, context, upstreams, upstream_arg_names, partition_key, partition_map, enc):
-        self.context, self.upstreams, self.upstream_arg_names = context, upstreams, upstream_arg_names
-        self.partition_key, self.partition_map, self.enc = partition_key, partition_map, enc
-        self.sink_metadata: Dict[str, Any] = {}
-
-    def is_frame(self, v):
-        return isinstance(v, pd.DataFrame)
-
-    def to_pandas(self, f):
-        return f
-
-    def from_pandas(self, df):
-        return df
-
-    def count(self, f):
-        return int(len(f))
-
-    def columns(self, f):
-        return [str(c) for c in f.columns]
-
-    def to_records(self, f, n):
-        return json.loads(f.head(n).to_json(orient="records", date_format="iso"))
-
-    def _source_frame(self, name, source, datasets):
-        return _read_step_source(self.context, {"id": name, "source": source}, datasets, self.upstreams,
-                                 self.upstream_arg_names, self.partition_key, self.partition_map, self.enc)
-
-    def data_step(self, run, scope, st):
-        datasets = scope.visible_datasets()
-        df = self._source_frame(st["id"], _resolve(st.get("source") or {}, run, scope), datasets)
-        for op in st.get("operations") or []:
-            sql_fields = _SQL_OP_FIELDS.get(str(op.get("op", "")).lower(), ())
-            op = {k: (v if k in _LITERAL_OP_FIELDS else _resolve_sql(v, run, scope) if k in sql_fields else _resolve(v, run, scope))
-                  for k, v in op.items()}
-            df = _apply_op(df, op, datasets)
-        return df
-
-    def read(self, spec, run):
-        if spec.get("source"):
-            return self._source_frame(spec.get("name") or "lookup", spec["source"], {})
-        resource_key = spec.get("resource_key")
-        if not resource_key:
-            raise PipelineExprError("a lookup with query needs resource_key")
-        with _acquire_connection(getattr(run.resources, resource_key), resource_key) as conn:
-            if hasattr(conn, "execute") and hasattr(conn, "register"):          # a DuckDB connection
-                return conn.execute(spec["query"]).df()
-            from sqlalchemy import text as _sa_text
-            return pd.read_sql(_sa_text(spec["query"]), conn)
-
-    def write(self, f, spec, run):
-        name = spec.get("name") or "write"
-        md = _write_sink(self.context, spec, f, name, self.partition_key, self.partition_map, self.enc)
-        self.sink_metadata.update(md)
-        target = {"table": spec["table"]} if spec.get("table") else {"path": _apply_partition_template(spec.get("path") or "", self.partition_key, self.partition_map)}
-        return {**target, "rowsWritten": int(len(f))}
+    def visit(n, stack):
+        for m in graph.get(n, ()):
+            if m in stack:
+                raise ValueError(f"{component}: execute_pipeline cycle {' -> '.join([*stack, m])}")
+            visit(m, [*stack, m])
+    visit("<main>", ["<main>"])
+    return normalize_decls(parameters, "parameter"), variables, steps, children
 
 
 def _config_field(decl: dict):
@@ -2433,6 +2387,95 @@ def _yaml_on_keys(steps):
                 st["cases"] = {k: _yaml_on_keys(v) if isinstance(v, list) else v for k, v in cases.items()}
         out.append(st)
     return out
+
+# END pipeline-engine interpreter
+
+
+
+# ---- control-flow mode: the pandas engine behind the interpreter ------------------------------------------------
+
+# Fields of an operation that hold SQL text: '@{...}' in them becomes a SQL literal (see _resolve_sql).
+_SQL_OP_FIELDS = {"filter": ("predicate",), "with_columns": ("expressions",), "sql": ("sql",)}
+# Fields never resolved: python_expressions is Python source run by eval, so a parameter must not be spliced into it.
+_LITERAL_OP_FIELDS = ("python_expressions",)
+# Top-level fields and step keys that switch the component into control-flow mode.
+_ENGINE_FIELDS = ("parameters", "variables", "outputs", "pipelines", "global_parameters")
+_ENVELOPE_KEYS = ("op", "depends_on", "retry", "retry_interval_seconds", "timeout_seconds", "state", "inactive", "on_inactive_mark_as")
+
+
+def _acquire_connection(resource, resource_key: str):
+    from contextlib import nullcontext
+    if hasattr(resource, "get_connection"):
+        gc = resource.get_connection()
+        return gc if hasattr(gc, "__enter__") else nullcontext(gc)
+    if hasattr(resource, "get_engine"):
+        eng = resource.get_engine()
+        return eng if hasattr(eng, "__enter__") else nullcontext(eng)
+    raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
+
+
+class _PandasStepEngine:
+    """What the interpreter calls for data: run a data step with this component's own source reading and ops, write
+    through its sinks, and read a lookup. One per asset run (it holds the run's upstreams and partition)."""
+
+    def __init__(self, context, upstreams, upstream_arg_names, partition_key, partition_map, enc):
+        self.context, self.upstreams, self.upstream_arg_names = context, upstreams, upstream_arg_names
+        self.partition_key, self.partition_map, self.enc = partition_key, partition_map, enc
+        self.sink_metadata: Dict[str, Any] = {}
+
+    def is_frame(self, v):
+        return isinstance(v, pd.DataFrame) or type(v).__name__ in ("DataFrame", "LazyFrame")
+
+    def as_frame(self, v):
+        return v if isinstance(v, pd.DataFrame) else _upstream_to_pandas(v)
+
+    def to_pandas(self, f):
+        return f
+
+    def from_pandas(self, df):
+        return df
+
+    def count(self, f):
+        return int(len(f))
+
+    def columns(self, f):
+        return [str(c) for c in f.columns]
+
+    def to_records(self, f, n):
+        return json.loads(f.head(n).to_json(orient="records", date_format="iso"))
+
+    def _source_frame(self, name, source, datasets):
+        return _read_step_source(self.context, {"id": name, "source": source}, datasets, self.upstreams,
+                                 self.upstream_arg_names, self.partition_key, self.partition_map, self.enc)
+
+    def data_step(self, run, scope, st):
+        datasets = scope.visible_datasets()
+        df = self._source_frame(st["id"], _resolve(st.get("source") or {}, run, scope), datasets)
+        for op in st.get("operations") or []:
+            sql_fields = _SQL_OP_FIELDS.get(str(op.get("op", "")).lower(), ())
+            op = {k: (v if k in _LITERAL_OP_FIELDS else _resolve_sql(v, run, scope) if k in sql_fields else _resolve(v, run, scope))
+                  for k, v in op.items()}
+            df = _apply_op(df, op, datasets)
+        return df
+
+    def read(self, spec, run):
+        if spec.get("source"):
+            return self._source_frame(spec.get("name") or "lookup", spec["source"], {})
+        resource_key = spec.get("resource_key")
+        if not resource_key:
+            raise PipelineExprError("a lookup with query needs resource_key")
+        with _acquire_connection(getattr(run.resources, resource_key), resource_key) as conn:
+            if hasattr(conn, "execute") and hasattr(conn, "register"):          # a DuckDB connection
+                return conn.execute(spec["query"]).df()
+            from sqlalchemy import text as _sa_text
+            return pd.read_sql(_sa_text(spec["query"]), conn)
+
+    def write(self, f, spec, run):
+        name = spec.get("name") or "write"
+        md = _write_sink(self.context, spec, f, name, self.partition_key, self.partition_map, self.enc)
+        self.sink_metadata.update(md)
+        target = {"table": spec["table"]} if spec.get("table") else {"path": _apply_partition_template(spec.get("path") or "", self.partition_key, self.partition_map)}
+        return {**target, "rowsWritten": int(len(f))}
 
 
 def normalize_upstream_keys(single, plural=None) -> List[str]:
@@ -2865,42 +2908,8 @@ class PandasPipelineComponent(Component, Model, Resolvable):
 
     def _compile(self, steps):
         """Validate the step lists for control-flow mode: (parameters, variables, steps, child pipelines)."""
-        variables = normalize_decls(self.variables, "variable")
-        steps = normalize_steps(steps, {k: v["default"] for k, v in variables.items()})
-        children = {}
-        for name, spec in (self.pipelines or {}).items():
-            if not isinstance(spec, dict) or not spec.get("steps"):
-                raise ValueError(f"pipelines.{name}: a child pipeline needs steps")
-            cvars = normalize_decls(spec.get("variables"), f"pipelines.{name} variable")
-            for k, v in (spec.get("outputs") or {}).items():
-                _check_px(v, f"pipelines.{name}.outputs.{k}")
-            children[str(name)] = {"parameters": normalize_decls(spec.get("parameters"), f"pipelines.{name} parameter"), "variables": cvars,
-                                   "steps": normalize_steps(spec["steps"], {k: v["default"] for k, v in cvars.items()}, path=f"pipelines.{name}.steps"),
-                                   "outputs": spec.get("outputs") or {}}
-        for k, v in (self.outputs or {}).items():
-            _check_px(v, f"outputs.{k}")
-        every = steps + [s for c in children.values() for s in c["steps"]]
-        if self.asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")]:
-            raise ValueError("pandas_pipeline: a write step's asset_key must differ from asset_name")
-        calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
-        graph: Dict[str, set] = {}
-        for caller, sts in calls.items():
-            graph[caller] = set()
-            for st in _collect(sts, "pipeline"):
-                if st["op"] != "execute_pipeline" or not isinstance(st["pipeline"], str) or st["pipeline"].startswith("@"):
-                    continue
-                target = _ci_key(children, st["pipeline"])
-                if target not in children:
-                    raise ValueError(f"pandas_pipeline: step {st['name']!r} executes pipeline {st['pipeline']!r}, which is not under pipelines:")
-                graph[caller].add(target)
-
-        def visit(n, stack):
-            for m in graph.get(n, ()):
-                if m in stack:
-                    raise ValueError(f"pandas_pipeline: execute_pipeline cycle {' -> '.join([*stack, m])}")
-                visit(m, [*stack, m])
-        visit("<main>", ["<main>"])
-        return normalize_decls(self.parameters, "parameter"), variables, steps, children
+        return compile_pipeline("pandas_pipeline", self.asset_name, steps, self.parameters, self.variables,
+                                self.pipelines, self.outputs)
 
     def _build_pipeline_defs(self, raw_steps, sinks) -> Definitions:
         """Control-flow mode: `steps:` run through the pipeline interpreter (ADF semantics), data steps with this

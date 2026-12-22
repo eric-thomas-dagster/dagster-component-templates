@@ -51,6 +51,7 @@ env:
     assets/transforms/pandas_pipeline/tests/test_converter_target.py
     assets/transforms/pandas_pipeline/tests/test_pipeline_data.py
     assets/transforms/pandas_pipeline/tests/test_validation.py
+    assets/transforms/polars_pipeline/tests/test_interpreter_in_sync.py
 
 jobs:
   checks:

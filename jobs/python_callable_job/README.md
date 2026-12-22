@@ -34,6 +34,7 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `kwargs` | `dict` | — | Keyword arguments passed to the callable |
+| `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id 'extract_orders'). Unset (default): '<job_name>_op', as before. |
 
 [//]: # (FIELDS:END)
 
@@ -41,6 +42,11 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 A **Dagster job** (no asset materialized) — the component installs a `dg.job`
 plus an optional schedule. Lineage graph stays clean; the work happens
 behind the scenes.
+
+The job has a single op, named `<job_name>_op` unless you set `op_name` -- e.g. to keep
+the Airflow task id when migrating a `PythonOperator` (`op_name: extract_orders`). It must
+be a valid Dagster name (letters, digits, underscores); a `-` or `.` in a task id is rejected
+with a clear error.
 
 ## See also
 - [Schema](schema.json) · [Example config](example.yaml)

@@ -47,6 +47,13 @@
         "stopped"
       ],
       "ui:widget": "select"
+    },
+    "require_all": {
+      "type": "boolean",
+      "label": "Require All",
+      "description": "False (default): fire when ANY monitored asset has a new materialization (Airflow `Dataset1 | Dataset2`). True: fire only once EVERY monitored asset has a new materialization since the last run request (Airflow `Dataset1 & Dataset2`); assets that updated early are remembered until the rest catch up.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

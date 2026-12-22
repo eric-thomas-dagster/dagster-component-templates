@@ -53,6 +53,15 @@ skip_on_exit_code: 99
 
 The asset still materializes successfully (Dagster has no native "skipped" status for a single-asset op); metadata records `skipped: true` and the real exit code so you can tell a real no-op apart from a plain success.
 
+To match Airflow fully -- the task **and everything downstream of it** end skipped -- add `on_skip_exit_code: skip_downstream`:
+
+```yaml
+skip_on_exit_code: 99
+on_skip_exit_code: skip_downstream
+```
+
+The asset is then not materialized on that exit code (an asset observation records `skipped: true`, `skip_reason: skip_on_exit_code` and the exit code), so Dagster skips every asset that depends on it in the same run; the run itself still succeeds. The default, `continue`, keeps the behaviour above.
+
 ## `success_exit_codes` — treat more nonzero codes as plain success
 
 Some legacy scripts exit nonzero on "nothing to do," and that should count as a normal success, not a skip. `success_exit_codes` is distinct from `skip_on_exit_code`: it adds no `skipped` metadata marker at all, just an ordinary successful materialization. Checked before `skip_on_exit_code` and before the exit-code-nonzero failure, so a code can only match one of the two:
@@ -384,6 +393,7 @@ depends_on_past: true
 | `env_vars` | `Dict[str, str]` | — | Additional env vars to pass to the shell (merged with the parent process's own environment). |
 | `template_vars` | `bool` | `false` | Opt-in: besides {partition_key} (always substituted on a partitioned run, as before), substitute these run-time values written as `{name}` into command, script, cwd and env_vars values: {partition_date}, {partition_start… _(full docs in schema.json + component README)_ |
 | `skip_on_exit_code` | `int` | — | Exit code treated as a no-op success instead of a failure (Airflow's BashOperator default is 99 -- not defaulted here since this component predates this field and existing YAML may rely on every nonzero exit code failing… _(full docs in schema.json + component README)_ |
+| `on_skip_exit_code` | `Literal['continue', 'skip_downstream']` | `"continue"` | What the skip_on_exit_code exit code does to the assets after this one: 'continue' (default) materializes with `skipped: true` so downstream runs; 'skip_downstream' does not materialize, so Dagster skips the downstream assets (Airflow parity). |
 | `success_exit_codes` | `List[int]` | — | Additional exit codes treated as a normal, successful materialization -- unlike skip_on_exit_code, no 'skipped' metadata marker, just success. For legacy scripts that exit nonzero on 'nothing to do' and should count as s… _(full docs in schema.json + component README)_ |
 | `fail_on_output_pattern` | `str` | — | Regular expression searched (Python `re`, multiline) in the command's stdout and stderr. A match fails the run even when the exit code is 0 (or a success/skip code) -- for legacy scripts that print ERROR but exit 0. Unse… _(full docs in schema.json + component README)_ |
 | `succeed_on_output_pattern` | `str` | — | Regex searched in stdout/stderr; a match makes a nonzero exit a success (Control-M 'On output -> OK'). |

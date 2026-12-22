@@ -47,6 +47,12 @@
       "label": "Kwargs",
       "description": "Keyword arguments passed to the callable",
       "required": false
+    },
+    "op_name": {
+      "type": "string",
+      "label": "Op Name",
+      "description": "Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id 'extract_orders'). Unset (default): '<job_name>_op', as before.",
+      "required": false
     }
   }
 }

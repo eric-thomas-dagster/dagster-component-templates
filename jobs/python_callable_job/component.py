@@ -4,10 +4,11 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 """
 
 import os
+import re
 from typing import Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 
@@ -59,6 +60,23 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.cleanup:run')")
     kwargs: Optional[dict] = Field(default=None, description="Keyword arguments passed to the callable")
+    op_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id "
+            "'extract_orders'). Unset (default): '<job_name>_op', as before."
+        ),
+    )
+
+    @field_validator("op_name")
+    @classmethod
+    def _validate_op_name(cls, v):
+        if v is not None and not re.fullmatch(r"[A-Za-z0-9_]+", v):
+            raise ValueError(
+                f"op_name {v!r} is not a valid Dagster name: use only letters, digits and underscores "
+                "(e.g. replace '-' and '.' in an Airflow task_id with '_')."
+            )
+        return v
 
     @model_validator(mode="before")
     @classmethod
@@ -74,7 +92,7 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
 
-        @dg.op(name=f"{self.job_name}_op")
+        @dg.op(name=self.op_name or f"{self.job_name}_op")
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
             import importlib

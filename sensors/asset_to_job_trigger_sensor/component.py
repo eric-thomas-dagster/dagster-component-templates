@@ -149,6 +149,15 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         default="stopped",
         description="'running' or 'stopped' -- initial status of the sensor.",
     )
+    require_all: bool = Field(
+        default=False,
+        description=(
+            "False (default): fire when ANY monitored asset has a new materialization (Airflow "
+            "`Dataset1 | Dataset2`). True: fire only once EVERY monitored asset has a new "
+            "materialization since the last run request (Airflow `Dataset1 & Dataset2`); assets that "
+            "updated early are remembered until the rest catch up."
+        ),
+    )
 
     @classmethod
     def get_form_config(cls):
@@ -188,9 +197,16 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             else dg.DefaultSensorStatus.STOPPED
         )
 
+        require_all = self.require_all
+
+        # job_name on the decorator is the sensor's target: without it Dagster refuses every
+        # RunRequest ("RunRequest for a sensor lacking a specified target") at tick time, even
+        # though `dg check defs` passes. A job_name string resolves against the job of that name
+        # anywhere in the same Definitions / code location.
         @dg.multi_asset_sensor(
             name=sensor_name,
             monitored_assets=monitored_assets,
+            job_name=job_name,
             minimum_interval_seconds=self.minimum_interval_seconds,
             default_status=default_status,
         )
@@ -199,6 +215,16 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             new_keys = [key for key, record in asset_events.items() if record is not None]
             if not new_keys:
                 return
+            if require_all:
+                waiting = [key for key, record in asset_events.items() if record is None]
+                if waiting:
+                    # Leave the cursors alone so the assets that already updated still count
+                    # on the next tick.
+                    yield dg.SkipReason(
+                        f"require_all: {len(new_keys)} of {len(asset_events)} monitored asset(s) updated; "
+                        f"waiting on {', '.join(k.to_user_string() for k in sorted(waiting))}"
+                    )
+                    return
             context.advance_all_cursors()
             yield dg.RunRequest(run_key=f"{sensor_name}_{context.cursor}", job_name=job_name)
 

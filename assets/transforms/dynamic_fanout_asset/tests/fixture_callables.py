@@ -30,3 +30,8 @@ def total(results):
 def greet(guest, greeting="hi"):
     CALLS.setdefault("guests", []).append(guest)
     return f"{greeting} {guest}"
+
+
+def count(results):
+    CALLS["collect_calls"] = CALLS.get("collect_calls", 0) + 1
+    return len(results)

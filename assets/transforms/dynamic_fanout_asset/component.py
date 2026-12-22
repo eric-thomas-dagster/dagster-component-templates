@@ -31,6 +31,16 @@ discover via `upstream=<value>`. Leave `upstream_asset_key` unset when
 discover fetches items from its own source (a URL list, a queue, a
 filesystem scan).
 
+Per-item shell command instead of a Python callable (Airflow's
+`BashOperator.partial(...).expand(env=...)` / `.expand(bash_command=...)`): set
+`process_command`. It runs once per item with `bash -c`, the item exposed as env vars
+(a dict item: one var per key; any item: `ITEM`), and the item's result is the last
+non-empty stdout line -- what BashOperator pushes to XCom.
+
+`skip_on_empty: true` mirrors Airflow skipping mapped tasks (and, under the default
+trigger rule, everything below them) when the upstream list is empty: no process
+steps, no collect step, and the asset is not materialized, so downstream assets skip.
+
 When to reach for this vs DynamicFanoutJobComponent:
   - You want the fan-out to appear in the asset graph (with upstream/
     downstream lineage) → this component.
@@ -39,6 +49,10 @@ When to reach for this vs DynamicFanoutJobComponent:
 """
 
 import importlib
+import json
+import os
+import shutil
+import subprocess
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -50,6 +64,50 @@ def _resolve(callable_path: str):
     mod = importlib.import_module(module_path)
     return getattr(mod, fn_name)
 
+
+
+def _find_bash() -> str:
+    """bash for process_command -- same convention as shell_command_asset: /bin/bash on POSIX
+    (Airflow BashOperator's default), Git for Windows' bash on Windows (never System32's WSL
+    launcher, which runs inside a Linux distro with a different filesystem and environment)."""
+    if os.name != "nt":
+        return "/bin/bash" if os.path.exists("/bin/bash") else (shutil.which("bash") or "/bin/bash")
+    found = shutil.which("bash")
+    system_root = (os.environ.get("SystemRoot") or r"C:\Windows").lower()
+    if found and not os.path.abspath(found).lower().startswith(os.path.join(system_root, "system32").lower()):
+        return found
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"), os.environ.get("LOCALAPPDATA")):
+        if not base:
+            continue
+        for rel in (("Git", "bin", "bash.exe"), ("Programs", "Git", "bin", "bash.exe")):
+            candidate = os.path.join(base, *rel)
+            if os.path.isfile(candidate):
+                return candidate
+    raise RuntimeError("process_command needs bash; none found (install Git for Windows on Windows).")
+
+
+def _env_value(value: Any) -> str:
+    """Env-var text for an item value: strings verbatim, None empty, everything else JSON
+    (true/false, numbers, lists, dicts)."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, default=str)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _item_env(item: Any) -> Dict[str, str]:
+    """Env vars exposing one item: a dict's keys each become a variable (Airflow's
+    `.expand(env=[{...}, ...])`); every item is also available whole as ITEM."""
+    env: Dict[str, str] = {}
+    if isinstance(item, dict):
+        for k, v in item.items():
+            env[str(k)] = _env_value(v)
+    env.setdefault("ITEM", _env_value(item))
+    return env
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -211,8 +269,44 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
-    process_callable_path: str = Field(
-        description="'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs)."
+    process_callable_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "'module:function' that takes one item and returns a result. Signature: "
+            "process(item, **process_kwargs). Set this OR `process_command`."
+        ),
+    )
+    process_command: Optional[str] = Field(
+        default=None,
+        description=(
+            "Shell command run once per item with `bash -c` instead of a Python callable -- Airflow's "
+            "`BashOperator.partial(...).expand(env=...)`. The item is exposed as env vars: a dict item sets "
+            "one variable per key (values that aren't strings are JSON), and every item is also `ITEM` "
+            "(so `.expand(bash_command=[...])` is `process_command: 'eval \"$ITEM\"'` with the commands "
+            "as items). The item's result is the last non-empty stdout line (what BashOperator pushes to "
+            "XCom; None if no output). A nonzero exit fails that item's step. Bash is /bin/bash on POSIX, "
+            "Git Bash on Windows (same as shell_command_asset). Mutually exclusive with `process_callable_path`."
+        ),
+    )
+    process_env: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Only with process_command: extra static env vars for every item's command, layered over the "
+            "worker's environment (item vars win on a name clash)."
+        ),
+    )
+    process_cwd: Optional[str] = Field(
+        default=None,
+        description="Only with process_command: working directory for the command. Unset: the worker's current directory.",
+    )
+    skip_on_exit_code: Optional[int] = Field(
+        default=None,
+        description=(
+            "Only with process_command: exit code that skips that item instead of failing it (Airflow's "
+            "BashOperator `skip_on_exit_code`, whose default is 99 -- set it explicitly here, e.g. 99, "
+            "for parity). A skipped item yields no result, so it is left out of the collected list; if "
+            "every item skips, collect is skipped and the asset is not materialized."
+        ),
     )
     process_kwargs: Optional[Dict[str, Any]] = Field(
         default=None, description="Static kwargs merged into each process call."
@@ -272,11 +366,22 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     fail_on_empty: bool = Field(
         default=False, description="Fail the graph if discover returns no items."
     )
+    skip_on_empty: bool = Field(
+        default=False,
+        description=(
+            "When the items list is empty, skip instead of materializing an empty result -- Airflow "
+            "skipping mapped tasks (and the tasks below them, under the default trigger rule) on an "
+            "empty upstream list. No process steps and no collect step run, the asset is not "
+            "materialized (Dagster's skipped state), and downstream assets are skipped too. Default "
+            "false: an empty list materializes as [] (or collect([])). Mutually exclusive with "
+            "`fail_on_empty`."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'items_from_assets'), csv=(), tags=('tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'items_from_assets'), csv=(), tags=('tags', 'process_env'))
 
     @model_validator(mode="before")
     @classmethod
@@ -299,6 +404,25 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(
                 "DynamicFanoutAssetComponent: items_from_assets and upstream_asset_key are both set -- "
                 "list every items source in items_from_assets (use `deps` for lineage-only ordering)."
+            )
+        if self.fail_on_empty and self.skip_on_empty:
+            raise ValueError(
+                "DynamicFanoutAssetComponent: fail_on_empty and skip_on_empty are both true -- an empty "
+                "items list can either fail the run or skip the asset, not both. Set one."
+            )
+        if bool(self.process_callable_path) == bool(self.process_command):
+            raise ValueError(
+                "DynamicFanoutAssetComponent: set exactly one of process_callable_path (a Python callable) "
+                "or process_command (a per-item shell command)."
+            )
+        if not self.process_command:
+            for name in ("process_env", "process_cwd", "skip_on_exit_code"):
+                if getattr(self, name) is not None:
+                    raise ValueError(f"DynamicFanoutAssetComponent: {name} only applies with process_command.")
+        elif self.process_kwargs or self.item_arg:
+            raise ValueError(
+                "DynamicFanoutAssetComponent: process_kwargs and item_arg are for process_callable_path; "
+                "with process_command use process_env (static env vars) -- the item is passed as env vars."
             )
         if isinstance(self.items_from, str) and self.upstream_asset_key:
             raise ValueError(
@@ -376,7 +500,15 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return list(fn(upstream=upstream_val, **(_self.discover_kwargs or {})))
             return list(fn(**(_self.discover_kwargs or {})))
 
-        @dg.op(out=dg.DynamicOut(), ins=_discover_ins)
+        _skip_on_empty = self.skip_on_empty
+        # skip_on_empty: discover gets a second, optional Nothing output that collect depends on.
+        # Not yielding it when there are no items skips collect (and so the asset) entirely.
+        _discover_out: Any = (
+            {"result": dg.DynamicOut(), "nonempty": dg.Out(dg.Nothing, is_required=False)}
+            if _skip_on_empty else dg.DynamicOut()
+        )
+
+        @dg.op(out=_discover_out, ins=_discover_ins)
         def _discover(context, **_ignored):
             items = _get_items(context)
             source = (
@@ -387,29 +519,67 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"discovered {len(items)} item(s) via {source}")
             if not items and _self.fail_on_empty:
                 raise Exception("discover returned no items and fail_on_empty=True")
+            if not items and _skip_on_empty:
+                context.log.info("no items and skip_on_empty=True -- skipping process, collect and the asset")
             for i, item in enumerate(items):
                 if _self.mapping_key_field and isinstance(item, dict) and _self.mapping_key_field in item:
                     key = str(item[_self.mapping_key_field])
                 else:
                     key = str(i)
-                yield dg.DynamicOutput(item, mapping_key=key)
+                yield dg.DynamicOutput(item, mapping_key=key, output_name="result")
+            if items and _skip_on_empty:
+                yield dg.Output(None, output_name="nonempty")
 
-        @dg.op(retry_policy=retry, tags=op_tags, name="process", pool=self.pool)
+        def _run_command(context, item):
+            env = dict(os.environ)
+            env.update({str(k): str(v) for k, v in (_self.process_env or {}).items()})
+            env.update(_item_env(item))
+            proc = subprocess.run(
+                [_find_bash(), "-c", _self.process_command],
+                env=env, cwd=_self.process_cwd, capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
+            )
+            for line in (proc.stdout or "").splitlines()[-50:]:
+                context.log.info(line)
+            if proc.stderr and proc.stderr.strip():
+                context.log.info("stderr: " + proc.stderr.strip()[-2000:])
+            return proc
+
+        _item_out = dg.Out(is_required=False) if self.skip_on_exit_code is not None else dg.Out()
+
+        @dg.op(retry_policy=retry, tags=op_tags, name="process", pool=self.pool, out=_item_out)
         def _process(context, item):
-            fn = _resolve(_self.process_callable_path)
-            extra = _self.process_kwargs or {}
-            result = fn(**{_self.item_arg: item}, **extra) if _self.item_arg else fn(item, **extra)
+            if _self.process_command:
+                proc = _run_command(context, item)
+                if _self.skip_on_exit_code is not None and proc.returncode == _self.skip_on_exit_code:
+                    context.log.info(f"exit code {proc.returncode} == skip_on_exit_code -- item skipped")
+                    return  # optional output not yielded: this item is left out of collect
+                if proc.returncode != 0:
+                    raise dg.Failure(
+                        description=f"process_command exited {proc.returncode} for item {str(item)[:200]}",
+                        metadata={"exit_code": proc.returncode, "stderr": (proc.stderr or "")[-2000:]},
+                    )
+                lines = [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
+                result = lines[-1].rstrip() if lines else None
+            else:
+                fn = _resolve(_self.process_callable_path)
+                extra = _self.process_kwargs or {}
+                result = fn(**{_self.item_arg: item}, **extra) if _self.item_arg else fn(item, **extra)
             context.log.info(f"processed → {str(result)[:200]}")
-            return result
+            yield dg.Output(result)
 
-        @dg.op(name="collect")
+        _collect_ins = {"nonempty": dg.In(dg.Nothing)} if _skip_on_empty else {}
+        _collect_out = dg.Out(is_required=False) if (_skip_on_empty or self.skip_on_exit_code is not None) else dg.Out()
+
+        @dg.op(name="collect", ins=_collect_ins, out=_collect_out)
         def _collect(context, results: list):
             if _self.collect_callable_path:
                 fn = _resolve(_self.collect_callable_path)
                 final = fn(results)
                 context.log.info(f"collected {len(results)} result(s)")
-                return final
-            return list(results)
+                yield dg.Output(final)
+                return
+            yield dg.Output(list(results))
 
         # ─── Kinds / tags ─────────────────────────────────────────────────
         _kinds = set(self.kinds or []) | {"fanout", "transform"}
@@ -445,24 +615,28 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # Build graph function whose signature matches @graph_asset's declared
         # ins (upstream first if set, then one param per Nothing-typed dep).
         # Each parameter is routed into _discover as its Nothing-typed input.
+        def _wire(discovered):
+            # discover → .map(process) → .collect() → collect; with skip_on_empty, collect also
+            # waits on discover's optional `nonempty` output, so an empty list skips it.
+            if _skip_on_empty:
+                items, nonempty = discovered
+                return _collect(items.map(_process).collect(), nonempty=nonempty)
+            return _collect(discovered.map(_process).collect())
+
         params = (["upstream"] if _upstream_source_key else []) + _items_in_names + _dep_names
         if params:
             arglist = ", ".join(params)
             discover_kwargs_pass = ", ".join(f"{n}={n}" for n in params)
             src = (
                 f"def _fanout_graph_asset({arglist}):\n"
-                f"    items = _discover({discover_kwargs_pass})\n"
-                f"    processed = items.map(_process)\n"
-                f"    return _collect(processed.collect())\n"
+                f"    return _wire(_discover({discover_kwargs_pass}))\n"
             )
-            ns: Dict[str, Any] = {"_discover": _discover, "_process": _process, "_collect": _collect}
+            ns: Dict[str, Any] = {"_discover": _discover, "_wire": _wire}
             exec(src, ns)
             _fanout_graph_asset = dg.graph_asset(**_asset_kwargs)(ns["_fanout_graph_asset"])
         else:
             @dg.graph_asset(**_asset_kwargs)
             def _fanout_graph_asset():
-                items = _discover()
-                processed = items.map(_process)
-                return _collect(processed.collect())
+                return _wire(_discover())
 
         return dg.Definitions(assets=[_fanout_graph_asset])

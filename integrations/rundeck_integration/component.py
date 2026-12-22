@@ -45,6 +45,7 @@ API reference:
   lower ints — set `api_version` accordingly.
 """
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -230,6 +231,18 @@ def _execute_rundeck(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Rundeck REST API integration.
 
@@ -300,7 +313,17 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Rundeck Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_rundeck_restart_execution'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         api_version = self.api_version
@@ -413,7 +436,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _av = api_version
 
         @dg.sensor(
-            name="rundeck_external_execution_monitor",
+            name=f"{pfx}rundeck_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Rundeck for execution completions Dagster didn't trigger.",
@@ -477,7 +500,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}restart_failed_rundeck_execution", config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def restart_failed_rundeck_execution(context: dg.OpExecutionContext):
             """Re-run a Rundeck job by ID (Rundeck has no per-execution rerun — you re-fire the job).
 
@@ -500,7 +523,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Job {job_id} re-fired")
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}disable_rundeck_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def disable_rundeck_job(context: dg.OpExecutionContext):
             """Disable execution of a Rundeck job (analog to Control-M hold, per-job).
 
@@ -522,7 +545,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}enable_rundeck_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def enable_rundeck_job(context: dg.OpExecutionContext):
             """Enable execution of a previously-disabled Rundeck job.
 
@@ -544,7 +567,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"execution_id": dg.Field(str, is_required=False, default_value="0")})
+        @dg.op(name=f"{pfx}abort_rundeck_execution", config_schema={"execution_id": dg.Field(str, is_required=False, default_value="0")})
         def abort_rundeck_execution(context: dg.OpExecutionContext):
             """Abort a running Rundeck execution. Config: {execution_id}."""
             execution_id = context.op_config.get("execution_id", "0")
@@ -563,7 +586,7 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_rundeck_state")
         def reconcile_rundeck_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Rundeck's actual state, per project."""
             projects = sorted({j.project for j in self.jobs if j.project}) or ["default"]
@@ -598,35 +621,35 @@ class RundeckIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     for ex in by_status.get("failed", []):
                         context.log.warning(f"  ALERT: execution {ex.get('id')} ({ex.get('job', {}).get('name')}) — failed")
 
-        @dg.job(description="Re-fire a Rundeck job (analog to restart-failed).")
+        @dg.job(name=f"{pfx}rundeck_restart_execution", description="Re-fire a Rundeck job (analog to restart-failed).")
         def rundeck_restart_execution():
             restart_failed_rundeck_execution()
 
-        @dg.job(description="Disable a Rundeck job (no new executions).")
+        @dg.job(name=f"{pfx}rundeck_disable_job", description="Disable a Rundeck job (no new executions).")
         def rundeck_disable_job():
             disable_rundeck_job()
 
-        @dg.job(description="Enable a previously-disabled Rundeck job.")
+        @dg.job(name=f"{pfx}rundeck_enable_job", description="Enable a previously-disabled Rundeck job.")
         def rundeck_enable_job():
             enable_rundeck_job()
 
-        @dg.job(description="Abort a running Rundeck execution.")
+        @dg.job(name=f"{pfx}rundeck_abort_execution", description="Abort a running Rundeck execution.")
         def rundeck_abort_execution():
             abort_rundeck_execution()
 
-        @dg.job(description="Reconcile Dagster state with Rundeck — detect drift, alert on failed.")
+        @dg.job(name=f"{pfx}rundeck_reconciliation", description="Reconcile Dagster state with Rundeck — detect drift, alert on failed.")
         def rundeck_reconciliation():
             reconcile_rundeck_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="rundeck_reconciliation_schedule",
+            name=f"{pfx}rundeck_reconciliation_schedule",
             job=rundeck_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="rundeck_inbound_trigger",
+            name=f"{pfx}rundeck_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

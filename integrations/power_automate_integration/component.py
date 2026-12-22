@@ -51,6 +51,7 @@ API reference:
   (Flow Management REST API via api.flow.microsoft.com)
 """
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -282,6 +283,18 @@ def _execute_power_automate(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Microsoft Power Automate cloud flow REST API integration.
 
@@ -356,7 +369,17 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Power Automate Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_power_automate_retrigger'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -479,7 +502,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="power_automate_external_execution_monitor",
+            name=f"{pfx}power_automate_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Power Automate for cloud-flow runs Dagster didn't trigger.",
@@ -550,7 +573,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}retrigger_power_automate_flow", config_schema={
             "flow_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
             "environment_id": dg.Field(str, is_required=False, default_value="Default-00000000-0000-0000-0000-000000000000"),
         })
@@ -580,7 +603,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     r.raise_for_status()
                 context.log.info(f"[TRIGGER] Cloud flow {flow_id} re-triggered")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}cancel_power_automate_run", config_schema={
             "flow_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
             "environment_id": dg.Field(str, is_required=False, default_value="Default-00000000-0000-0000-0000-000000000000"),
             "run_name": dg.Field(str, is_required=False, default_value="08585-UNKNOWN"),
@@ -610,7 +633,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 _req.post(cancel_url, headers=headers, verify=False, timeout=30).raise_for_status()
                 context.log.info(f"[CANCEL] Run {run_name} cancelled")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}turn_off_power_automate_flow", config_schema={
             "flow_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
             "environment_id": dg.Field(str, is_required=False, default_value="Default-00000000-0000-0000-0000-000000000000"),
         })
@@ -638,7 +661,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 _req.post(stop_url, headers=headers, verify=False, timeout=30).raise_for_status()
                 context.log.info(f"[STOP] Flow {flow_id} disabled")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}turn_on_power_automate_flow", config_schema={
             "flow_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
             "environment_id": dg.Field(str, is_required=False, default_value="Default-00000000-0000-0000-0000-000000000000"),
         })
@@ -666,7 +689,7 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 _req.post(start_url, headers=headers, verify=False, timeout=30).raise_for_status()
                 context.log.info(f"[START] Flow {flow_id} enabled")
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_power_automate_state")
         def reconcile_power_automate_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Power Automate's actual state."""
             if _demo:
@@ -708,35 +731,35 @@ class PowerAutomateIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for run in by_status.get("Failed", []):
                     context.log.warning(f"  ALERT: {run.get('name')} — Failed")
 
-        @dg.job(description="Re-trigger a Power Automate cloud flow.")
+        @dg.job(name=f"{pfx}power_automate_retrigger", description="Re-trigger a Power Automate cloud flow.")
         def power_automate_retrigger():
             retrigger_power_automate_flow()
 
-        @dg.job(description="Cancel a running Power Automate run.")
+        @dg.job(name=f"{pfx}power_automate_cancel_run", description="Cancel a running Power Automate run.")
         def power_automate_cancel_run():
             cancel_power_automate_run()
 
-        @dg.job(description="Turn off (disable) a Power Automate cloud flow.")
+        @dg.job(name=f"{pfx}power_automate_turn_off", description="Turn off (disable) a Power Automate cloud flow.")
         def power_automate_turn_off():
             turn_off_power_automate_flow()
 
-        @dg.job(description="Turn on (enable) a Power Automate cloud flow.")
+        @dg.job(name=f"{pfx}power_automate_turn_on", description="Turn on (enable) a Power Automate cloud flow.")
         def power_automate_turn_on():
             turn_on_power_automate_flow()
 
-        @dg.job(description="Reconcile Dagster state with Power Automate — detect drift.")
+        @dg.job(name=f"{pfx}power_automate_reconciliation", description="Reconcile Dagster state with Power Automate — detect drift.")
         def power_automate_reconciliation():
             reconcile_power_automate_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="power_automate_reconciliation_schedule",
+            name=f"{pfx}power_automate_reconciliation_schedule",
             job=power_automate_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="power_automate_inbound_trigger",
+            name=f"{pfx}power_automate_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

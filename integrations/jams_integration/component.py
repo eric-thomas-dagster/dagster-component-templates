@@ -44,6 +44,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -230,6 +231,18 @@ def _execute_jams(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Fortra JAMS Scheduler REST API integration.
 
@@ -301,7 +314,17 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='JAMS Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_jams_restart_entry'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -412,7 +435,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="jams_external_execution_monitor",
+            name=f"{pfx}jams_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors JAMS for entry completions Dagster didn't trigger.",
@@ -476,7 +499,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
+        @dg.op(name=f"{pfx}restart_jams_entry", config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
         def restart_jams_entry(context: dg.OpExecutionContext):
             """Restart a failed JAMS entry. Config: {entry_id: "JAMS-ABC"}."""
             entry_id = context.op_config.get("entry_id", "JAMS-UNKNOWN")
@@ -496,7 +519,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Entry {entry_id} resubmitted")
 
-        @dg.op(config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
+        @dg.op(name=f"{pfx}hold_jams_entry", config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
         def hold_jams_entry(context: dg.OpExecutionContext):
             """Hold a JAMS entry. Config: {entry_id}."""
             entry_id = context.op_config.get("entry_id", "JAMS-UNKNOWN")
@@ -515,7 +538,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
+        @dg.op(name=f"{pfx}release_jams_entry", config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
         def release_jams_entry(context: dg.OpExecutionContext):
             """Release a held JAMS entry. Config: {entry_id}."""
             entry_id = context.op_config.get("entry_id", "JAMS-UNKNOWN")
@@ -534,7 +557,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
+        @dg.op(name=f"{pfx}cancel_jams_entry", config_schema={"entry_id": dg.Field(str, is_required=False, default_value="JAMS-UNKNOWN")})
         def cancel_jams_entry(context: dg.OpExecutionContext):
             """Cancel a running JAMS entry. Config: {entry_id}."""
             entry_id = context.op_config.get("entry_id", "JAMS-UNKNOWN")
@@ -553,7 +576,7 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_jams_state")
         def reconcile_jams_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with JAMS' actual state."""
             if _demo:
@@ -585,35 +608,35 @@ class JAMSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for en in by_state.get("Failed", []):
                     context.log.warning(f"  ALERT: {en.get('JobName')} — Failed")
 
-        @dg.job(description="Restart a failed JAMS entry.")
+        @dg.job(name=f"{pfx}jams_restart_entry", description="Restart a failed JAMS entry.")
         def jams_restart_entry():
             restart_jams_entry()
 
-        @dg.job(description="Hold a JAMS entry.")
+        @dg.job(name=f"{pfx}jams_hold_entry", description="Hold a JAMS entry.")
         def jams_hold_entry():
             hold_jams_entry()
 
-        @dg.job(description="Release a held JAMS entry.")
+        @dg.job(name=f"{pfx}jams_release_entry", description="Release a held JAMS entry.")
         def jams_release_entry():
             release_jams_entry()
 
-        @dg.job(description="Cancel a running JAMS entry.")
+        @dg.job(name=f"{pfx}jams_cancel_entry", description="Cancel a running JAMS entry.")
         def jams_cancel_entry():
             cancel_jams_entry()
 
-        @dg.job(description="Reconcile Dagster state with JAMS — detect drift.")
+        @dg.job(name=f"{pfx}jams_reconciliation", description="Reconcile Dagster state with JAMS — detect drift.")
         def jams_reconciliation():
             reconcile_jams_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="jams_reconciliation_schedule",
+            name=f"{pfx}jams_reconciliation_schedule",
             job=jams_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="jams_inbound_trigger",
+            name=f"{pfx}jams_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

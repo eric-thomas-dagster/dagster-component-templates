@@ -34,6 +34,7 @@ API reference:
   https://github.com/controlm/automation-api-quickstart
 """
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -306,6 +307,18 @@ def _execute_controlm(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """BMC Control-M Automation API integration.
 
@@ -450,7 +463,7 @@ class ControlMIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         odate_format = self.odate_format
         ctm_server = self.ctm_server
         _verify = _verify_arg(self.verify_ssl, self.ca_bundle_path)
-        p = self.name_prefix or ""
+        p = _validated_name_prefix(self.name_prefix)
 
         retry_policy = RetryPolicy(
             max_retries=self.max_retries,

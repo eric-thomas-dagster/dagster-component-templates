@@ -114,6 +114,13 @@
       "required": false,
       "default": "0 * * * *",
       "description": "Cron for the IWS vs Dagster state reconciliation job."
+    },
+    "name_prefix": {
+      "type": "string",
+      "label": "Name Prefix",
+      "required": false,
+      "default": "",
+      "description": "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> 'fin_iws_rerun_job'), so two instances in one code location don't collide. Letters, digits and underscores only. Unset: the fixed names, as before."
     }
   },
   "tags": [

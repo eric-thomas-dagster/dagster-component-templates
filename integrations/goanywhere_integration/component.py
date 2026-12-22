@@ -48,6 +48,7 @@ going to production):
 """
 import base64
 import json
+import re
 import random
 import time
 from typing import Annotated, Any, Dict, List, Optional
@@ -256,6 +257,18 @@ class _RealGoAnywhereClient(GoAnywhereClient):
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Fortra GoAnywhere MFT GACMD REST API integration.
 
@@ -363,7 +376,17 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Go Anywhere Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_goanywhere_rerun_project'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -499,7 +522,7 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if self.generate_external_monitor_sensor:
             @dg.sensor(
-                name="goanywhere_external_execution_monitor",
+                name=f"{pfx}goanywhere_external_execution_monitor",
                 minimum_interval_seconds=60,
                 default_status=dg.DefaultSensorStatus.STOPPED,
                 description="Monitors GoAnywhere for project runs Dagster didn't trigger (e.g. a file-arrival Trigger fired one). Cycles through every declared project.",
@@ -560,7 +583,7 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if self.generate_inbound_trigger_sensor:
             @dg.sensor(
-                name="goanywhere_inbound_trigger",
+                name=f"{pfx}goanywhere_inbound_trigger",
                 minimum_interval_seconds=300,
                 default_status=dg.DefaultSensorStatus.STOPPED,
                 description=(
@@ -585,7 +608,7 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             sensors.append(goanywhere_inbound_trigger)
 
         if self.generate_rerun_job:
-            @dg.op(config_schema={"project_name": dg.Field(str, is_required=True)})
+            @dg.op(name=f"{pfx}rerun_goanywhere_project", config_schema={"project_name": dg.Field(str, is_required=True)})
             def rerun_goanywhere_project(context: dg.OpExecutionContext):
                 """Manually rerun a GoAnywhere Project by name. Config: {project_name}."""
                 project_name = context.op_config["project_name"]
@@ -596,28 +619,28 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 job_id = client.submit(matching, time.strftime("%Y-%m-%d"))
                 context.log.info(f"[RERUN]  {project_name} resubmitted: jobId={job_id}")
 
-            @dg.job(description="Manually rerun a GoAnywhere Project.")
+            @dg.job(name=f"{pfx}goanywhere_rerun_project", description="Manually rerun a GoAnywhere Project.")
             def goanywhere_rerun_project():
                 rerun_goanywhere_project()
 
             jobs.append(goanywhere_rerun_project)
 
         if self.generate_dashboard_job:
-            @dg.op
+            @dg.op(name=f"{pfx}goanywhere_dashboard_summary")
             def goanywhere_dashboard_summary(context: dg.OpExecutionContext):
                 """Pull GoAnywhere's dashboard-style info endpoints (service status,
                 active sessions, transfer summary) for observability."""
                 client = _make_client(context.log)
                 client.dashboard_summary()
 
-            @dg.job(description="Pull GoAnywhere's dashboard summary (service status, active sessions, transfer summary).")
+            @dg.job(name=f"{pfx}goanywhere_dashboard", description="Pull GoAnywhere's dashboard summary (service status, active sessions, transfer summary).")
             def goanywhere_dashboard():
                 goanywhere_dashboard_summary()
 
             jobs.append(goanywhere_dashboard)
 
         if self.generate_reconciliation:
-            @dg.op
+            @dg.op(name=f"{pfx}reconcile_goanywhere_state")
             def reconcile_goanywhere_state(context: dg.OpExecutionContext):
                 """Compare Dagster's view with GoAnywhere's actual job states for
                 the jobs Dagster has triggered so far this process."""
@@ -634,13 +657,13 @@ class GoAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     except Exception as e:
                         context.log.warning(f"reconciliation check failed for {project_name}: {e}")
 
-            @dg.job(description="Reconcile Dagster state with GoAnywhere — detect drift.")
+            @dg.job(name=f"{pfx}goanywhere_reconciliation", description="Reconcile Dagster state with GoAnywhere — detect drift.")
             def goanywhere_reconciliation():
                 reconcile_goanywhere_state()
 
             jobs.append(goanywhere_reconciliation)
             schedules.append(dg.ScheduleDefinition(
-                name="goanywhere_reconciliation_schedule",
+                name=f"{pfx}goanywhere_reconciliation_schedule",
                 job=goanywhere_reconciliation,
                 cron_schedule=self.reconciliation_cron,
                 default_status=dg.DefaultScheduleStatus.STOPPED,

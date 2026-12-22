@@ -141,6 +141,13 @@
       "default": "0 * * * *",
       "description": "Cron for the GoAnywhere vs Dagster state reconciliation job (only used when generate_reconciliation=true)."
     },
+    "name_prefix": {
+      "type": "string",
+      "label": "Name Prefix",
+      "required": false,
+      "default": "",
+      "description": "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> 'fin_goanywhere_rerun_project'), so two instances in one code location don't collide. Letters, digits and underscores only. Unset: the fixed names, as before."
+    },
     "translation": {
       "type": "object",
       "label": "Translation",

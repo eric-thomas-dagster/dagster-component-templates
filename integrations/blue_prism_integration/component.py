@@ -47,6 +47,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -288,6 +289,18 @@ def _execute_blue_prism(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """SS&C Blue Prism 7+ Web API integration.
 
@@ -367,7 +380,17 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Blue Prism Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_blue_prism_restart_session'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -490,7 +513,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="blue_prism_external_execution_monitor",
+            name=f"{pfx}blue_prism_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Blue Prism for session completions Dagster didn't trigger.",
@@ -565,7 +588,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}restart_blue_prism_session", config_schema={
             "process_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
             "resource_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000"),
         })
@@ -592,7 +615,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Fresh session started for process {process_id}")
 
-        @dg.op(config_schema={"session_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}stop_blue_prism_session", config_schema={"session_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def stop_blue_prism_session(context: dg.OpExecutionContext):
             """Soft-stop a Blue Prism session. Config: {session_id}."""
             session_id = context.op_config.get("session_id")
@@ -611,7 +634,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"session_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}terminate_blue_prism_session", config_schema={"session_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def terminate_blue_prism_session(context: dg.OpExecutionContext):
             """Hard-terminate a Blue Prism session. Config: {session_id}."""
             session_id = context.op_config.get("session_id")
@@ -630,7 +653,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"process_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
+        @dg.op(name=f"{pfx}hold_blue_prism_process", config_schema={"process_id": dg.Field(str, is_required=False, default_value="00000000-0000-0000-0000-000000000000")})
         def hold_blue_prism_process(context: dg.OpExecutionContext):
             """Hold (disable) a Blue Prism process. Config: {process_id}."""
             process_id = context.op_config.get("process_id")
@@ -651,7 +674,7 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_blue_prism_state")
         def reconcile_blue_prism_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Blue Prism's actual state."""
             if _demo:
@@ -695,35 +718,35 @@ class BluePrismIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for s in by_status.get("Failed", []):
                     context.log.warning(f"  ALERT: session {s.get('sessionId')} — Failed")
 
-        @dg.job(description="Restart / start a fresh Blue Prism session.")
+        @dg.job(name=f"{pfx}blue_prism_restart_session", description="Restart / start a fresh Blue Prism session.")
         def blue_prism_restart_session():
             restart_blue_prism_session()
 
-        @dg.job(description="Soft-stop a running Blue Prism session.")
+        @dg.job(name=f"{pfx}blue_prism_stop_session", description="Soft-stop a running Blue Prism session.")
         def blue_prism_stop_session():
             stop_blue_prism_session()
 
-        @dg.job(description="Hard-terminate a running Blue Prism session.")
+        @dg.job(name=f"{pfx}blue_prism_terminate_session", description="Hard-terminate a running Blue Prism session.")
         def blue_prism_terminate_session():
             terminate_blue_prism_session()
 
-        @dg.job(description="Hold (disable) a Blue Prism process.")
+        @dg.job(name=f"{pfx}blue_prism_hold_process", description="Hold (disable) a Blue Prism process.")
         def blue_prism_hold_process():
             hold_blue_prism_process()
 
-        @dg.job(description="Reconcile Dagster state with Blue Prism — detect drift.")
+        @dg.job(name=f"{pfx}blue_prism_reconciliation", description="Reconcile Dagster state with Blue Prism — detect drift.")
         def blue_prism_reconciliation():
             reconcile_blue_prism_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="blue_prism_reconciliation_schedule",
+            name=f"{pfx}blue_prism_reconciliation_schedule",
             job=blue_prism_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="blue_prism_inbound_trigger",
+            name=f"{pfx}blue_prism_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

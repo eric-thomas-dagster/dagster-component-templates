@@ -40,6 +40,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -265,6 +266,18 @@ def _execute_stonebranch(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Stonebranch Universal Automation Center (UAC) REST API integration.
 
@@ -335,7 +348,17 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Stonebranch UAC Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_stonebranch_rerun_task_instance'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -447,7 +470,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="stonebranch_external_execution_monitor",
+            name=f"{pfx}stonebranch_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Stonebranch UAC for task instance completions Dagster didn't trigger.",
@@ -512,7 +535,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
+        @dg.op(name=f"{pfx}rerun_stonebranch_task_instance", config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
         def rerun_stonebranch_task_instance(context: dg.OpExecutionContext):
             """Rerun a Stonebranch UAC task instance. Config: {sys_id: "..."}."""
             sys_id = context.op_config.get("sys_id", "UNKNOWN-SYSID")
@@ -532,7 +555,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RERUN]   Task instance {sys_id} requeued")
 
-        @dg.op(config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
+        @dg.op(name=f"{pfx}hold_stonebranch_task_instance", config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
         def hold_stonebranch_task_instance(context: dg.OpExecutionContext):
             """Hold a Stonebranch UAC task instance. Config: {sys_id}."""
             sys_id = context.op_config.get("sys_id", "UNKNOWN-SYSID")
@@ -551,7 +574,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
+        @dg.op(name=f"{pfx}release_stonebranch_task_instance", config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
         def release_stonebranch_task_instance(context: dg.OpExecutionContext):
             """Release a held Stonebranch UAC task instance. Config: {sys_id}."""
             sys_id = context.op_config.get("sys_id", "UNKNOWN-SYSID")
@@ -570,7 +593,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
+        @dg.op(name=f"{pfx}cancel_stonebranch_task_instance", config_schema={"sys_id": dg.Field(str, is_required=False, default_value="UNKNOWN-SYSID")})
         def cancel_stonebranch_task_instance(context: dg.OpExecutionContext):
             """Cancel a running Stonebranch UAC task instance. Config: {sys_id}."""
             sys_id = context.op_config.get("sys_id", "UNKNOWN-SYSID")
@@ -589,7 +612,7 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_stonebranch_state")
         def reconcile_stonebranch_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Stonebranch UAC's actual state."""
             if _demo:
@@ -622,35 +645,35 @@ class StonebranchUACIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for ti in by_status.get("Failed", []):
                     context.log.warning(f"  ALERT: {ti.get('taskname')} — Failed")
 
-        @dg.job(description="Rerun a Stonebranch UAC task instance.")
+        @dg.job(name=f"{pfx}stonebranch_rerun_task_instance", description="Rerun a Stonebranch UAC task instance.")
         def stonebranch_rerun_task_instance():
             rerun_stonebranch_task_instance()
 
-        @dg.job(description="Hold a Stonebranch UAC task instance.")
+        @dg.job(name=f"{pfx}stonebranch_hold_task_instance", description="Hold a Stonebranch UAC task instance.")
         def stonebranch_hold_task_instance():
             hold_stonebranch_task_instance()
 
-        @dg.job(description="Release a held Stonebranch UAC task instance.")
+        @dg.job(name=f"{pfx}stonebranch_release_task_instance", description="Release a held Stonebranch UAC task instance.")
         def stonebranch_release_task_instance():
             release_stonebranch_task_instance()
 
-        @dg.job(description="Cancel a running Stonebranch UAC task instance.")
+        @dg.job(name=f"{pfx}stonebranch_cancel_task_instance", description="Cancel a running Stonebranch UAC task instance.")
         def stonebranch_cancel_task_instance():
             cancel_stonebranch_task_instance()
 
-        @dg.job(description="Reconcile Dagster state with Stonebranch UAC — detect drift.")
+        @dg.job(name=f"{pfx}stonebranch_reconciliation", description="Reconcile Dagster state with Stonebranch UAC — detect drift.")
         def stonebranch_reconciliation():
             reconcile_stonebranch_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="stonebranch_reconciliation_schedule",
+            name=f"{pfx}stonebranch_reconciliation_schedule",
             job=stonebranch_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="stonebranch_inbound_trigger",
+            name=f"{pfx}stonebranch_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

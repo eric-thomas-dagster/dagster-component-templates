@@ -111,8 +111,37 @@
     "process_callable_path": {
       "type": "string",
       "label": "Process Callable Path",
-      "required": true,
-      "description": "'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs)."
+      "required": false,
+      "description": "'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs). Set this OR `process_command`.",
+      "default": null
+    },
+    "process_command": {
+      "type": "string",
+      "label": "Process Command",
+      "required": false,
+      "description": "Shell command run once per item with `bash -c` instead of a Python callable -- Airflow's `BashOperator.partial(...).expand(env=...)`. The item is exposed as env vars: a dict item sets one variable per key (values that aren't strings are JSON), and every item is also `ITEM` (so `.expand(bash_command=[...])` is `process_command: 'eval \"$ITEM\"'` with the commands as items). The item's result is the last non-empty stdout line (what BashOperator pushes to XCom; None if no output). A nonzero exit fails that item's step. Bash is /bin/bash on POSIX, Git Bash on Windows (same as shell_command_asset). Mutually exclusive with `process_callable_path`.",
+      "default": null
+    },
+    "process_env": {
+      "type": "object",
+      "label": "Process Env",
+      "required": false,
+      "description": "Only with process_command: extra static env vars for every item's command, layered over the worker's environment (item vars win on a name clash).",
+      "default": null
+    },
+    "process_cwd": {
+      "type": "string",
+      "label": "Process Working Directory",
+      "required": false,
+      "description": "Only with process_command: working directory for the command. Unset: the worker's current directory.",
+      "default": null
+    },
+    "skip_on_exit_code": {
+      "type": "integer",
+      "label": "Skip On Exit Code",
+      "required": false,
+      "description": "Only with process_command: exit code that skips that item instead of failing it (Airflow's BashOperator `skip_on_exit_code`, whose default is 99 -- set it explicitly here, e.g. 99, for parity). A skipped item yields no result, so it is left out of the collected list; if every item skips, collect is skipped and the asset is not materialized.",
+      "default": null
     },
     "process_kwargs": {
       "type": "object",
@@ -178,6 +207,13 @@
       "label": "Fail On Empty",
       "required": false,
       "description": "Fail the graph if discover returns no items.",
+      "default": false
+    },
+    "skip_on_empty": {
+      "type": "boolean",
+      "label": "Skip On Empty",
+      "required": false,
+      "description": "When the items list is empty, skip instead of materializing an empty result -- Airflow skipping mapped tasks (and the tasks below them, under the default trigger rule) on an empty upstream list. No process steps and no collect step run, the asset is not materialized (Dagster's skipped state), and downstream assets are skipped too. Default false: an empty list materializes as [] (or collect([])). Mutually exclusive with `fail_on_empty`.",
       "default": false
     }
   }

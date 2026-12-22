@@ -2,6 +2,8 @@
 
 Register a dagster-gcp BigQueryResource for use by other components
 
+**Cleanup:** clients handed out by `get_direct_client()` are closed (and their temporary credentials file removed) in `teardown_after_execution` when the run ends, even if a step fails.
+
 ## Installation
 
 `pip install dagster-gcp`

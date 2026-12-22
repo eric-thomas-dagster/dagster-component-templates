@@ -1,7 +1,7 @@
 """BigQuery Resource component."""
 from typing import Optional
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 def _build_bigquery_resource_with_direct_client_cls():
@@ -19,15 +19,38 @@ def _build_bigquery_resource_with_direct_client_cls():
 
         Caveat: when `gcp_credentials` is set, the official context manager writes a
         temporary credentials file for its duration and tears it down on exit.
-        `get_direct_client()` enters that context manager and intentionally does NOT exit
-        it, so the temporary file -- and the returned client's ability to authenticate --
-        stays valid for the rest of the process. That file is only cleaned up on process
-        exit. Prefer the official `get_client()`'s `with` form when you don't need this.
+        `get_direct_client()` enters that context manager and does NOT exit it, so the
+        temporary file -- and the returned client's ability to authenticate -- stays valid
+        after the call returns. When the resource runs inside a Dagster run, every client
+        handed out this way is closed and its context manager exited in
+        `teardown_after_execution` (which Dagster calls even when a step fails), so the
+        temporary file is removed when the run ends. Used outside a run (no teardown),
+        the file lives until process exit. Prefer the official `get_client()`'s `with`
+        form when you don't need this.
         """
+
+        _direct_clients: list = PrivateAttr(default_factory=list)
 
         def get_direct_client(self):
             ctx = self.get_client()
-            return ctx.__enter__()
+            client = ctx.__enter__()
+            self._direct_clients.append((ctx, client))
+            return client
+
+        def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+            held = self._direct_clients
+            while held:
+                ctx, client = held.pop()
+                for release in (getattr(client, "close", None), lambda: ctx.__exit__(None, None, None)):
+                    if release is None:
+                        continue
+                    try:
+                        release()
+                    except Exception as e:  # cleanup must never fail the run
+                        log = getattr(context, "log", None)
+                        if log is not None:
+                            log.warning(f"bigquery_resource: error releasing a get_direct_client() client: {e}")
+            super().teardown_after_execution(context)
 
     return BigQueryResourceWithDirectClient
 

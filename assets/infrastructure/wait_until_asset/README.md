@@ -67,6 +67,29 @@ identity, `az login`, `AZURE_*` env vars). `azure_match_mode` works like the S3/
 has at least one item and `child_items: false` waits until it exists and is empty, like ADF's
 `childItems`. `minimum_size` (bytes) applies to files, and also works with `file_exists`.
 
+## `return_check_value` — the check's value becomes the asset value (Airflow's `PokeReturnValue`)
+
+With `condition: callable` and `return_check_value: true`, the value the callable returns when the
+condition is met is stored as this asset's value, so downstream assets receive it as an input
+(Airflow's `PokeReturnValue(is_done=..., xcom_value=...)`, which pushes `xcom_value` to XCom).
+The callable may return:
+
+| Return | Done when | Asset value |
+|---|---|---|
+| object with `is_done` / `xcom_value` (e.g. Airflow's `PokeReturnValue`) | `is_done` | `xcom_value` |
+| dict `{"is_done": ..., "xcom_value": ...}` | `is_done` | `xcom_value` |
+| 2-tuple `(is_done, value)` (`is_done` a bool) | `is_done` | `value` |
+| anything else | truthy | the return itself |
+
+```yaml
+condition: callable
+callable_path: my_pkg.checks:find_ready_file   # returns PokeReturnValue(is_done, xcom_value=path)
+return_check_value: true
+```
+
+Default `false`: the asset value is `None`, as before. An object with `is_done` is always judged
+by `is_done` (never by its own truthiness), with or without this flag.
+
 ## `dry_run` and `pool`
 
 `dry_run: true` logs the condition and returns at once: nothing is checked, no client is built,
@@ -213,7 +236,8 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `callable_path` | `str` | — | condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. |
+| `callable_path` | `str` | — | condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute (Airflow's PokeReturnValue, or any look-alike) is judged by `is_done`. |
+| `return_check_value` | `bool` | `false` | condition='callable' only: when the condition is met, the callable's value becomes this asset's value (Airflow's PokeReturnValue(is_done, xcom_value) -> XCom), instead of None. The callable may return an object with `is_… _(full docs in schema.json + component README)_ |
 | `command` | `str` | — | condition='shell_exit_zero' only (required then): shell command run via bash -c each poll. |
 | `file_pattern` | `str` | — | condition='file_exists' only (required then): a glob pattern (e.g. '/data/inbox/*.csv') checked each poll. |
 | `time_of_day` | `str` | — | condition='time_of_day' only (required then): 'HH:MM' (24h) in `timezone`. Met once today's wall-clock time has passed it. |
@@ -265,6 +289,7 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
 | `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run. |
+| `resource_gate` | `Dict[str, Any]` | — | Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this step runs (several units, several resources, shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot coun… _(full docs in schema.json + component README)_ |
 | `on_timeout` | `Literal['fail', 'skip']` | `"fail"` | 'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not… _(full docs in schema.json + component README)_ |
 

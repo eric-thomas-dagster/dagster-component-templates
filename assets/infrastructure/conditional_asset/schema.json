@@ -22,7 +22,7 @@
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), or (branch_name, payload) for an explicit payload.",
+      "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task ids) -- every named branch materializes, an empty list skips them all.",
       "required": true
     },
     "asset_key": {
@@ -75,7 +75,7 @@
       "enum": ["summary", "result"],
       "label": "Decision Value",
       "default": "summary",
-      "description": "What the always-materialized decision asset stores as its value. 'summary' (default): {'passed': bool} (short_circuit) or {'chosen': branch} (branch). 'result': the callable's own return value, unchanged -- what Airflow keeps in XCom for a ShortCircuitOperator / BranchPythonOperator task, so a migrated task's value matches the original. The outcome metadata is recorded either way.",
+      "description": "What the always-materialized decision asset stores as its value. 'summary' (default): {'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': [branches]} when the callable returned a list). 'result': exactly what the callable returned (a string, a list of branch names, a tuple, ...) -- what Airflow keeps in XCom for a ShortCircuitOperator / BranchPythonOperator task, so a migrated task's value matches the original. The outcome metadata is recorded either way.",
       "required": false,
       "ui:widget": "select"
     },

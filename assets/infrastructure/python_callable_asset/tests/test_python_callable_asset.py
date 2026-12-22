@@ -183,7 +183,8 @@ def test_full_context_injection_matches_declared_params(mod, fx):
     )
     assert result.success
     assert fx.CALLS["ds"] == "2024-01-05"
-    assert fx.CALLS["params"] == {"p1": "v1"}
+    # dag_run_conf_overrides_params (default true, Airflow 2): conf keys are merged into params.
+    assert fx.CALLS["params"] == {"p1": "v1", "k": "v"}
     assert fx.CALLS["dag_run_conf"] == {"k": "v"}
     assert fx.CALLS["Variable"] is mod._AirflowVariable
     assert fx.CALLS["S3Hook"] is mod._AirflowS3Hook

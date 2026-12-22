@@ -1,6 +1,6 @@
 # Dataframe → Delta Table Sink
 
-Write a pandas DataFrame to an **existing** Delta Lake table using `delta-rs` (no Spark / JVM). For Delta tables shared with other engines.
+Write a pandas DataFrame to a Delta Lake table using `delta-rs` (no Spark / JVM) — into an existing table, or creating it on the first write. For Delta tables shared with other engines.
 
 ## When this is the right component
 
@@ -18,7 +18,25 @@ Write a pandas DataFrame to an **existing** Delta Lake table using `delta-rs` (n
 | `overwrite` | Replace ALL rows | — |
 | `overwrite` + `overwrite_partition_filter` | Replace rows in matching partitions | `overwrite_partition_filter` |
 | `merge` | Upsert: match on key → update existing, insert new | `merge_predicate` |
-| `error` / `ignore` | Fail if table exists / silently no-op | — |
+| `error` | Fail if the table already exists; otherwise create it with these rows | — |
+| `ignore` | Do nothing if the table already exists (metadata `rows_written: 0`, `skipped_existing_table: true`); otherwise create it | — |
+
+The modes are `write_deltalake`'s (`append`, `overwrite`, `error`, `ignore`) plus `merge`.
+
+## Creating the table: `create_if_missing`
+
+When `table_uri` has no Delta table yet, every mode creates it on the first write (default
+`create_if_missing: true`), partitioned by `partition_by`; `merge` creates it with an initial
+insert-only append, and `overwrite` with `overwrite_partition_filter` writes the whole frame.
+Metadata `table_created: true` marks that run. Set `create_if_missing: false` for a sink that
+must only write into a table another engine owns: `append`, `overwrite` and `merge` then fail
+with a clear error when the table is missing. `error` and `ignore` always create a missing
+table, which is what those modes are for.
+
+```yaml
+mode: error                 # one-time initial load: refuse to touch a table that already exists
+partition_by: [event_date]
+```
 
 ## Partition-level overwrite (idempotent backfill)
 
@@ -103,19 +121,20 @@ The component does `when_matched_update_all()` + `when_not_matched_insert_all()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `mode` | `str` | `"append"` | 'append' \| 'overwrite' \| 'merge' (basic) \| 'error' \| 'ignore'. For complex MERGE logic, use Spark/Databricks SQL. |
+| `mode` | `str` | `"append"` | 'append' (default) \| 'overwrite' \| 'merge' \| 'error' \| 'ignore' -- the write_deltalake modes plus merge. 'error': fail if the table already exists, else create it. 'ignore': do nothing (no rows written) if the table… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `storage_options` | `Dict[str, str]` | — | Cloud creds + config. ${ENV_VAR} expansion supported. |
+| `create_if_missing` | `bool` | `true` | Create the Delta table on the first write when table_uri has none yet (default true, the behavior so far; partition_by sets its partitioning). false: mode append / overwrite / merge fail with a clear error instead, for a… _(full docs in schema.json + component README)_ |
 | `overwrite_partition_filter` | `List[List[str]]` | — | When mode='overwrite': replace only the rows matching these partition predicates (format same as delta_ingestion's partition_filters). Supports {partition_key}. |
 | `merge_predicate` | `str` | — | When mode='merge': SQL predicate matching target ↔ source rows by key, e.g. 'target.id = source.id'. Required for merge mode. |
 | `delete_column` | `str` | — | When mode='merge': column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by merge_predicate's key, instead of upsert -- true CDC apply (insert + upda… _(full docs in schema.json + component README)_ |

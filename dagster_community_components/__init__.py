@@ -514,6 +514,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DeltaIngestionComponent": "assets/ingestion/delta_ingestion/component.py",
     "DeltaLakeIOManagerComponent": "io_managers/delta_lake_io_manager/component.py",
     "DeltaLakePolarsIOManagerComponent": "io_managers/deltalake_polars_io_manager/component.py",
+    "DeltaTableMaintenanceComponent": "assets/sinks/delta_table_maintenance/component.py",
     "DependencyGraphComponent": "core/dependency_graph/component.py",
     "DetectChangesComponent": "transforms/detect_changes/component.py",
     "DiscordResourceComponent": "resources/discord_resource/component.py",

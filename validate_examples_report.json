@@ -1,0 +1,92 @@
+{
+ "summary": {
+  "SKIP_TEMPLATED": 3,
+  "PASS": 9
+ },
+ "results": [
+  {
+   "key": "1f23e8712846",
+   "source": "assets\\sinks\\delta_table_maintenance\\example.yaml",
+   "cls": "DeltaTableMaintenanceComponent",
+   "status": "SKIP_TEMPLATED",
+   "error": "attribute values use {{ }} / ${ } / $VAR templating, resolved by Dagster or the shell at load time"
+  },
+  {
+   "key": "e9bc7f66280a",
+   "source": "assets\\sinks\\delta_table_maintenance\\README.md",
+   "cls": "DeltaTableMaintenanceComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "6863e14de190",
+   "source": "assets\\sinks\\dataframe_to_delta_table\\example.yaml",
+   "cls": "DataframeToDeltaTableComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "7583cf16b384",
+   "source": "assets\\infrastructure\\wait_until_asset\\example.yaml",
+   "cls": "WaitUntilAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "f61367ad5214",
+   "source": "assets\\infrastructure\\wait_until_asset\\README.md",
+   "cls": "WaitUntilAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "6d9e91852601",
+   "source": "assets\\infrastructure\\python_callable_asset\\example.yaml",
+   "cls": "PythonCallableAssetComponent",
+   "status": "SKIP_TEMPLATED",
+   "error": "attribute values use {{ }} / ${ } / $VAR templating, resolved by Dagster or the shell at load time"
+  },
+  {
+   "key": "593e39d71379",
+   "source": "assets\\infrastructure\\python_callable_asset\\README.md",
+   "cls": "PythonCallableAssetComponent",
+   "status": "SKIP_TEMPLATED",
+   "error": "attribute values use {{ }} / ${ } / $VAR templating, resolved by Dagster or the shell at load time"
+  },
+  {
+   "key": "2e207e47c009",
+   "source": "assets\\transforms\\dynamic_fanout_asset\\example.yaml",
+   "cls": "DynamicFanoutAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "04ae5709f43f",
+   "source": "assets\\infrastructure\\conditional_asset\\example.yaml",
+   "cls": "ConditionalAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "d0d3579805f7",
+   "source": "assets\\infrastructure\\conditional_asset\\README.md",
+   "cls": "ConditionalAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "f75284e1580d",
+   "source": "assets\\infrastructure\\conditional_asset\\README.md",
+   "cls": "ConditionalAssetComponent",
+   "status": "PASS",
+   "error": null
+  },
+  {
+   "key": "a86439f54c9e",
+   "source": "assets\\infrastructure\\conditional_asset\\README.md",
+   "cls": "PythonCallableAssetComponent",
+   "status": "PASS",
+   "error": null
+  }
+ ]
+}

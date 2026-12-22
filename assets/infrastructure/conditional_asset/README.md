@@ -24,7 +24,7 @@ def has_new_data() -> bool:
 
 ## `mode: "branch"`
 
-The callable returns the name of exactly one of the statically-declared `branches` — mirroring Airflow's `BranchPythonOperator`: the *set* of possible branches is always known at authoring time; only which one runs is dynamic. Only the chosen branch's asset materializes; every other branch (and everything depending on it) skips.
+The callable returns the name of one of the statically-declared `branches` (or a list of them, below) — mirroring Airflow's `BranchPythonOperator`: the *set* of possible branches is always known at authoring time; only which one runs is dynamic. Only the chosen branch's asset materializes; every other branch (and everything depending on it) skips.
 
 ```yaml
 type: dagster_community_components.ConditionalAssetComponent
@@ -57,6 +57,24 @@ attributes:
 ```
 
 If `choose_region` picks `"eu"`, `regions/us_processing` never materializes that run, and `regions/us_processing/next_step` (and anything downstream of it) skips automatically.
+
+### Following several branches: return a list
+
+Like Airflow's `BranchPythonOperator`, whose callable may return a task id **or a list of task
+ids**, the callable may return a list of branch names: every named branch materializes and the
+rest skip. Order is kept, duplicates are dropped, and an empty list skips every branch. Each
+listed branch's asset value is its branch name (use a single `(name, payload)` tuple when one
+branch needs a payload). A name not in `branches` fails the step.
+
+```python
+def choose_regions(order_data):
+    return [r for r in ("us", "eu") if order_data[f"{r}_rows"]]   # e.g. ["us", "eu"], ["eu"] or []
+```
+
+The decision asset stores `{"chosen": ["us", "eu"]}` by default; with `decision_value: result`
+it stores exactly what the callable returned (`["us", "eu"]`, or `"us"` for a string return),
+matching the value Airflow keeps in XCom. Its `chosen_branch` metadata is the comma-joined list
+and `chosen_branch_count` the number followed.
 
 ## `inputs` — feeding the decision callable
 
@@ -146,7 +164,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 | Field | Type | Description |
 |---|---|---|
 | `mode` | `Literal['short_circuit', 'branch']` | 'short_circuit': one asset, materializes or not. 'branch': pick exactly one of several statically-declared branches. |
-| `callable_path` | `str` | 'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), or (branch_name, payload) for an explicit payload. |
+| `callable_path` | `str` | 'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task id… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -183,7 +201,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key}. Each entry's value is loaded via the IO manager and bound to a parameter of that name if the callable's signature declares one (TaskFlow-style) -- same shape as python_callable_asset's `inputs`. |
 | `branches` | `Dict[str, str]` | — | mode='branch' only (required then): {branch_name: asset_key}. asset_key is slash-delimited. The callable must return one of these branch_name values. |
 | `decision_asset_key` | `str` | — | Slash-delimited key for an always-materialized decision asset, recording the outcome as metadata -- whether the gate passed (short_circuit) or which branch was chosen (branch) -- regardless of whether the gated/branch as… _(full docs in schema.json + component README)_ |
-| `decision_value` | `Literal['summary', 'result']` | `"summary"` | What the always-materialized decision asset stores as its value. 'summary' (default): {'passed': bool} (short_circuit) or {'chosen': branch} (branch). 'result': the callable's own return value, unchanged -- what Airflow… _(full docs in schema.json + component README)_ |
+| `decision_value` | `Literal['summary', 'result']` | `"summary"` | What the always-materialized decision asset stores as its value. 'summary' (default): {'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': [branches]} when the callable returned a list). 'result': e… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

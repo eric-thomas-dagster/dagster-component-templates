@@ -72,6 +72,19 @@
       "description": "Run tag name carrying a JSON-encoded `dag_run.conf` dict -- set `dg launch --tags 'airflow/dag_run_conf={\"key\": \"value\"}'` (or your own tag name). Absent tag -> `{}`. Set to None/null to disable.",
       "required": false
     },
+    "dag_run_conf_overrides_params": {
+      "type": "boolean",
+      "label": "Dag Run Conf Overrides Params",
+      "description": "context_mode='airflow': keys in the triggering run's conf (the `dag_run_conf_tag` run tag) override the same keys of `params`, key by key, for that run -- Airflow 2's default (core.dag_run_conf_overrides_params=True). `dag_run.conf` itself is always the raw conf. Set false to keep `params` exactly as configured.",
+      "required": false,
+      "default": true
+    },
+    "param_schema": {
+      "type": "object",
+      "label": "Param Schema",
+      "description": "Optional validation of `params` (Airflow's `Param(default, type=...)`), checked in context_mode='airflow' after the run conf is merged in: {name: type} or {name: {type, enum, minimum, maximum, exclusiveMinimum, exclusiveMaximum, minLength, maxLength, pattern, format (date / date-time / time are checked), default}}. Types: string, integer, number, boolean, array, object, null (or a list of them). A `default` fills a missing param. A param with no value, no default and no 'null' type, or a value of the wrong type, fails the step with a clear error. Params with no entry here are not checked.",
+      "required": false
+    },
     "airflow_version": {
       "type": "string",
       "enum": [

@@ -300,23 +300,43 @@ class _CircuitBreaker:
             cls._state.pop(key, None)
 
 
-def _llm_classify(
-    exc: BaseException, model: str, api_key_env_var: str, timeout_seconds: float,
-) -> Optional[str]:
+def _validate_llm_fallback(cfg: Optional[Dict[str, Any]]) -> None:
+    """Fail at definition load when llm_fallback is set without a model."""
+    if cfg and not str(cfg.get("model") or "").strip():
+        raise ValueError(
+            "llm_fallback.model is required: any LiteLLM model string, e.g. "
+            "'anthropic/claude-haiku-5-5', 'openai/<model>', 'bedrock/<model-id>', "
+            "'vertex_ai/<model>', 'azure/<deployment>' or 'ollama/<model>'."
+        )
+
+
+def _llm_classify(exc: BaseException, cfg: Dict[str, Any]) -> Optional[str]:
     """LLM fallback classifier — one API call per unclassified error.
 
-    Prompts a small model with the error class + message and asks whether it's
-    likely transient (network/rate-limit/temporary) or permanent (bad
-    input/misconfig/logic bug). Returns 'transient' | 'permanent' | None on
-    parse failure or missing creds.
+    Provider-agnostic via LiteLLM: `cfg["model"]` is any LiteLLM model string.
+    Credentials come from `cfg["api_key_env_var"]` when set, otherwise from the
+    provider's standard env vars (ANTHROPIC_API_KEY, OPENAI_API_KEY, AWS_*,
+    ...), which LiteLLM reads itself. Optional `api_base` for self-hosted or
+    proxy endpoints. Returns 'transient' | 'permanent' | None on any failure
+    (missing package, missing creds, unparseable answer), so the error then
+    falls through to the default (retryable) path.
     """
-    api_key = os.environ.get(api_key_env_var)
-    if not api_key:
+    model = str(cfg.get("model") or "").strip()
+    if not model:
         return None
     try:
-        from openai import OpenAI
+        import litellm
     except ImportError:
         return None
+    kwargs: Dict[str, Any] = {}
+    key_env = cfg.get("api_key_env_var")
+    if key_env:
+        api_key = os.environ.get(key_env)
+        if not api_key:
+            return None
+        kwargs["api_key"] = api_key
+    if cfg.get("api_base"):
+        kwargs["api_base"] = cfg["api_base"]
     exc_class = type(exc).__name__
     exc_msg = str(exc)[:600]
     status = _extract_http_status(exc)
@@ -333,12 +353,13 @@ def _llm_classify(
         "Answer:"
     )
     try:
-        client = OpenAI(api_key=api_key, timeout=timeout_seconds)
-        resp = client.chat.completions.create(
+        resp = litellm.completion(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=8,
             temperature=0.0,
+            timeout=float(cfg.get("timeout_seconds", 10)),
+            **kwargs,
         )
         content = (resp.choices[0].message.content or "").strip().lower()
         if content.startswith("transient"):
@@ -439,12 +460,7 @@ def _classify(
                     return "permanent"
     # LLM fallback for unclassified errors.
     if llm_fallback:
-        return _llm_classify(
-            exc,
-            model=llm_fallback.get("model", "gpt-4o-mini"),
-            api_key_env_var=llm_fallback.get("api_key_env_var", "OPENAI_API_KEY"),
-            timeout_seconds=float(llm_fallback.get("timeout_seconds", 10)),
-        )
+        return _llm_classify(exc, llm_fallback)
     return None
 
 
@@ -724,7 +740,8 @@ class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "OPTIONAL. LLM classification for unclassified errors — one API call "
             "per un-rule-matched exception. Shape: "
-            "`{model: 'gpt-4o-mini', api_key_env_var: 'OPENAI_API_KEY', timeout_seconds: 10}`. "
+            "`{model: '<any LiteLLM model, e.g. anthropic/claude-haiku-5-5>', api_key_env_var: null, api_base: null, timeout_seconds: 10}`. "
+            "`model` is required; credentials default to the provider's standard env vars. "
             "Omit to skip LLM fallback (unclassified errors treated as retryable "
             "up to max_attempts)."
         ),
@@ -866,6 +883,7 @@ class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(f"retry_policy.max_attempts must be >= 1; got {max_attempts}")
 
         llm_fallback_cfg = dict(self.llm_fallback) if self.llm_fallback else None
+        _validate_llm_fallback(llm_fallback_cfg)
         rate_limit_cfg = dict(self.rate_limit) if self.rate_limit else None
         circuit_cfg = dict(self.circuit_breaker) if self.circuit_breaker else None
 
@@ -1102,7 +1120,7 @@ def smart_retry(
             max_attempts=5,
             backoff="exponential",
             # Optional day-1 features (all opt-in):
-            llm_fallback={"model": "gpt-4o-mini", "api_key_env_var": "OPENAI_API_KEY"},
+            llm_fallback={"model": "anthropic/claude-haiku-5-5"},
             rate_limit={"max_events": 3, "window_seconds": 60, "mode": "fail"},
             circuit_breaker={"threshold": 5, "observation_window_seconds": 300, "cooldown_seconds": 60},
             key="enrich_api",  # defaults to fn.__qualname__ if omitted
@@ -1114,7 +1132,7 @@ def smart_retry(
     Same classification + backoff engine as `SmartRetryComponent`. Args
     mirror the component's `retry_rules` + `retry_policy` fields.
 
-    `llm_fallback` — {model, api_key_env_var, timeout_seconds}. LLM
+    `llm_fallback` — {model (required, any LiteLLM model), api_key_env_var, api_base, timeout_seconds}. LLM
       classifies unrule-matched exceptions as transient/permanent.
     `rate_limit` — {max_events, window_seconds, mode: fail|wait}. Caps
       retries within a sliding window.
@@ -1134,6 +1152,7 @@ def smart_retry(
     if max_attempts < 1:
         raise ValueError(f"max_attempts must be >= 1; got {max_attempts}")
     _llm_cfg = dict(llm_fallback) if llm_fallback else None
+    _validate_llm_fallback(_llm_cfg)
     _rl_cfg = dict(rate_limit) if rate_limit else None
     _cb_cfg = dict(circuit_breaker) if circuit_breaker else None
 

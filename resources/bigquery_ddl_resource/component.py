@@ -17,7 +17,7 @@ load/copy/extract/query job types this repo's typed components don't cover.
 from typing import Any, Dict, List, Literal, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 _COMPARISONS = {
@@ -89,8 +89,29 @@ class BigQueryDdlResource(dg.ConfigurableResource):
     project_id: Optional[str] = None
     location: Optional[str] = None
 
+    # ONE (bigquery.Client, project) pair reused across helper calls -- a job returned
+    # by `run_job_configuration` keeps working after the call -- and closed (its HTTP
+    # session released) in `teardown_after_execution`.
+    _client_and_project: Any = PrivateAttr(default=None)
+
     def _client(self):
-        return _bigquery_client(self.credentials, self.credentials_path, self.credentials_env_var, self.project_id, self.location)
+        if self._client_and_project is None:
+            self._client_and_project = _bigquery_client(
+                self.credentials, self.credentials_path, self.credentials_env_var, self.project_id, self.location
+            )
+        return self._client_and_project
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the shared BigQuery client. Runs even when a step fails; a no-op when no
+        helper was called; never raises."""
+        held, self._client_and_project = self._client_and_project, None
+        if held is not None:
+            try:
+                held[0].close()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"bigquery_ddl_resource: error closing the shared BigQuery client: {e}"
+                )
 
     def _qualified_dataset_id(self, dataset_id, project):
         return dataset_id if "." in dataset_id else f"{project}.{dataset_id}"

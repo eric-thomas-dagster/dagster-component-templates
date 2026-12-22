@@ -189,3 +189,7 @@ result = sql_url_resource.run("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES
   `None` (no result set) or a row list, same distinction as `execute()`. Splitting a string on
   `;` is a plain text split, not a SQL parser -- pass a `list[str]` if any statement contains a
   literal semicolon.
+
+## Cleanup
+
+The helper methods share one SQLAlchemy engine per resource and dispose it (closing its pooled connections) when the run ends, even on failure; `get_engine()` still returns a new engine you own and should `.dispose()`.

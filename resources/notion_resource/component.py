@@ -6,11 +6,11 @@ without reaching for the raw client.
 
 Drop to `.get_client()` for anything not covered here.
 """
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class NotionResource(ConfigurableResource):
@@ -27,6 +27,28 @@ class NotionResource(ConfigurableResource):
         convenience methods don't cover."""
         import notion_client
         return notion_client.Client(auth=self.token)
+
+    # The ONE client the convenience methods below reuse (`get_client()` still returns
+    # a new, caller-owned client). Closed -- its HTTP connection pool released -- in
+    # `teardown_after_execution`, so the `iter_*` generators stay usable for the run.
+    _client: Any = PrivateAttr(default=None)
+
+    def _shared_client(self):
+        if self._client is None:
+            self._client = self.get_client()
+        return self._client
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the convenience methods' shared client. Runs even when a step fails;
+        a no-op when no convenience method was called; never raises."""
+        client, self._client = self._client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"notion_resource: error closing the shared notion client: {e}"
+                )
 
     # ------------------------------------------------------------------ reads
 
@@ -49,7 +71,7 @@ class NotionResource(ConfigurableResource):
             kwargs["filter"] = filter
         if sort:
             kwargs["sort"] = sort
-        return self.get_client().search(**kwargs).get("results", [])
+        return self._shared_client().search(**kwargs).get("results", [])
 
     def iter_search(
         self,
@@ -59,7 +81,7 @@ class NotionResource(ConfigurableResource):
         page_size: int = 100,
     ) -> Iterator[dict]:
         """Auto-paginated variant of `search`."""
-        client = self.get_client()
+        client = self._shared_client()
         start_cursor: Optional[str] = None
         while True:
             kwargs: dict = {"query": query, "page_size": page_size}
@@ -78,18 +100,18 @@ class NotionResource(ConfigurableResource):
 
     def get_page(self, page_id: str) -> dict:
         """Retrieve a single page (properties, not block content)."""
-        return self.get_client().pages.retrieve(page_id=page_id)
+        return self._shared_client().pages.retrieve(page_id=page_id)
 
     def get_page_markdown(self, page_id: str) -> str:
         """Retrieve a page's block content rendered as markdown.
 
         Uses notion-client's built-in markdown renderer (v3+).
         """
-        return self.get_client().pages.retrieve_markdown(page_id=page_id)
+        return self._shared_client().pages.retrieve_markdown(page_id=page_id)
 
     def get_database(self, database_id: str) -> dict:
         """Retrieve a database's schema + metadata."""
-        return self.get_client().databases.retrieve(database_id=database_id)
+        return self._shared_client().databases.retrieve(database_id=database_id)
 
     def query_database(
         self,
@@ -114,7 +136,7 @@ class NotionResource(ConfigurableResource):
             kwargs["filter"] = filter
         if sorts:
             kwargs["sorts"] = sorts
-        return self.get_client().data_sources.query(**kwargs).get("results", [])
+        return self._shared_client().data_sources.query(**kwargs).get("results", [])
 
     def iter_query_database(
         self,
@@ -125,7 +147,7 @@ class NotionResource(ConfigurableResource):
         page_size: int = 100,
     ) -> Iterator[dict]:
         """Auto-paginated variant of `query_database`."""
-        client = self.get_client()
+        client = self._shared_client()
         ds_id = self._resolve_data_source_id(database_id, data_source_id)
         start_cursor: Optional[str] = None
         while True:
@@ -149,14 +171,14 @@ class NotionResource(ConfigurableResource):
         Returns the first page. Use `iter_block_children` for full pagination.
         """
         return (
-            self.get_client()
+            self._shared_client()
             .blocks.children.list(block_id=block_id, page_size=page_size)
             .get("results", [])
         )
 
     def iter_block_children(self, block_id: str, page_size: int = 100) -> Iterator[dict]:
         """Auto-paginated variant of `get_block_children`."""
-        client = self.get_client()
+        client = self._shared_client()
         start_cursor: Optional[str] = None
         while True:
             kwargs: dict = {"block_id": block_id, "page_size": page_size}
@@ -172,18 +194,18 @@ class NotionResource(ConfigurableResource):
     def get_comments(self, block_id: str, page_size: int = 100) -> List[dict]:
         """List comments on a page or block. Returns first page."""
         return (
-            self.get_client()
+            self._shared_client()
             .comments.list(block_id=block_id, page_size=page_size)
             .get("results", [])
         )
 
     def list_users(self, page_size: int = 100) -> List[dict]:
         """List users (bots + humans) the integration can see. Returns first page."""
-        return self.get_client().users.list(page_size=page_size).get("results", [])
+        return self._shared_client().users.list(page_size=page_size).get("results", [])
 
     def whoami(self) -> dict:
         """Retrieve the bot user that owns this integration token."""
-        return self.get_client().users.me()
+        return self._shared_client().users.me()
 
     # ----------------------------------------------------------------- writes
 
@@ -209,7 +231,7 @@ class NotionResource(ConfigurableResource):
             body["icon"] = icon
         if cover is not None:
             body["cover"] = cover
-        return self.get_client().pages.create(**body)
+        return self._shared_client().pages.create(**body)
 
     def update_page(
         self,
@@ -229,7 +251,7 @@ class NotionResource(ConfigurableResource):
             body["icon"] = icon
         if cover is not None:
             body["cover"] = cover
-        return self.get_client().pages.update(**body)
+        return self._shared_client().pages.update(**body)
 
     def append_blocks(self, block_id: str, children: List[dict]) -> dict:
         """Append child blocks to a page or block.
@@ -238,7 +260,7 @@ class NotionResource(ConfigurableResource):
             [{"object": "block", "type": "paragraph",
               "paragraph": {"rich_text": [{"type": "text", "text": {"content": "hi"}}]}}]
         """
-        return self.get_client().blocks.children.append(block_id=block_id, children=children)
+        return self._shared_client().blocks.children.append(block_id=block_id, children=children)
 
     def add_comment(
         self,
@@ -259,7 +281,7 @@ class NotionResource(ConfigurableResource):
             body = {"discussion_id": discussion_id, "rich_text": rich_text}
         else:
             raise ValueError("Must pass page_id or discussion_id.")
-        return self.get_client().comments.create(**body)
+        return self._shared_client().comments.create(**body)
 
     def create_database(
         self,
@@ -272,7 +294,7 @@ class NotionResource(ConfigurableResource):
         `properties` is a schema dict, e.g.:
             {"Name": {"title": {}}, "Status": {"select": {"options": [...]}}}
         """
-        return self.get_client().databases.create(
+        return self._shared_client().databases.create(
             parent={"type": "page_id", "page_id": parent_page_id},
             title=[{"type": "text", "text": {"content": title}}],
             properties=properties,
@@ -295,7 +317,7 @@ class NotionResource(ConfigurableResource):
         """
         import mimetypes
         import os
-        client = self.get_client()
+        client = self._shared_client()
         name = filename or os.path.basename(file_path)
         ctype = content_type or (mimetypes.guess_type(name)[0] or "application/octet-stream")
 
@@ -322,7 +344,7 @@ class NotionResource(ConfigurableResource):
             return data_source_id
         if not database_id:
             raise ValueError("Must pass database_id or data_source_id.")
-        db = self.get_client().databases.retrieve(database_id=database_id)
+        db = self._shared_client().databases.retrieve(database_id=database_id)
         # `data_sources` is a list; the first is the primary
         sources = db.get("data_sources") or []
         if not sources:

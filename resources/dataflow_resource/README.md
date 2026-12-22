@@ -93,3 +93,7 @@ Terminal states recognized: `JOB_STATE_DONE`, `JOB_STATE_FAILED`,
 
 Set `wait_for_completion=False` to fire-and-forget (returns immediately after
 launch, no polling).
+
+## Cleanup
+
+Each method closes its Dataflow client's gRPC channel as soon as it is done with it, on success and on error.

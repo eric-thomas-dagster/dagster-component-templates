@@ -89,3 +89,7 @@ Create an internal integration at [notion.so/my-integrations](https://www.notion
 ## Walkthrough demo
 
 For a live end-to-end demo (DataFrame → Notion DB upsert + KPI page sync), see [`notion.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/notion.md).
+
+## Cleanup
+
+The convenience methods reuse one `notion_client.Client` per resource and close it when the run ends, even on failure; `get_client()` still returns a new client you own and should `close()`.

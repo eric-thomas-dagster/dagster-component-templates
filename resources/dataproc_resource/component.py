@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 _TERMINAL_SUCCESS = {"DONE"}
 _TERMINAL_FAILURE = {"ERROR", "CANCELLED"}
@@ -177,6 +177,30 @@ class DataprocResource(dg.ConfigurableResource):
 
     gcp_credentials_env_var: Optional[str] = None
 
+    # ONE gRPC client per (kind, region), reused across helper calls (ensure_cluster ->
+    # get_cluster, polling loops, ...) and closed -- its channel released -- in
+    # `teardown_after_execution`, so a long-running Operation is never cut off mid-wait.
+    _clients: Dict[Any, Any] = PrivateAttr(default_factory=dict)
+
+    def _shared_client(self, kind: str, region: str):
+        key = (kind, region)
+        if key not in self._clients:
+            self._clients[key] = getattr(self, f"_{kind}_client")(region)
+        return self._clients[key]
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close every shared Dataproc client's gRPC transport. Runs even when a step
+        fails; a no-op when no helper was called; never raises."""
+        held = self._clients
+        while held:
+            (kind, region), client = held.popitem()
+            try:
+                client.transport.close()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"dataproc_resource: error closing the {kind} client for {region}: {e}"
+                )
+
     def _credentials(self):
         if not self.gcp_credentials_env_var:
             return None
@@ -221,7 +245,7 @@ class DataprocResource(dg.ConfigurableResource):
         """Returns the Cluster proto, or None if it doesn't exist."""
         from google.api_core.exceptions import NotFound
 
-        client = self._cluster_client(region)
+        client = self._shared_client("cluster", region)
         try:
             return client.get_cluster(project_id=project_id, region=region, cluster_name=cluster_name)
         except NotFound:
@@ -258,7 +282,7 @@ class DataprocResource(dg.ConfigurableResource):
 
         Returns {"action": "created"|"none", "cluster_status": <state name or None>}.
         """
-        client = self._cluster_client(region)
+        client = self._shared_client("cluster", region)
         existing = self.get_cluster(project_id, region, cluster_name)
         if existing is not None:
             if log:
@@ -281,7 +305,7 @@ class DataprocResource(dg.ConfigurableResource):
 
     def delete_cluster(self, project_id: str, region: str, cluster_name: str, timeout_seconds: int = 1200, log=None) -> Dict[str, Any]:
         """Idempotent: deletes the cluster if present, no-ops if already absent."""
-        client = self._cluster_client(region)
+        client = self._shared_client("cluster", region)
         existing = self.get_cluster(project_id, region, cluster_name)
         if existing is None:
             if log:
@@ -402,7 +426,7 @@ class DataprocResource(dg.ConfigurableResource):
         import time
 
         job_body = _build_job_body(cluster_name, job_type, job_config)
-        client = self._job_client(region)
+        client = self._shared_client("job", region)
 
         submitted = client.submit_job(project_id=project_id, region=region, job=job_body)
         job_id = submitted.reference.job_id
@@ -461,7 +485,7 @@ class DataprocResource(dg.ConfigurableResource):
         """
         from google.cloud import dataproc_v1
 
-        client = self._batch_client(region)
+        client = self._shared_client("batch", region)
         batch = dataproc_v1.Batch(**batch_config)
         if log:
             log.info(f"dataproc_resource: creating batch {batch_id!r}, waiting up to {timeout_seconds}s.")

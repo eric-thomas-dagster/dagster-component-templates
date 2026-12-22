@@ -98,3 +98,7 @@ Set the corresponding environment variable before running Dagster:
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS="your-secret-here"
 ```
+
+## Cleanup
+
+The helper methods reuse one `bigquery.Client` per resource and close it when the run ends, even on failure.

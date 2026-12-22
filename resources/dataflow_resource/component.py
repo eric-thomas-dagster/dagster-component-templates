@@ -64,6 +64,16 @@ def _resolve_dataflow_credentials(credentials, credentials_path, credentials_env
     return service_account.Credentials.from_service_account_info(creds_dict)
 
 
+def _close_client(client) -> None:
+    """Release a google-cloud-dataflow (GAPIC) client's gRPC channel. Called as soon as a
+    helper is done with its client; never raises (must not mask the helper's own result
+    or error)."""
+    try:
+        client.transport.close()
+    except Exception as e:  # noqa: BLE001
+        dg.get_dagster_logger().warning(f"dataflow_resource: error closing a Dataflow client: {e}")
+
+
 class DataflowResource(dg.ConfigurableResource):
     """Launch Dataflow jobs from classic or Flex templates and poll to completion --
     the Airflow `DataflowTemplatedJobStartOperator` equivalent. Injectable into any
@@ -136,7 +146,10 @@ class DataflowResource(dg.ConfigurableResource):
             location=loc,
             launch_parameters=launch_parameters,
         )
-        response = client.launch_template(request=request)
+        try:
+            response = client.launch_template(request=request)
+        finally:
+            _close_client(client)
         job = response.job
         result: Dict[str, Any] = {
             "job_id": job.id,
@@ -192,7 +205,10 @@ class DataflowResource(dg.ConfigurableResource):
             location=loc,
             launch_parameter=launch_parameter,
         )
-        response = client.launch_flex_template(request=request)
+        try:
+            response = client.launch_flex_template(request=request)
+        finally:
+            _close_client(client)
         job = response.job
         result: Dict[str, Any] = {
             "job_id": job.id,
@@ -215,11 +231,20 @@ class DataflowResource(dg.ConfigurableResource):
         self, job_id: str, location: str, poll_interval_seconds: float,
         poll_timeout_seconds: Optional[float], log,
     ) -> str:
+        client = self._jobs_client()
+        try:
+            return self._poll_job_with(client, job_id, location, poll_interval_seconds, poll_timeout_seconds, log)
+        finally:
+            _close_client(client)
+
+    def _poll_job_with(
+        self, client, job_id: str, location: str, poll_interval_seconds: float,
+        poll_timeout_seconds: Optional[float], log,
+    ) -> str:
         import time
 
         from google.cloud import dataflow_v1beta3 as df
 
-        client = self._jobs_client()
         deadline = (time.monotonic() + poll_timeout_seconds) if poll_timeout_seconds is not None else None
         while True:
             job = client.get_job(request=df.GetJobRequest(

@@ -21,10 +21,10 @@ access policy (legacy mode).
 """
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class KeyVaultResource(dg.ConfigurableResource):
@@ -37,7 +37,34 @@ class KeyVaultResource(dg.ConfigurableResource):
     client_id_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     client_secret_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
 
+    # ONE SecretClient (+ its credential) reused across get/set/list_names calls -- which
+    # also reuses the credential's cached access token -- and closed in
+    # `teardown_after_execution`.
+    _secret_client: Any = PrivateAttr(default=None)
+    _credential: Any = PrivateAttr(default=None)
+
     def _client(self):
+        if self._secret_client is None:
+            self._secret_client, self._credential = self._new_client()
+        return self._secret_client
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the shared SecretClient and its credential. Runs even when a step fails;
+        a no-op when no secret was read or written; never raises."""
+        client, cred = self._secret_client, self._credential
+        self._secret_client = self._credential = None
+        for what, obj in (("SecretClient", client), ("credential", cred)):
+            close = getattr(obj, "close", None) if obj is not None else None
+            if close is None:
+                continue
+            try:
+                close()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"key_vault_resource: error closing the shared {what}: {e}"
+                )
+
+    def _new_client(self):
         try:
             from azure.identity import DefaultAzureCredential, ClientSecretCredential
             from azure.keyvault.secrets import SecretClient
@@ -54,7 +81,7 @@ class KeyVaultResource(dg.ConfigurableResource):
             cred = ClientSecretCredential(tenant_id=tenant, client_id=client, client_secret=secret)
         else:
             cred = DefaultAzureCredential()
-        return SecretClient(vault_url=self.vault_url, credential=cred)
+        return SecretClient(vault_url=self.vault_url, credential=cred), cred
 
     def get(self, name: str, version: Optional[str] = None) -> str:
         """Get a secret value. Raises ResourceNotFoundError if missing."""

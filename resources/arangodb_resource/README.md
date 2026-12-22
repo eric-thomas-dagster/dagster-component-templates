@@ -82,3 +82,7 @@ attributes:
   username: root
   password_env_var: ARANGODB_PASSWORD
 ```
+
+## Cleanup
+
+`execute_aql()` reads all rows, then closes its `ArangoClient` (HTTP session) before returning, on success and on error.

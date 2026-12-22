@@ -3,7 +3,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 # Matches a psycopg2/pyformat-style named placeholder, e.g. `%(id)s`, and ONLY that
 # exact shape -- a bare `%` (e.g. inside a `LIKE '%foo%'` pattern or a literal '100%'
@@ -44,6 +44,8 @@ class SQLUrlResource(dg.ConfigurableResource):
         ),
     )
 
+    _engine: Any = PrivateAttr(default=None)
+
     def _exec_unbound(self, conn, query: str):
         """Run a statement that has no params via the DBAPI driver directly."""
         if self.no_parameters:
@@ -52,9 +54,30 @@ class SQLUrlResource(dg.ConfigurableResource):
 
     def get_engine(self):
         """Escape hatch: the raw SQLAlchemy engine, for callers that want more
-        than execute() offers (transactions, pandas.read_sql, reflection, ...)."""
+        than execute() offers (transactions, pandas.read_sql, reflection, ...).
+        Returns a NEW engine each call, owned by the caller (call `.dispose()` when
+        done); this resource's own helpers share one private engine instead."""
         from sqlalchemy import create_engine
         return create_engine(self.connection_url)
+
+    def _shared_engine(self):
+        """The one engine (and connection pool) this resource's helpers reuse,
+        created on first use and disposed in `teardown_after_execution`."""
+        if self._engine is None:
+            self._engine = self.get_engine()
+        return self._engine
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Dispose the helpers' shared engine (closes its pooled connections). Runs even
+        when a step fails; a no-op when no helper was called; never raises."""
+        engine, self._engine = self._engine, None
+        if engine is not None:
+            try:
+                engine.dispose()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"sql_url_resource: error disposing the shared engine: {e}"
+                )
 
     def execute(
         self,
@@ -122,7 +145,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         """
         from sqlalchemy import text
 
-        engine = self.get_engine()
+        engine = self._shared_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
                 result = conn.execute(text(_pyformat_to_named(query)), params)
@@ -162,7 +185,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         if params_list is not None and len(params_list) != len(statements):
             raise ValueError("params_list must be the same length as statements.")
 
-        engine = self.get_engine()
+        engine = self._shared_engine()
         all_rows: List[Optional[List[Dict[str, Any]]]] = []
         with engine.begin() as conn:
             for i, stmt in enumerate(statements):
@@ -193,7 +216,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         same as `execute()`."""
         from sqlalchemy import text
 
-        engine = self.get_engine()
+        engine = self._shared_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
                 result = conn.execute(text(_pyformat_to_named(query)), params)
@@ -236,7 +259,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             raise ImportError("get_pandas_df() requires pandas: pip install pandas") from e
         from sqlalchemy import text
 
-        engine = self.get_engine()
+        engine = self._shared_engine()
         with engine.connect() as conn:
             if isinstance(params, dict):
                 return pd.read_sql(text(_pyformat_to_named(query)), conn, params=params)
@@ -313,7 +336,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                     raise ValueError("insert_rows(create_table=True) with tuple rows needs target_fields to name the columns.")
                 rows = [dict(zip(target_fields, r)) for r in rows]
             return self._insert_dict_rows(schema, table, rows, create_table, replace, commit_every, quote_identifiers)
-        engine = self.get_engine()
+        engine = self._shared_engine()
         names = list(target_fields or [])
         if quote_identifiers:
             qi = engine.dialect.identifier_preparer.quote_identifier
@@ -383,7 +406,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         tq = {"quote": True, "quote_schema": True} if quote_identifiers else {}
         tbl = sa.Table(table, sa.MetaData(), *[sa.Column(c, col_type(first_value(c)), **q) for c in cols], schema=schema, **tq)
         values = [{c: bind(r.get(c)) for c in cols} for r in rows]
-        engine = self.get_engine()
+        engine = self._shared_engine()
         stmt = tbl.insert()
         if replace:
             if engine.dialect.name != "sqlite":
@@ -452,7 +475,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             return None if return_last else []
 
         if handler is not None:
-            engine = self.get_engine()
+            engine = self._shared_engine()
             raw_conn = engine.raw_connection()
             try:
                 cursor = raw_conn.cursor()

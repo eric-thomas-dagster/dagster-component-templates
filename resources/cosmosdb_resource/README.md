@@ -49,3 +49,7 @@ attributes:
 ## Auth
 
 Set the environment variable named in `key_env_var` to your Cosmos DB account primary or secondary key. The resource exposes `get_client()` for a raw `CosmosClient` and `get_database()` for a `DatabaseProxy` scoped to `database_name`.
+
+## Cleanup
+
+`get_database()` reuses one `CosmosClient` per resource and closes it when the run ends, even on failure; `get_client()` still returns a new client you own and should `close()`.

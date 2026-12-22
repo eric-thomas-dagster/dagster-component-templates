@@ -366,6 +366,22 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
             "extension) or stem (file name without extension)."
         ),
     )
+    sinks: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "Optional list of sinks that write the loaded DataFrame to a warehouse "
+            "table via an existing Dagster resource, in addition to returning the "
+            "DataFrame -- skips needing a separate downstream writer asset. Each: "
+            "{kind: table, resource_key: <name>, table: <name>, schema: <optional>, "
+            "if_exists: append|replace, mode: upsert_on_match, match: [col, col]}. "
+            "mode:upsert_on_match gives partition-rewrite idempotency (DELETE-then-"
+            "INSERT keyed by match, in a transaction). Auto-detects DuckDB "
+            ".register() fast path; falls back to SQLAlchemy for postgres/"
+            "snowflake/bigquery/mysql/mssql. The resource named by resource_key "
+            "must already be configured elsewhere in the project (e.g. a "
+            "snowflake_resource or postgres_resource component instance)."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -613,8 +629,12 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
 
         _ins = {"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))} if upstream_asset_key else {}
 
+        sinks = self.sinks or []
+        # Dagster wires only the resources an asset declares, so declare every sink's resource_key.
+        required_resource_keys = {s.get("resource_key") for s in sinks if s.get("resource_key")}
         _asset_decorator = asset(
             ins=_ins,
+            required_resource_keys=required_resource_keys or None,
             retry_policy=_retry_policy,
             backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
@@ -714,6 +734,8 @@ class DataframeFromExcelComponent(Component, Model, Resolvable):
                 except Exception as _e:
                     context.log.warning(f"preview emission failed: {_e}")
 
+            if sinks:
+                _write_sinks(context, df, sinks, _metadata, "dataframe_from_excel")
             context.add_output_metadata(_metadata)
             return df
 
@@ -745,3 +767,164 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN sinks writer (copied from dataframe_from_csv; keep the copies identical)
+def _write_sinks(context, df, sinks, _metadata, component_id):
+    """Write `df` to each configured warehouse table (kind: table) through an existing resource.
+
+    DuckDB connections take the .register() fast path; anything else goes through SQLAlchemy
+    to_sql. mode: upsert_on_match deletes the rows matching `match` and inserts the batch in one
+    transaction. The asset still returns df, so this is additive. Adds sink/<table>/* metadata."""
+    from contextlib import nullcontext
+    sink_df = df.copy()  # avoid mutating the asset's return value
+    for sink in sinks:
+        kind = (sink.get("kind") or "table").lower()
+        if kind != "table":
+            raise ValueError(
+                f"{component_id} sinks: only kind=table is supported "
+                f"(got {kind!r})"
+            )
+        sink_resource_key = sink.get("resource_key")
+        if not sink_resource_key:
+            raise ValueError("sink kind=table requires 'resource_key'")
+        sink_table = sink.get("table")
+        if not sink_table:
+            raise ValueError("sink kind=table requires 'table'")
+        sink_schema = sink.get("schema")
+        sink_if_exists = sink.get("if_exists", "append")
+        sink_mode = (sink.get("mode") or "").lower() or None
+        sink_match = list(sink.get("match") or [])
+        if sink_mode == "upsert_on_match" and not sink_match:
+            raise ValueError(
+                "sink mode=upsert_on_match requires 'match: [col, ...]'"
+            )
+
+        resource = getattr(context.resources, sink_resource_key)
+
+        def _acquire():
+            if hasattr(resource, "get_connection"):
+                gc = resource.get_connection()
+                return gc if hasattr(gc, "__enter__") else nullcontext(gc)
+            if hasattr(resource, "get_engine"):
+                eng = resource.get_engine()
+                return eng if hasattr(eng, "__enter__") else nullcontext(eng)
+            raise ValueError(
+                f"sink resource {sink_resource_key!r} must expose "
+                f".get_connection() or .get_engine()"
+            )
+
+        qualified = f"{sink_schema}.{sink_table}" if sink_schema else sink_table
+        with _acquire() as conn:
+            # Fast path: DuckDB .register() / .execute() / .unregister().
+            if (
+                hasattr(conn, "register")
+                and hasattr(conn, "execute")
+                and hasattr(conn, "unregister")
+            ):
+                conn.register("_sink_batch", sink_df)
+                try:
+                    if sink_mode == "upsert_on_match":
+                        conn.execute(
+                            f"CREATE TABLE IF NOT EXISTS {qualified} AS "
+                            f"SELECT * FROM _sink_batch WHERE 1=0"
+                        )
+                        match_tuple = ", ".join(sink_match)
+                        conn.execute("BEGIN TRANSACTION")
+                        try:
+                            conn.execute(
+                                f"DELETE FROM {qualified} WHERE ({match_tuple}) IN "
+                                f"(SELECT DISTINCT {match_tuple} FROM _sink_batch)"
+                            )
+                            conn.execute(
+                                f"INSERT INTO {qualified} "
+                                f"SELECT * FROM _sink_batch"
+                            )
+                            conn.execute("COMMIT")
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                    elif sink_if_exists == "replace":
+                        conn.execute(
+                            f"CREATE OR REPLACE TABLE {qualified} AS "
+                            f"SELECT * FROM _sink_batch"
+                        )
+                    else:
+                        conn.execute(
+                            f"CREATE TABLE IF NOT EXISTS {qualified} AS "
+                            f"SELECT * FROM _sink_batch WHERE 1=0"
+                        )
+                        conn.execute("BEGIN TRANSACTION")
+                        try:
+                            conn.execute(
+                                f"INSERT INTO {qualified} "
+                                f"SELECT * FROM _sink_batch"
+                            )
+                            conn.execute("COMMIT")
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                    _metadata[f"sink/{qualified}/fast_path"] = "duckdb-register"
+                finally:
+                    try:
+                        conn.unregister("_sink_batch")
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                # SQLAlchemy fallback path.
+                if sink_mode == "upsert_on_match":
+                    from sqlalchemy import text as _sa_text
+                    distinct = sink_df[sink_match].drop_duplicates()
+                    match_tuple = ", ".join(sink_match)
+                    if len(distinct) > 0:
+                        placeholders = ", ".join(
+                            "(" + ", ".join(f":v{i}_{j}" for j in range(len(sink_match))) + ")"
+                            for i in range(len(distinct))
+                        )
+                        params_sql = {}
+                        for i, row in enumerate(distinct.itertuples(index=False)):
+                            for j, v in enumerate(row):
+                                params_sql[f"v{i}_{j}"] = v
+                        tx = conn.begin() if hasattr(conn, "begin") else None
+                        if tx is not None:
+                            with tx as _c:
+                                _c.execute(
+                                    _sa_text(
+                                        f"DELETE FROM {qualified} "
+                                        f"WHERE ({match_tuple}) IN ({placeholders})"
+                                    ),
+                                    params_sql,
+                                )
+                                sink_df.to_sql(
+                                    sink_table, _c, schema=sink_schema,
+                                    if_exists="append", index=False,
+                                )
+                        else:
+                            sink_df.to_sql(
+                                sink_table, conn, schema=sink_schema,
+                                if_exists="append", index=False,
+                            )
+                    else:
+                        sink_df.to_sql(
+                            sink_table, conn, schema=sink_schema,
+                            if_exists="append", index=False,
+                        )
+                else:
+                    sink_df.to_sql(
+                        sink_table, conn, schema=sink_schema,
+                        if_exists=sink_if_exists, index=False,
+                    )
+                _metadata[f"sink/{qualified}/fast_path"] = "sqlalchemy-to_sql"
+
+        _metadata[f"sink/{qualified}/rows"] = len(sink_df)
+        _metadata[f"sink/{qualified}/mode"] = (
+            f"upsert_on_match({','.join(sink_match)})"
+            if sink_mode == "upsert_on_match"
+            else sink_if_exists
+        )
+        context.log.info(
+            f"sink → {qualified} (via {sink_resource_key}, "
+            f"{_metadata[f'sink/{qualified}/mode']}, "
+            f"{len(sink_df)} rows)"
+        )
+# END sinks writer

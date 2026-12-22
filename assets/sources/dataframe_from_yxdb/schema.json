@@ -220,5 +220,13 @@
       "required": false,
       "default": "name"
     }
-  }
+  },
+  "name": "Alteryx YXDB File",
+  "tags": [
+    "source",
+    "dataframe",
+    "yxdb",
+    "file",
+    "alteryx"
+  ]
 }

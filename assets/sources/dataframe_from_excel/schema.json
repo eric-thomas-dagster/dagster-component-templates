@@ -307,8 +307,10 @@
   "tags": [
     "source",
     "dataframe",
-    "from",
-    "excel"
+    "excel",
+    "file",
+    "spreadsheet",
+    "xlsx"
   ],
-  "name": "DataFrame from Excel"
+  "name": "Excel File"
 }

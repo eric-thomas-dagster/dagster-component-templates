@@ -1,4 +1,4 @@
-# Dataframe from .yxdb
+# Alteryx YXDB File (`dataframe_from_yxdb`)
 
 Read an Alteryx native binary file (`.yxdb`) and materialize it as a pandas DataFrame asset.
 

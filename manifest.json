@@ -21580,15 +21580,16 @@
     {
       "id": "dataframe_from_csv",
       "component_type": "dagster_community_components.DataframeFromCsvComponent",
-      "name": "DataFrame from CSV",
+      "name": "CSV File",
       "category": "source",
       "description": "Read a CSV file from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.",
       "path": "assets/sources/dataframe_from_csv",
       "tags": [
         "source",
         "dataframe",
-        "from",
-        "csv"
+        "csv",
+        "file",
+        "spreadsheet"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_csv/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_csv/component.py",
@@ -21630,15 +21631,17 @@
     {
       "id": "dataframe_from_excel",
       "component_type": "dagster_community_components.DataframeFromExcelComponent",
-      "name": "DataFrame from Excel",
+      "name": "Excel File",
       "category": "source",
       "description": "Read an Excel workbook (.xlsx/.xlsm/.xls) from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.",
       "path": "assets/sources/dataframe_from_excel",
       "tags": [
         "source",
         "dataframe",
-        "from",
-        "excel"
+        "excel",
+        "file",
+        "spreadsheet",
+        "xlsx"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_excel/component.py",
@@ -21974,11 +21977,17 @@
     },
     {
       "id": "dataframe_from_yxdb",
-      "name": "DataFrame from Yxdb",
+      "name": "Alteryx YXDB File",
       "category": "source",
       "description": "Read an Alteryx .yxdb file as a pandas DataFrame asset. Wraps the import-yxdb package (preferred \u2014 whole-file \u2192 DataFrame) with a fallback to the lower-level yxdb iterator.",
       "path": "assets/sources/dataframe_from_yxdb",
-      "tags": [],
+      "tags": [
+        "source",
+        "dataframe",
+        "yxdb",
+        "file",
+        "alteryx"
+      ],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_yxdb/schema.json",
       "component_type": "dagster_community_components.DataframeFromYxdbComponent",
       "icon": "Database",

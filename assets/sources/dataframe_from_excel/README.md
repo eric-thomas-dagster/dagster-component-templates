@@ -1,4 +1,4 @@
-# DataFrame from Excel
+# Excel File (`dataframe_from_excel`)
 
 Read an Excel workbook (`.xlsx`/`.xlsm`/`.xls`) from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.
 

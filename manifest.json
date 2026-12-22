@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-19",
+  "last_updated": "2026-12-22",
   "components": [
     {
       "id": "ab_controls",
@@ -496,7 +496,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest ActiveCampaign marketing and CRM data."
     },
     {
       "id": "acuity_scheduling_ingestion",
@@ -544,7 +545,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Acuity Scheduling appointments, clients, and calendars."
     },
     {
       "id": "ad_spend_standardizer",
@@ -1040,7 +1042,8 @@
       "vertical": "cloud-storage",
       "vendor": "Microsoft",
       "unavailable_reason": "pip install azure-storage-blob (missing in the environment that generated this manifest)",
-      "first_added": "2026-03-12T16:48:11+00:00"
+      "first_added": "2026-03-12T16:48:11+00:00",
+      "summary": "Load a file from Azure Data Lake Storage Gen2 into a database table."
     },
     {
       "id": "adp_workforce_now_ingestion",
@@ -1088,7 +1091,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest ADP Workforce Now HR data."
     },
     {
       "id": "adyen_ingestion",
@@ -1136,7 +1140,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Adyen merchant and store data."
     },
     {
       "id": "agent_card",
@@ -5160,7 +5165,8 @@
       ],
       "icon": "si:airbyte",
       "vendor": "Airbyte",
-      "first_added": "2026-11-03T03:47:06+00:00"
+      "first_added": "2026-11-03T03:47:06+00:00",
+      "summary": "Share one Airbyte Cloud connection with other components."
     },
     {
       "id": "airbyte_sync_sensor",
@@ -5471,7 +5477,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Airtable",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Airtable database data."
     },
     {
       "id": "airtable_record_upsert",
@@ -5827,7 +5834,8 @@
         "pnl"
       ],
       "icon": "CandlestickChart",
-      "first_added": "2026-12-10T17:22:19+00:00"
+      "first_added": "2026-12-10T17:22:19+00:00",
+      "summary": "Alpaca trading tools for agents, with code-enforced risk limits."
     },
     {
       "id": "alter_row",
@@ -5920,7 +5928,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Amazon Ads profiles and Sponsored Products/Brands/Display campaigns via the Amazon Advertising API."
     },
     {
       "id": "amazon_sp_api_ingestion",
@@ -5974,7 +5983,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Amazon Seller Central orders, catalog items, and FBA inventory via SP-API."
     },
     {
       "id": "amperity_ingestion",
@@ -6024,7 +6034,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest Amperity customer data platform events, campaigns, segments, and ingest jobs."
     },
     {
       "id": "amplitude_event_track",
@@ -6139,7 +6150,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Amplitude event definitions and cohort metadata."
     },
     {
       "id": "amplitude_resource",
@@ -6606,7 +6618,8 @@
         "claude code analytics",
         "admin api"
       ],
-      "first_added": "2026-12-02T18:40:33+00:00"
+      "first_added": "2026-12-02T18:40:33+00:00",
+      "summary": "Ingest Anthropic Claude API org usage, cost, and Claude Code activity analytics -- billing/ops telemetry, not conversation content."
     },
     {
       "id": "apollo_ingestion",
@@ -6658,7 +6671,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:33:38+00:00"
+      "first_added": "2026-10-08T23:33:38+00:00",
+      "summary": "Ingest Apollo.io people, organization, and contact prospecting data."
     },
     {
       "id": "appcues_ingestion",
@@ -6711,7 +6725,8 @@
       "produces": [
         "asset"
       ],
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Appcues in-app flow metadata."
     },
     {
       "id": "append_cluster",
@@ -6962,7 +6977,8 @@
         "load"
       ],
       "vertical": "cloud-storage",
-      "first_added": "2026-05-13T11:33:58+00:00"
+      "first_added": "2026-05-13T11:33:58+00:00",
+      "summary": "Download and extract a remote archive (zip, tar, gzip, etc.) for downstream use."
     },
     {
       "id": "argo_workflow_sensor",
@@ -7294,7 +7310,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Asana",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Asana project management data."
     },
     {
       "id": "asana_resource",
@@ -7394,7 +7411,7 @@
       "id": "asset_check_alert_sensor",
       "name": "Asset Check Alert Sensor",
       "category": "sensor",
-      "description": "Alerts on specific named asset checks, not every check on an asset, routing failures to Slack, Microsoft Teams, PagerDuty, or a webhook — with rules for which checks count as failing, and a recovery notice once they pass again.",
+      "description": "Alerts on specific named asset checks, not every check on an asset, routing failures to Slack, Microsoft Teams, PagerDuty, or a webhook \u2014 with rules for which checks count as failing, and a recovery notice once they pass again.",
       "path": "sensors/asset_check_alert_sensor",
       "tags": [
         "sensor",
@@ -7439,7 +7456,8 @@
       ],
       "consumes": [
         "asset_check"
-      ]
+      ],
+      "summary": "Page on one asset check, not every check of its asset."
     },
     {
       "id": "asset_check_monitor_site",
@@ -7486,7 +7504,8 @@
         "last_validated": "2026-12-12",
         "evidence": "tests/ run the Vercel functions under node against a mocked Dagster+ GraphQL API: every outcome (passing, failing, warning, errored, running, never), severity, blocking, thresholds, pass rate, name patterns and exclusions, check detail, run-now selectors and the same-origin check. Manually verified against a local Dagster 1.13 instance: the pages render and Run now executed real checks."
       },
-      "first_added": "2026-12-12T17:49:54+00:00"
+      "first_added": "2026-12-12T17:49:54+00:00",
+      "summary": "Data quality monitoring site for Dagster+ asset checks: thresholds, history, blocking vs warning, Run now."
     },
     {
       "id": "asset_job",
@@ -7849,7 +7868,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest Attentive SMS and email marketing segments, webhooks, and catalog uploads."
     },
     {
       "id": "audio_diarized_transcriber",
@@ -8464,7 +8484,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Auth0 users, roles, and organizations."
     },
     {
       "id": "auth0_resource",
@@ -8944,7 +8965,8 @@
         "infrastructure",
         "aws api mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "AWS as agent tools via awslabs' AWS API MCP server (CLI commands, read-only by default)."
     },
     {
       "id": "aws_batch_workspace",
@@ -10161,7 +10183,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest BambooHR employee data."
     },
     {
       "id": "bank_statement_extractor",
@@ -10299,7 +10322,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Basecamp projects and to-dos."
     },
     {
       "id": "basecamp_resource",
@@ -10622,7 +10646,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest BigCommerce products, customers, and categories."
     },
     {
       "id": "bigcommerce_product_upsert",
@@ -11148,7 +11173,8 @@
       ],
       "icon": "si:googlebigquery",
       "vertical": "cloud-storage",
-      "first_added": "2026-05-09T01:46:11+00:00"
+      "first_added": "2026-05-09T01:46:11+00:00",
+      "summary": "Load files from Google Cloud Storage directly into a BigQuery table."
     },
     {
       "id": "bigquery_ml_predict_asset",
@@ -11719,7 +11745,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Bill.com accounts payable and receivable data."
     },
     {
       "id": "bitbucket_ingestion",
@@ -11768,7 +11795,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Bitbucket Cloud repository data."
     },
     {
       "id": "blob_convert",
@@ -11972,7 +12000,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Box file and folder listings and users."
     },
     {
       "id": "braze_ingestion",
@@ -12021,7 +12050,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Braze marketing automation data."
     },
     {
       "id": "braze_resource",
@@ -12197,7 +12227,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Brex users, locations, vendors, and transfers."
     },
     {
       "id": "budget_asset",
@@ -12346,7 +12377,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Buildkite organizations, pipelines, and builds."
     },
     {
       "id": "cache_invalidation_job",
@@ -12491,7 +12523,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Calendly scheduling data."
     },
     {
       "id": "campaign_performance",
@@ -12987,7 +13020,8 @@
       "produces": [
         "asset"
       ],
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Chameleon profile, company, and tour data."
     },
     {
       "id": "chargebee_customer_upsert",
@@ -13110,7 +13144,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Chargebee subscription billing data."
     },
     {
       "id": "chargebee_resource",
@@ -13220,7 +13255,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Chargify (Maxio Advanced Billing) subscriptions, customers, and invoices."
     },
     {
       "id": "chatgpt_enterprise_ingestion",
@@ -13280,7 +13316,8 @@
         "openai compliance api",
         "ediscovery"
       ],
-      "first_added": "2026-12-02T17:31:22+00:00"
+      "first_added": "2026-12-02T17:31:22+00:00",
+      "summary": "Ingest ChatGPT Enterprise/Edu compliance (conversation/auth) export logs -- not personal ChatGPT history."
     },
     {
       "id": "checkpoint",
@@ -13399,7 +13436,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:33:38+00:00"
+      "first_added": "2026-10-08T23:33:38+00:00",
+      "summary": "Ingest Chorus by ZoomInfo call engagement and user data."
     },
     {
       "id": "chroma_resource",
@@ -13700,7 +13738,8 @@
       ],
       "vertical": "customer-success",
       "vendor": "ChurnZero",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest ChurnZero account records and churn scores."
     },
     {
       "id": "churnzero_resource",
@@ -13816,7 +13855,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest CircleCI pipeline and workflow data."
     },
     {
       "id": "clerk_ingestion",
@@ -13864,7 +13904,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Clerk users and organizations."
     },
     {
       "id": "clickhouse_io_manager",
@@ -14190,7 +14231,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest ClickUp project management data."
     },
     {
       "id": "clickup_resource",
@@ -14357,7 +14399,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Close CRM data."
     },
     {
       "id": "close_crm_lead_upsert",
@@ -14653,7 +14696,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Extract real document content from cloud storage / file-sharing providers (s3, gcs, azure, webdav, onedrive, sharepoint, box, dropbox) for RAG."
     },
     {
       "id": "cloud_functions_invoke_asset",
@@ -15229,7 +15273,8 @@
       ],
       "icon": "si:coalesce",
       "vendor": "Coalesce",
-      "first_added": "2026-11-03T03:59:58+00:00"
+      "first_added": "2026-11-03T03:59:58+00:00",
+      "summary": "Share one Coalesce connection with other components."
     },
     {
       "id": "coalesce_workspace",
@@ -15346,7 +15391,8 @@
         "load"
       ],
       "vertical": "productivity",
-      "first_added": "2026-07-10T20:39:49+00:00"
+      "first_added": "2026-07-10T20:39:49+00:00",
+      "summary": "Run an IBM Cognos report and load the result as a DataFrame."
     },
     {
       "id": "cognos_report_run_job",
@@ -15893,7 +15939,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest SAP Concur travel and expense data."
     },
     {
       "id": "conditional_asset",
@@ -15995,7 +16042,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Extract full Confluence page body text for RAG pipelines, not just page metadata."
     },
     {
       "id": "confluence_ingestion",
@@ -16044,7 +16092,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Confluence Cloud pages and spaces."
     },
     {
       "id": "confluence_page_upsert",
@@ -16222,7 +16271,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Constant Contact contacts and lists."
     },
     {
       "id": "context7_mcp_server",
@@ -16283,7 +16333,8 @@
         "coding",
         "context7 mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Up-to-date library and API documentation for agents, via Context7's MCP server."
     },
     {
       "id": "context_correction_tracker",
@@ -16492,7 +16543,8 @@
       },
       "validation": {
         "level": "unit"
-      }
+      },
+      "summary": "Before/after report of context quality, cost and A/B results from receipts."
     },
     {
       "id": "context_receipt_store",
@@ -16882,7 +16934,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest ConvertKit (Kit) subscriber, broadcast, and tag data."
     },
     {
       "id": "coordinate_transformer",
@@ -16983,7 +17036,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Copper CRM contact, company, and deal data."
     },
     {
       "id": "copper_record_upsert",
@@ -17603,7 +17657,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Coupa procurement data."
     },
     {
       "id": "create_points",
@@ -17757,7 +17812,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Criteo advertiser data and synchronous campaign performance statistics reports."
     },
     {
       "id": "crm_data_standardizer",
@@ -18097,7 +18153,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:20:58+00:00"
+      "first_added": "2026-10-08T23:20:58+00:00",
+      "summary": "Ingest Culture Amp employee-experience, performance-review, and demographic data."
     },
     {
       "id": "customer_360",
@@ -18476,7 +18533,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Customer.io campaign, segment, and newsletter data."
     },
     {
       "id": "dagster_api_check_tools",
@@ -19017,7 +19075,8 @@
       },
       "validation": {
         "level": "unit"
-      }
+      },
+      "summary": "Dagster+ asset check executions (status, severity, metadata) as a DataFrame, one row per execution."
     },
     {
       "id": "dagster_plus_asset_events_ingestion",
@@ -20028,7 +20087,8 @@
         "read from",
         "infra"
       ],
-      "first_added": "2026-05-18T15:33:58+00:00"
+      "first_added": "2026-05-18T15:33:58+00:00",
+      "summary": "Apply primary keys, foreign keys, and other constraints to tables after a data load."
     },
     {
       "id": "database_migration_assessment",
@@ -20199,7 +20259,8 @@
       ],
       "featured": true,
       "vertical": "database",
-      "first_added": "2026-05-18T15:35:12+00:00"
+      "first_added": "2026-05-18T15:35:12+00:00",
+      "summary": "Replicate one or more tables between two databases."
     },
     {
       "id": "database_schema_inventory",
@@ -20312,7 +20373,8 @@
         "read from",
         "infra"
       ],
-      "first_added": "2026-05-18T15:33:58+00:00"
+      "first_added": "2026-05-18T15:33:58+00:00",
+      "summary": "Recreate a database's table structure (columns, keys, constraints) on a new database."
     },
     {
       "id": "database_view_migration",
@@ -20363,7 +20425,8 @@
         "read from",
         "infra"
       ],
-      "first_added": "2026-05-18T15:33:58+00:00"
+      "first_added": "2026-05-18T15:33:58+00:00",
+      "summary": "Replicate a single database view from one database to another."
     },
     {
       "id": "database_views_migration",
@@ -20418,7 +20481,8 @@
         "read from",
         "infra"
       ],
-      "first_added": "2026-05-18T15:33:58+00:00"
+      "first_added": "2026-05-18T15:33:58+00:00",
+      "summary": "Migrate every view in a database schema to another database."
     },
     {
       "id": "databricks_asset_bundle",
@@ -23809,7 +23873,8 @@
         "input_type": "pd.DataFrame",
         "output_type": "pd.DataFrame"
       },
-      "first_added": "2026-12-14T22:07:47+00:00"
+      "first_added": "2026-12-14T22:07:47+00:00",
+      "summary": "An SSIS-style data flow as one asset: chained in-memory transforms with named outputs."
     },
     {
       "id": "dataframe_transformer",
@@ -24768,7 +24833,8 @@
       },
       "validation": {
         "level": "unit"
-      }
+      },
+      "summary": "Query dbt Semantic Layer metrics into a DataFrame."
     },
     {
       "id": "dbt_state_reuse_patch",
@@ -24918,7 +24984,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Deel global payroll and contractor data."
     },
     {
       "id": "deequ_check",
@@ -25300,7 +25367,8 @@
         "load"
       ],
       "vertical": "database",
-      "first_added": "2026-05-13T21:19:38+00:00"
+      "first_added": "2026-05-13T21:19:38+00:00",
+      "summary": "Read an existing Delta Lake table into a Dagster asset."
     },
     {
       "id": "delta_lake_io_manager",
@@ -25708,7 +25776,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-06T13:41:55+00:00"
+      "first_added": "2026-11-06T13:41:55+00:00",
+      "summary": "Load a collection of tables/endpoints/files declared entirely in YAML, via dlt's generic sql_database, rest_api, or filesystem source engines."
     },
     {
       "id": "dlt_pipeline_assets",
@@ -25813,7 +25882,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-10-08T23:54:15+00:00"
+      "first_added": "2026-10-08T23:54:15+00:00",
+      "summary": "Connect to any REST API with a configurable, bring-your-own source definition."
     },
     {
       "id": "docebo_ingestion",
@@ -25861,7 +25931,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Docebo learning-management user, course, and enrollment data."
     },
     {
       "id": "docker_container_asset",
@@ -25975,7 +26046,8 @@
         "gateway",
         "docker mcp gateway"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Docker's MCP Gateway: many containerized MCP servers from the Docker MCP Catalog behind one stdio server."
     },
     {
       "id": "document_ai_extractor",
@@ -26170,7 +26242,8 @@
         "read from"
       ],
       "vertical": "productivity",
-      "first_added": "2025-12-05T17:02:29+00:00"
+      "first_added": "2025-12-05T17:02:29+00:00",
+      "summary": "Ingest documents from files, URLs, or directories for retrieval-augmented generation (RAG) and Q&A systems."
     },
     {
       "id": "document_intake_status_ledger",
@@ -26750,7 +26823,8 @@
         "read from"
       ],
       "unavailable_reason": "pip install pyjwt (missing in the environment that generated this manifest)",
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest DocuSign envelope and template data."
     },
     {
       "id": "docusign_resource",
@@ -26870,7 +26944,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest Domino Data Lab user, project, and environment data."
     },
     {
       "id": "domo_workspace",
@@ -27195,7 +27270,8 @@
         "load"
       ],
       "vertical": "database",
-      "first_added": "2026-05-13T20:27:04+00:00"
+      "first_added": "2026-05-13T20:27:04+00:00",
+      "summary": "Run a SQL query against a Dremio cluster and load the results."
     },
     {
       "id": "drift_conversations_ingestion",
@@ -27268,7 +27344,8 @@
       ],
       "vertical": "support-cx",
       "vendor": "Drift",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Drift conversations and their messages."
     },
     {
       "id": "drift_resource",
@@ -27433,7 +27510,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:07:48+00:00"
+      "first_added": "2026-09-26T01:07:48+00:00",
+      "summary": "Ingest Dropbox file and folder listings."
     },
     {
       "id": "dropbox_sign_ingestion",
@@ -27482,7 +27560,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Dropbox Sign (HelloSign) e-signature data."
     },
     {
       "id": "druid_resource",
@@ -28128,7 +28207,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest DV360 advertisers, campaigns, insertion orders, and line items."
     },
     {
       "id": "dynamic_fanout_asset",
@@ -28346,7 +28426,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Microsoft Dynamics 365 CRM accounts, contacts, opportunities, and leads."
     },
     {
       "id": "dynamics_crm_record_upsert",
@@ -28811,7 +28892,8 @@
         ],
         "output_type": "pd.DataFrame"
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest eBay seller orders, inventory, and fulfillment policies via the Sell APIs."
     },
     {
       "id": "eclinicalworks_ingestion",
@@ -28860,7 +28942,8 @@
         "read from"
       ],
       "unavailable_reason": "pip install pyjwt (missing in the environment that generated this manifest)",
-      "first_added": "2026-12-01T21:52:19+00:00"
+      "first_added": "2026-12-01T21:52:19+00:00",
+      "summary": "Ingest eClinicalWorks FHIR R4 resources (Patient, Encounter, Observation, ...)."
     },
     {
       "id": "ecommerce_standardizer",
@@ -29016,7 +29099,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Egnyte file and folder listings, users, and groups."
     },
     {
       "id": "elasticsearch_asset",
@@ -29564,7 +29648,7 @@
       "component_type": "dagster_community_components.EnhancedDataQualityChecks",
       "name": "Enhanced Data Quality Checks",
       "category": "check",
-      "description": "Declare data-quality checks on any Dagster asset in YAML — row counts, nulls, uniqueness, value ranges, accepted values, regex patterns, anomalies against history, cross-table referential integrity, or custom SQL/Python — each one becomes its own Dagster asset check with pass/fail and the observed value as metadata. Runs against the asset's DataFrame or straight against a warehouse table, and each check can block the run or just warn.",
+      "description": "Declare data-quality checks on any Dagster asset in YAML \u2014 row counts, nulls, uniqueness, value ranges, accepted values, regex patterns, anomalies against history, cross-table referential integrity, or custom SQL/Python \u2014 each one becomes its own Dagster asset check with pass/fail and the observed value as metadata. Runs against the asset's DataFrame or straight against a warehouse table, and each check can block the run or just warn.",
       "version": "1.1.0",
       "author": "Eric Thomas",
       "path": "asset_checks/enhanced_data_quality_checks",
@@ -29644,7 +29728,8 @@
         "great expectations",
         "soda"
       ],
-      "first_added": "2025-11-10T17:56:34+00:00"
+      "first_added": "2025-11-10T17:56:34+00:00",
+      "summary": "Data quality asset checks in YAML: row count, nulls, uniqueness, ranges, accepted values, regex, anomalies, cross-table and custom SQL; blocking or warn."
     },
     {
       "id": "enriched_databricks_workspace",
@@ -30096,7 +30181,8 @@
         ],
         "output_type": "pd.DataFrame"
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Etsy shop listings, orders, and reviews via the Open API v3."
     },
     {
       "id": "event_automation",
@@ -30688,7 +30774,8 @@
       ],
       "vertical": "streaming",
       "vendor": "Microsoft",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Stream events from an Azure Event Hub into a database table."
     },
     {
       "id": "expense_report_extractor",
@@ -30783,7 +30870,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Expensify expense report data."
     },
     {
       "id": "external_adls_asset",
@@ -32984,7 +33072,8 @@
       ],
       "vertical": "social",
       "vendor": "Facebook",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Facebook Ads campaign, ad set, ad, creative, lead, and performance data."
     },
     {
       "id": "facebook_ads_resource",
@@ -33537,7 +33626,8 @@
         "figma",
         "figma mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Figma designs (layout, components, variables, images) as agent tools."
     },
     {
       "id": "figment_resource",
@@ -33666,7 +33756,8 @@
         "load"
       ],
       "vendor": "Figment",
-      "first_added": "2026-10-02T12:27:29+00:00"
+      "first_added": "2026-10-02T12:27:29+00:00",
+      "summary": "Ingest staking rewards and balances per validator or delegator across blockchain networks."
     },
     {
       "id": "file_ingestion",
@@ -33717,7 +33808,8 @@
       ],
       "vertical": "cloud-storage",
       "unavailable_reason": "pip install fastavro (missing in the environment that generated this manifest)",
-      "first_added": "2026-05-13T12:55:57+00:00"
+      "first_added": "2026-05-13T12:55:57+00:00",
+      "summary": "Load tabular files (CSV, JSON, Parquet, Excel) from local storage, cloud storage, or an upstream asset."
     },
     {
       "id": "file_lister",
@@ -33823,7 +33915,8 @@
         "chains_with": "sql_asset after it to merge staging into the target; sftp_monitor / filesystem sensors to trigger it.",
         "output_type": "MaterializeResult"
       },
-      "first_added": "2026-12-14T22:07:47+00:00"
+      "first_added": "2026-12-14T22:07:47+00:00",
+      "summary": "Load delimited or fixed-width files into a SQL table, with SSIS flat file settings and dry_run."
     },
     {
       "id": "file_transformer",
@@ -34325,7 +34418,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-11-11T19:27:19+00:00"
+      "first_added": "2026-11-11T19:27:19+00:00",
+      "summary": "Scrape or crawl websites into clean markdown via Firecrawl, ready for RAG pipelines."
     },
     {
       "id": "firestore_collection_ingestion",
@@ -34386,7 +34480,8 @@
         "load"
       ],
       "vertical": "database",
-      "first_added": "2026-07-06T21:46:18+00:00"
+      "first_added": "2026-07-06T21:46:18+00:00",
+      "summary": "Read a Firestore collection into a Dagster asset."
     },
     {
       "id": "firestore_reader",
@@ -34779,7 +34874,8 @@
       ],
       "icon": "si:fivetran",
       "vendor": "Fivetran",
-      "first_added": "2026-11-03T03:47:06+00:00"
+      "first_added": "2026-11-03T03:47:06+00:00",
+      "summary": "Share one Fivetran account connection with other components."
     },
     {
       "id": "fivetran_sync_sensor",
@@ -35033,7 +35129,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Flagsmith feature-flag data."
     },
     {
       "id": "flink_job_run_asset",
@@ -35194,7 +35291,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T23:08:43+00:00"
+      "first_added": "2026-11-11T23:08:43+00:00",
+      "summary": "Extract Forgejo/Gitea repo file content and issue/PR text for RAG."
     },
     {
       "id": "formula",
@@ -35344,7 +35442,8 @@
       ],
       "vertical": "support",
       "vendor": "Freshdesk",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Freshdesk tickets, contacts, companies, and agents."
     },
     {
       "id": "freshdesk_resource",
@@ -35502,7 +35601,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:33:38+00:00"
+      "first_added": "2026-10-08T23:33:38+00:00",
+      "summary": "Ingest Freshworks CRM (Freshsales) contact, lead, deal, and account data."
     },
     {
       "id": "freshservice_ingestion",
@@ -35551,7 +35651,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Freshservice IT service management tickets, requesters, agents, and assets."
     },
     {
       "id": "freshservice_resource",
@@ -35732,7 +35833,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Front shared-inbox conversations and messages."
     },
     {
       "id": "frontegg_ingestion",
@@ -35780,7 +35882,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Frontegg user and tenant data."
     },
     {
       "id": "fsspec_delete_asset",
@@ -36011,7 +36114,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Fullstory user, segment, and settings data."
     },
     {
       "id": "funnel_analysis",
@@ -36177,7 +36281,8 @@
       ],
       "vertical": "customer-success",
       "vendor": "Gainsight",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Gainsight customer health scores, CSM assignments, and renewal data."
     },
     {
       "id": "gainsight_resource",
@@ -36958,7 +37063,8 @@
         "upsert"
       ],
       "vertical": "cloud-storage",
-      "first_added": "2026-03-12T16:48:11+00:00"
+      "first_added": "2026-03-12T16:48:11+00:00",
+      "summary": "Move a file from Google Cloud Storage into a database table."
     },
     {
       "id": "gemini_agent",
@@ -37649,7 +37755,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Extract GitHub repo file content and issue/PR text for RAG."
     },
     {
       "id": "github_event_sensor",
@@ -37759,7 +37866,8 @@
       ],
       "vertical": "devops-observability",
       "vendor": "GitHub",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest GitHub repositories, issues, and pull requests."
     },
     {
       "id": "github_issue_upsert",
@@ -38029,7 +38137,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Extract GitLab repo file content and issue/MR text for RAG."
     },
     {
       "id": "gitlab_event_sensor",
@@ -38130,7 +38239,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-11-11T19:27:19+00:00"
+      "first_added": "2026-11-11T19:27:19+00:00",
+      "summary": "Ingest GitLab projects, issues, merge requests, and commits."
     },
     {
       "id": "gmail_draft_create",
@@ -38245,7 +38355,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Gmail messages and label metadata."
     },
     {
       "id": "goanywhere_integration",
@@ -38422,7 +38533,8 @@
         "load"
       ],
       "vertical": "crm-sales",
-      "first_added": "2026-07-06T21:46:18+00:00"
+      "first_added": "2026-07-06T21:46:18+00:00",
+      "summary": "Ingest Gong call metadata and transcripts."
     },
     {
       "id": "gong_resource",
@@ -38609,7 +38721,8 @@
       ],
       "vertical": "marketing",
       "vendor": "Google",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Google Ads campaign and performance data."
     },
     {
       "id": "google_ads_resource",
@@ -38717,7 +38830,8 @@
       ],
       "vertical": "marketing",
       "vendor": "Google",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Google Analytics 4 website and app analytics data."
     },
     {
       "id": "google_analytics_resource",
@@ -38888,7 +39002,8 @@
       "icon": "si:googlecloud",
       "vertical": "productivity",
       "vendor": "Google",
-      "first_added": "2026-05-09T00:44:19+00:00"
+      "first_added": "2026-05-09T00:44:19+00:00",
+      "summary": "Ingest events from a Google Calendar."
     },
     {
       "id": "google_cloud_functions",
@@ -39149,7 +39264,8 @@
       "icon": "si:googlecloud",
       "vertical": "productivity",
       "vendor": "Google",
-      "first_added": "2026-05-09T00:31:13+00:00"
+      "first_added": "2026-05-09T00:31:13+00:00",
+      "summary": "Extract text and headings from Google Docs."
     },
     {
       "id": "google_drive_documents",
@@ -39212,7 +39328,8 @@
       "icon": "si:googlecloud",
       "vertical": "productivity",
       "vendor": "Google",
-      "first_added": "2026-11-11T23:08:43+00:00"
+      "first_added": "2026-11-11T23:08:43+00:00",
+      "summary": "Extract RAG-ready document rows from every file in a Google Drive folder."
     },
     {
       "id": "google_drive_ingestion",
@@ -39279,7 +39396,8 @@
       "icon": "si:googlecloud",
       "vertical": "productivity",
       "vendor": "Google",
-      "first_added": "2026-05-09T00:31:13+00:00"
+      "first_added": "2026-05-09T00:31:13+00:00",
+      "summary": "List and download files from Google Drive."
     },
     {
       "id": "google_pubsub",
@@ -39389,7 +39507,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Google",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest data from Google Sheets."
     },
     {
       "id": "google_sheets_resource",
@@ -39678,7 +39797,8 @@
       ],
       "vertical": "support-cx",
       "vendor": "Gorgias",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Gorgias support tickets."
     },
     {
       "id": "gradient_boosting_model",
@@ -39790,7 +39910,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Grafana Cloud dashboard and datasource metadata."
     },
     {
       "id": "granola_ingestion",
@@ -39846,7 +39967,8 @@
         "level": "code",
         "last_validated": "2026-12-02"
       },
-      "first_added": "2026-12-02T17:31:22+00:00"
+      "first_added": "2026-12-02T17:31:22+00:00",
+      "summary": "Ingest Granola meeting notes and transcripts (AI notetaker)."
     },
     {
       "id": "graph_first_assets",
@@ -39945,7 +40067,8 @@
         "el"
       ],
       "vertical": "internal",
-      "first_added": "2026-09-25T21:50:10+00:00"
+      "first_added": "2026-09-25T21:50:10+00:00",
+      "summary": "Run GraphQL queries and load the results into a database."
     },
     {
       "id": "great_expectations_check",
@@ -40080,7 +40203,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Greenhouse recruiting and hiring data."
     },
     {
       "id": "greenhouse_resource",
@@ -40269,7 +40393,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest GrowthBook feature-flag and experiment data."
     },
     {
       "id": "gusto_ingestion",
@@ -40317,7 +40442,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Gusto HR and payroll data."
     },
     {
       "id": "hash",
@@ -40877,7 +41003,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Help Scout support data."
     },
     {
       "id": "help_scout_resource",
@@ -41345,7 +41472,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Honeycomb dataset metadata."
     },
     {
       "id": "hooks_asset",
@@ -41499,7 +41627,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest Hotjar on-site surveys and survey responses."
     },
     {
       "id": "hris_normalizer",
@@ -41622,7 +41751,8 @@
         "dataframe",
         "text"
       ],
-      "first_added": "2026-12-10T19:05:02+00:00"
+      "first_added": "2026-12-10T19:05:02+00:00",
+      "summary": "Templated HTML dashboard (same look every day) from agent content, metrics and charts."
     },
     {
       "id": "html_parser",
@@ -41996,7 +42126,8 @@
       ],
       "vertical": "marketing",
       "vendor": "HubSpot",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest HubSpot CRM and marketing data."
     },
     {
       "id": "hubspot_object_upsert",
@@ -42884,7 +43015,8 @@
       ],
       "vertical": "database",
       "vendor": "Apache Iceberg",
-      "first_added": "2026-05-13T21:19:38+00:00"
+      "first_added": "2026-05-13T21:19:38+00:00",
+      "summary": "Read data from an existing Apache Iceberg table."
     },
     {
       "id": "iceberg_io_manager",
@@ -43419,7 +43551,8 @@
       ],
       "icon": "Database",
       "vertical": "productivity",
-      "first_added": "2026-05-11T22:34:22+00:00"
+      "first_added": "2026-05-11T22:34:22+00:00",
+      "summary": "Fetch emails from an IMAP inbox."
     },
     {
       "id": "imputation",
@@ -43781,7 +43914,7 @@
       "component_type": "dagster_community_components.IngestionMonitorSiteComponent",
       "name": "Ingestion Monitor Site",
       "category": "sink",
-      "description": "A monitoring dashboard for every ingestion asset in a Dagster+ deployment: overall health, per-asset sync history and status, launching a run, and scaffolding a new ingestion pipeline — all from one hosted site.",
+      "description": "A monitoring dashboard for every ingestion asset in a Dagster+ deployment: overall health, per-asset sync history and status, launching a run, and scaffolding a new ingestion pipeline \u2014 all from one hosted site.",
       "path": "assets/sinks/ingestion_monitor_site",
       "tags": [
         "monitoring",
@@ -43822,7 +43955,8 @@
         "last_validated": "2026-12-12",
         "evidence": "tests/ run the Vercel functions under node against a mocked Dagster+ GraphQL API, registry and GitHub API: status classification, overview math, root-cause errors, lineage, run-now scoping and the same-origin check, schema validation, secret rejection, YAML round trip, PR files and re-export. Manually verified against a local Dagster 1.13 instance: the pages render and Run now launched real runs."
       },
-      "first_added": "2026-12-12T17:49:54+00:00"
+      "first_added": "2026-12-12T17:49:54+00:00",
+      "summary": "Fivetran-style ingestion monitoring site for Dagster+, with Run now and a New pipeline tab that opens a PR."
     },
     {
       "id": "inline_dataframe",
@@ -43911,7 +44045,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Insightly CRM data."
     },
     {
       "id": "insightly_record_upsert",
@@ -44284,7 +44419,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Intercom support and messaging data."
     },
     {
       "id": "intercom_resource",
@@ -44833,7 +44969,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Oracle",
-      "first_added": "2026-07-10T19:14:05+00:00"
+      "first_added": "2026-07-10T19:14:05+00:00",
+      "summary": "Run a JD Edwards orchestration and ingest its output as a table."
     },
     {
       "id": "jde_orchestration_status_sensor",
@@ -45162,7 +45299,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-11-11T19:27:19+00:00"
+      "first_added": "2026-11-11T19:27:19+00:00",
+      "summary": "Fetch clean markdown for a list of URLs via Jina AI's Reader API, ready for RAG pipelines."
     },
     {
       "id": "jira_ingestion",
@@ -45218,7 +45356,8 @@
       ],
       "vertical": "devops-observability",
       "vendor": "Jira",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Jira issue tracking data."
     },
     {
       "id": "jira_issue_sensor",
@@ -45417,7 +45556,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Jira Service Management service desk and request data."
     },
     {
       "id": "jira_service_management_request_upsert",
@@ -46282,7 +46422,8 @@
       ],
       "vertical": "streaming",
       "vendor": "Apache Kafka",
-      "first_added": "2026-03-12T16:48:11+00:00"
+      "first_added": "2026-03-12T16:48:11+00:00",
+      "summary": "Consume messages from a Kafka topic into a database table."
     },
     {
       "id": "key_vault_resource",
@@ -46544,7 +46685,8 @@
         "upsert"
       ],
       "vertical": "streaming",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load records from a Kinesis data stream into a database table."
     },
     {
       "id": "klaviyo_ingestion",
@@ -46593,7 +46735,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Klaviyo marketing and email campaign data."
     },
     {
       "id": "klaviyo_profile_upsert",
@@ -47154,7 +47297,8 @@
         "devops",
         "kubernetes mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Kubernetes / OpenShift clusters as agent tools (pods, logs, events, resources), read-only by default."
     },
     {
       "id": "kusto_command_asset",
@@ -47285,7 +47429,8 @@
       ],
       "vertical": "support-cx",
       "vendor": "Kustomer",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Kustomer customer conversations."
     },
     {
       "id": "kustomer_resource",
@@ -47871,7 +48016,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:20:58+00:00"
+      "first_added": "2026-10-08T23:20:58+00:00",
+      "summary": "Ingest Lattice performance reviews, goals, and engagement data."
     },
     {
       "id": "launchdarkly_ingestion",
@@ -47920,7 +48066,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest LaunchDarkly feature flag and project data."
     },
     {
       "id": "launchdarkly_resource",
@@ -48228,7 +48375,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Lever recruiting and hiring data."
     },
     {
       "id": "lever_resource",
@@ -48940,7 +49088,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Linear issue tracker data."
     },
     {
       "id": "linear_issue_sensor",
@@ -49285,7 +49434,8 @@
       ],
       "vertical": "social",
       "vendor": "LinkedIn",
-      "first_added": "2025-12-03T01:31:00+00:00"
+      "first_added": "2025-12-03T01:31:00+00:00",
+      "summary": "Ingest LinkedIn Ads campaign and performance data."
     },
     {
       "id": "linkedin_ads_resource",
@@ -49482,7 +49632,8 @@
       "consumes": [
         "any"
       ],
-      "first_added": "2026-12-10T17:57:19+00:00"
+      "first_added": "2026-12-10T17:57:19+00:00",
+      "summary": "Publish posts to LinkedIn profiles or company pages."
     },
     {
       "id": "litellm_agent",
@@ -50669,7 +50820,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest LogRocket audit log and session export data."
     },
     {
       "id": "looker_assets",
@@ -50907,7 +51059,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Magento/Adobe Commerce product, order, and customer data."
     },
     {
       "id": "magento_product_upsert",
@@ -51094,7 +51247,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Mailchimp audiences, campaigns, and marketing performance data."
     },
     {
       "id": "mailchimp_member_upsert",
@@ -51666,7 +51820,8 @@
       ],
       "icon": "TrendingUp",
       "unavailable_reason": "pip install yfinance (missing in the environment that generated this manifest)",
-      "first_added": "2026-12-10T17:22:19+00:00"
+      "first_added": "2026-12-10T17:22:19+00:00",
+      "summary": "Daily or intraday stock price bars from Yahoo Finance or Alpaca."
     },
     {
       "id": "marketing_data_standardizer",
@@ -51977,7 +52132,8 @@
         "read from"
       ],
       "vertical": "marketing",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Matomo web analytics data."
     },
     {
       "id": "mcp_server_resource",
@@ -52224,7 +52380,8 @@
         "sql",
         "mcp toolbox for databases"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Google's MCP Toolbox for Databases: Postgres, MySQL, BigQuery, AlloyDB, Spanner and more as agent tools."
     },
     {
       "id": "medical_record_extractor",
@@ -52545,7 +52702,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Metabase database, dashboard, and collection metadata."
     },
     {
       "id": "metric_threshold_alert",
@@ -52691,7 +52849,8 @@
         "load"
       ],
       "vendor": "Metronome",
-      "first_added": "2026-10-02T12:27:29+00:00"
+      "first_added": "2026-10-02T12:27:29+00:00",
+      "summary": "Ingest Metronome customer invoices for finance reporting."
     },
     {
       "id": "metronome_resource",
@@ -54184,7 +54343,8 @@
       ],
       "vertical": "productivity",
       "vendor": "monday.com",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest items from a monday.com board."
     },
     {
       "id": "monday_ingestion",
@@ -54234,7 +54394,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest monday.com boards, items, and users."
     },
     {
       "id": "monday_resource",
@@ -54361,7 +54522,8 @@
       "vertical": "database",
       "vendor": "MongoDB",
       "unavailable_reason": "pip install pymongo (missing in the environment that generated this manifest)",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest data from a MongoDB database."
     },
     {
       "id": "mongodb_io_manager",
@@ -54484,7 +54646,8 @@
         "nosql",
         "mongodb mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "MongoDB / Atlas databases as agent tools (find, aggregate, schema, indexes)."
     },
     {
       "id": "mongodb_reader",
@@ -54818,7 +54981,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest mParticle customer audiences and calculated attributes."
     },
     {
       "id": "mqtt_monitor",
@@ -54979,7 +55143,8 @@
       ],
       "vertical": "streaming",
       "vendor": "MQTT",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Stream MQTT topic messages into a database table."
     },
     {
       "id": "mssql_io_manager",
@@ -55970,7 +56135,8 @@
         "upsert"
       ],
       "vertical": "streaming",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Stream NATS subject/JetStream messages into a database table."
     },
     {
       "id": "navan_ingestion",
@@ -56018,7 +56184,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Navan travel and expense data."
     },
     {
       "id": "nearest_neighbors",
@@ -56348,7 +56515,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest Netlify sites, deploys, and form submissions."
     },
     {
       "id": "netsuite_ingestion",
@@ -56399,7 +56567,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Oracle NetSuite business data."
     },
     {
       "id": "netsuite_record_upsert",
@@ -56949,7 +57118,8 @@
         "ingest",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Extract full Notion page body text (markdown-rendered blocks) for RAG pipelines."
     },
     {
       "id": "notion_ingestion",
@@ -57002,7 +57172,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Notion",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Notion workspace databases."
     },
     {
       "id": "notion_mcp_documents",
@@ -57309,7 +57480,8 @@
         "load"
       ],
       "vertical": "internal",
-      "first_added": "2026-05-13T20:27:04+00:00"
+      "first_added": "2026-05-13T20:27:04+00:00",
+      "summary": "Ingest data from any OAuth2-authenticated REST API, such as Concur or Ariba."
     },
     {
       "id": "oauth_token_resource",
@@ -57701,7 +57873,8 @@
         "load"
       ],
       "vertical": "internal",
-      "first_added": "2026-05-13T20:27:04+00:00"
+      "first_added": "2026-05-13T20:27:04+00:00",
+      "summary": "Ingest data from any OData-exposing system, such as SAP S/4HANA, Dynamics 365, or SharePoint."
     },
     {
       "id": "odata_resource",
@@ -57798,7 +57971,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Okta users, groups, and applications."
     },
     {
       "id": "okta_resource",
@@ -58083,7 +58257,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Omni BI dashboards, models, and queries."
     },
     {
       "id": "one_hot_encoding",
@@ -58183,7 +58358,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest OneDrive and SharePoint file listings."
     },
     {
       "id": "onesignal_push_send",
@@ -58662,7 +58838,8 @@
         "admin api",
         "organization api"
       ],
-      "first_added": "2026-12-02T18:40:33+00:00"
+      "first_added": "2026-12-02T18:40:33+00:00",
+      "summary": "Ingest OpenAI organization-level usage and cost analytics (billing/ops telemetry, not conversation content)."
     },
     {
       "id": "openapi_ingestion",
@@ -58716,7 +58893,8 @@
         "el"
       ],
       "vertical": "internal",
-      "first_added": "2026-09-25T21:50:10+00:00"
+      "first_added": "2026-09-25T21:50:10+00:00",
+      "summary": "Ingest data from any OpenAPI-described REST API."
     },
     {
       "id": "openapi_tool_server",
@@ -58789,7 +58967,8 @@
         "genai"
       ],
       "vertical": "internal",
-      "first_added": "2026-11-11T23:55:11+00:00"
+      "first_added": "2026-11-11T23:55:11+00:00",
+      "summary": "Expose OpenAPI operations as agent-callable tools: one asset per operation, or a real MCP server built from the spec."
     },
     {
       "id": "openlineage_emitter",
@@ -59161,7 +59340,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Opsgenie alerts, on-call schedules, and incident data."
     },
     {
       "id": "optimization",
@@ -59261,7 +59441,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Optimizely experimentation projects, experiments, and audiences."
     },
     {
       "id": "oracle_cdc_monitor",
@@ -59417,7 +59598,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T21:37:28+00:00"
+      "first_added": "2026-10-08T21:37:28+00:00",
+      "summary": "Ingest Orb customer, subscription, and invoice data."
     },
     {
       "id": "outlier_clipper",
@@ -59541,7 +59723,8 @@
       ],
       "vertical": "sales-engagement",
       "vendor": "Outreach",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Outreach sales prospects."
     },
     {
       "id": "outreach_resource",
@@ -59708,7 +59891,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Paddle customer, subscription, and transaction data."
     },
     {
       "id": "pagerduty_events_ingestion",
@@ -59757,7 +59941,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest PagerDuty incidents, services, and on-call schedules."
     },
     {
       "id": "pagerduty_heartbeat_job",
@@ -60057,7 +60242,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest PandaDoc documents, templates, and folders."
     },
     {
       "id": "pandadoc_resource",
@@ -60412,7 +60598,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest Salesforce Account Engagement (Pardot) prospects and campaigns."
     },
     {
       "id": "part_of_speech_tagger",
@@ -60679,7 +60866,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Paylocity payroll and HR data."
     },
     {
       "id": "paypal_ingestion",
@@ -60727,7 +60915,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest PayPal transactions and invoices."
     },
     {
       "id": "payscale_compensation_enrichment",
@@ -61159,7 +61348,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Pendo product analytics data."
     },
     {
       "id": "per_file_processor_job",
@@ -61402,7 +61592,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Persona identity verification inquiries and cases."
     },
     {
       "id": "personio_ingestion",
@@ -61455,7 +61646,8 @@
       ],
       "vertical": "finance-hr",
       "vendor": "Personio",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Personio HR management data."
     },
     {
       "id": "personio_resource",
@@ -62066,7 +62258,8 @@
       ],
       "vertical": "social",
       "vendor": "Pinterest",
-      "first_added": "2025-12-03T01:31:00+00:00"
+      "first_added": "2025-12-03T01:31:00+00:00",
+      "summary": "Ingest Pinterest Ads campaign and performance data."
     },
     {
       "id": "pinterest_ads_resource",
@@ -62252,7 +62445,8 @@
       ],
       "vertical": "crm-sales",
       "vendor": "Pipedrive",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Pipedrive CRM deals, contacts, and pipelines."
     },
     {
       "id": "pipedrive_person_upsert",
@@ -62594,7 +62788,8 @@
         "navigate website",
         "fill form"
       ],
-      "first_added": "2026-12-10T18:14:45+00:00"
+      "first_added": "2026-12-10T18:14:45+00:00",
+      "summary": "A real browser as agent tools, via Microsoft's Playwright MCP server."
     },
     {
       "id": "playwright_site_audit",
@@ -62672,7 +62867,8 @@
         "a11y",
         "lighthouse"
       ],
-      "first_added": "2026-12-10T18:14:45+00:00"
+      "first_added": "2026-12-10T18:14:45+00:00",
+      "summary": "Browser-based site crawl, link check and user-journey tests with Playwright."
     },
     {
       "id": "point_in_polygon",
@@ -63368,7 +63564,8 @@
       ],
       "vertical": "marketing",
       "vendor": "PostHog",
-      "first_added": "2026-07-08T22:32:32+00:00"
+      "first_added": "2026-07-08T22:32:32+00:00",
+      "summary": "Ingest product analytics events from PostHog."
     },
     {
       "id": "postman_ingestion",
@@ -63418,7 +63615,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest Postman API collections, workspaces, environments, and monitors."
     },
     {
       "id": "power_automate_integration",
@@ -64254,7 +64452,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Productboard product-feedback notes, features, and objectives."
     },
     {
       "id": "profile_asset",
@@ -64777,7 +64976,8 @@
         "upsert"
       ],
       "vertical": "streaming",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load messages from a Google Cloud Pub/Sub subscription into a database table."
     },
     {
       "id": "pulsar_monitor",
@@ -64935,7 +65135,8 @@
       ],
       "vertical": "streaming",
       "vendor": "Apache Pulsar",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load messages from an Apache Pulsar topic into a database table."
     },
     {
       "id": "pulsar_topic_stats_query",
@@ -65761,7 +65962,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Qlik",
-      "first_added": "2026-07-10T16:37:54+00:00"
+      "first_added": "2026-07-10T16:37:54+00:00",
+      "summary": "Monitor Qlik Compose data-warehouse build workflows with per-run status and performance metrics."
     },
     {
       "id": "qlik_compose_workflow_status_sensor",
@@ -66031,7 +66233,8 @@
         "load"
       ],
       "vertical": "productivity",
-      "first_added": "2026-07-10T13:40:44+00:00"
+      "first_added": "2026-07-10T13:40:44+00:00",
+      "summary": "Monitor Qlik Replicate CDC tasks with per-task state, latency, and throughput metrics."
     },
     {
       "id": "qlik_replicate_task_status_sensor",
@@ -66239,7 +66442,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Qualtrics survey responses and mailing list data."
     },
     {
       "id": "questdb_resource",
@@ -66470,7 +66674,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest QuickBooks Online accounting data."
     },
     {
       "id": "quickbooks_resource",
@@ -66741,7 +66946,8 @@
       "vertical": "streaming",
       "vendor": "RabbitMQ",
       "unavailable_reason": "pip install pika (missing in the environment that generated this manifest)",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load messages from a RabbitMQ queue into a database table."
     },
     {
       "id": "rag_eval",
@@ -66952,7 +67158,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Ramp corporate card and spend management data."
     },
     {
       "id": "ramp_reimbursement_card_write",
@@ -67368,7 +67575,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T21:39:24+00:00"
+      "first_added": "2026-10-08T21:39:24+00:00",
+      "summary": "Ingest Reclaim.ai scheduling tasks, calendar events, and Smart Habits."
     },
     {
       "id": "record_id",
@@ -67535,7 +67743,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Recurly subscription billing data."
     },
     {
       "id": "recurly_resource",
@@ -67650,7 +67859,8 @@
       ],
       "vertical": "social",
       "vendor": "Reddit",
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Reddit Ads campaign and performance data."
     },
     {
       "id": "redis_reader",
@@ -67951,7 +68161,8 @@
       "vertical": "streaming",
       "vendor": "Redis",
       "unavailable_reason": "pip install redis (missing in the environment that generated this manifest)",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load entries from a Redis Stream into a database table."
     },
     {
       "id": "redis_writer",
@@ -68501,7 +68712,8 @@
         "el"
       ],
       "vertical": "internal",
-      "first_added": "2026-09-25T21:50:10+00:00"
+      "first_added": "2026-09-25T21:50:10+00:00",
+      "summary": "Fetch and ingest data from any REST API endpoint you configure."
     },
     {
       "id": "resume_extractor",
@@ -68791,7 +69003,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest RingCentral call logs, messages, and extension data."
     },
     {
       "id": "rippling_ingestion",
@@ -68839,7 +69052,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Rippling HR and workforce data."
     },
     {
       "id": "rivery_job_sensor",
@@ -69253,7 +69467,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest RudderStack tracking-plan catalog, audit logs, and usage data."
     },
     {
       "id": "run_failure_remediation",
@@ -70259,7 +70474,8 @@
         "upsert"
       ],
       "vertical": "cloud-storage",
-      "first_added": "2025-11-08T15:11:00+00:00"
+      "first_added": "2025-11-08T15:11:00+00:00",
+      "summary": "Load files stored in Amazon S3 into a database table."
     },
     {
       "id": "s3_upload_file_asset",
@@ -70393,7 +70609,8 @@
       ],
       "vertical": "finance-ops",
       "vendor": "Sage Intacct",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest accounts-receivable invoices from Sage Intacct."
     },
     {
       "id": "sage_intacct_resource",
@@ -70577,7 +70794,8 @@
       ],
       "vertical": "crm-sales",
       "vendor": "Salesforce",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Salesforce CRM records such as accounts, contacts, leads, and opportunities."
     },
     {
       "id": "salesforce_record_sensor",
@@ -70632,7 +70850,8 @@
       ],
       "icon": "si:salesforce",
       "vendor": "Salesforce",
-      "first_added": "2026-11-03T03:26:59+00:00"
+      "first_added": "2026-11-03T03:26:59+00:00",
+      "summary": "Trigger a run when Salesforce records are created or updated."
     },
     {
       "id": "salesforce_record_upsert",
@@ -70887,7 +71106,8 @@
       ],
       "vertical": "sales-engagement",
       "vendor": "Salesloft",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest contact and people records from Salesloft."
     },
     {
       "id": "salesloft_resource",
@@ -71221,7 +71441,8 @@
       "vertical": "database",
       "vendor": "SAP",
       "unavailable_reason": "pip install hdbcli (missing in the environment that generated this manifest)",
-      "first_added": "2026-05-13T20:27:04+00:00"
+      "first_added": "2026-05-13T20:27:04+00:00",
+      "summary": "Query data from SAP HANA, cloud or on-premise."
     },
     {
       "id": "sap_hana_resource",
@@ -71393,7 +71614,8 @@
       "vertical": "finance-hr",
       "vendor": "SAP",
       "unavailable_reason": "pip install pyrfc (missing in the environment that generated this manifest)",
-      "first_added": "2026-05-13T21:54:02+00:00"
+      "first_added": "2026-05-13T21:54:02+00:00",
+      "summary": "Call RFC/BAPI functions on classic on-premise SAP systems (R/3, ECC, S/4HANA)."
     },
     {
       "id": "sap_rfc_resource",
@@ -71494,7 +71716,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:42:28+00:00"
+      "first_added": "2026-10-08T23:42:28+00:00",
+      "summary": "Ingest Scale AI data-labeling tasks, batches, and projects."
     },
     {
       "id": "scd_type_1",
@@ -72121,7 +72344,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Segment customer data platform workspace configuration, including sources, destinations, and catalog."
     },
     {
       "id": "segment_resource",
@@ -72724,7 +72948,8 @@
       ],
       "vertical": "devops-observability",
       "vendor": "Sentry",
-      "first_added": "2026-07-08T22:32:32+00:00"
+      "first_added": "2026-07-08T22:32:32+00:00",
+      "summary": "Ingest error-tracking issues from Sentry."
     },
     {
       "id": "sentry_mcp_server",
@@ -72787,7 +73012,8 @@
         "errors",
         "sentry mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Sentry issues, events, traces and releases as agent tools."
     },
     {
       "id": "sentry_monitor_checkin_job",
@@ -72911,7 +73137,8 @@
         "mcp",
         "agent planning"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "A step-by-step 'think' tool for agents (Sequential Thinking MCP), as a resource and optional MCP server."
     },
     {
       "id": "servicebus_monitor",
@@ -73081,7 +73308,8 @@
       ],
       "vertical": "streaming",
       "vendor": "Microsoft",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Load messages from an Azure Service Bus queue or subscription into a database table."
     },
     {
       "id": "servicenow_ingestion",
@@ -73146,7 +73374,8 @@
       ],
       "vertical": "devops-observability",
       "vendor": "ServiceNow",
-      "first_added": "2026-05-15T23:58:38+00:00"
+      "first_added": "2026-05-15T23:58:38+00:00",
+      "summary": "Ingest records from ServiceNow tables such as incidents, change requests, and the CMDB."
     },
     {
       "id": "servicenow_record_upsert",
@@ -73604,7 +73833,8 @@
         "upsert"
       ],
       "vertical": "cloud-storage",
-      "first_added": "2026-03-12T16:48:11+00:00"
+      "first_added": "2026-03-12T16:48:11+00:00",
+      "summary": "Load a file from an SFTP server into a database table."
     },
     {
       "id": "shadow_asset",
@@ -73702,7 +73932,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-11-11T19:27:19+00:00"
+      "first_added": "2026-11-11T19:27:19+00:00",
+      "summary": "Ingest SharePoint Online document library files and site lists."
     },
     {
       "id": "sharepoint_monitor",
@@ -73800,7 +74031,8 @@
       ],
       "icon": "si:sharepoint",
       "vendor": "Microsoft",
-      "first_added": "2026-11-03T03:59:58+00:00"
+      "first_added": "2026-11-03T03:59:58+00:00",
+      "summary": "Share one Microsoft Graph / SharePoint connection with other components."
     },
     {
       "id": "shell_command_asset",
@@ -73983,7 +74215,8 @@
       ],
       "vertical": "crm-sales",
       "vendor": "Shopify",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Shopify orders, products, and customers."
     },
     {
       "id": "shopify_product_upsert",
@@ -74458,7 +74691,8 @@
         "load"
       ],
       "vendor": "Sigma",
-      "first_added": "2026-10-02T12:27:29+00:00"
+      "first_added": "2026-10-02T12:27:29+00:00",
+      "summary": "Catalog Sigma workbooks and their elements, including input tables."
     },
     {
       "id": "simulation_sampling",
@@ -74561,7 +74795,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-11-11T20:17:44+00:00"
+      "first_added": "2026-11-11T20:17:44+00:00",
+      "summary": "Crawl a site via sitemap.xml or same-domain link-following, no API key required, ready for RAG pipelines."
     },
     {
       "id": "skill_resource",
@@ -74670,7 +74905,8 @@
           "anthropic>=0.75"
         ]
       },
-      "first_added": "2026-12-13T00:16:36+00:00"
+      "first_added": "2026-12-13T00:16:36+00:00",
+      "summary": "Run any Agent Skill on an upload or URL as a Dagster run: its script, Claude following SKILL.md, or both; result to a private Blob store."
     },
     {
       "id": "sla_asset",
@@ -75016,7 +75252,8 @@
       ],
       "vertical": "productivity",
       "vendor": "Slack",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Slack channels, messages, and users."
     },
     {
       "id": "slack_message_send",
@@ -75582,7 +75819,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Smartsheet sheet metadata, users, reports, and row data."
     },
     {
       "id": "smartsheet_resource",
@@ -75911,7 +76149,8 @@
       ],
       "vertical": "social",
       "vendor": "Snapchat",
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Snapchat Ads campaign and performance data."
     },
     {
       "id": "snaplogic_project",
@@ -78281,7 +78520,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Split feature-flag data."
     },
     {
       "id": "spreadsheet_financial_extractor",
@@ -78814,7 +79054,8 @@
         "merge"
       ],
       "vertical": "database",
-      "first_added": "2026-03-12T17:06:59+00:00"
+      "first_added": "2026-03-12T17:06:59+00:00",
+      "summary": "Copy data from one SQL database into a table in another."
     },
     {
       "id": "sql_to_file_asset",
@@ -78867,7 +79108,8 @@
         "read from"
       ],
       "vertical": "database",
-      "first_added": "2026-11-26T13:09:35+00:00"
+      "first_added": "2026-11-26T13:09:35+00:00",
+      "summary": "Run a SQL query and write the result set to a file (local path or S3/GCS/Azure)."
     },
     {
       "id": "sql_transform",
@@ -79201,7 +79443,8 @@
         "upsert"
       ],
       "vertical": "streaming",
-      "first_added": "2026-03-12T16:48:11+00:00"
+      "first_added": "2026-03-12T16:48:11+00:00",
+      "summary": "Load messages from an Amazon SQS queue into a database table."
     },
     {
       "id": "square_ingestion",
@@ -79249,7 +79492,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:53:16+00:00"
+      "first_added": "2026-09-26T00:53:16+00:00",
+      "summary": "Ingest Square customer, catalog, and payment data."
     },
     {
       "id": "ssh_asset",
@@ -79299,7 +79543,8 @@
         "read from"
       ],
       "vertical": "devops-observability",
-      "first_added": "2026-03-12T23:07:42+00:00"
+      "first_added": "2026-03-12T23:07:42+00:00",
+      "summary": "Run shell commands on a remote server over SSH."
     },
     {
       "id": "ssh_resource",
@@ -79472,7 +79717,8 @@
       },
       "validation": {
         "level": "unit"
-      }
+      },
+      "summary": "Rerun only partitions built with an outdated prompt/model/config."
     },
     {
       "id": "starburst_resource",
@@ -79630,7 +79876,7 @@
       "component_type": "dagster_community_components.StaticSiteComponent",
       "name": "Static Site",
       "category": "sink",
-      "description": "Builds a small, good-looking static website from your data — a blog, directory, landing page, changelog, map, or interactive dashboard — with a consistent design every time it runs.",
+      "description": "Builds a small, good-looking static website from your data \u2014 a blog, directory, landing page, changelog, map, or interactive dashboard \u2014 with a consistent design every time it runs.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/sinks/static_site",
@@ -79710,14 +79956,15 @@
         "superset",
         "cross-filter"
       ],
-      "first_added": "2026-12-10T20:10:17+00:00"
+      "first_added": "2026-12-10T20:10:17+00:00",
+      "summary": "Static website (blog, directory, landing page, changelog or map) from data, same design every run."
     },
     {
       "id": "static_site_publish",
       "component_type": "dagster_community_components.StaticSitePublishComponent",
       "name": "Static Site Publish",
       "category": "sink",
-      "description": "Publishes a folder of static files (usually built by `static_site` or one of the monitor sites) to a public host — S3, GCS, Azure, GitHub Pages, Netlify, Vercel, Cloudflare Pages, AWS Lambda, Azure Static Web Apps, Google Cloud Run, Notion, or a local folder — with an optional login in front of it.",
+      "description": "Publishes a folder of static files (usually built by `static_site` or one of the monitor sites) to a public host \u2014 S3, GCS, Azure, GitHub Pages, Netlify, Vercel, Cloudflare Pages, AWS Lambda, Azure Static Web Apps, Google Cloud Run, Notion, or a local folder \u2014 with an optional login in front of it.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/sinks/static_site_publish",
@@ -79793,7 +80040,8 @@
       "consumes": [
         "file"
       ],
-      "first_added": "2026-12-10T19:05:02+00:00"
+      "first_added": "2026-12-10T19:05:02+00:00",
+      "summary": "Host a dashboard, report or function site on S3/CloudFront, GCS, Azure, GitHub Pages, Netlify, Vercel, Cloudflare Pages, AWS Lambda, Azure Static Web Apps, Cloud Run, Notion or a folder."
     },
     {
       "id": "statsig_ingestion",
@@ -79841,7 +80089,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Statsig feature flag and experiment configuration data."
     },
     {
       "id": "statuspage_ingestion",
@@ -79889,7 +80138,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest incident and component status data from Atlassian Statuspage."
     },
     {
       "id": "step_functions_asset",
@@ -80158,7 +80408,8 @@
           "polars>=1.0.0"
         ]
       },
-      "first_added": "2026-08-21T18:33:02+00:00"
+      "first_added": "2026-08-21T18:33:02+00:00",
+      "summary": "Continuously consume a message queue, transform each batch, and write it to a sink."
     },
     {
       "id": "streaming_run_health_sensor",
@@ -80495,7 +80746,8 @@
       ],
       "vertical": "finance-hr",
       "vendor": "Stripe",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Stripe payments and customer data."
     },
     {
       "id": "stripe_mcp_server",
@@ -80607,7 +80859,8 @@
         "level": "code",
         "last_validated": "2026-12-16",
         "evidence": "tests/ in the component dir (18) through real Dagster materializations with the stripe SDK faked: idempotency key derived and sent, partial and full amounts, already-refunded charges skipped, re-run skip by metadata key, in-run duplicates refunded once, dry_run makes no calls, per-row errors recorded then fail_on_error, PaymentIntent mode. Not run against the live Stripe API."
-      }
+      },
+      "summary": "Issue Stripe refunds for DataFrame rows."
     },
     {
       "id": "stripe_resource",
@@ -80895,7 +81148,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Sumo Logic collector and source configuration metadata."
     },
     {
       "id": "supabase_edge_function_trigger",
@@ -81009,7 +81263,8 @@
         "database",
         "supabase mcp server"
       ],
-      "first_added": "2026-12-10T18:34:47+00:00"
+      "first_added": "2026-12-10T18:34:47+00:00",
+      "summary": "Supabase projects as agent tools: SQL, schema, logs, edge functions, docs."
     },
     {
       "id": "supabase_resource",
@@ -81267,7 +81522,8 @@
         "read from"
       ],
       "vertical": "support",
-      "first_added": "2025-12-05T17:02:29+00:00"
+      "first_added": "2025-12-05T17:02:29+00:00",
+      "summary": "Ingest support tickets from help desk platforms."
     },
     {
       "id": "support_ticket_standardizer",
@@ -81402,7 +81658,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest SurveyMonkey surveys and responses."
     },
     {
       "id": "survival_analysis",
@@ -82050,7 +82307,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Talkdesk contact center data, including contacts, campaigns, and users."
     },
     {
       "id": "task_asset",
@@ -82195,7 +82453,8 @@
         "read from"
       ],
       "unavailable_reason": "pip install dlt (missing in the environment that generated this manifest)",
-      "first_added": "2026-11-11T19:27:19+00:00"
+      "first_added": "2026-11-11T19:27:19+00:00",
+      "summary": "Run Tavily AI search queries and land the results as rows."
     },
     {
       "id": "tavily_tool_server",
@@ -82263,7 +82522,8 @@
         "browse",
         "extract"
       ],
-      "first_added": "2026-12-10T17:57:19+00:00"
+      "first_added": "2026-12-10T17:57:19+00:00",
+      "summary": "Tavily web search as an MCP tool server for agents."
     },
     {
       "id": "tealium_ingestion",
@@ -82313,7 +82573,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:37:21+00:00"
+      "first_added": "2026-10-08T23:37:21+00:00",
+      "summary": "Ingest Tealium AudienceStream visitor profile data."
     },
     {
       "id": "teams_agent_request_sensor",
@@ -82784,7 +83045,8 @@
         "dataframe"
       ],
       "unavailable_reason": "pip install matplotlib (missing in the environment that generated this manifest)",
-      "first_added": "2026-12-10T18:14:45+00:00"
+      "first_added": "2026-12-10T18:14:45+00:00",
+      "summary": "Indicators, trading patterns and charts per symbol from OHLCV bars."
     },
     {
       "id": "tecton_asset",
@@ -83788,7 +84050,8 @@
       ],
       "vertical": "social",
       "vendor": "TikTok",
-      "first_added": "2025-12-03T01:31:00+00:00"
+      "first_added": "2025-12-03T01:31:00+00:00",
+      "summary": "Ingest TikTok Ads campaign and performance data."
     },
     {
       "id": "tiktok_ads_resource",
@@ -84167,7 +84430,8 @@
         "load"
       ],
       "vertical": "productivity",
-      "first_added": "2026-07-10T15:35:45+00:00"
+      "first_added": "2026-07-10T15:35:45+00:00",
+      "summary": "Query a slice of an IBM TM1/Planning Analytics cube and load the results as a dataset."
     },
     {
       "id": "tm1_process_status_sensor",
@@ -84422,7 +84686,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Toggl Track time entries, projects, and clients."
     },
     {
       "id": "top_n_per_group",
@@ -84646,7 +84911,8 @@
       ],
       "vertical": "customer-success",
       "vendor": "Totango",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Totango customer account records for customer success reporting."
     },
     {
       "id": "totango_resource",
@@ -84764,7 +85030,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest The Trade Desk advertisers and campaigns via the Platform API's partner-scoped query endpoints."
     },
     {
       "id": "train_test_splitter",
@@ -85029,7 +85296,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Trello boards and cards."
     },
     {
       "id": "trello_resource",
@@ -85801,7 +86069,8 @@
       ],
       "vertical": "social",
       "vendor": "Twitter",
-      "first_added": "2025-12-03T01:31:00+00:00"
+      "first_added": "2025-12-03T01:31:00+00:00",
+      "summary": "Ingest Twitter/X Ads campaign and performance data."
     },
     {
       "id": "twitter_ads_resource",
@@ -86047,7 +86316,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Typeform forms and responses."
     },
     {
       "id": "typesense_index_upsert",
@@ -86356,7 +86626,8 @@
           "requests"
         ]
       },
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Unleash feature-flag data."
     },
     {
       "id": "unpivot",
@@ -86450,7 +86721,8 @@
       "produces": [
         "asset"
       ],
-      "first_added": "2026-12-02T03:16:29+00:00"
+      "first_added": "2026-12-02T03:16:29+00:00",
+      "summary": "Ingest Userpilot flow and property lookup data."
     },
     {
       "id": "uv_script_asset",
@@ -86572,7 +86844,8 @@
         "load"
       ],
       "vertical": "security",
-      "first_added": "2026-07-06T21:46:18+00:00"
+      "first_added": "2026-07-06T21:46:18+00:00",
+      "summary": "Ingest compliance control status from Vanta (SOC 2, ISO 27001, HIPAA, PCI, and more)."
     },
     {
       "id": "vanta_evidence_response_agent",
@@ -86973,7 +87246,8 @@
         "product video",
         "explainer video"
       ],
-      "first_added": "2026-12-10T20:32:49+00:00"
+      "first_added": "2026-12-10T20:32:49+00:00",
+      "summary": "Short AI videos per row with Google Veo (text- or image-to-video), with a cost guard."
     },
     {
       "id": "vercel_ai_gateway_agent",
@@ -87114,7 +87388,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T00:31:22+00:00"
+      "first_added": "2026-09-26T00:31:22+00:00",
+      "summary": "Ingest Vercel deployment, project, and domain data."
     },
     {
       "id": "vertex_ai_text_embeddings_asset",
@@ -87560,7 +87835,8 @@
         "last_validated": "2026-12-11",
         "evidence": "tests/ in the component dir run real ffmpeg (imageio-ffmpeg) on synthetic clips and tones: scene scaling/cropping, held last frame for long narration, Pillow captions, the concat, index.html/storyboard.json/archive, a voice-over asset joined by position, validation, and a real dg.materialize."
       },
-      "first_added": "2026-12-11T04:26:48+00:00"
+      "first_added": "2026-12-11T04:26:48+00:00",
+      "summary": "Stitch clips + voice-over + captions into one MP4 and a publishable page."
     },
     {
       "id": "video_frame_extract_asset",
@@ -87915,7 +88191,8 @@
       ],
       "vertical": "customer-success",
       "vendor": "Vitally",
-      "first_added": "2026-10-02T05:11:18+00:00"
+      "first_added": "2026-10-02T05:11:18+00:00",
+      "summary": "Ingest Vitally customer health and NPS account data."
     },
     {
       "id": "vitally_resource",
@@ -88891,7 +89168,7 @@
       "component_type": "dagster_community_components.WarmScheduledJobComponent",
       "name": "Warm Scheduled Job",
       "category": "infrastructure",
-      "description": "Runs one or more cron-scheduled jobs in an always-warm, isolated process instead of through Dagster's normal scheduler — so a job that needs to fire at a precise instant (e.g. because it keeps a model loaded or a connection open) isn't delayed by the scheduler's own tick interval.",
+      "description": "Runs one or more cron-scheduled jobs in an always-warm, isolated process instead of through Dagster's normal scheduler \u2014 so a job that needs to fire at a precise instant (e.g. because it keeps a model loaded or a connection open) isn't delayed by the scheduler's own tick interval.",
       "path": "assets/infrastructure/warm_scheduled_job",
       "tags": [
         "infrastructure",
@@ -89042,7 +89319,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Cisco Webex room, meeting, and people data."
     },
     {
       "id": "webflow_ingestion",
@@ -89090,7 +89368,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Webflow CMS content."
     },
     {
       "id": "webhook_callback_asset",
@@ -89346,7 +89625,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest WooCommerce online store data."
     },
     {
       "id": "woocommerce_product_upsert",
@@ -89654,7 +89934,8 @@
       ],
       "vertical": "finance-hr",
       "vendor": "Workable",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Workable recruitment pipeline data."
     },
     {
       "id": "workable_resource",
@@ -89763,7 +90044,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Workday HCM worker data."
     },
     {
       "id": "workday_resource",
@@ -89856,7 +90138,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest WorkOS single sign-on and directory sync data."
     },
     {
       "id": "wrike_ingestion",
@@ -89905,7 +90188,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Wrike tasks, folders, and contacts."
     },
     {
       "id": "wrike_resource",
@@ -90144,7 +90428,8 @@
       "consumes": [
         "any"
       ],
-      "first_added": "2026-12-10T17:57:19+00:00"
+      "first_added": "2026-12-10T17:57:19+00:00",
+      "summary": "Publish posts and threads to X."
     },
     {
       "id": "xero_contact_upsert",
@@ -90269,7 +90554,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:54:59+00:00"
+      "first_added": "2026-09-25T23:54:59+00:00",
+      "summary": "Ingest Xero accounting data."
     },
     {
       "id": "xero_resource",
@@ -90435,7 +90721,8 @@
       ],
       "vertical": "support",
       "vendor": "Zendesk",
-      "first_added": "2025-12-02T20:31:29+00:00"
+      "first_added": "2025-12-02T20:31:29+00:00",
+      "summary": "Ingest Zendesk customer support data."
     },
     {
       "id": "zendesk_resource",
@@ -90584,7 +90871,8 @@
       },
       "validation": {
         "level": "unit"
-      }
+      },
+      "summary": "Post replies/notes and update Zendesk tickets from DataFrame rows."
     },
     {
       "id": "zendesk_user_upsert",
@@ -90757,7 +91045,8 @@
         "load"
       ],
       "vendor": "Zocdoc",
-      "first_added": "2026-10-02T12:27:29+00:00"
+      "first_added": "2026-10-02T12:27:29+00:00",
+      "summary": "Ingest booked Zocdoc appointments for operational and analytics reporting."
     },
     {
       "id": "zocdoc_availability_upsert",
@@ -90950,7 +91239,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Zoho CRM records."
     },
     {
       "id": "zoho_crm_record_upsert",
@@ -91141,7 +91431,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:03:41+00:00"
+      "first_added": "2026-09-26T01:03:41+00:00",
+      "summary": "Ingest Zoho Desk tickets, contacts, and agents."
     },
     {
       "id": "zoom_ingestion",
@@ -91189,7 +91480,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-25T23:12:25+00:00"
+      "first_added": "2026-09-25T23:12:25+00:00",
+      "summary": "Ingest Zoom meetings, webinars, and user data."
     },
     {
       "id": "zoominfo_ingestion",
@@ -91240,7 +91532,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-10-08T23:33:38+00:00"
+      "first_added": "2026-10-08T23:33:38+00:00",
+      "summary": "Ingest ZoomInfo contact and company search data."
     },
     {
       "id": "zuora_account_upsert",
@@ -91366,7 +91659,8 @@
         "el",
         "read from"
       ],
-      "first_added": "2026-09-26T01:16:24+00:00"
+      "first_added": "2026-09-26T01:16:24+00:00",
+      "summary": "Ingest Zuora subscription billing data, including accounts, subscriptions, and invoices."
     },
     {
       "id": "zuora_resource",

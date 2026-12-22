@@ -208,6 +208,12 @@ def build_derivable_fields(component_dir: Path, existing: dict | None = None,
         "schema_url": f"{BASE_URL}/{rel_str}/schema.json",
         "example_url": f"{BASE_URL}/{rel_str}/example.yaml",
     }
+    # One-line catalog-card subtitle, shorter and plainer than `description`. Optional (most
+    # schemas don't have one yet) -- only written when present, so a component that hasn't been
+    # given one yet doesn't get an empty "summary": "" in manifest.json.
+    summary = schema.get("summary") or existing.get("summary")
+    if summary:
+        entry["summary"] = summary
     # The `type:` string a YAML resolves against (manifest consumers map it back to a component id).
     # schema.json is authoritative; without this, entries inserted for new components had none.
     component_type = schema.get("component_type") or existing.get("component_type")

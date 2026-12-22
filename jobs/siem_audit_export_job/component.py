@@ -183,7 +183,7 @@ class SiemAuditExportJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise Exception("no events returned and fail_on_zero_events=True")
             return df
 
-        @dg.op
+        @dg.op(name=f"{self.job_name}_normalize")
         def _normalize(context, df: pd.DataFrame) -> pd.DataFrame:
             if _self.normalize_to == "none":
                 return df
@@ -191,7 +191,7 @@ class SiemAuditExportJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 return _normalize_ocsf(df, _self.source)
             return df  # ECS support stub — extend as needed
 
-        @dg.op
+        @dg.op(name=f"{self.job_name}_ship")
         def _ship(context, df: pd.DataFrame):
             if len(df) == 0:
                 context.log.info("nothing to ship — skipping")

@@ -423,3 +423,16 @@ Exports from `dagster_community_components`:
 | `terminal` | `str` | — | Optional final `mod:fn` that receives (context, all_results: list) and returns the asset's final value. |
 
 [//]: # (FIELDS:END)
+
+## Multiple instances (`TaskAssetComponent`)
+
+The YAML component's ops are prefixed with `asset_name` (characters outside `[A-Za-z0-9_]`
+become `_`, in both the asset and the layer name): `<asset_name>__<layer>_scan`,
+`<asset_name>__<layer>_bridge`, `<asset_name>__<layer>_process`, and
+`<asset_name>__terminal_reduce` / `<asset_name>__collect_final`. Earlier versions used
+`<layer>_process` and the fixed `terminal_reduce` / `collect_final`, so two
+`TaskAssetComponent`s in one project (or two with a layer of the same name) failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:**
+step keys changed with the op names (e.g. `crawl.parse_url_process[3]` is now
+`crawl.crawl__parse_url_process[3]`); update any run-log queries or op selections that matched
+the old names. The `@task_asset` decorator already named its ops after the asset and is unchanged.

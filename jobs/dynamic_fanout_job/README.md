@@ -48,3 +48,11 @@ Generic DynamicOut op job — discover→map→collect via Python callables. Par
 
 ## See also
 - [Schema](schema.json) · [Example](example.yaml)
+
+## Multiple instances
+
+Op names are derived from `job_name` (`<job_name>_discover`, `<job_name>_process`, `<job_name>_op` (collect)), so any number of instances can share one
+project. Earlier versions used the fixed op names `_discover` / `_process`, and a second instance failed
+`dg check defs` with *conflicting node definitions with the same name*. **Behaviour change:** step
+keys changed with the op names (e.g. `_process[3]` is now `process_url_list_process[3]`); update any run-log queries, alert filters or op
+selections that matched the old names.

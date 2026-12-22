@@ -521,6 +521,16 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Llm Multi Path Router', editable=True)
 
+    def _op_name(self, base: str) -> str:
+        """Instance-unique op name: ``<sanitized asset_name>__<base>``.
+
+        Dagster requires node definition names to be unique across a code location
+        (the implicit asset job holds every instance), so fixed names like
+        ``build_task`` clashed as soon as a project had two routers.
+        """
+        import re
+        return f"{re.sub(r'[^A-Za-z0-9_]', '_', self.asset_name) or 'router'}__{base}"
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         if self.fanout_mode:
             return self._build_fanout_shape(context)
@@ -589,7 +599,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _make_step_op(iteration: int):
             @dg.op(
-                name=f"plan_step_{iteration}",
+                name=self._op_name(f"plan_step_{iteration}"),
                 ins={
                     "task_str": dg.In(str),
                     "prior_step": dg.In(dict, default_value={"done": False, "trajectory": []}),
@@ -725,7 +735,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         _upstream_asset_key = self.upstream_asset_key
 
         @dg.op(
-            name="build_task",
+            name=self._op_name("build_task"),
             ins={"upstream": dg.In(dg.Nothing)},
             out={"task_str": dg.Out(str)},
             description="Filter upstream to the current partition + build task string via template.",
@@ -766,7 +776,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         @dg.op(
-            name="classify_and_emit",
+            name=self._op_name("classify_and_emit"),
             ins={f"step_{i+1}": dg.In(dict, default_value={"done": False, "trajectory": []}) for i in range(self.max_iterations)},
             out={
                 o.name: dg.Out(
@@ -950,7 +960,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         _router_asset_key = self.router_asset_name or self.asset_name
 
         @dg.op(
-            name="build_task",
+            name=self._op_name("build_task"),
             ins={"upstream": dg.In(dg.Nothing)},
             out={"task_str": dg.Out(str)},
             description="Load upstream + filter to current partition + build task string.",
@@ -978,7 +988,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         # ─── ReAct step ops — same shape as the multi_asset variant ─
         def _make_step_op(iteration: int):
             @dg.op(
-                name=f"plan_step_{iteration}",
+                name=self._op_name(f"plan_step_{iteration}"),
                 ins={
                     "task_str": dg.In(str),
                     "prior_step": dg.In(dict, default_value={"done": False, "trajectory": []}),
@@ -1125,7 +1135,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         @dg.op(
-            name="classify_and_register",
+            name=self._op_name("classify_and_register"),
             ins={f"step_{i+1}": dg.In(dict, default_value={"done": False, "trajectory": []}) for i in range(self.max_iterations)},
             out={"classification": dg.Out(dict)},
             description=(
@@ -1370,7 +1380,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         _per_item_retry = dg.RetryPolicy(max_retries=1, delay=2, backoff=dg.Backoff.EXPONENTIAL)
 
         @dg.op(
-            name="triage_one_case",
+            name=self._op_name("triage_one_case"),
             required_resource_keys=_tool_resource_keys,
             retry_policy=_per_item_retry,
             description="ReAct loop + classifier for ONE case. Called via .map() from fan_out_cases.",
@@ -1495,7 +1505,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         _mapping_col = self.fanout_mapping_key_column or self.partition_static_column
         _batch_filter_col = self.fanout_batch_filter_column
 
-        @dg.op(name="fan_out_cases", out=dg.DynamicOut(dict))
+        @dg.op(name=self._op_name("fan_out_cases"), out=dg.DynamicOut(dict))
         def _fan_out_op(context, upstream):
             import pandas as pd
             df = upstream if isinstance(upstream, pd.DataFrame) else pd.DataFrame(upstream)
@@ -1513,7 +1523,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                 yield dg.DynamicOutput(row_dict, mapping_key=key)
 
         # ─── Collect op ─────────────────────────────────────────────────────
-        @dg.op(name="collect_batch")
+        @dg.op(name=self._op_name("collect_batch"))
         def _collect_batch_op(context, triaged: list) -> dict:
             context.log.info(f"collected {len(triaged)} case result(s)")
             return {"results": triaged}

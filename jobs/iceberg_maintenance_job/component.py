@@ -120,7 +120,7 @@ class IcebergMaintenanceJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 backoff=dg.Backoff.EXPONENTIAL,
             )
 
-        @dg.op(retry_policy=retry)
+        @dg.op(name=f"{self.job_name}_op", retry_policy=retry)
         def _maintenance(_ctx):
             from sqlalchemy import create_engine, text
             url = _require_env(_self.connection_string_env)

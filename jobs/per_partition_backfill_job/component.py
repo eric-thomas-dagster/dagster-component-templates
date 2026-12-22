@@ -161,7 +161,7 @@ class PerPartitionBackfillJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 return {"dagster/concurrency_key": _self.max_concurrent_tag_value}
             return None
 
-        @dg.op(out=dg.DynamicOut())
+        @dg.op(name=f"{self.job_name}_discover_partitions", out=dg.DynamicOut())
         def _discover_partitions(context):
             keys = _resolve_keys(context)
             context.log.info(f"will backfill {len(keys)} partition(s) of {_self.target_asset_key}")
@@ -175,7 +175,7 @@ class PerPartitionBackfillJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     mapping_key=safe_key,
                 )
 
-        @dg.op(retry_policy=retry)
+        @dg.op(name=f"{self.job_name}_materialize_partition", retry_policy=retry)
         def _materialize_partition(context, info):
             from dagster import AssetKey, materialize
 

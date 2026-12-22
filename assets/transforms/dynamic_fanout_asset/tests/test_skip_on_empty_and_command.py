@@ -184,7 +184,7 @@ def test_process_command_nonzero_exit_fails_item(mod, needs_bash):
     result = materialize(component, raise_on_error=False)
     assert not result.success
     failed = _step_events(result, "STEP_FAILURE")
-    assert failed == ["fanout.process[1]"]
+    assert failed == ["fanout.fanout__process[1]"]
 
 
 def test_process_command_skip_on_exit_code_drops_item(mod, needs_bash):

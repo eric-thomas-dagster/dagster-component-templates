@@ -153,7 +153,7 @@ class PerFileProcessorJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
         listers = {"local": _list_local, "s3": _list_s3, "gcs": _list_gcs, "adls": _list_adls}
 
-        @dg.op(out=dg.DynamicOut())
+        @dg.op(name=f"{self.job_name}_discover", out=dg.DynamicOut())
         def _discover(context):
             lister = listers.get(_self.storage)
             if not lister:
@@ -169,7 +169,7 @@ class PerFileProcessorJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 key = f["key"].replace("/", "_").replace(".", "_")[:200]
                 yield dg.DynamicOutput(f, mapping_key=key)
 
-        @dg.op(retry_policy=retry, tags=op_tags)
+        @dg.op(name=f"{self.job_name}_process", retry_policy=retry, tags=op_tags)
         def _process(context, file_info):
             fn = _resolve(_self.process_callable_path)
             extra = _self.process_kwargs or {}

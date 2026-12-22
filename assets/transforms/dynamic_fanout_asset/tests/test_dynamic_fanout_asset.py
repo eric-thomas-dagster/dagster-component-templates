@@ -164,5 +164,5 @@ def test_pool_is_set_on_the_process_op(mod):
         pool="my_garden_pool",
     )
     asset_def = component.build_defs(context=None).assets[0]
-    process = next(n for n in asset_def.node_def.iterate_node_defs() if n.name == "process")
+    process = next(n for n in asset_def.node_def.iterate_node_defs() if n.name == "pooled__process")
     assert process.pool == "my_garden_pool"

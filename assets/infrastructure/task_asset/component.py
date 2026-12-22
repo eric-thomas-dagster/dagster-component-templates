@@ -1351,6 +1351,11 @@ def _safe_mapping_key(name: str) -> str:
     return "".join(ch if (ch.isalnum() or ch in "._") else "_" for ch in name)[:80] or "task"
 
 
+def _op_safe(name: str) -> str:
+    """Sanitize to a valid Dagster op name (``[A-Za-z0-9_]+``)."""
+    return "".join(ch if (ch.isalnum() and ch.isascii()) or ch == "_" else "_" for ch in name) or "task"
+
+
 def _iter_named_tasks(result: Any) -> Iterable[Tuple[str, Any]]:
     """A layer callable that wants to fan out MUST return an iterable of
     2-tuples `(name, spec)` OR dicts with 'name'+'spec' keys. Any other
@@ -1528,6 +1533,10 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # Resolve every layer's callable up front (fail fast on bad refs)
         layer_callables = [_load_layer_fn(l.compute) for l in layers]
         layer_names = [l.name for l in layers]
+        # Op names carry the asset name: Dagster requires node definition names to be
+        # unique across a code location, so two TaskAssetComponents with a layer of the
+        # same name (or the fixed terminal_reduce / collect_final ops) used to clash.
+        _px = _op_safe(asset_name)
         terminal_callable = _load_layer_fn(self.terminal) if self.terminal else None
 
         kinds_set = set(self.kinds or []) | {"python", "task"}
@@ -1554,12 +1563,12 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         prior_process_op = None
 
         for i, (layer_name, layer_fn) in enumerate(zip(layer_names, layer_callables)):
-            safe_layer = _safe_mapping_key(layer_name)
+            safe_layer = _op_safe(layer_name)
 
             if i == 0:
                 # First generator — scans initial work items
                 @dg.op(
-                    name=f"{safe_layer}_scan",
+                    name=f"{_px}__{safe_layer}_scan",
                     out=DynamicOut(),
                 )
                 def _scan_op(context, _fn=layer_fn):
@@ -1568,7 +1577,7 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 first_generate_op = _scan_op
                 ops.append(_scan_op)
 
-                @dg.op(name=f"{safe_layer}_process")
+                @dg.op(name=f"{_px}__{safe_layer}_process")
                 def _first_process_op(context, task_spec, _name=layer_name):
                     context.log.info(f"[layer:{_name}] processing 1 item")
                     # First layer's process is actually a no-op — the scan
@@ -1584,7 +1593,7 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 continue
 
             # Layer i > 0 — bridge (collect prior + flatten) + worker
-            @dg.op(name=f"{safe_layer}_bridge", out=DynamicOut())
+            @dg.op(name=f"{_px}__{safe_layer}_bridge", out=DynamicOut())
             def _bridge_op(context, prior_outputs: list, _lname=layer_name):
                 """Collect prior layer's outputs; each is either a list of
                 (name, spec) pairs OR a plain value. Emit DynamicOutputs for
@@ -1596,7 +1605,7 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         n += 1
                 context.log.info(f"[bridge:{_lname}] emitted {n} sub-tasks")
 
-            @dg.op(name=f"{safe_layer}_process")
+            @dg.op(name=f"{_px}__{safe_layer}_process")
             def _process_op(context, task_spec, _fn=layer_fn, _lname=layer_name):
                 context.log.info(f"[layer:{_lname}] processing item")
                 return _fn(context, task_spec)
@@ -1614,16 +1623,16 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # Wire the layers
             current = None  # DynamicOutputs handle
             for i, layer_name in enumerate(layer_names):
-                safe_layer = _safe_mapping_key(layer_name)
+                safe_layer = _op_safe(layer_name)
                 if i == 0:
                     # First layer = scan_op only (already emits DynamicOutputs)
-                    scan_op = _find_op(ops, f"{safe_layer}_scan")
+                    scan_op = _find_op(ops, f"{_px}__{safe_layer}_scan")
                     current = scan_op()
                 else:
                     # Layer i>0 = bridge + process
-                    bridge_op = _find_op(ops, f"{safe_layer}_bridge")
-                    process_op = _find_op(ops, f"{safe_layer}_process")
-                    prior_process_op = _find_op(ops, f"{_safe_mapping_key(layer_names[i-1])}_process") if i > 1 else None
+                    bridge_op = _find_op(ops, f"{_px}__{safe_layer}_bridge")
+                    process_op = _find_op(ops, f"{_px}__{safe_layer}_process")
+                    prior_process_op = _find_op(ops, f"{_px}__{_op_safe(layer_names[i-1])}_process") if i > 1 else None
                     # If prior process op exists, its outputs are what we bridge
                     # Otherwise (i == 1), we bridge the scan_op's DynamicOutputs directly through a first-layer worker
                     if i == 1:
@@ -1637,13 +1646,13 @@ class TaskAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # After all layers, collect + optionally run terminal fn
             final_list = current.collect()
             if terminal_callable is not None:
-                @dg.op(name="terminal_reduce")
+                @dg.op(name=f"{_px}__terminal_reduce")
                 def _terminal_op(context, results: list):
                     return terminal_callable(context, results)
                 ops.append(_terminal_op)
                 return _terminal_op(final_list)
             else:
-                @dg.op(name="collect_final")
+                @dg.op(name=f"{_px}__collect_final")
                 def _collect_op(context, results: list):
                     context.log.info(f"[collect] {len(results)} final results")
                     return {"n_results": len(results)}

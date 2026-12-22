@@ -59,7 +59,7 @@ import time
 from typing import Any, Dict, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class ConfluenceResource(dg.ConfigurableResource):
@@ -87,6 +87,32 @@ class ConfluenceResource(dg.ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"confluence_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         if not path.startswith("/"):
             path = "/" + path
@@ -101,7 +127,7 @@ class ConfluenceResource(dg.ConfigurableResource):
         params: Optional[Dict[str, Any]] = None,
         json_body: Optional[Any] = None,
     ) -> Any:
-        session = self.get_client()
+        session = self._session()
         url = self._url(path)
         last_exc = None
         for attempt in range(1, self.max_retries + 1):

@@ -2,6 +2,8 @@
 
 Register a `WorkableResource` for the Workable SPI v3 REST API (recruiting/ATS) for use by other Dagster components.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 ## Installation
 
 ```bash

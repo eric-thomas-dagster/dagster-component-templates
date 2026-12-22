@@ -2,6 +2,8 @@
 
 Register a `ConfluenceResource` wrapping the Confluence Cloud REST v2 API (`/wiki/api/v2/pages`, `/wiki/api/v2/spaces`) for use by other Dagster components.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 ## Why a separate component from `jira_resource`
 
 Confluence and Jira are both Atlassian Cloud products and share the same authentication mechanism (Atlassian account email + API token, HTTP Basic auth) and the same site host (`https://<site>.atlassian.net`). This resource does **not** import or reuse `resources/jira_resource` even so: `JiraResource`'s convenience methods (`get_issue`, `search_issues`, `create_issue`, `transition_issue`, ...) are scoped entirely to Jira's issue endpoints under `/rest/api/3/...`. Confluence lives under a different path (`/wiki/api/v2/...`) with entirely different resources (pages/spaces, not issues) and different write semantics (optimistic-concurrency page versioning vs. Jira's field PATCH/transition model). Per this repo's rule that every component is fully self-contained, `confluence_resource` duplicates only the ~10-line Basic-auth-session boilerplate that `jira_resource` also happens to use, and otherwise owns Confluence's own page/space API end-to-end as its own independent component.

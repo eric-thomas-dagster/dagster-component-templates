@@ -5,6 +5,8 @@ Register a `JiraResource` for use by other Dagster components. Ships with
 can call `context.resources.jira.search_issues('project = SCRATCH')` without
 touching HTTP.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Uses classic email + API-token Basic auth. Supports Jira Cloud
 (`*.atlassian.net`) and Jira Data Center — pass the right `base_url`.
 Uses Atlassian's new `POST /rest/api/3/search/jql` (the old `GET /search`

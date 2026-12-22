@@ -31,7 +31,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class Auth0Resource(dg.ConfigurableResource):
@@ -113,12 +113,42 @@ class Auth0Resource(dg.ConfigurableResource):
         )
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        else:
+            # The OAuth token may have been refreshed since the session was
+            # built: re-apply the current one (a cache hit until it nears expiry).
+            self._cached_session.headers["Authorization"] = f"Bearer {self._get_access_token()}"
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"auth0_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def find_user_by_email(self, email: str) -> List[Dict[str, Any]]:
         """GET /api/v2/users-by-email -- returns a list. Auth0 allows more
         than one user to share an email across different connections, so
         callers must handle the 0 / 1 / many cases explicitly rather than
         assuming a unique match."""
-        session = self.get_client()
+        session = self._session()
         resp = session.get(
             f"https://{self.tenant_domain}/api/v2/users-by-email",
             params={"email": email},
@@ -130,7 +160,7 @@ class Auth0Resource(dg.ConfigurableResource):
     def create_user(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """POST /api/v2/users -- payload must include 'connection' and 'email'
         (plus a 'password' if the connection requires one)."""
-        session = self.get_client()
+        session = self._session()
         resp = session.post(
             f"https://{self.tenant_domain}/api/v2/users",
             json=payload,
@@ -144,7 +174,7 @@ class Auth0Resource(dg.ConfigurableResource):
         Callers must never put `blocked` in this payload -- use
         `set_blocked` instead, so the deactivation code path stays
         structurally distinct from routine profile sync."""
-        session = self.get_client()
+        session = self._session()
         resp = session.patch(
             f"https://{self.tenant_domain}/api/v2/users/{user_id}",
             json=payload,
@@ -159,7 +189,7 @@ class Auth0Resource(dg.ConfigurableResource):
         https://auth0.com/docs/manage-users/user-accounts/block-and-unblock-users
         This is the only method on this resource that can ever touch
         `blocked`, and this resource has no method that deletes a user."""
-        session = self.get_client()
+        session = self._session()
         resp = session.patch(
             f"https://{self.tenant_domain}/api/v2/users/{user_id}",
             json={"blocked": bool(blocked)},

@@ -2,6 +2,8 @@
 
 Registers a `GreenhouseResource` (Harvest API key auth) for other components to use via `resource_key`.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Beyond the raw `.get_client()` escape hatch (an authenticated `requests.Session`), this resource provides `.update_candidate(candidate_id, tags=..., custom_fields=...)` — `PATCH /v1/candidates/{id}`.
 
 Greenhouse's Harvest API requires an `On-Behalf-Of` header on every write (POST/PATCH/PUT), naming a real Greenhouse user ID whose permissions are checked server-side — this resource requires `on_behalf_of_user_id` explicitly rather than guessing a default.

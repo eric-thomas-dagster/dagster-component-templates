@@ -22,11 +22,11 @@ Drop to `.get_client()` for anything not covered -- returns an authenticated
 `requests.Session`.
 """
 import time
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class HelpScoutResource(ConfigurableResource):
@@ -58,7 +58,9 @@ class HelpScoutResource(ConfigurableResource):
         import requests
 
         cache_key = self.client_id_env_var
-        cached = HelpScoutResource._token_cache.get(cache_key) or {}
+        # Per-instance PrivateAttr value via `self` -- the class attribute is a
+        # pydantic `ModelPrivateAttr` descriptor with no `.get()`.
+        cached = self._token_cache.get(cache_key) or {}
         if cached.get("expires", 0) > time.time() + 60:
             return cached["access_token"]
 
@@ -81,7 +83,7 @@ class HelpScoutResource(ConfigurableResource):
         )
         resp.raise_for_status()
         data = resp.json()
-        HelpScoutResource._token_cache[cache_key] = {
+        self._token_cache[cache_key] = {
             "access_token": data["access_token"],
             # Refresh a little early (60s) rather than racing expiry.
             "expires": time.time() + data.get("expires_in", 172800) - 60,
@@ -98,6 +100,36 @@ class HelpScoutResource(ConfigurableResource):
             "Content-Type": "application/json",
         })
         return session
+
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        else:
+            # The OAuth token may have been refreshed since the session was
+            # built: re-apply the current one (a cache hit until it nears expiry).
+            self._cached_session.headers["Authorization"] = f"Bearer {self._get_access_token()}"
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"help_scout_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
 
     def _url(self, path: str) -> str:
         return f"{self.base_url.rstrip('/')}{path}"
@@ -146,7 +178,7 @@ class HelpScoutResource(ConfigurableResource):
         if tags:
             body["tags"] = tags
 
-        resp = self.get_client().post(self._url("/conversations"), json=body, timeout=60)
+        resp = self._session().post(self._url("/conversations"), json=body, timeout=60)
         resp.raise_for_status()
         resource_id = resp.headers.get("Resource-ID")
         if not resource_id:
@@ -162,7 +194,7 @@ class HelpScoutResource(ConfigurableResource):
 
         NOT additive -- any existing tag not included in `tags` is removed.
         """
-        resp = self.get_client().put(
+        resp = self._session().put(
             self._url(f"/conversations/{conversation_id}/tags"),
             json={"tags": tags},
             timeout=60,
@@ -174,7 +206,7 @@ class HelpScoutResource(ConfigurableResource):
 
         `POST /conversations/{id}/notes` body `{"text": text}`.
         """
-        resp = self.get_client().post(
+        resp = self._session().post(
             self._url(f"/conversations/{conversation_id}/notes"),
             json={"text": text},
             timeout=60,
@@ -187,7 +219,7 @@ class HelpScoutResource(ConfigurableResource):
         `PATCH /conversations/{id}` body is a JSON-Patch ARRAY (not a flat
         object): `[{"op": "replace", "path": "/status", "value": status}]`.
         """
-        resp = self.get_client().patch(
+        resp = self._session().patch(
             self._url(f"/conversations/{conversation_id}"),
             json=[{"op": "replace", "path": "/status", "value": status}],
             timeout=60,

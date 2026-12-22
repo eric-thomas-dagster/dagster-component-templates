@@ -2,6 +2,8 @@
 
 Registers a `RampResource` (OAuth2 `client_credentials` grant against a Ramp Developer App) wrapping Ramp's Developer API for other components to use via `resource_key`.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_client()` still returns a new session that the caller owns.
+
 ## Auth: real client_credentials token exchange, not a pasted static token
 
 `ramp_ingestion` (the read-side component) takes a raw `access_token` field — it expects you to obtain and rotate that token yourself outside Dagster. This resource instead performs the real OAuth2 **client_credentials** exchange Ramp's docs describe, with in-memory caching and automatic refresh before expiry — confirmed directly against `https://docs.ramp.com` (not assumed):

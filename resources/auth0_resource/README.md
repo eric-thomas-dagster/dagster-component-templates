@@ -2,6 +2,8 @@
 
 Registers an `Auth0Resource` (OAuth2 `client_credentials` grant against an Auth0 Machine-to-Machine application) wrapping the Auth0 Management API's user endpoints for other components to use via `resource_key`.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_client()` still returns a new session that the caller owns.
+
 ## Auth: client_credentials, not a user-facing flow
 
 Token endpoint: `POST https://{tenant_domain}/oauth/token`

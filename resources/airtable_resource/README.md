@@ -6,6 +6,8 @@ tables, records CRUD + **native server-side upsert**) so your assets can
 call `context.resources.airtable.upsert_records(base, table, rows, key_fields=["Name"])`
 without touching HTTP.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Airtable's `PATCH /v0/{baseId}/{table}?performUpsert[fieldsToMergeOn][]=<field>`
 is a real server-side upsert — you don't need a "search then create or update"
 dance. The resource wraps it, chunking automatically at Airtable's 10-records-per-batch

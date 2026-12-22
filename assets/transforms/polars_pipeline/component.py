@@ -87,6 +87,59 @@ _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
 
+# Fields each op cannot run without: every entry is a group of alternatives, at least one of which must be set.
+# Checked when the project loads, so a wrong field name fails `dg check defs` (and an AI plan's Apply) instead of
+# only failing later, mid-run. Only ops whose requirements are certain are listed.
+_OP_REQUIRED_FIELDS = {
+    "filter": [("predicate",)],
+    "with_columns": [("expressions", "python_expressions", "bulk_python_expressions")],
+    "select": [("columns",)],
+    "drop": [("columns",)],
+    "rename": [("mapping", "name_expression")],
+    "group_by": [("group_by",), ("aggregations",)],
+    "sort": [("by",)],
+    "cast": [("mapping",)],
+    "join": [("right",)],
+    "lookup": [("right",)],
+    "pivot": [("index",), ("pivot_column",), ("value_columns",)],
+    "to_datetime": [("column",)],
+    "coalesce": [("columns",), ("output_column",)],
+    "route": [("routes",)],
+    "sql": [("sql",)],
+}
+
+# Common wrong names for an op's fields (often from AI-written plans) -> the real field. Applied only when the real
+# field is absent and the value has the expected shape, so a correct config is never touched.
+_OP_FIELD_ALIASES = {
+    "filter": {"condition": "predicate", "where": "predicate", "expression": "predicate"},
+    "with_columns": {"columns": "expressions", "exprs": "expressions", "new_columns": "expressions"},
+    "rename": {"columns": "mapping", "renames": "mapping"},
+    "group_by": {"by": "group_by", "keys": "group_by", "aggs": "aggregations", "agg": "aggregations"},
+    "sort": {"columns": "by", "sort_by": "by"},
+    "cast": {"columns": "mapping", "types": "mapping", "dtypes": "mapping"},
+    "sql": {"query": "sql"},
+}
+# Aliases that only make sense for a {name: value} mapping (with_columns `columns: [a, b]` is a mistake we can't fix).
+_MAPPING_ONLY_ALIASES = {("with_columns", "columns"), ("rename", "columns"), ("cast", "columns")}
+
+
+def _fix_and_check_op(step_id, index: int, op: dict) -> None:
+    """Rewrite well-known wrong field names in place, then fail early when a required field is still missing."""
+    kind = op["op"].lower()
+    for wrong, right in _OP_FIELD_ALIASES.get(kind, {}).items():
+        if wrong in op and right not in op:
+            if (kind, wrong) in _MAPPING_ONLY_ALIASES and not isinstance(op[wrong], dict):
+                continue
+            op[right] = op.pop(wrong)
+    for alternatives in _OP_REQUIRED_FIELDS.get(kind, []):
+        if not any(op.get(f) not in (None, "", [], {}) for f in alternatives):
+            need = " or ".join(f"`{f}:`" for f in alternatives)
+            got = sorted(k for k in op if k != "op")
+            raise ValueError(
+                f"step {step_id!r} op #{index + 1} ({kind}) needs {need}; it has {got or 'no other fields'}."
+            )
+
+
 # Java SimpleDateFormat/DateTimeFormatter -> polars (Rust chrono) strptime token
 # translation -- confirmed against the real installed polars 2.0's chrono-strftime
 # syntax (NOT identical to Java's letter-token grammar, e.g. polars uses %-prefixed
@@ -1927,6 +1980,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                         f"step {s.get('id')!r} op #{i + 1}: op={op['op']!r} not supported. "
                         f"Valid: {sorted(_VALID_OPS)}"
                     )
+                _fix_and_check_op(s.get("id"), i, op)
 
         asset_name = self.asset_name
         output_type = self.output_type.lower()

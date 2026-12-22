@@ -42,6 +42,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -229,6 +230,18 @@ def _execute_iws(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """IBM Workload Scheduler (IWS / TWS) REST API integration.
 
@@ -298,7 +311,17 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='IWS Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_iws_rerun_job'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -409,7 +432,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="iws_external_execution_monitor",
+            name=f"{pfx}iws_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors IWS for job completions Dagster didn't trigger.",
@@ -473,7 +496,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
+        @dg.op(name=f"{pfx}rerun_iws_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
         def rerun_iws_job(context: dg.OpExecutionContext):
             """Rerun a failed IWS job. Config: {job_id: "IWS-ABC"}."""
             job_id = context.op_config.get("job_id", "IWS-UNKNOWN")
@@ -493,7 +516,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RERUN]   Job {job_id} resubmitted")
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
+        @dg.op(name=f"{pfx}hold_iws_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
         def hold_iws_job(context: dg.OpExecutionContext):
             """Hold an IWS job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", "IWS-UNKNOWN")
@@ -512,7 +535,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
+        @dg.op(name=f"{pfx}release_iws_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
         def release_iws_job(context: dg.OpExecutionContext):
             """Release a held IWS job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", "IWS-UNKNOWN")
@@ -531,7 +554,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
+        @dg.op(name=f"{pfx}kill_iws_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="IWS-UNKNOWN")})
         def kill_iws_job(context: dg.OpExecutionContext):
             """Kill a running IWS job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", "IWS-UNKNOWN")
@@ -550,7 +573,7 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_iws_state")
         def reconcile_iws_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with IWS' actual plan state."""
             if _demo:
@@ -582,35 +605,35 @@ class IWSIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for jb in by_status.get("Abend", []):
                     context.log.warning(f"  ALERT: {jb.get('name')} - Abend")
 
-        @dg.job(description="Rerun a failed IWS job.")
+        @dg.job(name=f"{pfx}iws_rerun_job", description="Rerun a failed IWS job.")
         def iws_rerun_job():
             rerun_iws_job()
 
-        @dg.job(description="Hold an IWS job.")
+        @dg.job(name=f"{pfx}iws_hold_job", description="Hold an IWS job.")
         def iws_hold_job():
             hold_iws_job()
 
-        @dg.job(description="Release a held IWS job.")
+        @dg.job(name=f"{pfx}iws_release_job", description="Release a held IWS job.")
         def iws_release_job():
             release_iws_job()
 
-        @dg.job(description="Kill a running IWS job.")
+        @dg.job(name=f"{pfx}iws_kill_job", description="Kill a running IWS job.")
         def iws_kill_job():
             kill_iws_job()
 
-        @dg.job(description="Reconcile Dagster state with IWS - detect drift.")
+        @dg.job(name=f"{pfx}iws_reconciliation", description="Reconcile Dagster state with IWS - detect drift.")
         def iws_reconciliation():
             reconcile_iws_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="iws_reconciliation_schedule",
+            name=f"{pfx}iws_reconciliation_schedule",
             job=iws_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="iws_inbound_trigger",
+            name=f"{pfx}iws_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

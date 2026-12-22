@@ -121,6 +121,13 @@
       "default": "0 * * * *",
       "description": "Cron for the RunMyJobs vs Dagster state reconciliation job."
     },
+    "name_prefix": {
+      "type": "string",
+      "label": "Name Prefix",
+      "required": false,
+      "default": "",
+      "description": "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> 'fin_runmyjobs_restart_process'), so two instances in one code location don't collide. Letters, digits and underscores only. Unset: the fixed names, as before."
+    },
     "api_style": {
       "type": "string",
       "enum": ["scheduler_api", "inbound_rest"],

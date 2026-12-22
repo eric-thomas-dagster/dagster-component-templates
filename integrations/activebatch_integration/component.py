@@ -45,6 +45,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -258,6 +259,18 @@ def _execute_activebatch(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """ActiveBatch (Redwood) REST API integration.
 
@@ -329,7 +342,17 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Active Batch Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_activebatch_restart_instance'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -441,7 +464,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _ep = endpoint
 
         @dg.sensor(
-            name="activebatch_external_execution_monitor",
+            name=f"{pfx}activebatch_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors ActiveBatch for instance completions Dagster didn't trigger.",
@@ -505,7 +528,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
+        @dg.op(name=f"{pfx}restart_activebatch_instance", config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
         def restart_activebatch_instance(context: dg.OpExecutionContext):
             """Restart an ActiveBatch instance. Config: {instance_id: "AB-ABC"}."""
             instance_id = context.op_config.get("instance_id", "AB-UNKNOWN")
@@ -525,7 +548,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Instance {instance_id} restarted")
 
-        @dg.op(config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
+        @dg.op(name=f"{pfx}hold_activebatch_instance", config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
         def hold_activebatch_instance(context: dg.OpExecutionContext):
             """Hold an ActiveBatch instance. Config: {instance_id}."""
             instance_id = context.op_config.get("instance_id", "AB-UNKNOWN")
@@ -544,7 +567,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
+        @dg.op(name=f"{pfx}release_activebatch_instance", config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
         def release_activebatch_instance(context: dg.OpExecutionContext):
             """Release a held ActiveBatch instance. Config: {instance_id}."""
             instance_id = context.op_config.get("instance_id", "AB-UNKNOWN")
@@ -563,7 +586,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
+        @dg.op(name=f"{pfx}abort_activebatch_instance", config_schema={"instance_id": dg.Field(str, is_required=False, default_value="AB-UNKNOWN")})
         def abort_activebatch_instance(context: dg.OpExecutionContext):
             """Abort a running ActiveBatch instance. Config: {instance_id}."""
             instance_id = context.op_config.get("instance_id", "AB-UNKNOWN")
@@ -582,7 +605,7 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_activebatch_state")
         def reconcile_activebatch_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with ActiveBatch's actual state."""
             if _demo:
@@ -614,35 +637,35 @@ class ActiveBatchIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for inst in by_state.get("Failed", []):
                     context.log.warning(f"  ALERT: {inst.get('objectId')} — Failed")
 
-        @dg.job(description="Restart an ActiveBatch instance.")
+        @dg.job(name=f"{pfx}activebatch_restart_instance", description="Restart an ActiveBatch instance.")
         def activebatch_restart_instance():
             restart_activebatch_instance()
 
-        @dg.job(description="Hold an ActiveBatch instance.")
+        @dg.job(name=f"{pfx}activebatch_hold_instance", description="Hold an ActiveBatch instance.")
         def activebatch_hold_instance():
             hold_activebatch_instance()
 
-        @dg.job(description="Release a held ActiveBatch instance.")
+        @dg.job(name=f"{pfx}activebatch_release_instance", description="Release a held ActiveBatch instance.")
         def activebatch_release_instance():
             release_activebatch_instance()
 
-        @dg.job(description="Abort a running ActiveBatch instance.")
+        @dg.job(name=f"{pfx}activebatch_abort_instance", description="Abort a running ActiveBatch instance.")
         def activebatch_abort_instance():
             abort_activebatch_instance()
 
-        @dg.job(description="Reconcile Dagster state with ActiveBatch — detect drift.")
+        @dg.job(name=f"{pfx}activebatch_reconciliation", description="Reconcile Dagster state with ActiveBatch — detect drift.")
         def activebatch_reconciliation():
             reconcile_activebatch_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="activebatch_reconciliation_schedule",
+            name=f"{pfx}activebatch_reconciliation_schedule",
             job=activebatch_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="activebatch_inbound_trigger",
+            name=f"{pfx}activebatch_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

@@ -44,6 +44,7 @@ instance's own `/api-doc/index.html` Swagger UI before going to production):
   https://community.continuous.com/rest-api-40/getting-started-with-the-opcon-api-469
 """
 import json
+import re
 import random
 import time
 from typing import Annotated, Any, Dict, List, Optional
@@ -250,6 +251,18 @@ class _RealOpConClient(OpConClient):
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """SMA Technologies / Continuous OpCon REST API integration.
 
@@ -355,7 +368,17 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Op Con Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_opcon_force_restart_job'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -492,7 +515,7 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if self.generate_external_monitor_sensor:
             @dg.sensor(
-                name="opcon_external_execution_monitor",
+                name=f"{pfx}opcon_external_execution_monitor",
                 minimum_interval_seconds=60,
                 default_status=dg.DefaultSensorStatus.STOPPED,
                 description="Monitors OpCon for daily-job completions Dagster didn't trigger. Cycles through every declared job.",
@@ -553,7 +576,7 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if self.generate_inbound_trigger_sensor:
             @dg.sensor(
-                name="opcon_inbound_trigger",
+                name=f"{pfx}opcon_inbound_trigger",
                 minimum_interval_seconds=300,
                 default_status=dg.DefaultSensorStatus.STOPPED,
                 description=(
@@ -578,21 +601,21 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             sensors.append(opcon_inbound_trigger)
 
         if self.generate_force_restart_job:
-            @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
+            @dg.op(name=f"{pfx}force_restart_opcon_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
             def force_restart_opcon_job(context: dg.OpExecutionContext):
                 """Force-restart an OpCon daily job, ignoring dependencies. Config: {job_id}."""
                 job_id = context.op_config.get("job_id", "OPCON-UNKNOWN")
                 client = _make_client(context.log)
                 client.action("JOB:FORCERESTART", job_id)
 
-            @dg.job(description="Force-restart an OpCon daily job, ignoring dependencies.")
+            @dg.job(name=f"{pfx}opcon_force_restart_job", description="Force-restart an OpCon daily job, ignoring dependencies.")
             def opcon_force_restart_job():
                 force_restart_opcon_job()
 
             jobs.append(opcon_force_restart_job)
 
         if self.generate_hold_release_cancel_jobs:
-            @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
+            @dg.op(name=f"{pfx}hold_opcon_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
             def hold_opcon_job(context: dg.OpExecutionContext):
                 """Hold an OpCon daily job (JOB:HOLD -- verify this exact action name against
                 your OpCon version's Swagger UI; only JOB:START / JOB:FORCERESTART were
@@ -600,36 +623,36 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 client = _make_client(context.log)
                 client.action("JOB:HOLD", context.op_config.get("job_id", "OPCON-UNKNOWN"))
 
-            @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
+            @dg.op(name=f"{pfx}release_opcon_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
             def release_opcon_job(context: dg.OpExecutionContext):
                 """Release a held OpCon daily job (JOB:RELEASE -- see hold_opcon_job's
                 verification note). Config: {job_id}."""
                 client = _make_client(context.log)
                 client.action("JOB:RELEASE", context.op_config.get("job_id", "OPCON-UNKNOWN"))
 
-            @dg.op(config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
+            @dg.op(name=f"{pfx}cancel_opcon_job", config_schema={"job_id": dg.Field(str, is_required=False, default_value="OPCON-UNKNOWN")})
             def cancel_opcon_job(context: dg.OpExecutionContext):
                 """Cancel a running OpCon daily job (JOB:CANCEL -- see hold_opcon_job's
                 verification note). Config: {job_id}."""
                 client = _make_client(context.log)
                 client.action("JOB:CANCEL", context.op_config.get("job_id", "OPCON-UNKNOWN"))
 
-            @dg.job(description="Hold an OpCon daily job.")
+            @dg.job(name=f"{pfx}opcon_hold_job", description="Hold an OpCon daily job.")
             def opcon_hold_job():
                 hold_opcon_job()
 
-            @dg.job(description="Release a held OpCon daily job.")
+            @dg.job(name=f"{pfx}opcon_release_job", description="Release a held OpCon daily job.")
             def opcon_release_job():
                 release_opcon_job()
 
-            @dg.job(description="Cancel a running OpCon daily job.")
+            @dg.job(name=f"{pfx}opcon_cancel_job", description="Cancel a running OpCon daily job.")
             def opcon_cancel_job():
                 cancel_opcon_job()
 
             jobs.extend([opcon_hold_job, opcon_release_job, opcon_cancel_job])
 
         if self.generate_reconciliation:
-            @dg.op
+            @dg.op(name=f"{pfx}reconcile_opcon_state")
             def reconcile_opcon_state(context: dg.OpExecutionContext):
                 """Compare Dagster's view with OpCon's actual state, using the
                 confirmed /api/dailyjobs/count_by_status endpoint."""
@@ -640,13 +663,13 @@ class OpConIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 if failed:
                     context.log.warning(f"  ALERT: {failed} job(s) in 'Failed' — manual review required")
 
-            @dg.job(description="Reconcile Dagster state with OpCon — detect drift.")
+            @dg.job(name=f"{pfx}opcon_reconciliation", description="Reconcile Dagster state with OpCon — detect drift.")
             def opcon_reconciliation():
                 reconcile_opcon_state()
 
             jobs.append(opcon_reconciliation)
             schedules.append(dg.ScheduleDefinition(
-                name="opcon_reconciliation_schedule",
+                name=f"{pfx}opcon_reconciliation_schedule",
                 job=opcon_reconciliation,
                 cron_schedule=self.reconciliation_cron,
                 default_status=dg.DefaultScheduleStatus.STOPPED,

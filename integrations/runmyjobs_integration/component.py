@@ -41,6 +41,7 @@ API reference:
 """
 import base64
 import json
+import re
 import time
 import uuid
 from typing import Any, Dict, List, Literal, Optional
@@ -381,6 +382,18 @@ def _execute_runmyjobs(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Redwood RunMyJobs REST API integration.
 
@@ -550,7 +563,17 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Run My Jobs Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_runmyjobs_restart_process'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -728,7 +751,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         _verify = self.verify_ssl
 
         @dg.sensor(
-            name="runmyjobs_external_execution_monitor",
+            name=f"{pfx}runmyjobs_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(
@@ -846,7 +869,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
             self._build_operation_jobs(operation_jobs, recon_schedules, _demo, _ep, user_env, password_env)
 
         @dg.sensor(
-            name="runmyjobs_inbound_trigger",
+            name=f"{pfx}runmyjobs_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(
@@ -875,10 +898,11 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
     def _build_operation_jobs(self, operation_jobs, recon_schedules, _demo, _ep, user_env, password_env):
+        pfx = _validated_name_prefix(self.name_prefix)
         _verify = self.verify_ssl
         """Build the restart/hold/release/kill/reconcile ops+jobs (opt-in via include_operations)."""
 
-        @dg.op(config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
+        @dg.op(name=f"{pfx}restart_failed_runmyjobs_process", config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
         def restart_failed_runmyjobs_process(context: dg.OpExecutionContext):
             """Restart a failed RunMyJobs process. Config: {process_id: "RMJ-ABC"}."""
             process_id = context.op_config.get("process_id", "RMJ-UNKNOWN")
@@ -898,7 +922,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 ).raise_for_status()
                 context.log.info(f"[RESTART] Process {process_id} resubmitted")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}hold_runmyjobs_application", config_schema={
             "application": dg.Field(str, is_required=False, default_value="DAILY_BATCH"),
             "queue": dg.Field(str, is_required=False, default_value="prod_queue"),
         })
@@ -920,7 +944,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     json={"queue": queue}, headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"application": dg.Field(str, is_required=False, default_value="DAILY_BATCH")})
+        @dg.op(name=f"{pfx}release_held_runmyjobs_processes", config_schema={"application": dg.Field(str, is_required=False, default_value="DAILY_BATCH")})
         def release_held_runmyjobs_processes(context: dg.OpExecutionContext):
             """Release held processes. Config: {application}."""
             application = context.op_config.get("application", "DAILY_BATCH")
@@ -938,7 +962,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
+        @dg.op(name=f"{pfx}kill_runmyjobs_process", config_schema={"process_id": dg.Field(str, is_required=False, default_value="RMJ-UNKNOWN")})
         def kill_runmyjobs_process(context: dg.OpExecutionContext):
             """Kill a running process. Config: {process_id}."""
             process_id = context.op_config.get("process_id", "RMJ-UNKNOWN")
@@ -956,7 +980,7 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                     headers=headers, verify=_verify, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_runmyjobs_state")
         def reconcile_runmyjobs_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with RunMyJobs' actual state."""
             if _demo:
@@ -988,28 +1012,28 @@ class RunMyJobsIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
                 for pr in by_status.get("Error", []):
                     context.log.warning(f"  ALERT: {pr.get('jobDefinition')} — Error")
 
-        @dg.job(description="Restart a failed RunMyJobs process.")
+        @dg.job(name=f"{pfx}runmyjobs_restart_process", description="Restart a failed RunMyJobs process.")
         def runmyjobs_restart_process():
             restart_failed_runmyjobs_process()
 
-        @dg.job(description="Hold all processes in a RunMyJobs application.")
+        @dg.job(name=f"{pfx}runmyjobs_hold_application", description="Hold all processes in a RunMyJobs application.")
         def runmyjobs_hold_application():
             hold_runmyjobs_application()
 
-        @dg.job(description="Release held RunMyJobs processes.")
+        @dg.job(name=f"{pfx}runmyjobs_release_processes", description="Release held RunMyJobs processes.")
         def runmyjobs_release_processes():
             release_held_runmyjobs_processes()
 
-        @dg.job(description="Kill a running RunMyJobs process.")
+        @dg.job(name=f"{pfx}runmyjobs_kill_process", description="Kill a running RunMyJobs process.")
         def runmyjobs_kill_process():
             kill_runmyjobs_process()
 
-        @dg.job(description="Reconcile Dagster state with RunMyJobs — detect drift.")
+        @dg.job(name=f"{pfx}runmyjobs_reconciliation", description="Reconcile Dagster state with RunMyJobs — detect drift.")
         def runmyjobs_reconciliation():
             reconcile_runmyjobs_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="runmyjobs_reconciliation_schedule",
+            name=f"{pfx}runmyjobs_reconciliation_schedule",
             job=runmyjobs_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,

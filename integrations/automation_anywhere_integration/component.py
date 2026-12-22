@@ -42,6 +42,7 @@ API reference:
   demo_mode to false; see README).
 """
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -296,6 +297,18 @@ def _execute_automation_anywhere(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """Automation Anywhere (A360 / AAI) Control Room REST API integration.
 
@@ -366,7 +379,17 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Automation Anywhere Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_automation_anywhere_redeploy_bot'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -491,7 +514,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
         _ep = endpoint
 
         @dg.sensor(
-            name="automation_anywhere_external_execution_monitor",
+            name=f"{pfx}automation_anywhere_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors Automation Anywhere for deployments Dagster didn't trigger.",
@@ -561,7 +584,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}redeploy_automation_anywhere_bot", config_schema={
             "file_id": dg.Field(int, is_required=False, default_value=0),
             "device_pool_id": dg.Field(int, is_required=False, default_value=0),
         })
@@ -592,7 +615,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                 ).raise_for_status()
                 context.log.info(f"[REDEPLOY] Bot fileId={file_id} redeployed")
 
-        @dg.op(config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}pause_automation_anywhere_execution", config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
         def pause_automation_anywhere_execution(context: dg.OpExecutionContext):
             """Pause a running execution. Config: {execution_id}."""
             execution_id = context.op_config.get("execution_id", 0)
@@ -612,7 +635,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}resume_automation_anywhere_execution", config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
         def resume_automation_anywhere_execution(context: dg.OpExecutionContext):
             """Resume a paused execution. Config: {execution_id}."""
             execution_id = context.op_config.get("execution_id", 0)
@@ -632,7 +655,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}stop_automation_anywhere_execution", config_schema={"execution_id": dg.Field(int, is_required=False, default_value=0)})
         def stop_automation_anywhere_execution(context: dg.OpExecutionContext):
             """Stop a running execution. Config: {execution_id}."""
             execution_id = context.op_config.get("execution_id", 0)
@@ -652,7 +675,7 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_automation_anywhere_state")
         def reconcile_automation_anywhere_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with Automation Anywhere's actual state."""
             if _demo:
@@ -690,35 +713,35 @@ class AutomationAnywhereIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                 for ex in by_status.get("FAILED", []):
                     context.log.warning(f"  ALERT: fileId={ex.get('fileId')} — FAILED")
 
-        @dg.job(description="Redeploy an Automation Anywhere bot.")
+        @dg.job(name=f"{pfx}automation_anywhere_redeploy_bot", description="Redeploy an Automation Anywhere bot.")
         def automation_anywhere_redeploy_bot():
             redeploy_automation_anywhere_bot()
 
-        @dg.job(description="Pause a running Automation Anywhere execution.")
+        @dg.job(name=f"{pfx}automation_anywhere_pause_execution", description="Pause a running Automation Anywhere execution.")
         def automation_anywhere_pause_execution():
             pause_automation_anywhere_execution()
 
-        @dg.job(description="Resume a paused Automation Anywhere execution.")
+        @dg.job(name=f"{pfx}automation_anywhere_resume_execution", description="Resume a paused Automation Anywhere execution.")
         def automation_anywhere_resume_execution():
             resume_automation_anywhere_execution()
 
-        @dg.job(description="Stop a running Automation Anywhere execution.")
+        @dg.job(name=f"{pfx}automation_anywhere_stop_execution", description="Stop a running Automation Anywhere execution.")
         def automation_anywhere_stop_execution():
             stop_automation_anywhere_execution()
 
-        @dg.job(description="Reconcile Dagster state with Automation Anywhere — detect drift.")
+        @dg.job(name=f"{pfx}automation_anywhere_reconciliation", description="Reconcile Dagster state with Automation Anywhere — detect drift.")
         def automation_anywhere_reconciliation():
             reconcile_automation_anywhere_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="automation_anywhere_reconciliation_schedule",
+            name=f"{pfx}automation_anywhere_reconciliation_schedule",
             job=automation_anywhere_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="automation_anywhere_inbound_trigger",
+            name=f"{pfx}automation_anywhere_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

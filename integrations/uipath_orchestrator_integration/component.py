@@ -46,6 +46,7 @@ API reference:
   README for the modern surface used by this component.)
 """
 import json
+import re
 import time
 import uuid
 from typing import List, Optional
@@ -300,6 +301,18 @@ def _execute_uipath(
 # Component
 # ═════════════════════════════════════════════════════════════════════
 
+def _validated_name_prefix(prefix: Optional[str]) -> str:
+    """Return ``name_prefix`` ('' when unset) after checking it keeps every generated
+    op / job / schedule / sensor name a valid Dagster name (letters, digits, underscores)."""
+    p = prefix or ""
+    if p and not re.fullmatch(r"[A-Za-z0-9_]+", p):
+        raise ValueError(
+            f"name_prefix {p!r} is not valid: use only letters, digits and underscores "
+            "(e.g. 'fin_'), since it is prepended to Dagster op, job, schedule and sensor names."
+        )
+    return p
+
+
 class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvable):
     """UiPath Orchestrator REST API integration — the RPA-domain sibling
     of `runmyjobs_integration` and `controlm_integration`.
@@ -372,7 +385,17 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label='Ui Path Orchestrator Integration', editable=True)
 
+    name_prefix: str = Field(
+        default="",
+        description=(
+            "Prefix for this instance's sensor, job, op and schedule names (e.g. 'fin_' -> "
+            "'fin_uipath_restart_job'), so two instances in one code location don't collide. "
+            "Letters, digits and underscores only. Unset: the fixed names, as before."
+        ),
+    )
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        pfx = _validated_name_prefix(self.name_prefix)
         demo_mode = self.demo_mode
         endpoint = self.endpoint
         group = self.group_name
@@ -496,7 +519,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
         _ep = endpoint
 
         @dg.sensor(
-            name="uipath_external_execution_monitor",
+            name=f"{pfx}uipath_external_execution_monitor",
             minimum_interval_seconds=60,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description="Monitors UiPath Orchestrator for job completions Dagster didn't trigger.",
@@ -561,7 +584,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
 
             context.update_cursor(f"{tick}|{time.strftime('%Y-%m-%dT%H:%M:%SZ')}")
 
-        @dg.op(config_schema={
+        @dg.op(name=f"{pfx}restart_uipath_job", config_schema={
             "release_key": dg.Field(str, is_required=False, default_value="release-unknown"),
             "folder": dg.Field(str, is_required=False, default_value=""),
         })
@@ -591,7 +614,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                 ).raise_for_status()
                 context.log.info(f"[RESTART] {release_key} started in folder '{folder or 'default'}'")
 
-        @dg.op(config_schema={"job_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}stop_uipath_job_soft", config_schema={"job_id": dg.Field(int, is_required=False, default_value=0)})
         def stop_uipath_job_soft(context: dg.OpExecutionContext):
             """Soft-stop a running UiPath job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", 0)
@@ -612,7 +635,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     json={"strategy": "SoftStop"}, headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"job_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}stop_uipath_job_kill", config_schema={"job_id": dg.Field(int, is_required=False, default_value=0)})
         def stop_uipath_job_kill(context: dg.OpExecutionContext):
             """Kill a running UiPath job. Config: {job_id}."""
             job_id = context.op_config.get("job_id", 0)
@@ -633,7 +656,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     json={"strategy": "Kill"}, headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op(config_schema={"schedule_id": dg.Field(int, is_required=False, default_value=0)})
+        @dg.op(name=f"{pfx}disable_uipath_schedule", config_schema={"schedule_id": dg.Field(int, is_required=False, default_value=0)})
         def disable_uipath_schedule(context: dg.OpExecutionContext):
             """Disable a UiPath schedule (ProcessSchedule). Config: {schedule_id}."""
             schedule_id = context.op_config.get("schedule_id", 0)
@@ -654,7 +677,7 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                     json={"enabled": False}, headers=headers, verify=False, timeout=30,
                 ).raise_for_status()
 
-        @dg.op
+        @dg.op(name=f"{pfx}reconcile_uipath_state")
         def reconcile_uipath_state(context: dg.OpExecutionContext):
             """Compare Dagster's view with UiPath Orchestrator's actual state."""
             if _demo:
@@ -687,35 +710,35 @@ class UiPathOrchestratorIntegrationComponent(dg.Component, dg.Model, dg.Resolvab
                 for jr in by_state.get("Faulted", []):
                     context.log.warning(f"  ALERT: Job Id={jr.get('Id')} Release={jr.get('ReleaseName')} — Faulted")
 
-        @dg.job(description="Start a new UiPath job for a Release.")
+        @dg.job(name=f"{pfx}uipath_restart_job", description="Start a new UiPath job for a Release.")
         def uipath_restart_job():
             restart_uipath_job()
 
-        @dg.job(description="Soft-stop a running UiPath job.")
+        @dg.job(name=f"{pfx}uipath_stop_job_soft", description="Soft-stop a running UiPath job.")
         def uipath_stop_job_soft():
             stop_uipath_job_soft()
 
-        @dg.job(description="Kill a running UiPath job.")
+        @dg.job(name=f"{pfx}uipath_stop_job_kill", description="Kill a running UiPath job.")
         def uipath_stop_job_kill():
             stop_uipath_job_kill()
 
-        @dg.job(description="Disable a UiPath schedule (ProcessSchedule).")
+        @dg.job(name=f"{pfx}uipath_disable_schedule", description="Disable a UiPath schedule (ProcessSchedule).")
         def uipath_disable_schedule():
             disable_uipath_schedule()
 
-        @dg.job(description="Reconcile Dagster state with UiPath Orchestrator — detect drift.")
+        @dg.job(name=f"{pfx}uipath_reconciliation", description="Reconcile Dagster state with UiPath Orchestrator — detect drift.")
         def uipath_reconciliation():
             reconcile_uipath_state()
 
         recon_schedule = dg.ScheduleDefinition(
-            name="uipath_reconciliation_schedule",
+            name=f"{pfx}uipath_reconciliation_schedule",
             job=uipath_reconciliation,
             cron_schedule=self.reconciliation_cron,
             default_status=dg.DefaultScheduleStatus.STOPPED,
         )
 
         @dg.sensor(
-            name="uipath_inbound_trigger",
+            name=f"{pfx}uipath_inbound_trigger",
             minimum_interval_seconds=300,
             default_status=dg.DefaultSensorStatus.STOPPED,
             description=(

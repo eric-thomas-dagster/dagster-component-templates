@@ -361,3 +361,45 @@ def test_approval_key_tag_falls_back_to_the_run_id(mod, monkeypatch):
     _post_in_run(mod, monkeypatch, client, {}, approval_key_tag="jira/issue_key")
     _post_in_run(mod, monkeypatch, client, {}, approval_key_tag="jira/issue_key")
     assert len(client.messages) == 2
+
+
+# ---- the watcher declares its RunRequest target, so Dagster accepts the request at tick time ----
+
+@pytest.mark.parametrize("mode", ["job", "asset_selection"])
+def test_target_run_request_is_accepted_by_evaluate_tick(mod, monkeypatch, tmp_path, mode):
+    client = _FakeSlackClient()
+    _patch_client(monkeypatch, mod, client)
+    overrides = (
+        {"run_request_mode": "job", "run_request_job_name": "resume_job"}
+        if mode == "job" else
+        {"run_request_mode": "asset_selection", "run_request_asset_selection": ["downstream_asset"]}
+    )
+    comp, defs, _ = _post(mod, monkeypatch, tmp_path, client, target="run_request", approval_dir=None, **overrides)
+    [ts] = client.messages.keys()
+    client.vote(ts, "white_check_mark", "U1")
+
+    @dg.asset(name="downstream_asset")
+    def downstream_asset():
+        return 1
+
+    @dg.op
+    def _resume():
+        return None
+
+    @dg.job(name="resume_job")
+    def resume_job():
+        _resume()
+
+    full = dg.Definitions(
+        assets=[*defs.assets, _upstream(), downstream_asset], jobs=[resume_job], sensors=list(defs.sensors),
+    )
+    repo = full.get_repository_def()
+    watcher = repo.get_sensor_def("gate_watcher")
+    # evaluate_tick resolves RunRequests against the sensor's targets (calling the sensor directly
+    # skips that); before the fix this raised "RunRequest for a sensor lacking a specified target".
+    out = watcher.evaluate_tick(dg.build_sensor_context(repository_def=repo, instance=dg.DagsterInstance.ephemeral()))
+    [rr] = out.run_requests
+    if mode == "job":
+        assert rr.job_name == "resume_job"
+    else:
+        assert rr.asset_selection == [dg.AssetKey("downstream_asset")]

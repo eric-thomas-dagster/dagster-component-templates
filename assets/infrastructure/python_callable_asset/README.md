@@ -19,7 +19,7 @@ Run an arbitrary Python callable as a Dagster asset — the Airflow `PythonOpera
 | `run_id` | `context.run.run_id` |
 | `params` | the component's static `params` field, with the run conf's keys merged over it (see below) |
 | `dag_run` | object with `.conf` — JSON-decoded from the `dag_run_conf_tag` run tag, or `{}` |
-| `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`) and `.try_number` (`context.retry_number + 1`) |
+| `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`), `.xcom_push(key, value)` / `.xcom_pull(key=...)` for keyed XComs of this task (recorded as `xcom/<key>` metadata, see below), `.task_id` and `.try_number` (`context.retry_number + 1`) |
 | `Variable` | `Variable.get(key, default_var=None)` reads env var `AIRFLOW_VAR_<KEY upper>` — Airflow's own real, documented env-var-backing convention |
 | `S3Hook` | a small, **explicitly partial** shim over boto3: `get_key`, `check_for_key`, `load_string`, `read_key` only |
 
@@ -131,6 +131,27 @@ def report(context):
 - `{{ logical_date }}`, and `{{ logical_date | ds }}` / `{{ logical_date | ds_nodash }}` (custom filters)
 - `{{ params.x }}`
 - `{{ var.value.FOO }}` (same `AIRFLOW_VAR_FOO` env var as the `Variable` shim)
+
+## Returning `dg.Output` / `dg.MaterializeResult`, and `ti.xcom_push`
+
+The callable may return a plain value (stored by the IO manager, as before), a `dg.Output(value,
+metadata=...)` (value stored, metadata on the materialization) or a `dg.MaterializeResult(metadata=...)`
+(metadata only). Prefer this over attaching metadata through the asset context: with `timeout_seconds`
+the callable runs on a worker thread, where the asset context isn't usable.
+
+With `context_mode: airflow`, `ti.xcom_push(key=..., value=...)` records a keyed XCom. The same callable
+can read it back with `ti.xcom_pull(key=...)` (or `task_ids=ti.task_id`), and each pushed key lands on the
+materialization as metadata `xcom/<key>` -- JSON-serialisable values as they are, anything else as its
+`repr`. A later task reads one by name with `inputs: {row_count: "<this_asset_key>.xcom/row_count"}`,
+Airflow's `xcom_pull(task_ids=..., key=...)`. Keys pushed alongside a returned `dg.Output` /
+`dg.MaterializeResult` are merged into its metadata (the callable's own keys win).
+
+```python
+def extract(ti):
+    rows = load()
+    ti.xcom_push(key="row_count", value=len(rows))
+    return dg.Output(rows, metadata={"source": "api"})
+```
 
 ## `pool` / `timeout_seconds`
 

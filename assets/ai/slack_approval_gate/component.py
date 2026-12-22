@@ -1245,10 +1245,20 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason=f"scanned {len(pending)} open approval message(s); no quorum changes", cursor=new_cursor)
             return dg.SensorResult(skip_reason="; ".join(actions), cursor=new_cursor)
 
+        # target: run_request -- the sensor must declare what its RunRequests target, or Dagster
+        # refuses them at tick time ("RunRequest for a sensor lacking a specified target").
+        watcher_target: Dict[str, Any] = {}
+        if target == "run_request":
+            if run_request_mode == "job":
+                watcher_target["job_name"] = run_request_job_name
+            else:
+                watcher_target["asset_selection"] = [dg.AssetKey.from_user_string(k) for k in (run_request_asset_selection or [])]
+
         @dg.sensor(
             name=sensor_name,
             minimum_interval_seconds=poll_interval_seconds,
             default_status=dg.DefaultSensorStatus.RUNNING,
+            **watcher_target,
         )
         def _watcher(context: dg.SensorEvaluationContext):
             if correlation_mode == "sidecar_file":

@@ -6598,7 +6598,7 @@
       "agent_hints": {
         "output_type": "pd.DataFrame",
         "outputs": "Ingest Anthropic Claude API organization usage and cost analytics (token usage, spend, Claude Code activity) using dlt's generic REST API source.",
-        "anti_use": "NOT for ingesting conversation/message content -- this is org-admin billing/ops telemetry only, requires an Admin API key (sk-ant-admin...), not a regular API key.",
+        "anti_uses": "NOT for ingesting conversation/message content -- this is org-admin billing/ops telemetry only, requires an Admin API key (sk-ant-admin...), not a regular API key.",
         "requires_pip": [
           "dlt>=1.0.0",
           "pandas>=1.5.0",
@@ -9620,6 +9620,14 @@
           "azure-batch>=14,<15"
         ]
       },
+      "agent_hints": {
+        "inputs": "Batch account url/name/key, pool_id, job_id, command_line, resource_files, environment, ADF extendedProperties.",
+        "outputs": "An AssetMaterialization once the Batch task's command exits 0; stdout/stderr tailed into the run log.",
+        "side_effects": "Creates a task in the given Batch job (and the job itself, unless reusing one); waits for it to complete.",
+        "requires_pip": [
+          "azure-batch"
+        ]
+      },
       "first_added": "2026-12-15T01:39:18+00:00"
     },
     {
@@ -9821,6 +9829,16 @@
           "requests",
           "azure-identity",
           "azure-ai-ml"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "subscription_id/resource_group/workspace_name (or a direct pipeline_rest_endpoint), published_pipeline_id or pipeline_endpoint_id, parameters, data_path_assignments.",
+        "outputs": "An AssetMaterialization once the submitted Azure ML pipeline run reaches a terminal status.",
+        "side_effects": "Submits a real Azure ML pipeline run via its REST endpoint (Entra ID token) and polls it to completion.",
+        "requires_pip": [
+          "azure-identity",
+          "azure-ai-ml",
+          "requests"
         ]
       },
       "first_added": "2026-12-15T01:39:18+00:00"
@@ -13297,7 +13315,7 @@
       "agent_hints": {
         "output_type": "pd.DataFrame",
         "outputs": "Ingest OpenAI's ChatGPT Enterprise/Edu Compliance Logs Platform export logs (conversation/auth event logs for eDiscovery/DLP/SIEM) using dlt's generic REST API source.",
-        "anti_use": "NOT for ingesting a personal ChatGPT user's own conversation history -- no such API exists (only a manual, non-programmatic 'export my data' button). This component is for org-level Compliance Logs Platform exports only, which requires ChatGPT Enterprise or Edu and a distinct Enterprise Compliance API key, not available on Team/Plus/Free.",
+        "anti_uses": "NOT for ingesting a personal ChatGPT user's own conversation history -- no such API exists (only a manual, non-programmatic 'export my data' button). This component is for org-level Compliance Logs Platform exports only, which requires ChatGPT Enterprise or Edu and a distinct Enterprise Compliance API key, not available on Team/Plus/Free.",
         "requires_pip": [
           "dlt>=1.0.0",
           "pandas>=1.5.0",
@@ -21375,6 +21393,12 @@
           "pandas"
         ]
       },
+      "agent_hints": {
+        "inputs": "An upstream DataFrame asset with a path_column listing files to read (CSV/TSV/Excel/Parquet/JSON/JSON Lines).",
+        "input_type": "DataFrame",
+        "outputs": "A DataFrame: every listed file's rows unioned column-aligned (or one row per file's raw bytes in blob read_mode).",
+        "output_type": "DataFrame"
+      },
       "first_added": "2026-12-15T01:38:01+00:00"
     },
     {
@@ -21507,6 +21531,16 @@
           "pyshp>=2.3",
           "shapely>=2.0",
           "pyproj>=3.4"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "A shapefile (.shp/.zip) or GeoJSON file path.",
+        "outputs": "A DataFrame: the file's attributes as columns plus a WKT or GeoJSON geometry column, reprojected to WGS84.",
+        "output_type": "DataFrame",
+        "requires_pip": [
+          "pyshp",
+          "shapely",
+          "pyproj"
         ]
       },
       "first_added": "2026-12-15T01:38:42+00:00"
@@ -30024,6 +30058,13 @@
           "pandas"
         ]
       },
+      "agent_hints": {
+        "inputs": "An upstream DataFrame asset.",
+        "input_type": "DataFrame",
+        "outputs": "The same DataFrame with any listed-but-missing columns added (filled, optionally typed); existing columns untouched.",
+        "output_type": "DataFrame",
+        "anti_uses": "Does not touch or reorder columns that already exist."
+      },
       "first_added": "2026-12-15T01:31:24+00:00"
     },
     {
@@ -33467,6 +33508,12 @@
           "pandas"
         ]
       },
+      "agent_hints": {
+        "inputs": "An upstream DataFrame asset.",
+        "input_type": "DataFrame",
+        "outputs": "A DataFrame profiling the input: one row per input column with its name, inferred type, size/scale, source and description.",
+        "output_type": "DataFrame"
+      },
       "first_added": "2026-12-15T01:31:24+00:00"
     },
     {
@@ -34146,6 +34193,16 @@
           "numpy",
           "shapely>=2.0",
           "pyproj>=3.4"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "A target DataFrame and a 'universe' DataFrame of candidate points/lines/polygons (geometry columns).",
+        "input_type": "DataFrame",
+        "outputs": "The target DataFrame with each row's N nearest universe objects appended: rank, geodesic distance, and direction columns.",
+        "output_type": "DataFrame",
+        "requires_pip": [
+          "shapely",
+          "pyproj"
         ]
       },
       "first_added": "2026-12-15T01:38:42+00:00"
@@ -58818,7 +58875,7 @@
       "agent_hints": {
         "output_type": "pd.DataFrame",
         "outputs": "Ingest OpenAI organization usage and cost analytics (bucketed usage/spend data) using dlt's generic REST API source.",
-        "anti_use": "NOT for ingesting conversation content -- this is org-admin billing/ops telemetry only, requires an Admin API key, not a regular project API key. Usage and Costs endpoints can disagree with each other per OpenAI's own docs; do not use for financial reconciliation.",
+        "anti_uses": "NOT for ingesting conversation content -- this is org-admin billing/ops telemetry only, requires an Admin API key, not a regular project API key. Usage and Costs endpoints can disagree with each other per OpenAI's own docs; do not use for financial reconciliation.",
         "requires_pip": [
           "dlt>=1.0.0",
           "pandas>=1.5.0",
@@ -68653,6 +68710,14 @@
           "sqlalchemy>=2.0"
         ]
       },
+      "agent_hints": {
+        "inputs": "Named counter/lock definitions (counters: {name: capacity}), a database_url (SQLite/Postgres/MySQL).",
+        "outputs": "A resource other assets/ops acquire named counters and shared/exclusive locks from before running.",
+        "side_effects": "Reads/writes lease rows in its own SQL table to coordinate concurrent runs across one or many hosts.",
+        "requires_pip": [
+          "sqlalchemy"
+        ]
+      },
       "first_added": "2026-12-15T01:51:34+00:00"
     },
     {
@@ -71030,6 +71095,14 @@
       "dependencies": {
         "pip": [
           "dagster",
+          "pandas",
+          "fsspec"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "A salesforce_resource, one SOQL query (REST or Bulk API 2.0), and an fsspec sink path.",
+        "outputs": "An AssetMaterialization once the query's rows are written to one file (CSV/JSON/JSON Lines/Parquet) at the sink path.",
+        "requires_pip": [
           "pandas",
           "fsspec"
         ]
@@ -89396,6 +89469,14 @@
       "dependencies": {
         "pip": [
           "dagster",
+          "requests"
+        ]
+      },
+      "agent_hints": {
+        "inputs": "A request to send (url/method/body/headers) carrying a one-off callback URL, and a timeout to wait for the callback.",
+        "outputs": "An AssetMaterialization once the called service calls back (or the timeout/a non-2xx status fails the asset, if configured).",
+        "side_effects": "Sends a real HTTP request and, in callback_mode, briefly listens on listen_host:listen_port for the callback.",
+        "requires_pip": [
           "requests"
         ]
       },

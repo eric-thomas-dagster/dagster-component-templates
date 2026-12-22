@@ -391,8 +391,9 @@
   "tags": [
     "source",
     "dataframe",
-    "from",
-    "csv"
+    "csv",
+    "file",
+    "spreadsheet"
   ],
-  "name": "DataFrame from CSV"
+  "name": "CSV File"
 }

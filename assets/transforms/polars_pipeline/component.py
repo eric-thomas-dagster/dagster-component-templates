@@ -1937,7 +1937,14 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                 "polars_pipeline: provide either `steps:` OR top-level "
                 "`operations:` (with `upstream_asset_key` OR `source:`)."
             )
-        flat_sinks = list(self.sinks or [])
+        # Flat shape: the one step is named "_default", which nobody writing YAML can guess. Let a sink leave
+        # `from` out or name the step after the asset (what AI planners write) and point it at that step.
+        flat_sinks = []
+        for _sink in list(self.sinks or []):
+            _sink = dict(_sink)
+            if not _sink.get("from") or _sink.get("from") in (self.asset_name, "default", "main"):
+                _sink["from"] = "_default"
+            flat_sinks.append(_sink)
         if flat_upstream:
             flat_step = {
                 "id": "_default",
@@ -2163,7 +2170,10 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             for sink in sinks:
                 from_id = sink.get("from") or ""
                 if from_id not in step_outputs:
-                    raise ValueError(f"sink.from={from_id!r} doesn't match any step id")
+                    raise ValueError(
+                        f"sink.from={from_id!r} doesn't match any step id (step ids: {sorted(step_outputs)}); "
+                        "with top-level `operations:` leave `from` out"
+                    )
                 kind = (sink.get("kind") or "parquet").lower()
                 df = step_outputs[from_id].collect()  # materialize side-output
 

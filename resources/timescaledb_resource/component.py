@@ -20,10 +20,10 @@ components (``sql_transform``, ``dataframe_to_table``,
 ``database_schema_inventory``).
 """
 import urllib.parse
-from typing import Optional
+from typing import Any, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class TimescaleDBResource(dg.ConfigurableResource):
@@ -49,9 +49,32 @@ class TimescaleDBResource(dg.ConfigurableResource):
             url += "?sslmode=require"
         return url
 
+    _engine: Any = PrivateAttr(default=None)
+
     def get_engine(self):
+        """A NEW SQLAlchemy engine, owned by the caller (call `.dispose()` when done);
+        this resource's own helpers share one private engine instead."""
         from sqlalchemy import create_engine
         return create_engine(self.connection_string)
+
+    def _shared_engine(self):
+        """The one engine (and connection pool) the helpers below reuse, created on
+        first use and disposed in `teardown_after_execution`."""
+        if self._engine is None:
+            self._engine = self.get_engine()
+        return self._engine
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Dispose the helpers' shared engine (closes its pooled connections). Runs even
+        when a step fails; a no-op when no helper was called; never raises."""
+        engine, self._engine = self._engine, None
+        if engine is not None:
+            try:
+                engine.dispose()
+            except Exception as e:  # cleanup must never fail the run
+                (getattr(context, "log", None) or dg.get_dagster_logger()).warning(
+                    f"timescaledb_resource: error disposing the shared engine: {e}"
+                )
 
     def get_connection(self):
         """Return a raw psycopg2 connection."""
@@ -65,20 +88,20 @@ class TimescaleDBResource(dg.ConfigurableResource):
     def create_hypertable(self, table: str, time_column: str = "timestamp") -> None:
         """Convert a regular table into a TimescaleDB hypertable."""
         from sqlalchemy import text
-        with self.get_engine().begin() as conn:
+        with self._shared_engine().begin() as conn:
             conn.execute(text(f"SELECT create_hypertable('{table}', '{time_column}', if_not_exists => TRUE)"))
 
     def add_compression_policy(self, table: str, after_interval: str = "7 days") -> None:
         """Add a compression policy — chunks older than `after_interval` get columnar-compressed."""
         from sqlalchemy import text
-        with self.get_engine().begin() as conn:
+        with self._shared_engine().begin() as conn:
             conn.execute(text(f"ALTER TABLE {table} SET (timescaledb.compress)"))
             conn.execute(text(f"SELECT add_compression_policy('{table}', INTERVAL '{after_interval}')"))
 
     def add_retention_policy(self, table: str, drop_after: str = "90 days") -> None:
         """Auto-drop chunks older than `drop_after`."""
         from sqlalchemy import text
-        with self.get_engine().begin() as conn:
+        with self._shared_engine().begin() as conn:
             conn.execute(text(f"SELECT add_retention_policy('{table}', INTERVAL '{drop_after}')"))
 
     def add_continuous_aggregate(
@@ -101,7 +124,7 @@ class TimescaleDBResource(dg.ConfigurableResource):
         refresh window is [now - start_offset, now - end_offset], refreshed every `refresh_interval`
         (TimescaleDB's own `add_continuous_aggregate_policy` parameter semantics)."""
         from sqlalchemy import text
-        with self.get_engine().begin() as conn:
+        with self._shared_engine().begin() as conn:
             exists = conn.execute(text("SELECT 1 FROM pg_matviews WHERE matviewname = :v"), {"v": view}).first()
             if not exists:
                 conn.execute(text(f"CREATE MATERIALIZED VIEW {view} WITH (timescaledb.continuous) AS {query}"))

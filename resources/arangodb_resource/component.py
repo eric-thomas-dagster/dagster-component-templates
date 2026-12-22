@@ -23,16 +23,30 @@ class ArangoDBResource(dg.ConfigurableResource):
     password: Optional[str] = None
     timeout_seconds: int = 60
 
-    def _get_db(self):
+    def _get_client(self):
         from arango import ArangoClient
 
-        client = ArangoClient(hosts=self.hosts, request_timeout=self.timeout_seconds)
+        return ArangoClient(hosts=self.hosts, request_timeout=self.timeout_seconds)
+
+    def _get_db(self, client=None):
+        client = client if client is not None else self._get_client()
         return client.db(self.database, username=self.username, password=self.password or "")
 
     def execute_aql(self, query: str, bind_vars: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        db = self._get_db()
-        cursor = db.aql.execute(query, bind_vars=bind_vars)
-        return list(cursor)
+        # The cursor is fully read into a list BEFORE the client (and its HTTP session) is
+        # closed, so nothing returned here depends on the closed connection.
+        client = self._get_client()
+        try:
+            db = self._get_db(client)
+            cursor = db.aql.execute(query, bind_vars=bind_vars)
+            return list(cursor)
+        finally:
+            close = getattr(client, "close", None)
+            if close is not None:
+                try:
+                    close()
+                except Exception as e:  # never mask the query's own result/error
+                    dg.get_dagster_logger().warning(f"arangodb_resource: error closing ArangoClient: {e}")
 
 
 class ArangoDBResourceComponent(dg.Component, dg.Model, dg.Resolvable):

@@ -61,3 +61,7 @@ the vault. RBAC mode is recommended over legacy access policies.
 - `try_get(name, default=None) -> Optional[str]` — best-effort
 - `set(name, value, content_type=None)` — for rotation jobs
 - `list_names() -> list[str]` — enumerate (does not return values)
+
+## Cleanup
+
+`get`/`try_get`/`set`/`list_names` reuse one `SecretClient` and credential per resource (so the access token is reused too) and close both when the run ends, even on failure.

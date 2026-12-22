@@ -79,3 +79,7 @@ export GCP_SERVICE_ACCOUNT_JSON='{"type": "service_account", ...}'
 ```
 
 Omit `gcp_credentials_env_var` to use Application Default Credentials instead.
+
+## Cleanup
+
+The helper methods reuse one Dataproc client per client kind and region, and close every client's gRPC channel when the run ends, even on failure.

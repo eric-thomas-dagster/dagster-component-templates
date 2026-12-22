@@ -49,3 +49,7 @@ attributes:
 ## Validation level
 
 **code** — see the matching `vendors/<name>.md` page for live demo status.
+
+## Cleanup
+
+The helper methods share one SQLAlchemy engine per resource and dispose it (closing its pooled connections) when the run ends, even on failure; `get_engine()` still returns a new engine you own and should `.dispose()`.

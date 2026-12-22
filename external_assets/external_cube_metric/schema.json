@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalCubeMetricAsset",
   "description": "Declare a Cube semantic-layer measure or dimension as an external Dagster asset. Pair with cube_query_asset.",
+  "summary": "Mirror a Cube semantic-layer measure or dimension as an external Dagster asset.",
   "category": "external",
   "x-dagster-io": {
     "outputs": {

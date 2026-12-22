@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterRunsToOtlpMetricsSensorComponent",
   "description": "Push Dagster run lifecycle events as OTLP/HTTP metrics (Sum + Gauge). Distinct from dagster_runs_to_otlp_sensor which emits OTel logs.",
+  "summary": "Watch Dagster run completions and push them as OTLP metrics.",
   "category": "sensor",
   "icon": "si:opentelemetry",
   "x-dagster-io": {},

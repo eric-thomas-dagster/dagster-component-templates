@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MCPToolPickerComponent",
   "description": "Planner LLM picks MCP tools + args to invoke from a bounded YAML-declared set. Each pick becomes a Dagster asset that actually calls the MCP server; a synthesizer LLM writes the grounded final answer. The 'agent picks MCPs' pattern with full lineage.",
+  "summary": "Let a planner LLM choose which MCP tools to call from a fixed set, each call tracked as its own asset.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ServiceNowSensorComponent",
   "description": "Trigger a job when ServiceNow records match a target state.",
+  "summary": "Watch ServiceNow records for a target state and trigger a job per match.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonAssetComponent",
   "description": "Run UI-authored, inline Python source as a Dagster asset -- the plain 'write Python here' case, no callable_path module needed.",
+  "summary": "Run inline, UI-authored Python source as a Dagster asset.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

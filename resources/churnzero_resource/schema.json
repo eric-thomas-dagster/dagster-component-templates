@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ChurnZeroResourceComponent",
   "description": "Register a ChurnZeroResource wrapping ChurnZero's REST API v1 (account-specific base URL, HTTP Basic auth) for use by other components",
+  "summary": "Connect to the ChurnZero customer-success API.",
   "category": "resource",
   "icon": "Activity",
   "x-dagster-io": {},

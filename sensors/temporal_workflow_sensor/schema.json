@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TemporalWorkflowSensorComponent",
   "description": "Poll Temporal for terminal workflow status and fire a Dagster job + optional AssetMaterialization/Observation.",
+  "summary": "Poll a Temporal workflow for completion and trigger a Dagster job.",
   "category": "sensor",
   "icon": "si:temporal",
   "attributes": {

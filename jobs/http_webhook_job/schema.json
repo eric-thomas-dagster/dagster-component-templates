@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HttpWebhookJobComponent",
   "description": "POST/GET to an HTTP endpoint as a job \u2014 heartbeats, status pings, fire-and-forget triggers.",
+  "summary": "Send an HTTP GET or POST request as a job, for heartbeats or fire-and-forget triggers.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

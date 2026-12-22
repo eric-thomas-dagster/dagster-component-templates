@@ -3,6 +3,7 @@
   "name": "S3 Ingestion",
   "category": "ingestion",
   "description": "Watch an S3 bucket prefix and load new objects into any dlt-supported destination. One component owns both the sensor and the load.",
+  "summary": "Watch an S3 bucket prefix and load new objects into any dlt-supported destination.",
   "version": "1.0.0",
   "author": "Eric Thomas",
   "icon": "ArrowUpFromLine",

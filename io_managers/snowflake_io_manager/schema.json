@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeIOManagerComponent",
   "description": "Register a SnowflakePandasIOManager so assets are automatically stored in and loaded from Snowflake",
+  "summary": "Store and load asset pandas DataFrames as tables in Snowflake.",
   "category": "io_manager",
   "icon": "si:snowflake",
   "x-dagster-io": {},

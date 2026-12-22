@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.RetrievalRelevanceCalibrationCheckComponent",
   "name": "Retrieval Relevance Calibration Check",
   "description": "Reads a human-labeled copy of vector_store_query's review log (review_margin/review_output_path output) and reports precision/recall/F1 for the score_threshold keep/drop decision, plus a threshold-sweep recommendation, direction-aware for relevance_score/score (higher is better) vs distance (lower is better).",
+  "summary": "Score vector search's keep/drop threshold against human-labeled relevance judgments.",
   "category": "ai",
   "icon": "Check",
   "x-dagster-io": {

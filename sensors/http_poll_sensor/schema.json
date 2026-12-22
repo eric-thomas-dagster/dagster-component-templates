@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HttpPollSensorComponent",
   "description": "Poll an HTTP endpoint and trigger a run when a targeted slice of the response changes (json_path / regex / css_selector / strip_patterns).",
+  "summary": "Poll an HTTP endpoint and trigger a run when its response content changes.",
   "category": "sensor",
   "icon": "Bell",
   "x-dagster-io": {

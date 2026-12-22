@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackAuditLogIngestionComponent",
   "description": "Pull Slack Enterprise Grid audit log via /audit/v1/logs (requires audit_logs:read scope).",
+  "summary": "Pull Slack Enterprise Grid audit log events for security monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

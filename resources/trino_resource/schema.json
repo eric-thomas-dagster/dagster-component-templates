@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TrinoResourceComponent",
   "description": "Register a Trino distributed SQL query engine resource for use by other components",
+  "summary": "Share a Trino distributed SQL query engine connection with other components.",
   "category": "resource",
   "icon": "si:trino",
   "x-dagster-io": {},

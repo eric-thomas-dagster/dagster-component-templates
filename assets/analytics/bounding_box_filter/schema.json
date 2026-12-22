@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BoundingBoxFilterComponent",
   "description": "Filter geographic points to those inside (or outside) a bounding box.",
+  "summary": "Keep or drop geographic points based on whether they fall inside a bounding box.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PulumiAssetComponent",
   "description": "Deploy a Pulumi stack as a Dagster asset.",
+  "summary": "Deploy a Pulumi stack as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:pulumi",
   "x-dagster-io": {

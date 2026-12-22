@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HiveQueryAssetComponent",
   "description": "Run HiveQL (inline or file, ${param} substitution, hiveconf) on HiveServer2 via PyHive or impyla as a Dagster asset, optionally returning the last statement's rows as a DataFrame. Airflow HiveOperator.",
+  "summary": "Run HiveQL against HiveServer2 and optionally return the result rows.",
   "category": "infrastructure",
   "icon": "si:apachehive",
   "x-dagster-io": {

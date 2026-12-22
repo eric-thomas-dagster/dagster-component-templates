@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HexProjectAssetsComponent",
   "description": "Run a Hex project on materialization via dagster-hex.",
+  "summary": "Run a Hex project whenever its Dagster asset materializes.",
   "category": "integration",
   "icon": "BookOpen",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CognosReportStatusSensorComponent",
   "description": "Poll a Cognos report's last-run status; trigger a Dagster job on transitions into target statuses (COMPLETED / SUCCEEDED / FAILED / ERROR / CANCELLED). Cursor-deduped on (status, run_id).",
+  "summary": "Poll an IBM Cognos report's run status and trigger a job on completion or failure.",
   "category": "sensor",
   "icon": "Bolt",
   "attributes": {

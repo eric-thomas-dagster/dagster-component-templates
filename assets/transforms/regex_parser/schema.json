@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RegexParser",
   "description": "Use regular expressions to extract, match, or replace text in a column.",
+  "summary": "Extract, match, or replace text in a column using regular expressions.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

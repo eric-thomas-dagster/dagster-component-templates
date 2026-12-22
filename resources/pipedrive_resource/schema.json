@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PipedriveResourceComponent",
   "description": "Register a PipedriveResource for the Pipedrive CRM API for use by other components",
+  "summary": "Share a Pipedrive CRM API connection with other components.",
   "category": "resource",
   "icon": "si:pipedrive",
   "x-dagster-io": {},

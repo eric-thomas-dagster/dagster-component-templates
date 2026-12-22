@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HybridKnowledgeSearchServerComponent",
   "description": "Combined vector + graph retrieval over one corpus joined by chunk_id -- search_entities/get_entity/get_neighbors/find_path/get_chunks_for_entity/get_graph_context plus a combined search tool.",
+  "summary": "Serve an MCP server that searches both a vector index and a knowledge graph over the same corpus.",
   "category": "ai",
   "icon": "Workflow",
   "x-dagster-io": {

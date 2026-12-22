@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeminiLLMComponent",
   "description": "Native (no-LiteLLM) per-row text generation with Google Gemini text models. Drop-in peer of openai_llm / anthropic_llm — same field shape so providers swap by changing `type:` and the api_key env var. For multi-vendor workflows use litellm_inference_asset.",
+  "summary": "Run per-row text generation with Google Gemini, as a drop-in peer of openai_llm/anthropic_llm.",
   "category": "ai",
   "icon": "si:google",
   "x-dagster-io": {

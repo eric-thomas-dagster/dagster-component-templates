@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModelComparisonComponent",
   "description": "Train and evaluate multiple sklearn models side-by-side using cross-validation.",
+  "summary": "Cross-validate several sklearn models side-by-side and compare scores.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

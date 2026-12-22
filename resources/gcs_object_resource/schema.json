@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsObjectResourceComponent",
   "description": "Register a GcsObjectResource (upload/download/list/delete/exists for objects within a bucket) for use by other components -- fills the gap left by gcs_resource (raw client only) and gcs_bucket_resource (bucket lifecycle only).",
+  "summary": "Upload, download, list, and delete objects in a GCS bucket.",
   "category": "resource",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {},

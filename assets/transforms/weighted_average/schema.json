@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WeightedAverageComponent",
   "description": "Compute a weighted average of a column, optionally grouped.",
+  "summary": "Weight one column by another to produce a weighted average, optionally per group.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

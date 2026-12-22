@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DriftResourceComponent",
   "description": "Register a DriftResource wrapping Drift's REST API (OAuth2 Bearer token) for use by other components",
+  "summary": "Connect to Drift's conversational-marketing REST API.",
   "category": "resource",
   "icon": "si:drift",
   "x-dagster-io": {},

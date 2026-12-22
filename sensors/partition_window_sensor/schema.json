@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PartitionWindowSensorComponent",
   "description": "Waits for a window of an upstream asset's partitions (categorical or time-based), then triggers a downstream job -- Airflow 3.3's RollupMapper/FanOutMapper + Day/Week/MonthWindow/SegmentWindow + WaitForAll/MinimumCount.",
+  "summary": "Wait for a full window of upstream partitions, then trigger a downstream job.",
   "category": "sensor",
   "icon": "Clock",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WrikeTaskUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into Wrike tasks in a target Folder. Rows are matched to existing tasks by a key marker embedded in the task description (e.g. <!-- dagster-key: INC-1001 -->); Wrike has no native upsert endpoint for tasks.",
+  "summary": "Mirror a DataFrame into Wrike tasks, matching existing tasks by an embedded key marker.",
   "category": "reverse_etl",
   "icon": "si:wrike",
   "x-dagster-io": {

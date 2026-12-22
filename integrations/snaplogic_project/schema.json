@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnapLogicProjectComponent",
   "description": "SnapLogic Triggered Tasks as Dagster assets. Invokes a task's invoke_url (sync or poll via the verified runtime/monitoring API), and optionally observes completions via a polling sensor. Coexists with the SnapLogic team's own schedules rather than replacing them.",
+  "summary": "Invoke a SnapLogic Triggered Task as a Dagster asset, with optional completion polling.",
   "category": "integration",
   "icon": "Link",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MatillionRunAssetComponent",
   "description": "Resource for connecting to the Matillion ETL REST API.",
+  "summary": "Trigger a Matillion ETL job and wait for it to finish.",
   "category": "infrastructure",
   "icon": "si:matillion",
   "x-dagster-io": {

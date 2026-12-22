@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MarketBasketRulesComponent",
   "description": "Mine association rules from transaction data via apriori (mlxtend).",
+  "summary": "Mine product association rules from transaction data via apriori.",
   "category": "analytics",
   "icon": "ShoppingCart",
   "x-dagster-io": {

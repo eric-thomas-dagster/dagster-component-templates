@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RssFeedSensorComponent",
   "description": "Trigger a run when an RSS / Atom feed publishes a new entry.",
+  "summary": "Watch an RSS/Atom feed for new entries and trigger a run per entry.",
   "category": "sensor",
   "icon": "Bell",
   "x-dagster-io": {

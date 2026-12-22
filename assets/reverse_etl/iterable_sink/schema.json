@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IterableSinkComponent",
   "description": "Reverse-ETL sink \u2014 POST DataFrame rows to Iterable via bulk endpoints. Two modes: `users` (POST /api/users/bulkUpdate, up to 1000/batch) or `events` (POST /api/events/trackBulk, up to 1000/batch).",
+  "summary": "Push DataFrame rows into Iterable as bulk user updates or tracked events.",
   "category": "reverse_etl",
   "x-dagster-io": {
     "inputs": {

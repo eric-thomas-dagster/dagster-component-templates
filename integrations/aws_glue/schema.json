@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AWSGlueComponent",
   "description": "Imports AWS Glue services as Dagster assets via StateBackedComponent (separating discovery from definition), with state-backed caching, comprehensive orchestration, lineage tracking, and observation capabilities.",
+  "summary": "Import AWS Glue jobs and services as Dagster assets with state-backed discovery and lineage.",
   "category": "integration",
   "icon": "si:awsglue",
   "x-dagster-io": {

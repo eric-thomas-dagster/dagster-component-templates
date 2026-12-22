@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureMLPipelineJobAssetComponent",
   "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml: the ADF / Synapse Machine Learning Execute Pipeline (AzureMLExecutePipeline) activity.",
+  "summary": "Submit an Azure ML pipeline run and wait for it to complete.",
   "category": "infrastructure",
   "icon": "Cpu",
   "tags": [

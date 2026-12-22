@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MCPServerResourceComponent",
   "description": "Register one MCP server connection once, referenced by name (server_resource_key) from mcp_tool_call/mcp_tool_picker and the MCP-capable agent components instead of repeating the same connection fields inline in every one of them.",
+  "summary": "Share one MCP server connection across MCP tool and agent components.",
   "category": "resource",
   "icon": "Network",
   "x-dagster-io": {},

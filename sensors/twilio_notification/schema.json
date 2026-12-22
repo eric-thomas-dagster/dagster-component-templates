@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TwilioNotificationSensor",
-  "description": "Component that sends SMS or WhatsApp notifications when Dagster assets",
+  "description": "Component that sends SMS or WhatsApp notifications when Dagster assets fail or succeed.",
+  "summary": "Watch Dagster assets and send an SMS or WhatsApp message via Twilio on events.",
   "category": "sensor",
   "icon": "si:twilio",
   "x-dagster-io": {

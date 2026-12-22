@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CustomerSegmentationComponent",
   "description": "Component that segments customers using RFM analysis.",
+  "summary": "Segment customers into RFM-based groups like Champions and At-Risk.",
   "category": "analytics",
   "icon": "si:segment",
   "x-dagster-io": {

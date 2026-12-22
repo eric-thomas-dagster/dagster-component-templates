@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FailureAlertSensorComponent",
   "description": "Notify Slack, Teams or email when watched assets fail to materialize or watched asset checks fail (and when they recover). What the monitor sites' Notify me button writes.",
+  "summary": "Watch for asset materialization or check failures and notify Slack, Teams, or email.",
   "category": "sensor",
   "icon": "BellRing",
   "x-dagster-io": {

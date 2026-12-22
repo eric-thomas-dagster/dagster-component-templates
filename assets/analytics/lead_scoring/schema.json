@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LeadScoringComponent",
   "description": "Component that scores and qualifies leads for sales prioritization.",
+  "summary": "Score and qualify leads to prioritize them for sales.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

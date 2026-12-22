@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PrefectResourceComponent",
   "description": "Dagster resource that configures the Prefect Python SDK for a specific Prefect instance (local server or Prefect Cloud).",
+  "summary": "Share a Prefect server or Prefect Cloud connection with other components.",
   "category": "resource",
   "icon": "si:prefect",
   "attributes": {

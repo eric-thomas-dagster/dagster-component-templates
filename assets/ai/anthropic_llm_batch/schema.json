@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnthropicLlmBatchComponent",
   "description": "Submit a DataFrame of prompts as an Anthropic Message Batch (~50% cheaper than synchronous messages.create). One component bundles the whole lifecycle: a submit asset, a results asset, and an auto-wired status sensor (wait_for_completion=False, the default) -- or a single blocking asset that submits, polls, and returns parsed results inline (wait_for_completion=True). Content-addressed idempotency: retries/re-runs with unchanged prompts reattach to the existing live batch instead of resubmitting.",
+  "summary": "Submit prompts as a cheaper Anthropic batch job and track submission, polling, and results.",
   "category": "ai",
   "icon": "si:anthropic",
   "x-dagster-io": {

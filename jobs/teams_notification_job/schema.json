@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TeamsNotificationJobComponent",
   "description": "Send a message to a Microsoft Teams channel via incoming webhook.",
+  "summary": "Post a scheduled or ad-hoc notification to a Teams channel.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

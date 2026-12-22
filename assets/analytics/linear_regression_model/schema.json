@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LinearRegressionModelComponent",
   "description": "Fit a linear regression model and output predictions and/or model coefficients.",
+  "summary": "Fit a linear regression model and output predictions and coefficients.",
   "category": "analytics",
   "icon": "si:linear",
   "x-dagster-io": {

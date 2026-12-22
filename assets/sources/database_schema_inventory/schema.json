@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatabaseSchemaInventoryComponent",
   "description": "List every database object (tables / views / procedures / functions / sequences / triggers / scheduled jobs) in a source SQL database — companion to database_replication for warehouse migration planning.",
+  "summary": "List every table, view, procedure, and other object in a source database as a DataFrame.",
   "category": "source",
   "icon": "ListTree",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseSummarizeComponent",
   "description": "Group + aggregate inside the warehouse (CTAS pushdown). No data into Python.",
+  "summary": "Group and aggregate data inside the warehouse via CTAS pushdown.",
   "category": "transformation",
   "icon": "Database",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenAILLMComponent",
   "description": "Process text data using OpenAI's GPT models (GPT-4, GPT-3.5-turbo, GPT-4-turbo) with support for batch processing, streaming, function calling, and cost tracking.",
+  "summary": "Run OpenAI GPT models over text data, with batching and cost tracking.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

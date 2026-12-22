@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EventDataStandardizerComponent",
   "description": "Standardize event tracking data across platforms (Segment, Rudderstack, Snowplow, custom) into a unified schema.",
+  "summary": "Normalize event-tracking data from Segment, Rudderstack, and Snowplow into one schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.AudioDiarizedTranscriberComponent",
   "name": "Audio Diarized Transcriber",
   "description": "Transcribe audio AND label who's speaking when -- per file, returns a list of {speaker, start_seconds, end_seconds, text} segments instead of one flat transcript string. Two backends: google_cloud_speech (cloud, native diarization) or pyannote (local pyannote.audio + local Whisper).",
+  "summary": "Transcribe audio and label which speaker said each segment, using cloud or local backends.",
   "category": "ai",
   "icon": "Mic",
   "x-dagster-io": {

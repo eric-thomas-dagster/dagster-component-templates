@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SigmaResourceComponent",
   "description": "Register a SigmaResource wrapping Sigma Computing's REST API (OAuth2 client_credentials grant) for use by other components",
+  "summary": "Connect to Sigma Computing's REST API with an OAuth2 client-credentials grant.",
   "category": "resource",
   "icon": "si:sigma",
   "x-dagster-io": {},

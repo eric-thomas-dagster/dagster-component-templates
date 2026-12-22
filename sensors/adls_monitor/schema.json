@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ADLSMonitorSensorComponent",
   "description": "Monitor an Azure Data Lake Storage Gen2 container for new files matching a pattern and trigger jobs with file metadata passed via run_config.",
+  "summary": "Watch an ADLS Gen2 container for new matching files and trigger a job.",
   "category": "sensor",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

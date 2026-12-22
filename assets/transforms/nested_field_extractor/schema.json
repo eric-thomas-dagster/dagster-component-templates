@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NestedFieldExtractorComponent",
   "description": "Pull out fields from nested dict columns using dot-path notation.",
+  "summary": "Pull fields out of nested dict columns using dot-path notation.",
   "category": "transformation",
   "icon": "GitBranch",
   "x-dagster-io": {

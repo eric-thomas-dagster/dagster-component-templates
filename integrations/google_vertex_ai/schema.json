@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleVertexAIComponent",
   "description": "Imports Google Vertex AI training, batch prediction, and custom jobs plus pipelines as Dagster assets by discovering recently completed jobs as templates for new runs, with an optional observation sensor for training job success.",
+  "summary": "Run Google Vertex AI training, batch prediction, and pipeline jobs as Dagster assets.",
   "category": "integration",
   "icon": "Plug",
   "x-dagster-io": {

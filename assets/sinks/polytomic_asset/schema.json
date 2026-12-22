@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PolytomicAssetComponent",
   "description": "Polytomic reverse-ETL component — one Dagster asset per Polytomic sync.",
+  "summary": "Represent a Polytomic reverse-ETL sync as a Dagster asset.",
   "category": "sink",
   "icon": "FileOutput",
   "x-dagster-io": {

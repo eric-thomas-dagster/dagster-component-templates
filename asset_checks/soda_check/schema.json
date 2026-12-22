@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SodaCheckComponent",
   "description": "[DEPRECATED — use dagster-soda] Run a Soda scan — one Dagster asset check per SodaCL check (community).",
+  "summary": "Run a Soda scan, reporting each SodaCL check as its own Dagster asset check (deprecated).",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

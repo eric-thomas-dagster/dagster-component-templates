@@ -45,6 +45,7 @@
   },
   "required": [],
   "description": "Register an ArangoDB resource (AQL queries over a multi-model document/graph database) for use by other components.",
+  "summary": "Run AQL queries against an ArangoDB graph/document database.",
   "tags": [
     "resource",
     "arangodb",

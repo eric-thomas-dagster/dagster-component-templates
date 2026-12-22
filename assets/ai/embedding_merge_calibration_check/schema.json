@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.EmbeddingMergeCalibrationCheckComponent",
   "name": "Embedding Merge Calibration Check",
   "description": "Reads a human-labeled copy of knowledge_graph_builder's resolve-step review log (review_margin/review_output_path output) and reports precision/recall/F1 for the embedding_similarity_threshold merge decision, plus a threshold-sweep recommendation over the same rows' own cosine_score.",
+  "summary": "Score a labeled review log to find the best merge-similarity threshold for knowledge_graph_builder.",
   "category": "ai",
   "icon": "Check",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LineageToPurviewComponent",
   "description": "Sink that pushes the upstream lineage_graph to Microsoft Purview Data Map (Apache Atlas v2 entity bulk API).",
+  "summary": "Push Dagster's lineage graph to Microsoft Purview Data Map.",
   "category": "sink",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

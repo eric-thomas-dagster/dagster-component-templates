@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ProductRecommendationsComponent",
   "description": "Generate product recommendations using collaborative filtering, popularity rankings, and bundle analysis.",
+  "summary": "Generate product recommendations via collaborative filtering and popularity ranking.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

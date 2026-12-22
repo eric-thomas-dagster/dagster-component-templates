@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureBatchTaskAssetComponent",
   "description": "Run one command as an Azure Batch task on an existing pool (in a job created for the run, or an existing job), with resource files, environment and ADF extendedProperties, wait for it to complete and fail on a non-zero exit code; stdout / stderr tails go to the run log. The ADF / Synapse Custom activity.",
+  "summary": "Run a command as an Azure Batch task and wait for it to finish.",
   "category": "infrastructure",
   "icon": "Server",
   "tags": [

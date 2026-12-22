@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgentCardWorkspaceComponent",
   "description": "Load a manifest of agent cards (URL or local file) and emit one declare-only AssetSpec per entry -- the multi-asset 'workspace' sibling of AgentCardComponent.",
+  "summary": "Load a manifest of many agent cards and declare one asset per entry in bulk.",
   "category": "ai",
   "icon": "IdCard",
   "x-dagster-io": {

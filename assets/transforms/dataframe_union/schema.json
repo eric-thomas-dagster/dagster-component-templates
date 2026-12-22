@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeUnion",
   "description": "Stack multiple DataFrame assets vertically (like SQL UNION ALL).",
+  "summary": "Stack multiple DataFrame assets into one, like a SQL UNION ALL.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

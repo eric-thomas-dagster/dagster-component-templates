@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeoIpLookupComponent",
   "description": "Enrich a DataFrame with geolocation data (city, country, lat/lng, postal code, subdivision, ASN) looked up from an IP address column.",
+  "summary": "Look up city, country, and coordinates for each IP address in a column.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

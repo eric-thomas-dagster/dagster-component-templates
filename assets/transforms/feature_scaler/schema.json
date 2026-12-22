@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FeatureScalerComponent",
   "description": "Rescale numeric columns using standard, min-max, robust, or max-abs scaling.",
+  "summary": "Normalize numeric columns onto a common scale for modeling.",
   "category": "transformation",
   "icon": "TrendingUp",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PivotComponent",
   "description": "Pivot a DataFrame from long to wide — rotate row values into column headers with a chosen aggregation.",
+  "summary": "Pivot a DataFrame from long to wide, turning row values into columns.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

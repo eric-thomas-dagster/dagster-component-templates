@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AudioTranscriberComponent",
   "description": "Transcribe audio files from a file path column using OpenAI Whisper local model.",
+  "summary": "Transcribe local audio files to text using OpenAI's Whisper model.",
   "category": "ai",
   "icon": "Mic",
   "x-dagster-io": {

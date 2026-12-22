@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudTextToSpeechAssetComponent",
   "description": "CloudTextToSpeechAssetComponent — Cloud Text-to-Speech (WaveNet / Neural2 / Chirp).",
+  "summary": "Convert text to speech using Google Cloud's WaveNet/Neural2/Chirp voices.",
   "category": "ai",
   "x-dagster-io": {
     "inputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StripeMcpServerComponent",
   "description": "Registers a local stdio MCP server proxying arbitrary Stripe MCP tools to Stripe's hosted MCP server, authenticated with a static Agent API key -- no OAuth, no token refresh.",
+  "summary": "Proxy Stripe's hosted MCP tools through a local stdio MCP server.",
   "category": "ai",
   "icon": "si:stripe",
   "x-dagster-io": {

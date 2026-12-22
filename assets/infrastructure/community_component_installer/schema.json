@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CommunityComponentInstallerComponent",
   "description": "Download other community components from the registry at refresh-state time, configured via YAML.",
+  "summary": "Download and install other registry components when definitions load.",
   "category": "infrastructure",
   "icon": "Download",
   "x-dagster-io": {

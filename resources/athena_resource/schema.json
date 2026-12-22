@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AthenaResourceComponent",
   "description": "Register an AthenaResource (Amazon Athena query + poll logic) for use by other components, ops, or assets",
+  "summary": "Run and poll Amazon Athena queries for other components.",
   "category": "resource",
   "icon": "si:amazonaws",
   "x-dagster-io": {},

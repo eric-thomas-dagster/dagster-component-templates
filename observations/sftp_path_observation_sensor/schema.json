@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SftpPathObservationSensorComponent",
   "description": "Emit health observations for an external SFTP path.",
+  "summary": "Observe an external SFTP path's health without materializing it.",
   "category": "observation",
   "icon": "Eye",
   "x-dagster-io": {

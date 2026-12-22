@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackResourceComponent",
   "description": "Register a SlackPostResource (bot-token chat.postMessage, or an incoming-webhook URL) for use by other components",
+  "summary": "Post messages to Slack via bot token or incoming webhook.",
   "category": "resource",
   "icon": "si:slack",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TypesenseResourceComponent",
   "description": "Register a TypesenseResource for the Typesense REST API for use by other components",
+  "summary": "Connect to the Typesense search REST API.",
   "category": "resource",
   "icon": "si:typesense",
   "x-dagster-io": {},

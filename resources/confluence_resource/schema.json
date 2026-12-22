@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ConfluenceResourceComponent",
   "description": "Register a ConfluenceResource wrapping the Confluence Cloud REST v2 API (pages/spaces) for use by other components",
+  "summary": "Connect to Confluence Cloud pages and spaces via REST v2.",
   "category": "resource",
   "icon": "si:confluence",
   "x-dagster-io": {},

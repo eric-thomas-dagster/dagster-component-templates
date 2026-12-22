@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricLakehouseResourceComponent",
   "description": "OneLake URL helper + storage credentials for Fabric Lakehouse access. Use from custom ops via resource.table_path('orders') / resource.storage_options() to read/write Delta tables without re-deriving the abfss URL pattern.",
+  "summary": "Build OneLake paths and credentials for Microsoft Fabric Lakehouse access.",
   "category": "resource",
   "icon": "si:microsoftazure",
   "x-dagster-io": {},

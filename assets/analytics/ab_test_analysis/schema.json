@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ABTestAnalysisComponent",
   "description": "Perform rigorous A/B test statistical analysis with significance testing, confidence intervals, and data-driven recommendations.",
+  "summary": "Run significance testing on A/B test results and recommend a winning variant.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

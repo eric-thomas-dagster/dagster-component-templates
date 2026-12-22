@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IterativeSupervisorAgentComponent",
   "description": "Iterative / chained supervisor agent. Planner runs once per step, sees prior steps' tool outputs, and picks the NEXT tool call — or declares done. Each step is its own Dagster asset (full ReAct-loop lineage). Static DAG shape via pre-declared max_iterations, dynamic termination via short-circuit.",
+  "summary": "Run a ReAct-style agent loop as one Dagster asset per step, so each tool call gets its own lineage.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

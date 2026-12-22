@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatetimeParser",
   "description": "Parse, convert, or extract components from datetime columns.",
+  "summary": "Parse, convert, or pull components out of datetime columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

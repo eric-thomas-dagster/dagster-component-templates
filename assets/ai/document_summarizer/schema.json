@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentSummarizerComponent",
   "description": "Summarize documents using LLMs with map-reduce support for long documents and multiple summary styles.",
+  "summary": "Summarize documents with LLMs, including map-reduce for long documents.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

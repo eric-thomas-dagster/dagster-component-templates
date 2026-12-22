@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KustoCommandAssetComponent",
   "description": "Run one Kusto control command (.set-or-append, .append, .drop table, .create-merge table, .alter policy, ...) against an Azure Data Explorer cluster or a Fabric Eventhouse KQL database as a pipeline step, with azure-kusto-data's execute_mgmt and an optional server timeout (the Fabric KustoQueryLanguage activity's command / commandTimeout).",
+  "summary": "Run a Kusto control command against Azure Data Explorer or Fabric Eventhouse.",
   "category": "infrastructure",
   "icon": "Terminal",
   "attributes": {

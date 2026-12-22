@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PearsonCorrelationComponent",
   "description": "Pearson / Spearman / Kendall correlation matrix across numeric columns, emitted as a long-form or wide-form DataFrame asset.",
+  "summary": "Compute a Pearson, Spearman, or Kendall correlation matrix across numeric columns.",
   "category": "analytics",
   "icon": "BarChart",
   "x-dagster-io": {

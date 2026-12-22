@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LlmJudgeComponent",
   "description": "Evaluate and score LLM outputs against configurable criteria using another LLM as a judge, writing numeric scores and reasoning to new columns.",
+  "summary": "Score each row's LLM output against custom criteria using another LLM as the judge.",
   "category": "ai",
   "icon": "Star",
   "x-dagster-io": {

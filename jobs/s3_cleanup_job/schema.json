@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.S3CleanupJobComponent",
   "description": "Delete S3 objects by age, by an explicit key list, or both \u2014 cost control + compliance retention.",
+  "summary": "Delete S3 objects by age, by explicit key list, or both.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EventHubsMonitorSensorComponent",
   "description": "Poll all partitions of an Azure Event Hub for new events each evaluation, tracking per-partition sequence numbers in the sensor cursor and creating one RunRequest per event.",
+  "summary": "Poll an Azure Event Hub for new events and trigger a run per event.",
   "category": "sensor",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

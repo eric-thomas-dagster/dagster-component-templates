@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ZendeskTicketSensorComponent",
   "description": "Trigger a run when Zendesk has new or updated tickets matching a query.",
+  "summary": "Watch Zendesk for tickets matching a query and trigger a run per ticket.",
   "category": "sensor",
   "icon": "si:zendesk",
   "x-dagster-io": {

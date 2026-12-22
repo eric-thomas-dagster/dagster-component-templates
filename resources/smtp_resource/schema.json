@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SMTPResourceComponent",
   "description": "Register an SMTP resource for sending emails from other components",
+  "summary": "Send emails over SMTP from other components.",
   "category": "resource",
   "icon": "si:gmail",
   "x-dagster-io": {},

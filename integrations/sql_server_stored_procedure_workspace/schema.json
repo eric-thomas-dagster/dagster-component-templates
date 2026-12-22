@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SqlServerStoredProcedureWorkspaceComponent",
   "description": "Plain T-SQL stored procedures on SQL Server as Dagster assets -- the T-SQL equivalent of ssis_workspace for shops that run ETL directly out of stored procedures, not SSIS. Discovers sys.procedures + optionally executes via EXEC, subsettable (selecting one procedure runs only that procedure). Workspace shape: connection block + procedure_selector for filtering + assets_by_procedure for per-procedure overrides/deps/params + polling_sensor observing SQL-Agent-triggered runs via msdb.dbo.sysjobhistory. demo_mode runs the whole shape with a synthetic catalog and zero SQL Server dependency.",
+  "summary": "Turn SQL Server stored procedures into Dagster assets, the T-SQL alternative to ssis_workspace.",
   "category": "integration",
   "icon": "Server",
   "x-dagster-io": {

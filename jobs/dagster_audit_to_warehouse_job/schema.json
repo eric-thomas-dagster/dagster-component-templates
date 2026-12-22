@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterAuditToWarehouseJobComponent",
   "description": "Op-shaped job that pulls Dagster+ audit log entries (who did what, when) via GraphQL and MERGEs them into a warehouse table for compliance / SOC2 retention queries. Dagster+ only.",
+  "summary": "Load Dagster+ audit log entries into a warehouse table for compliance retention.",
   "category": "jobs",
   "icon": "Upload",
   "attributes": {

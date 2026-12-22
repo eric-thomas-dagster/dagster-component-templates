@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromFileListComponent",
   "description": "Read every file listed in an upstream DataFrame's path column (CSV, TSV, Excel, Parquet, JSON, JSON Lines; by extension or set explicitly) and union them column-aligned, optionally adding each row's source file; or return one row per file with its raw bytes (read_mode: blob).",
+  "summary": "Read every file path in an upstream DataFrame's column and union them into one DataFrame.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

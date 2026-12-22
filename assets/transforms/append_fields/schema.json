@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AppendFields",
   "description": "Append all columns from a small source DataFrame to every row of a larger DataFrame (broadcast join).",
+  "summary": "Broadcast-join every column from a small DataFrame onto every row of a larger one.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

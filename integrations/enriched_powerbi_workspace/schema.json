@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EnrichedPowerBIWorkspaceComponent",
   "description": "Wraps the native dagster_powerbi.PowerBIWorkspaceComponent (0.29.31, verified against its installed source) unchanged and adds the one capability it doesn't have: a real observation sensor polling each refreshable semantic model's REAL Power BI refresh history, emitting AssetObservation for refreshes Power BI's own schedule or a human triggered that Dagster otherwise can't see.",
+  "summary": "Add a real refresh-history observation sensor on top of Dagster's native Power BI component.",
   "category": "integration",
   "icon": "BarChart",
   "x-dagster-io": {

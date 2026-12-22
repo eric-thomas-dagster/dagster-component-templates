@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TM1ResourceComponent",
   "description": "Shared IBM Planning Analytics (TM1) REST API connection (base URL + auth). Supports basic auth for native TM1 users and CAM auth for Cognos-backed enterprise deployments. Pairs with tm1_process_trigger_job (control), tm1_process_status_sensor (event-drive), tm1_cube_data_ingestion (data), and tm1_workspace (auto-discovery).",
+  "summary": "Share an IBM Planning Analytics (TM1) REST API connection with other components.",
   "category": "resource",
   "icon": "Server",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PineconeReaderComponent",
   "description": "Query a Pinecone vector index via similarity search, using a text query auto-embedded via OpenAI or a pre-computed embedding vector.",
+  "summary": "Query a Pinecone vector index by similarity search and return the matches as a DataFrame.",
   "category": "source",
   "icon": "si:pinecone",
   "x-dagster-io": {

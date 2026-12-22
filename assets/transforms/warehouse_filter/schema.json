@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseFilterComponent",
   "description": "Filter rows in the warehouse via CTAS (predicate pushdown). No Python materialization.",
+  "summary": "Filter rows in the warehouse via predicate pushdown, no data pulled into Python.",
   "category": "transformation",
   "icon": "Filter",
   "x-dagster-io": {

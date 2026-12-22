@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleSheetsResourceComponent",
   "description": "Register a GoogleSheetsResource wrapping the gspread client for use by other components",
+  "summary": "Share a Google Sheets connection with other components.",
   "category": "resource",
   "icon": "si:googlesheets",
   "x-dagster-io": {},

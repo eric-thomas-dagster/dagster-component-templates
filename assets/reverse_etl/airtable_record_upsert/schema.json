@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirtableRecordUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into an Airtable table via the native server-side upsert endpoint. `PATCH /v0/{baseId}/{tableName}?performUpsert[fieldsToMergeOn][]=<field>` atomically creates or updates records based on matching key_fields.",
+  "summary": "Upsert rows from a Dagster asset into an Airtable table, matched on key fields.",
   "category": "reverse_etl",
   "icon": "si:airtable",
   "x-dagster-io": {

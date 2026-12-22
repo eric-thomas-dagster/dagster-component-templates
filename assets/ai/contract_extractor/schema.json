@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ContractExtractorComponent",
   "description": "Extract key clauses and metadata from legal contracts using an LLM.",
+  "summary": "Pull key clauses and metadata out of legal contracts using an LLM.",
   "category": "ai",
   "icon": "FileText",
   "x-dagster-io": {

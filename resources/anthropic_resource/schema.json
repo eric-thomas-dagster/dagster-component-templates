@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnthropicResourceComponent",
   "description": "Register a dagster-anthropic AnthropicResource for use by other components",
+  "summary": "Share a Claude API connection with other components.",
   "category": "resource",
   "icon": "si:anthropic",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ScheduledReportDeliveryComponent",
   "description": "On a cron schedule, send a snapshot (PNG or PDF, rendered in headless Chromium) of a site page -- a static_site dashboard, workbook or summary, or any web page -- with its headline numbers inline and a link to the live page, by email (SMTP, Resend or SendGrid) and / or to Slack and Microsoft Teams. The page's filters (values, contains, ranges, dates, tab) are encoded in the rendered URL and the link and applied to the headline rows, so a delivery can be one dashboard filtered to one team. Secrets are env var names; dry_run builds every payload without sending.",
+  "summary": "Send a scheduled snapshot of a dashboard page by email, Slack, or Teams.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

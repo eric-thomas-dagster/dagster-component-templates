@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnsPublishAssetComponent",
   "description": "Publish DataFrame rows to an AWS SNS topic, one message per row, via SNS's real PublishBatch API (up to 10 messages per call). Supports per-row message attributes, FIFO topic group/dedup ids, and a static subject line.",
+  "summary": "Publish DataFrame rows to an AWS SNS topic, one message per row.",
   "category": "sink",
   "icon": "si:amazonsns",
   "x-dagster-io": {

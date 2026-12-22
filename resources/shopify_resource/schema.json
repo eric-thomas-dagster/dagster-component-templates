@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ShopifyResourceComponent",
   "description": "Register a ShopifyResource wrapping the ShopifyAPI client for use by other components",
+  "summary": "Connect to a Shopify store via the ShopifyAPI client.",
   "category": "resource",
   "icon": "si:shopify",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TemporalWorkflowTriggerComponent",
   "description": "Start a Temporal Workflow via the temporalio SDK (gRPC). Works against local dev-server, self-hosted clusters, or Temporal Cloud.",
+  "summary": "Start a Temporal workflow via the temporalio SDK.",
   "category": "infrastructure",
   "icon": "si:temporal",
   "x-dagster-io": {

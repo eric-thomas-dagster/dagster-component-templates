@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModelProviderComponent",
   "description": "Declare an LLM provider credential and surface its health as a Dagster asset -- an api-key-presence check (always on) and an opt-in live models-list API call, plus the models the provider offers.",
+  "summary": "Declare an LLM provider credential and check it's present and working as a Dagster asset.",
   "category": "ai",
   "icon": "Key",
   "attributes": {

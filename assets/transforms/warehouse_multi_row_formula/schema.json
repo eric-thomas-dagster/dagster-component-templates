@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseMultiRowFormulaComponent",
   "description": "Row-relative formulas (running totals / LAG/LEAD / ranks) via SQL window functions. Alteryx Multi-Row Formula equivalent.",
+  "summary": "Compute row-relative formulas, like running totals or LAG/LEAD, via SQL window functions.",
   "category": "transformation",
   "icon": "TrendingUp",
   "x-dagster-io": {

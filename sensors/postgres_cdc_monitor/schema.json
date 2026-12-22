@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PostgresCDCMonitorSensorComponent",
   "description": "Micro-batch change-data-capture sensor that decodes a PostgreSQL logical replication slot via the built-in pgoutput protocol, classifying each row change as insert/update/delete and batching a tick's changes into one run with no server-side plugin required.",
+  "summary": "Tail a PostgreSQL logical replication slot and trigger a run per batch of row changes.",
   "category": "sensor",
   "icon": "si:postgresql",
   "x-dagster-io": {

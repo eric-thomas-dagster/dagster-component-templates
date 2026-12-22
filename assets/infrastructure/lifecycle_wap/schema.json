@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LifecycleWapComponent",
   "description": "Write-Audit-Publish (WAP) lifecycle for assets. Wraps a compute function; writes output to a STAGING location; runs audit checks; on ALL pass promotes staging → prod, on any fail applies quarantine/discard/tag_and_keep policy. Each audit check emits an AssetCheckResult visible in Dagster's asset-check panel — downstream can block via AutomationCondition. Three backends in v1: filesystem (parquet/csv/json, local + fsspec URIs), SQL (via sqlalchemy, transactional table swap), Iceberg (via pyiceberg, branch fast_forward). Companion `@lifecycle` decorator wraps existing @dg.asset functions.",
+  "summary": "Write-Audit-Publish: stage an asset's output, run audit checks, and only promote it to production if they pass.",
   "category": "decorator",
   "icon": "GitBranch",
   "x-dagster-io": {

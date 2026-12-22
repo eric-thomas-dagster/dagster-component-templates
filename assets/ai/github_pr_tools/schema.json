@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GithubPrToolsComponent",
   "description": "Repo-scoped GitHub pull-request tools for engineering agents: read a PR, assess its deterministic risk level, propose a targeted-edit fix, and review (COMMENT or risk-gated APPROVE under a second identity). Registers a resource and ships a stdio MCP server.",
+  "summary": "Give agents tools to read, risk-assess, propose fixes for, and review GitHub pull requests.",
   "category": "ai",
   "icon": "si:github",
   "x-dagster-io": {

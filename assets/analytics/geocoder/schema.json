@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeocoderComponent",
   "description": "Geocode addresses to latitude/longitude coordinates, adding geo columns to an upstream Dagster asset DataFrame.",
+  "summary": "Geocode street addresses into latitude/longitude columns.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

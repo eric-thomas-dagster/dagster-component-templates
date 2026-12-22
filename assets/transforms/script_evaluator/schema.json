@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ScriptEvaluatorComponent",
   "description": "Run a customer-authored Jython-, JavaScript-, or Groovy-style transform script per record or per batch against an upstream DataFrame.",
+  "summary": "Run a custom transform script per record or batch against an upstream DataFrame.",
   "category": "transformation",
   "icon": "Code",
   "x-dagster-io": {

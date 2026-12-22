@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudFormationAssetComponent",
   "description": "Deploy or update an AWS CloudFormation stack as a Dagster asset.",
+  "summary": "Deploy or update an AWS CloudFormation stack as a Dagster asset.",
   "category": "infrastructure",
   "icon": "Server",
   "x-dagster-io": {

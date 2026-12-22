@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryResourceComponent",
   "description": "Register a dagster-gcp BigQueryResource for use by other components",
+  "summary": "Share a BigQuery connection with other components.",
   "category": "resource",
   "icon": "si:googlebigquery",
   "x-dagster-io": {},

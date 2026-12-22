@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToSnowflakeBulkComponent",
   "description": "Bulk-load a DataFrame to Snowflake via internal stage + COPY INTO (memory-efficient, chunked parquet).",
+  "summary": "Bulk-load a DataFrame into Snowflake via internal stage and COPY INTO.",
   "category": "sink",
   "icon": "si:snowflake",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ShadowAssetComponent",
   "description": "Dual-run: primary compute produces the canonical value (production unchanged); a shadow compute runs after primary and its output is diffed against primary. Emits AssetObservation per run with shadow_match=true|false + diff metadata (mode, diff_rows, extra/missing cols, error). Classic migration playbook — ship shadow, verify convergence, flip primary, drop shadow. Shadow exceptions trapped by default; enforce_match=true raises dg.Failure on mismatch. Companion @shadow decorator.",
+  "summary": "Run a shadow compute alongside the real one and diff their outputs, to safely verify a migration before cutover.",
   "category": "decorator",
   "icon": "GitBranch",
   "x-dagster-io": {

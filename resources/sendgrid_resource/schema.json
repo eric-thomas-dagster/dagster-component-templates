@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SendGridResourceComponent",
   "description": "Register a SendGridResource under a resource key. Holds SendGrid Marketing auth (Bearer <api_key>) and exposes upsert_contacts_bulk (async import job, up to 30,000 contacts/request) for downstream SendGrid sinks.",
+  "summary": "Bulk-import contacts into SendGrid Marketing via its async import job.",
   "category": "resource",
   "icon": "si:sendgrid",
   "attributes": {

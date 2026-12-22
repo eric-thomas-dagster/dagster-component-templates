@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PolyBuildComponent",
   "description": "Construct polygon (or polyline) geometries from a points DataFrame by grouping rows into rings and ordering them by a sequence column. Drop-in for Alteryx's Poly-Build tool. Accepts either lat/lng coords OR an existing Shapely Point column.",
+  "summary": "Build polygon or polyline geometries by grouping and ordering point rows.",
   "category": "transformation",
   "icon": "Hexagon",
   "x-dagster-io": {

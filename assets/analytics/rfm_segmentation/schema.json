@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RFMSegmentationComponent",
   "description": "Segment customers by Recency, Frequency, and Monetary value to identify high-value and at-risk customers.",
+  "summary": "Segment customers by Recency, Frequency, and Monetary value.",
   "category": "analytics",
   "icon": "si:segment",
   "x-dagster-io": {

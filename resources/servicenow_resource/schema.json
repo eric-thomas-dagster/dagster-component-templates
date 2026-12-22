@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ServiceNowResourceComponent",
   "description": "Shared ServiceNow Table API connection (instance subdomain + auth). Supports basic auth for dev instances and bearer-token OAuth for production. Pairs with servicenow_ingestion (read) and servicenow_sensor (event-driven trigger).",
+  "summary": "Share a ServiceNow Table API connection with other components.",
   "category": "resource",
   "icon": "Server",
   "attributes": {

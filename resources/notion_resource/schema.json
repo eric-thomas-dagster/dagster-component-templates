@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NotionResourceComponent",
   "description": "Register a NotionResource wrapping the notion-client SDK for use by other components",
+  "summary": "Share a Notion API connection with other components.",
   "category": "resource",
   "icon": "si:notion",
   "x-dagster-io": {},

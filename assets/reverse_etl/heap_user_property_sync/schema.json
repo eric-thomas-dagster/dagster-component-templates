@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HeapUserPropertySyncComponent",
   "description": "Reverse-ETL sink: push computed user properties from an upstream DataFrame into Heap via add_user_properties. Heap's API is write-only with no read-back or dedup concept -- this calls the endpoint once per row every run.",
+  "summary": "Push computed user properties from a DataFrame into Heap.",
   "category": "reverse_etl",
   "icon": "si:heap",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MonteCarloCheckComponent",
   "description": "Trigger a Monte Carlo custom rule or monitor run and surface results as a Dagster asset check.",
+  "summary": "Trigger a Monte Carlo monitor or rule run and report the result as a Dagster asset check.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

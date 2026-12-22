@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.AzureDataFactoryComponent",
   "name": "Azure Data Factory Workspace",
   "description": "Azure Data Factory workspace component — one Dagster asset per ADF pipeline, trigger, and (untested) linked_service / dataset / data_flow / integration_runtime. Canonical `workspace:` block (AzureDataFactoryResource), `translation:` callable per-asset customization hook, `@public get_asset_spec(props)` subclass override, `AzureDataFactoryObjectProps` + `AzureDataFactoryComponentTranslator`. StateBackedComponent — discovery cached to disk; auto-refreshes on first `dg dev` OR run `dg utils refresh-defs-state` explicitly.",
+  "summary": "Import Azure Data Factory pipelines and triggers as Dagster assets.",
   "category": "integration",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

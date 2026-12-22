@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeoIpDatabaseUpdaterComponent",
   "description": "Downloads and refreshes local MaxMind GeoLite2/GeoIP2 .mmdb database files, skipping unchanged builds.",
+  "summary": "Download and refresh local MaxMind GeoIP database files.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

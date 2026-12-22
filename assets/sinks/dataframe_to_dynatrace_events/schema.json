@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToDynatraceEventsComponent",
   "description": "Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job markers (deployments, ETL completions, anomalies) that should annotate Dynatrace's timeline.",
+  "summary": "Push DataFrame rows as events onto the Dynatrace timeline.",
   "category": "sink",
   "icon": "Upload",
   "x-dagster-io": {

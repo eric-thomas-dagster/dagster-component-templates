@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpeechToTextAssetComponent",
   "description": "Transcribe audio files via Cloud Speech-to-Text v2. Pass a column of audio references (local paths or gs:// URIs); get back transcripts. Supports per-language config, multilingual recognition, automatic punctuation, word time offsets, speaker diarization. Specialized models: latest_short / latest_long / chirp / chirp_2 / phone_call / medical_conversation.",
+  "summary": "Transcribe a column of audio files to text via Google Cloud Speech-to-Text v2.",
   "category": "ai",
   "icon": "si:googlecloud",
   "x-dagster-io": {

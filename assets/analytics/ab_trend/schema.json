@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ABTrendComponent",
   "description": "Compute conversion-rate trend per variant over time buckets (daily, weekly, monthly).",
+  "summary": "Track conversion rate by variant over daily, weekly, or monthly time buckets.",
   "category": "analytics",
   "icon": "TrendingUp",
   "x-dagster-io": {

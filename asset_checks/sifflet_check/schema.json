@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SiffletCheckComponent",
   "description": "Trigger a Sifflet monitor run and surface results as a Dagster asset check.",
+  "summary": "Trigger a Sifflet data quality monitor and report the result as a Dagster asset check.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

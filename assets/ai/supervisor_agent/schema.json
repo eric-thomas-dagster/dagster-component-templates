@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SupervisorAgentComponent",
   "description": "Supervisor / planner agent — reads a task, picks tools from a bounded YAML-declared set, and fans out execution across per-tool Dagster assets. Ends with a synthesizer LLM that grounds the final answer in tool outputs. The 'agent of agents' pattern with full lineage.",
+  "summary": "Plan a task, fan out tool calls across assets, then synthesize a grounded final answer.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

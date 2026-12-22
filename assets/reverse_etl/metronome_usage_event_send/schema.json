@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MetronomeUsageEventSendComponent",
   "description": "Reverse-ETL usage-based billing activation: send a Metronome usage event (POST /ingest) for each row of an upstream DataFrame. Batched up to 100 events per request; transaction_id is Metronome's idempotency key so retries never double-bill.",
+  "summary": "Send DataFrame rows to Metronome as idempotent usage-based billing events.",
   "category": "reverse_etl",
   "icon": "si:metronome",
   "x-dagster-io": {

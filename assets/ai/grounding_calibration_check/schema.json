@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.GroundingCalibrationCheckComponent",
   "name": "Grounding Calibration Check",
   "description": "Reads a human-labeled copy of rag_grounding_check's review log (review_margin/review_output_path output) and reports precision/recall/F1 for the per_row_grounded_threshold decision, plus a threshold-sweep recommendation over the same rows' own grounding_score.",
+  "summary": "Score a labeled review log to find the best grounding threshold for rag_grounding_check.",
   "category": "ai",
   "icon": "Check",
   "x-dagster-io": {

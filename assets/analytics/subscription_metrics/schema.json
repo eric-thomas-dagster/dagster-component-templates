@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SubscriptionMetricsComponent",
   "description": "Calculate SaaS subscription metrics from Stripe data, including MRR, ARR, churn rate, and customer lifetime value.",
+  "summary": "Compute MRR, ARR, churn rate, and LTV from Stripe subscription data.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

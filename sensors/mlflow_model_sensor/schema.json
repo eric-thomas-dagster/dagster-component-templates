@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MLflowModelSensor",
-  "description": "Component that fires a RunRequest when an MLflow model transitions to a",
+  "description": "Component that fires a RunRequest when an MLflow model transitions to a specified stage in the Model Registry.",
+  "summary": "Watch an MLflow registered model and trigger a job when it reaches a target stage.",
   "category": "sensor",
   "icon": "si:mlflow",
   "x-dagster-io": {

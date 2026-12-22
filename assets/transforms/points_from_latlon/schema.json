@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PointsFromLatLonComponent",
   "description": "Build Shapely Point geometries from lat/lon columns. Drop-in for Alteryx's Create Points tool.",
+  "summary": "Build point geometries from latitude/longitude columns.",
   "category": "transformation",
   "icon": "MapPin",
   "x-dagster-io": {

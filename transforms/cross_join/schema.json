@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CrossJoinComponent",
   "description": "Cartesian product of two DataFrames. Optional row-count guard to prevent memory blowups.",
+  "summary": "Compute the cartesian product of two DataFrames, with a row-count safety guard.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

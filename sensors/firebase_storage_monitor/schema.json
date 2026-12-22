@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FirebaseStorageMonitorComponent",
   "description": "Watch a Firebase Storage bucket for new files; emit one RunRequest per new object.",
+  "summary": "Watch a Firebase Storage bucket for new files and trigger a run per file.",
   "category": "sensor",
   "icon": "si:firebase",
   "x-dagster-io": {

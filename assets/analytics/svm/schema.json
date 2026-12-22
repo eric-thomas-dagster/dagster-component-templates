@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SVMComponent",
   "description": "Fit a Support Vector Machine for classification or regression and emit predictions.",
+  "summary": "Fit a Support Vector Machine classifier or regressor.",
   "category": "analytics",
   "icon": "Cpu",
   "x-dagster-io": {

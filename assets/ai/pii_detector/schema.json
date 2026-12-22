@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PiiDetectorComponent",
   "description": "Detect personally identifiable information (PII) in text columns using Microsoft Presidio.",
+  "summary": "Detect personally identifiable information in text columns.",
   "category": "ai",
   "icon": "ShieldAlert",
   "x-dagster-io": {

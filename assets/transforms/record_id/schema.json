@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RecordIdComponent",
   "description": "Add a unique sequential identifier to each row.",
+  "summary": "Add a unique sequential ID to each row.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

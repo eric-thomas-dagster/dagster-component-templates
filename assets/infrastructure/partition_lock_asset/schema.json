@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PartitionLockAssetComponent",
   "description": "Cross-run partition-scoped mutex via Dagster event log. Scans recent ASSET_OBSERVATION events for partition_lock_acquired=<partition_key> newer than ttl_seconds; conflicts resolve per on_conflict (wait/skip/fail). Emits partition_lock_acquired on entry + partition_lock_released post-compute. TTL auto-expires stuck holders. Probabilistic — two runs within ~200ms could both acquire; adequate for backfill dedupe, not money transfers. Companion @partition_lock decorator.",
+  "summary": "Lock a partition across concurrent runs using the event log, to stop two runs processing it at once.",
   "category": "decorator",
   "icon": "Lock",
   "x-dagster-io": {

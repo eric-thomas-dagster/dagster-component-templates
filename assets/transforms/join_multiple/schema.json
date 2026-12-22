@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.JoinMultipleComponent",
   "name": "Join Multiple",
   "description": "Join N DataFrame assets on key fields in one step (Alteryx Join Multiple): full outer or inner, per-input key columns, clashing fields renamed Input_#n_<name>.",
+  "summary": "Join N DataFrames together on key columns in a single step.",
   "category": "transformation",
   "icon": "GitMerge",
   "x-dagster-io": {

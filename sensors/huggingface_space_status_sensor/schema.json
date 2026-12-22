@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfaceSpaceStatusSensorComponent",
   "description": "Fire a Dagster RunRequest when a HuggingFace Space hits a target stage (e.g. RUNNING after a rebuild).",
+  "summary": "Poll a HuggingFace Space's status and trigger a run when it reaches a target stage.",
   "category": "sensor",
   "icon": "si:huggingface",
   "x-dagster-io": {

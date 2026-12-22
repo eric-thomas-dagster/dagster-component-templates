@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TwitterAdsResourceComponent",
   "description": "Register a TwitterAdsResource (OAuth 1.0a) for the X (Twitter) Ads API for use by other components",
+  "summary": "Connect to the X (Twitter) Ads API via OAuth 1.0a.",
   "category": "resource",
   "icon": "si:x",
   "x-dagster-io": {},

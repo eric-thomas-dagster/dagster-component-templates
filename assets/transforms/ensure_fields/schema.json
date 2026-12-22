@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.EnsureFieldsComponent",
   "name": "Ensure Fields",
   "description": "Add the listed columns that the input lacks, filled with a value and optionally typed; existing columns stay untouched (CReW Ensure Fields).",
+  "summary": "Add any missing columns from a required list, filled with a default value.",
   "category": "transformation",
   "icon": "ListPlus",
   "x-dagster-io": {

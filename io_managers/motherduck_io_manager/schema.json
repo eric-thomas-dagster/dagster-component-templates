@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MotherDuckIOManagerComponent",
   "description": "Register a DuckDB IO manager connected to MotherDuck (serverless DuckDB cloud) for asset storage",
+  "summary": "Store and load asset DataFrames in MotherDuck, the serverless cloud version of DuckDB.",
   "category": "io_manager",
   "icon": "si:duckdb",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TimeSeriesGeneratorComponent",
   "description": "Generate synthetic time-series data with configurable patterns, frequencies, and noise levels.",
+  "summary": "Generate synthetic time-series data with configurable patterns and noise.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

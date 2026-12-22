@@ -4,6 +4,7 @@
   "category": "resource",
   "icon": "si:awslambda",
   "description": "Register a LambdaResource (invoke an AWS Lambda function) for use by other components -- a reusable, injectable invoke() method rather than a single-purpose asset.",
+  "summary": "Invoke an AWS Lambda function from other components.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {},

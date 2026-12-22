@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GammaRegressionComponent",
   "description": "Fit a Gamma generalized linear model for positive continuous outcomes.",
+  "summary": "Fit a Gamma GLM for positive continuous outcomes like cost or duration.",
   "category": "analytics",
   "icon": "Calculator",
   "x-dagster-io": {

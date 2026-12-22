@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryDdlResourceComponent",
   "description": "Register a BigQueryDdlResource (dataset/table lifecycle + scalar value-check actions) for use by other components",
+  "summary": "Manage BigQuery dataset/table lifecycle and run value checks.",
   "category": "resource",
   "icon": "si:googlebigquery",
   "x-dagster-io": {},

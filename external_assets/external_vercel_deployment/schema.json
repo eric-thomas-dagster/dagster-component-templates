@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalVercelDeploymentAsset",
   "description": "Declare a Vercel project's deployment stream as an external Dagster asset. Pair with vercel_deployment_sensor.",
+  "summary": "Mirror a Vercel project's deployment stream as an external Dagster asset.",
   "category": "external",
   "x-dagster-io": {
     "outputs": {

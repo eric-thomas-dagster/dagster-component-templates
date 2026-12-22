@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LabelEncoderComponent",
   "description": "Encode categorical columns into integer codes (frequency, alphabetical, or appearance order).",
+  "summary": "Encode categorical columns as integer codes.",
   "category": "transformation",
   "icon": "Hash",
   "x-dagster-io": {

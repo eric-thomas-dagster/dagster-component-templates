@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WandbAssetComponent",
   "description": "Log metrics or upload artifacts to Weights & Biases.",
+  "summary": "Send run metrics or artifacts to Weights & Biases.",
   "category": "analytics",
   "icon": "si:weightsandbiases",
   "x-dagster-io": {

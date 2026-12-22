@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VideoMetadataExtractorComponent",
   "description": "VideoMetadataExtractorComponent \u2014 pull video / audio stream metadata via ffprobe.",
+  "summary": "Pull video and audio stream metadata from files via ffprobe.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

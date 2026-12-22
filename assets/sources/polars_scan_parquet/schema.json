@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PolarsScanParquetComponent",
   "description": "Read parquet via polars's lazy scanner with predicate + column pushdown.",
+  "summary": "Lazily scan a parquet file with polars, pushing down filters and column selection.",
   "category": "source",
   "icon": "si:polars",
   "x-dagster-io": {

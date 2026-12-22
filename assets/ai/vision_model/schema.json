@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VisionModelComponent",
   "description": "Analyze images using GPT-4 Vision and Claude 3 models for OCR, image captioning, object detection, visual question answering, and content moderation.",
+  "summary": "Analyze images with GPT-4 Vision or Claude 3 for OCR, captioning, and more.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

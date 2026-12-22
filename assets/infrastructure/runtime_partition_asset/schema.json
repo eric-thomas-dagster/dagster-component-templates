@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RuntimePartitionAssetComponent",
   "description": "An asset whose partition key is chosen while it runs, not before -- Airflow's PartitionedAtRuntime.",
+  "summary": "Choose an asset's partition key while it runs, not before.",
   "category": "infrastructure",
   "icon": "GitBranch",
   "x-dagster-io": {

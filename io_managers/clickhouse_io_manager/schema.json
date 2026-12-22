@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ClickhouseIOManagerComponent",
   "description": "Wrap dagster-clickhouse-pandas's ClickhousePandasIOManager so DataFrame assets persist to ClickHouse.",
+  "summary": "Store asset pandas DataFrames as tables in ClickHouse.",
   "category": "io_manager",
   "icon": "si:clickhouse",
   "x-dagster-io": {},

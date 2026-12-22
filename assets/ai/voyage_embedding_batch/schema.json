@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VoyageEmbeddingBatchComponent",
   "description": "Generate embedding vectors for a text column using Voyage AI's native SDK — SOTA MTEB retrieval quality (voyage-3-large / voyage-3 / voyage-code-3), asymmetric query/document embeddings, configurable dimensionality (256/512/1024/2048), and batched API calls. Sibling of litellm_embedding_batch for single-vendor shops who want no LiteLLM dep.",
+  "summary": "Generate embedding vectors for a text column using Voyage AI's native SDK.",
   "category": "ai",
   "icon": "Database",
   "x-dagster-io": {

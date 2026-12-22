@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AdSpendStandardizerComponent",
   "description": "Unify advertising spend data from multiple platforms (Google Ads, Facebook Ads) into a standardized schema for cross-platform analysis and marketing attribution.",
+  "summary": "Normalize ad spend data from Google Ads and Facebook Ads into one shared schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

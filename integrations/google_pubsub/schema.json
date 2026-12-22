@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GooglePubSubComponent",
   "description": "Imports Google Cloud Pub/Sub topics and subscriptions as observable Dagster assets, recording queue configuration metadata to track message queue status and throughput.",
+  "summary": "Track Google Cloud Pub/Sub topics and subscriptions as observable Dagster assets.",
   "category": "integration",
   "icon": "si:googlepubsub",
   "x-dagster-io": {

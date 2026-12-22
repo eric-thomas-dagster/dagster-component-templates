@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackApprovalGateComponent",
   "description": "Human-in-the-loop approval gate via Slack reactions. Posts the upstream asset's text to a Slack channel, watches for reactions from an allowlisted set of approvers via a companion sensor, writes the same JSON approval token file `HumanApprovalGateComponent` reads — everything downstream of the gate is unchanged. Reactions-polling (not interactive buttons) so it works in Dagster+ Serverless without a public webhook.",
+  "summary": "Gate a pipeline on Slack emoji-reaction approvals from an allowlisted set of people.",
   "category": "ai",
   "icon": "Chat",
   "x-dagster-io": {

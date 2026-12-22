@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.UniqueDedupComponent",
   "description": "Remove or flag duplicate records from a DataFrame.",
+  "summary": "Remove or flag duplicate records in a DataFrame.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

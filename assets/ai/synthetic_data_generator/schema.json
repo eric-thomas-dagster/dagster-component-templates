@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticDataGeneratorComponent",
   "description": "Generate realistic synthetic/mock data from pre-defined schemas for demos, testing, and prototyping without external data sources.",
+  "summary": "Generate realistic mock data from a pre-defined schema, with no external data source.",
   "category": "source",
   "icon": "Wand2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterPlusToSiemJobComponent",
   "description": "Compound op job: pull Dagster+ events (audit-log/runs/asset-events) \u2192 optionally normalize \u2192 ship to SIEM (Splunk/Sentinel/Datadog/Sumo/S3) on cron.",
+  "summary": "Ship Dagster+ audit, run, and asset events to a SIEM destination on a schedule.",
   "category": "jobs",
   "icon": "Shield",
   "attributes": {

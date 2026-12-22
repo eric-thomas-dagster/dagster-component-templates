@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterRunPruneJobComponent",
   "description": "Op-shaped job that deletes old Dagster runs (+ their event log entries) beyond a configurable retention window. Prunes based on max_age_days AND a keep_last_n_per_job safety net.",
+  "summary": "Delete old Dagster runs and their event log entries beyond a retention window.",
   "category": "jobs",
   "icon": "Trash",
   "attributes": {

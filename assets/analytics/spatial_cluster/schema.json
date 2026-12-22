@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpatialClusterComponent",
   "description": "Cluster geographic points using DBSCAN or K-means.",
+  "summary": "Group nearby points into spatial clusters using DBSCAN or K-means.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

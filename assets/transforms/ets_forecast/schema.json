@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EtsForecastComponent",
   "description": "Fit an ETS (Exponential Smoothing) model and generate forecasts.",
+  "summary": "Fit an ETS exponential-smoothing model to a time series and forecast ahead.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

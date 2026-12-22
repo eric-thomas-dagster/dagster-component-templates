@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ArgoWorkflowSensorComponent",
   "description": "Watches an Argo Workflow and fires a Dagster job once it finishes successfully — either one specific workflow by name, or the most recently completed workflow matching a label.",
+  "summary": "Watch an Argo Workflow and trigger a Dagster job on successful completion.",
   "category": "sensor",
   "icon": "si:argo",
   "attributes": {

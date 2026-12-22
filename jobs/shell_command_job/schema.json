@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ShellCommandJobComponent",
   "description": "Run a shell command as a Dagster job (no asset materialized) \u2014 for cleanup, maintenance, ad-hoc tasks.",
+  "summary": "Run a shell command as a Dagster job for cleanup or maintenance tasks.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

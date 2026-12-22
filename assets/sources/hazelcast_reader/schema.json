@@ -497,6 +497,7 @@
     "map_name"
   ],
   "description": "Component for reading entries from a Hazelcast distributed map.",
+  "summary": "Read entries from a Hazelcast distributed map, filtered by key glob, into a DataFrame.",
   "tags": [
     "source",
     "hazelcast",

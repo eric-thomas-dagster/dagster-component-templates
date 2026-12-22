@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LineageToWebhookComponent",
   "description": "Sink that POSTs the raw upstream lineage_graph to any HTTP webhook (Slack, internal endpoint, n8n). Optional Bearer auth.",
+  "summary": "POST Dagster's lineage graph to any HTTP webhook, such as Slack or an internal endpoint.",
   "category": "sink",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

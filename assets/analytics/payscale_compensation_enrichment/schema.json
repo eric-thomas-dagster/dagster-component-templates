@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PayscaleCompensationEnrichmentComponent",
   "description": "Enrich an upstream DataFrame of job records (title + location) with PayScale Jobalyzer compensation-benchmark columns -- one API lookup per row. Requires payscale_resource; PayScale credentials are NOT self-serve.",
+  "summary": "Enrich job records with PayScale compensation-benchmark data per row.",
   "category": "analytics",
   "icon": "DollarSign",
   "x-dagster-io": {

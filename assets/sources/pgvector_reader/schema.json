@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PgvectorReaderComponent",
   "description": "Query a PostgreSQL table with the pgvector extension for approximate-nearest-neighbor similar vectors, embedding query text via OpenAI or accepting a pre-computed vector.",
+  "summary": "Query a pgvector-enabled Postgres table for nearest-neighbor vectors and return a DataFrame.",
   "category": "source",
   "icon": "si:postgresql",
   "x-dagster-io": {

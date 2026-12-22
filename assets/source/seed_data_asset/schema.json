@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SeedDataAssetComponent",
   "description": "SeedDataAssetComponent — deterministic, idempotent seed/fixture data for demos and tests.",
+  "summary": "Generate deterministic seed/fixture data for demos and tests, as a DataFrame.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LoopGateAssetComponent",
   "description": "Repeat a step's work until a condition is met -- Airflow 3.4's task-loop (@task_group.loop(max_iterations=, until=)).",
+  "summary": "Repeat a step's work until a condition is met.",
   "category": "infrastructure",
   "icon": "Repeat",
   "x-dagster-io": {

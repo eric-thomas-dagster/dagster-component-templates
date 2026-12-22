@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RedshiftDataApiResourceComponent",
   "description": "Register a RedshiftDataApiResource (Redshift Data API execute + poll logic) for use by other components, ops, or assets",
+  "summary": "Run and poll queries against Amazon Redshift via its Data API.",
   "category": "resource",
   "icon": "si:amazonredshift",
   "x-dagster-io": {},

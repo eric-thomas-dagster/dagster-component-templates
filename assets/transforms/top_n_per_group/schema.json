@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TopNPerGroupComponent",
   "description": "Keep the top N rows per group, sorted by a value column. Equivalent to SQL ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ... DESC) <= N.",
+  "summary": "Keep the top N rows per group, sorted by a value column.",
   "category": "transformation",
   "icon": "Trophy",
   "x-dagster-io": {

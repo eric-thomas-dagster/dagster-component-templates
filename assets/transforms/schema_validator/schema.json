@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SchemaValidatorComponent",
   "description": "Validate each row against a JSON Schema; drop, tag, or raise on validation failures.",
+  "summary": "Validate each row against a JSON Schema, dropping, tagging, or raising on failures.",
   "category": "transformation",
   "icon": "CheckCircle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ScientificPaperExtractorComponent",
   "description": "Extract metadata and findings from scientific papers and research articles using an LLM.",
+  "summary": "Extract metadata and findings from scientific papers using an LLM.",
   "category": "ai",
   "icon": "BookOpen",
   "x-dagster-io": {

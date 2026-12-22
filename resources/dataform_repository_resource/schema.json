@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataformRepositoryResourceComponent",
   "description": "DataformRepositoryResourceComponent — YAML wrapper around dagster_dataform.DataformRepositoryResource.",
+  "summary": "Share a Google Cloud Dataform repository connection.",
   "category": "resource",
   "icon": "si:googlecloud",
   "attributes": {

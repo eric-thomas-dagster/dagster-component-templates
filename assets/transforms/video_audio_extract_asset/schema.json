@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VideoAudioExtractAssetComponent",
   "description": "VideoAudioExtractAssetComponent \u2014 pull the audio track from a video as a file.",
+  "summary": "Extract the audio track from video files as separate audio files.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

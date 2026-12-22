@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SambaResourceComponent",
   "description": "Register a Samba/SMB (Windows file share) resource for file transfer -- the Dagster equivalent of Airflow's SambaHook.",
+  "summary": "Transfer files over a Samba/SMB (Windows file share) connection.",
   "category": "resource",
   "icon": "FolderOpen",
   "x-dagster-io": {},

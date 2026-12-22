@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LitellmTextToSpeechComponent",
   "description": "LitellmTextToSpeechComponent — multi-provider TTS via LiteLLM.",
+  "summary": "Convert text to speech audio through any TTS provider LiteLLM supports.",
   "category": "ai",
   "x-dagster-io": {
     "inputs": {

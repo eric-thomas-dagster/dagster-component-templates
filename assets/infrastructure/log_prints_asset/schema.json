@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LogPrintsAssetComponent",
   "description": "Capture print() calls inside compute and route them to context.log.info as Dagster log events. Perfect for porting legacy scripts that use print() for visibility, and for third-party libraries that write to stdout (pandas warnings, tqdm progress, etc.). Wraps compute with contextlib.redirect_stdout; each newline-terminated line becomes one Dagster log event. Companion `@log_prints` decorator.",
+  "summary": "Route an asset's print() output into Dagster log events, useful for porting legacy print-based scripts.",
   "category": "decorator",
   "icon": "Type",
   "x-dagster-io": {

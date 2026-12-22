@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MarkdownStripperComponent",
   "description": "Strip markdown formatting from text columns, converting to plain text or HTML.",
+  "summary": "Strip markdown syntax from a text column, leaving plain text or HTML.",
   "category": "transformation",
   "icon": "Type",
   "x-dagster-io": {

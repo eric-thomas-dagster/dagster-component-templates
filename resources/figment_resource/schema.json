@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FigmentResourceComponent",
   "description": "Register a FigmentResource for Figment's institutional crypto staking infrastructure REST API (static x-api-key auth) for use by other components",
+  "summary": "Connect to Figment's institutional crypto staking API.",
   "category": "resource",
   "icon": "si:figment",
   "x-dagster-io": {},

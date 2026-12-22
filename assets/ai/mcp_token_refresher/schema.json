@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.McpTokenRefresherComponent",
   "description": "The one writer for a token_store='state' hosted-MCP OAuth token: refreshes via the stored refresh_token and uploads a new version to Dagster's defs_state_storage. Emits a job (not an asset), with an optional inline cron schedule.",
+  "summary": "Refresh a stored hosted-MCP OAuth token on a schedule and write the new version to Dagster state.",
   "category": "ai",
   "icon": "RefreshCw",
   "x-dagster-io": {

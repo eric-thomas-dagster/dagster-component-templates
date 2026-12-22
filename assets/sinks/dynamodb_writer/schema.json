@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamodbWriterComponent",
   "description": "Write a DataFrame to an AWS DynamoDB table using batch writes, converting floats to Decimal and skipping None values as DynamoDB requires.",
+  "summary": "Write a DataFrame to an AWS DynamoDB table using batch writes.",
   "category": "sink",
   "icon": "si:amazondynamodb",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BufferComponent",
   "description": "Buffer (expand) point or polygon geometries by a fixed radius.",
+  "summary": "Expand point or polygon geometries outward by a fixed radius.",
   "category": "analytics",
   "icon": "Circle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatabricksIOManagerComponent",
   "description": "Register a Databricks IO manager that reads and writes DataFrames as Unity Catalog Delta tables via Databricks SQL",
+  "summary": "Store asset DataFrames as Unity Catalog Delta tables via Databricks SQL.",
   "category": "io_manager",
   "icon": "si:databricks",
   "x-dagster-io": {},

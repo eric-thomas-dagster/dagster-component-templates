@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenaiLlmBatchComponent",
   "description": "Submit a DataFrame of prompts to OpenAI's async Batch API (~50% cheaper than synchronous chat completions). One component bundles the whole lifecycle: a submit asset, a results asset, and an auto-wired status sensor (wait_for_completion=False, the default) -- or a single blocking asset that submits, polls, and returns parsed results inline (wait_for_completion=True). Content-addressed idempotency: retries/re-runs with unchanged prompts reattach to the existing batch instead of resubmitting.",
+  "summary": "Submit prompts to OpenAI's cheaper async Batch API and collect the results.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

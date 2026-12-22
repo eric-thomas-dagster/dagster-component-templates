@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextPreprocessingComponent",
   "description": "Clean and normalize text data for NLP tasks.",
+  "summary": "Clean and normalize text columns for downstream NLP tasks.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

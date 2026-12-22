@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SalesloftResourceComponent",
   "description": "Register a SalesloftResource wrapping Salesloft's REST API (Bearer API key auth) for use by other components",
+  "summary": "Connect to Salesloft's REST API with a bearer API key.",
   "category": "resource",
   "icon": "si:salesloft",
   "x-dagster-io": {},

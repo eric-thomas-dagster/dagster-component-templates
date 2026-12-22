@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NotionMcpDocumentsComponent",
   "description": "Extract Notion page body text via Notion's hosted MCP server (OAuth as the signed-in person -- no admin-created integration token needed).",
+  "summary": "Extract Notion page text via Notion's hosted MCP server, authenticating as the signed-in person.",
   "category": "ingestion",
   "icon": "si:notion",
   "x-dagster-io": {

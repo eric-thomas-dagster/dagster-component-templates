@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LitellmImageGenerationComponent",
   "description": "Generate images from text prompts in a DataFrame column using LiteLLM, supporting DALL-E, Stable Diffusion, and other image generation models.",
+  "summary": "Generate an image for each text prompt in a DataFrame column via LiteLLM image-generation models.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

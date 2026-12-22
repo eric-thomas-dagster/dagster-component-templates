@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToMssqlComponent",
   "description": "Write a DataFrame to a SQL Server / Azure SQL table via a registered MssqlResourceComponent.",
+  "summary": "Write a DataFrame to a SQL Server or Azure SQL table.",
   "category": "sink",
   "icon": "si:microsoftsqlserver",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FilterComponent",
   "description": "Filter rows from a DataFrame using a query condition.",
+  "summary": "Filter rows out of a DataFrame based on a query condition.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

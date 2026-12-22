@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureTableReaderComponent",
   "description": "Read entities from an Azure Table as a DataFrame. Supports OData filters for partition-scoped, RowKey-scoped, or property filtering.",
+  "summary": "Read entities from an Azure Table Storage table into a DataFrame.",
   "category": "source",
   "icon": "Table",
   "x-dagster-io": {

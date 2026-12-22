@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryCreateTableFromQueryAssetComponent",
   "description": "CTAS as a Dagster asset — CREATE OR REPLACE TABLE / VIEW / MATERIALIZED VIEW from a SELECT statement. The transform layer of any BQ-native ELT pipeline.",
+  "summary": "Run a CREATE TABLE/VIEW AS SELECT in BigQuery as a Dagster asset.",
   "category": "transformation",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

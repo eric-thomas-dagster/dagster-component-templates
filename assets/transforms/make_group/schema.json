@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MakeGroupComponent",
   "description": "Assign a group ID per unique combination of key columns.",
+  "summary": "Assign a group ID to each unique combination of key columns.",
   "category": "transformation",
   "icon": "Tag",
   "x-dagster-io": {

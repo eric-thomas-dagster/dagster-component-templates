@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.CdcEventsToDataframeComponent",
   "name": "CDC Events to DataFrame",
   "description": "Turns the change batch a CDC monitor sensor (mysql_cdc_monitor, postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) hands its run into a DataFrame: one row per change with the row image (after, or before for a delete), then _cdc_op (insert / update / delete), then optional table / database / log_file / log_pos / lsn / scn columns. Reads the inline run_config batch or mysql_cdc_monitor's typed parquet batch (batch_transport: parquet). Feed it to a CDC-apply sink such as dataframe_to_table with operation_column: _cdc_op.",
+  "summary": "Convert a CDC monitor sensor's change batch into a DataFrame with one row per insert, update, or delete.",
   "category": "ingestion",
   "icon": "GitCompare",
   "x-dagster-io": {

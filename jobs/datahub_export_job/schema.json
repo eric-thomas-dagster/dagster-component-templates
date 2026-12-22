@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataHubExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to DataHub via the Rest.li ingestProposal endpoint.",
+  "summary": "Push the current Dagster asset graph's lineage into DataHub.",
   "category": "jobs",
   "icon": "Activity",
   "attributes": {

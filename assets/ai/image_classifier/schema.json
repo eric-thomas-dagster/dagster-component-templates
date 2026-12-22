@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageClassifierComponent",
   "description": "Classify images using CLIP zero-shot or torchvision pre-trained models, returning top-N labels and confidence scores.",
+  "summary": "Classify images into labels with confidence scores using CLIP zero-shot or torchvision models.",
   "category": "ai",
   "icon": "Tag",
   "x-dagster-io": {

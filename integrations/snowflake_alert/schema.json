@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeAlertComponent",
   "description": "Define a Snowflake ALERT (scheduled conditional action). Materialization runs CREATE OR REPLACE ALERT and resumes it.",
+  "summary": "Define and resume a Snowflake ALERT as Dagster-managed YAML.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

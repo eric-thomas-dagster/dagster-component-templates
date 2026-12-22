@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModelScoreComponent",
   "description": "Apply a trained pickled sklearn model to new rows and emit predictions.",
+  "summary": "Score new rows with a previously trained, pickled sklearn model.",
   "category": "analytics",
   "icon": "Crosshair",
   "x-dagster-io": {

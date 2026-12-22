@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OutreachResourceComponent",
   "description": "Register an OutreachResource wrapping Outreach's JSON:API REST API (OAuth2 refresh_token grant) for use by other components",
+  "summary": "Share an Outreach sales-engagement API connection with other components.",
   "category": "resource",
   "icon": "si:outreach",
   "x-dagster-io": {},

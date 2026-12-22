@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EmailSendAssetComponent",
   "description": "Send one email through a registered smtp_resource or sendgrid_resource -- a mid-chain notification step, not a bulk per-row campaign tool.",
+  "summary": "Send a single notification email from an SMTP or SendGrid resource as a Dagster asset step.",
   "category": "integration",
   "icon": "mail",
   "x-dagster-io": {

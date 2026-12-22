@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WebhookCallbackAssetComponent",
   "description": "Send a request carrying a one-off callback URL (ADF / Synapse WebHook activity: callBackUri added to the JSON body), then wait up to a timeout for the called service to call it back; with report_status_on_callback a callback StatusCode >= 400 or Error fails the asset. The callback is received by the asset itself (listen mode) or through a webhook_inbox_receiver inbox.",
+  "summary": "Send a request with a callback URL and wait for the service to call it back.",
   "category": "infrastructure",
   "icon": "Globe",
   "tags": [

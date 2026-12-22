@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SapJobTriggerAssetComponent",
   "description": "Start an SAP background job (via the XBP external interface) or BW process chain, then poll until it finishes, raising with the SAP job/chain log on failure.",
+  "summary": "Start and poll an SAP background job or BW process chain as a Dagster asset.",
   "category": "integration",
   "icon": "database",
   "x-dagster-io": {

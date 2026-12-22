@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AwsBatchWorkspaceComponent",
   "description": "Discover AWS Batch job definitions and materialize one asset per job definition by submitting a real AWS Batch job through Dagster Pipes (this component's own PipesBatchClient, modeled on dagster_aws.pipes.PipesECSClient), polling DescribeJobs to completion.",
+  "summary": "Submit and poll real AWS Batch jobs as Dagster assets, one per job definition.",
   "category": "integration",
   "icon": "si:amazonwebservices",
   "x-dagster-io": {

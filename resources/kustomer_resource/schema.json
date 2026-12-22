@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KustomerResourceComponent",
   "description": "Register a KustomerResource wrapping Kustomer's REST API (Bearer API key) for use by other components",
+  "summary": "Share a Kustomer support API connection with other components.",
   "category": "resource",
   "icon": "si:kustomer",
   "x-dagster-io": {},

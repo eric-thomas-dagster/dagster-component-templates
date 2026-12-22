@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DbtCloudTriggerJobComponent",
   "description": "Trigger a dbt Cloud job run from a Dagster op-job — the missing 'Dagster kicks off dbt Cloud' primitive. Wraps `DbtCloudResource.run_job_and_poll`.",
+  "summary": "Trigger a dbt Cloud job run from Dagster and poll it to completion.",
   "category": "jobs",
   "icon": "PlayCircle",
   "attributes": {

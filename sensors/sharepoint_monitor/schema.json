@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SharePointMonitorSensorComponent",
   "description": "Monitor a SharePoint document library for new or modified files.",
+  "summary": "Watch a SharePoint document library for new or modified files and trigger a job.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

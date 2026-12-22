@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpannerQueryAssetComponent",
   "description": "SpannerQueryAssetComponent \u2014 run a SQL query against Cloud Spanner.",
+  "summary": "Run a SQL query against Google Cloud Spanner and return the result as a DataFrame.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

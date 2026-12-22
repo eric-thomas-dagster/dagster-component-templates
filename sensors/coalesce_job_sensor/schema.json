@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CoalesceJobSensorComponent",
   "description": "Trigger a Dagster job when a specific Coalesce run (by runCounter) completes.",
+  "summary": "Watch a Coalesce run and trigger a Dagster job once it completes.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.ExternalAssetCatalogComponent",
   "name": "External Asset Catalog",
   "description": "Declare many external (non-executable) assets from one YAML table.",
+  "summary": "Bulk-declare many external, non-executable assets from one YAML table.",
   "category": "external",
   "tags": ["external", "registry", "catalog", "lineage", "ownership"],
   "icon": "Link",

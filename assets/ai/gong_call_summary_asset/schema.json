@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GongCallSummaryAssetComponent",
   "description": "Summarize Gong call transcripts into short summaries + action items using an OpenAI-compatible LLM.",
+  "summary": "Summarize Gong call transcripts into short summaries and action items using an LLM.",
   "category": "ai",
   "icon": "si:gong",
   "x-dagster-io": {

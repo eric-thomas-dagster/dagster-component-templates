@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FsspecDeleteAssetComponent",
   "description": "Delete files from any fsspec filesystem (ADLS/Blob, S3, GCS, SFTP, FTP, local) by path, wildcard, recursion and modified-time window, as a Dagster asset; dry_run lists without deleting.",
+  "summary": "Delete files from any fsspec filesystem by path, wildcard, or age.",
   "category": "infrastructure",
   "icon": "Trash2",
   "x-dagster-io": {

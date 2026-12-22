@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ContextReceiptSyncComponent",
   "description": "Ships context receipts (retrievals, items, exclusions, and outcome/evidence/output events) from the local SQLite ContextReceiptStore into a warehouse -- BigQuery (backend: bigquery) or any SQLAlchemy-reachable SQL database (backend: sql; Snowflake, Postgres, MySQL, Databricks, DuckDB). Incremental with cursors stored in the destination, idempotent on replay, so receipts can be joined with warehouse data and item feedback computed in SQL.",
+  "summary": "Sync local context receipts (retrievals, outcomes) into a warehouse for SQL-based analysis.",
   "category": "ai",
   "icon": "CloudUpload",
   "x-dagster-io": {},

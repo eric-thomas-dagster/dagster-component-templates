@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OAuthTokenResourceComponent",
   "description": "Headless OAuth 2.0 token resource. Supports client_credentials, refresh_token, and password grants. Handles refresh-token rotation via configurable writeback (file or command).",
+  "summary": "Manage OAuth 2.0 tokens, including refresh-token rotation, for other components.",
   "category": "resource",
   "icon": "si:oauth",
   "attributes": {

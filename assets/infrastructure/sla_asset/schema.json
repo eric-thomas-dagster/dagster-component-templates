@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlaAssetComponent",
   "description": "Enforce wall-clock SLAs on asset compute. Timer wraps the compute call; on breach, emits AssetObservation tagged sla_breach=<key> with typed metadata (actual_seconds, expected_seconds, overrun_pct, escalated). Optional escalation: count recent breaches within a sliding window (via context.instance.get_event_records) and tag ESCALATED after N. on_breach=warn materializes with observation; on_breach=fail raises dg.Failure. Different from FreshnessPolicy — that governs SOURCE freshness; this governs compute wall-clock duration.",
+  "summary": "Time an asset's compute and warn or fail when it runs longer than a configured wall-clock SLA.",
   "category": "decorator",
   "icon": "Clock",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MongoDBIOManagerComponent",
   "description": "Persist DataFrames to MongoDB collections (one per asset, document-store).",
+  "summary": "Store asset DataFrames as documents in MongoDB collections, one collection per asset.",
   "category": "io_manager",
   "icon": "si:mongodb",
   "x-dagster-io": {},

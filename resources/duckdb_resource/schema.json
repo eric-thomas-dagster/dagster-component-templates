@@ -20,6 +20,7 @@
   },
   "required": [],
   "description": "Register a DuckDB resource for fast in-process analytical queries",
+  "summary": "Share a DuckDB connection for fast in-process analytics.",
   "tags": [
     "resource",
     "duckdb",

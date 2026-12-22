@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SummarizeComponent",
   "description": "Group and aggregate a DataFrame by one or more columns.",
+  "summary": "Roll up rows into group-level aggregates like sum, count, or average.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

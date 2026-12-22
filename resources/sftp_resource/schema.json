@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SFTPResourceComponent",
   "description": "Register an SFTP resource for reading and writing files over SSH",
+  "summary": "Read and write files over SFTP.",
   "category": "resource",
   "icon": "si:openssh",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EcommerceStandardizerComponent",
   "description": "Standardize e-commerce data across platforms (Shopify, Stripe, WooCommerce) into a unified schema.",
+  "summary": "Normalize e-commerce data from Shopify, Stripe, and WooCommerce into one schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

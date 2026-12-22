@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LitellmFunctionCallingComponent",
   "description": "Use LiteLLM function/tool calling to invoke structured tool definitions against each DataFrame row and write tool call results as JSON.",
+  "summary": "Run LiteLLM function/tool calling against each DataFrame row and record the tool call results as JSON.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

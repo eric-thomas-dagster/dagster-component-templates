@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NotionBriefPageComponent",
   "description": "Create a brand-new, freeform, multi-section Notion page under a parent page from an LLM-extraction dict. Every materialization creates a NEW page -- not an update against one fixed page_id (see notion_page_sync) and not a database row upsert (see notion_database_upsert).",
+  "summary": "Create a new freeform Notion page under a parent page from an LLM-extracted brief.",
   "category": "reverse_etl",
   "icon": "si:notion",
   "x-dagster-io": {

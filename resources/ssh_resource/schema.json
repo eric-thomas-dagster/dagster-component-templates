@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SSHResourceComponent",
   "description": "Register an SSHResource (run_command over a real paramiko SSH connection) for use by other components -- the Airflow SSHOperator equivalent as reusable, injectable logic.",
+  "summary": "Run shell commands over SSH.",
   "category": "resource",
   "icon": "si:gnubash",
   "x-dagster-io": {},

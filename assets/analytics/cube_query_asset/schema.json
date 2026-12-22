@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CubeQueryAssetComponent",
   "description": "Run a Cube semantic-layer query (REST /v1/load) and materialize as a Dagster asset (pandas DataFrame). Great for landing governed metrics in the warehouse or feeding downstream AI/reporting.",
+  "summary": "Run a Cube semantic-layer query and materialize the results as a DataFrame.",
   "category": "analytics",
   "icon": "si:cube",
   "x-dagster-io": {

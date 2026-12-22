@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Auth0LogsIngestionComponent",
   "description": "Pull Auth0 tenant logs via the Management API /api/v2/logs endpoint.",
+  "summary": "Pull tenant authentication logs from Auth0 for security monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

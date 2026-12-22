@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleAdsCustomerMatchUpsertComponent",
   "description": "Reverse-ETL / audience activation: upload an upstream DataFrame into a Google Ads Customer Match user list via OfflineUserDataJobService. Identifiers (email/phone) are normalized and SHA-256 hashed before upload — never sent to Google in plaintext. Supports both 'add' (activation) and 'remove' (suppression) operations.",
+  "summary": "Upload hashed customer identifiers from a DataFrame into a Google Ads Customer Match audience.",
   "category": "reverse_etl",
   "icon": "si:googleads",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LiteLLMInferenceAssetComponent",
   "description": "Shared LiteLLM configuration for use across multiple components.",
+  "summary": "Share one LiteLLM provider configuration across multiple components.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

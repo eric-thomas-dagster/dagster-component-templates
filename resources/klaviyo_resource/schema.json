@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KlaviyoResourceComponent",
   "description": "Register a KlaviyoResource under a resource key. Holds auth (private API key + revision date header) and exposes upsert_profiles_bulk for downstream Klaviyo sinks.",
+  "summary": "Send bulk profile updates to Klaviyo for other components.",
   "category": "resource",
   "icon": "si:klaviyo",
   "attributes": {

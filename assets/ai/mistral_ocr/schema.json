@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MistralOcrComponent",
   "description": "Native Mistral AI Document OCR via client.ocr.process -- a dedicated OCR model, not a chat-completions call. Trained on documents: multi-column layouts, tables, and multi-page PDFs come back as structured markdown, unlike local Tesseract OCR. Sibling of ocr_extractor (local-only, images only).",
+  "summary": "Turn multi-column, tabular, or multi-page PDFs into structured markdown with Mistral's dedicated OCR model.",
   "category": "ai",
   "icon": "si:mistralai",
   "x-dagster-io": {

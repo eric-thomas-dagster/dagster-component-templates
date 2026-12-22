@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextSimilarityComponent",
   "description": "Compute semantic or lexical similarity between two text columns or each row against a fixed query string.",
+  "summary": "Compute semantic or lexical similarity between text columns.",
   "category": "ai",
   "icon": "GitCompare",
   "x-dagster-io": {

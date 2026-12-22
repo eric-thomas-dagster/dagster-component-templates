@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SftpMonitorSensorComponent",
   "description": "Monitor an SFTP directory for new files.",
+  "summary": "Watch an SFTP directory for new files and trigger a job per file.",
   "category": "sensor",
   "icon": "si:openssh",
   "x-dagster-io": {

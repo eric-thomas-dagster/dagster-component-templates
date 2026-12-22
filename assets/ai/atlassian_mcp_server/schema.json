@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AtlassianMcpServerComponent",
   "description": "Registers a local stdio MCP server proxying arbitrary Jira/Confluence/JSM MCP tools to Atlassian's hosted MCP server, authenticated with a static personal API token or service-account key -- no OAuth. Requires an org admin to have enabled token-based MCP auth.",
+  "summary": "Proxy Jira/Confluence/JSM MCP tools through a local server using a static Atlassian API token.",
   "category": "ai",
   "icon": "si:atlassian",
   "x-dagster-io": {

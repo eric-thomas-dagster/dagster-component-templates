@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CrossValidationComponent",
   "description": "Run k-fold cross-validation on a dataset and return per-fold train/test scores.",
+  "summary": "Run k-fold cross-validation and return per-fold train/test scores.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

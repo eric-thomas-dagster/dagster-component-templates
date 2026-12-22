@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AlgoliaResourceComponent",
   "description": "Register an AlgoliaResource (Algolia Search REST API write auth) for use by other components",
+  "summary": "Share Algolia Search write credentials with other components.",
   "category": "resource",
   "icon": "si:algolia",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleAnalyticsResourceComponent",
   "description": "Register a GoogleAnalyticsResource wrapping the GA4 Data API client for use by other components",
+  "summary": "Share a Google Analytics 4 (GA4) reporting connection with other components.",
   "category": "resource",
   "icon": "si:googleanalytics",
   "x-dagster-io": {},

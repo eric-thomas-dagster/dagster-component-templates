@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CohortAnalysisComponent",
   "description": "Track customer retention by acquisition cohort over time to understand customer lifecycle trends.",
+  "summary": "Compute retention rates by customer acquisition cohort over time.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

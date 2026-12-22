@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FreshserviceResourceComponent",
   "description": "Register a FreshserviceResource for the Freshservice ITSM REST API (v2) for use by other components. Distinct product from Freshdesk -- tickets/assets/changes, not contacts.",
+  "summary": "Connect to the Freshservice ITSM REST API.",
   "category": "resource",
   "icon": "si:freshworks",
   "x-dagster-io": {},

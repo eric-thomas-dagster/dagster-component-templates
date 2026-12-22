@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PgvectorAssetComponent",
   "description": "Generate text embeddings via OpenAI and upsert them into a PostgreSQL table",
+  "summary": "Embed text via OpenAI and upsert the vectors into a PostgreSQL table.",
   "category": "analytics",
   "icon": "si:postgresql",
   "x-dagster-io": {

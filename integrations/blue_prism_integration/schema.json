@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BluePrismIntegrationComponent",
   "description": "SS&C Blue Prism 7+ Web API integration. Each declared Blue Prism process becomes a daily-partitioned Dagster asset with a retry policy. Ships with 5 ops + jobs (restart / stop / terminate / hold / reconcile), an external-execution monitor sensor, an inbound-trigger sensor, and an hourly reconciliation schedule. demo_mode=true simulates the full REST API lifecycle on stdout so the whole component runs end-to-end with zero external dependencies (Blue Prism has no public Docker image).",
+  "summary": "Turn Blue Prism RPA processes into Dagster assets with restart, stop, and hold controls.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

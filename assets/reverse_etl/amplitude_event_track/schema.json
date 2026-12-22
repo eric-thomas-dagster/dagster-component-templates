@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AmplitudeEventTrackComponent",
   "description": "Reverse-ETL sink \u2014 POST DataFrame rows as Amplitude events via HTTP V2 API (POST /2/httpapi, up to 1000/batch). Sets event_type + user_id/device_id + event_properties + user_properties per row.",
+  "summary": "Send DataFrame rows to Amplitude as tracked analytics events.",
   "category": "reverse_etl",
   "x-dagster-io": {
     "inputs": {

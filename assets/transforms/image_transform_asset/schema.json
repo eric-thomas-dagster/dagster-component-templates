@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageTransformAssetComponent",
   "description": "ImageTransformAssetComponent — Pillow-based image resize / crop / format-convert.",
+  "summary": "Resize, crop, or convert image file formats with Pillow.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

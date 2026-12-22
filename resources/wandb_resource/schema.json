@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WandbResourceComponent",
   "description": "Register a Weights & Biases resource for experiment tracking",
+  "summary": "Track experiments with Weights & Biases.",
   "category": "resource",
   "icon": "si:weightsandbiases",
   "x-dagster-io": {},

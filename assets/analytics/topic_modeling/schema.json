@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TopicModelingComponent",
   "description": "Discover topics in a text column using Latent Dirichlet Allocation (LDA).",
+  "summary": "Discover topics in a text column via Latent Dirichlet Allocation.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleDatastreamComponent",
   "description": "Imports Google Cloud Datastream CDC streams and connection profiles as Dagster assets, monitoring change-data-capture replication from MySQL, PostgreSQL, or Oracle sources to BigQuery or Cloud Storage, with an optional observation sensor for stream state.",
+  "summary": "Monitor Google Cloud Datastream CDC replication streams as Dagster assets.",
   "category": "integration",
   "icon": "Plug",
   "x-dagster-io": {

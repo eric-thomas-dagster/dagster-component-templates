@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeStoredProcedureCallAssetComponent",
   "description": "Materialize by CALL on a named Snowflake stored procedure. Single-entity counterpart to snowflake_workspace's auto-discovered procs.",
+  "summary": "Call a named Snowflake stored procedure as a Dagster asset.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

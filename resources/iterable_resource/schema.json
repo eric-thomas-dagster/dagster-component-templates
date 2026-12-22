@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IterableResourceComponent",
   "description": "Register an IterableResource under a resource key. Holds auth (API key) + exposes bulk_update_users and bulk_track_events for downstream Iterable sinks.",
+  "summary": "Send bulk user updates and events to Iterable for other components.",
   "category": "resource",
   "icon": "si:iterable",
   "attributes": {

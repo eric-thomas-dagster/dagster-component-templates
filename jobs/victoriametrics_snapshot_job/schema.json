@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VictoriaMetricsSnapshotJobComponent",
   "description": "Create a VictoriaMetrics snapshot via /snapshot/create, optionally with retention-based cleanup of older snapshots. Job-shaped; can be scheduled.",
+  "summary": "Create a VictoriaMetrics snapshot and optionally clean up older ones by retention.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

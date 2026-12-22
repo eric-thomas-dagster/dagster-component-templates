@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PandasDataframeCheckComponent",
   "description": "Validate a DataFrame asset's column constraints via dagster-pandas.",
+  "summary": "Validate a DataFrame's column types and constraints using dagster-pandas.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

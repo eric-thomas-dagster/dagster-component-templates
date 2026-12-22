@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AddressStandardizeComponent",
   "description": "Parse messy address strings into structured components (street, city, state, ZIP, ZIP+4, country) using libpostal / Geoapify / Nominatim / regex.",
+  "summary": "Parse messy address strings into structured street, city, state, and ZIP fields.",
   "category": "transformation",
   "icon": "MapPin",
   "x-dagster-io": {

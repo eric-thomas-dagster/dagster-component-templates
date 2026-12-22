@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeMaterializedViewComponent",
   "description": "Define a Snowflake MATERIALIZED VIEW. Requires Enterprise+ edition. Materialization runs CREATE OR REPLACE MATERIALIZED VIEW.",
+  "summary": "Define and refresh a Snowflake MATERIALIZED VIEW (Enterprise+) as Dagster-managed YAML.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

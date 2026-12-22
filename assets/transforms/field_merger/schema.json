@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FieldMergerComponent",
   "description": "Merge one field's list/map value into another's, per row -- source field is moved, not copied (StreamSets Field Merger semantics).",
+  "summary": "Merge one field's list/map value into another field, moving the source field.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

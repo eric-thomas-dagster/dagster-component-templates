@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureSynapseComponent",
   "description": "Imports Azure Synapse Analytics pipelines and Spark job definitions as Dagster assets for data warehouse and analytics orchestration, unifying pipeline triggers with ADF.",
+  "summary": "Import Azure Synapse pipelines and Spark jobs as Dagster assets alongside ADF.",
   "category": "integration",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

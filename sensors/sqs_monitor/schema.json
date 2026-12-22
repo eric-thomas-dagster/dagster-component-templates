@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SQSMonitorSensorComponent",
   "description": "Poll an AWS SQS queue for messages each evaluation, creating one RunRequest per message and deleting consumed messages from the queue.",
+  "summary": "Poll an AWS SQS queue for messages and trigger a run per message.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TaskAssetComponent",
   "description": "Layered runtime fan-out for asset compute. Declare N processing layers at plan-compile time; the number of work items at each layer is 100% discovered at runtime. Each layer's fan-out renders as real graph nodes via DynamicOutput. Between layers we auto-scaffold a collect+re-emit bridge so any depth is legal (Dagster rejects two dynamic outputs feeding one op — the bridge sidesteps that). Companion @task decorator + @task_asset decorator ship in the same package for imperative-style shapes.",
+  "summary": "Fan out asset compute across multiple layers of work items whose count is only known at runtime.",
   "category": "decorator",
   "icon": "Fork",
   "x-dagster-io": {

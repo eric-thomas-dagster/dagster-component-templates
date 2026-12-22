@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ReceiptOutcomeIngestionComponent",
   "description": "Turns real feedback (warehouse table, csv/json/jsonl/parquet files, or an HTTP JSON API such as Zendesk CSAT) into context-receipt outcomes so the learning loop (item_feedback, rerank priors, recipe_outcomes) learns without custom code. Idempotent via deterministic outcome_refs, incremental via a cursor in the asset's own materialization metadata; unknown receipts and bad rows are counted and sampled, never crash.",
+  "summary": "Turn real feedback from a table, file, or API into context-receipt outcomes for the learning loop.",
   "category": "ai",
   "icon": "MessageSquareHeart",
   "x-dagster-io": {},

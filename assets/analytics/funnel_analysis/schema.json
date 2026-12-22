@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FunnelAnalysisComponent",
   "description": "Component that analyzes user progression through conversion funnels.",
+  "summary": "Measure user drop-off and conversion rates across funnel stages.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

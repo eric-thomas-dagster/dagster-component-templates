@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HexWorkspaceComponent",
   "description": "Trigger-and-poll Hex project runs as Dagster assets (POST /v1/project/{id}/run, GET /v1/project/{id}/run/{runId}, via the real dagster-hex HexResource client), with per-project input parameters, optional daily/weekly/monthly/hourly/cron/static/dynamic partitioning, an observe_only mode for projects that stay on Hex's own schedule, and an optional sensor observing runs made outside Dagster (Hex's scheduler, a manual run). State-backed: each project's id is resolved by title once and cached, so code-location reloads make zero Hex API calls.",
+  "summary": "Trigger and poll Hex project runs as Dagster assets with cached project lookups.",
   "category": "integration",
   "icon": "LayoutDashboard",
   "x-dagster-io": {

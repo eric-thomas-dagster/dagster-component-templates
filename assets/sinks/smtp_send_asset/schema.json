@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SmtpSendAssetComponent",
   "description": "SmtpSendAssetComponent — send emails via SMTP.",
+  "summary": "Send emails via SMTP.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

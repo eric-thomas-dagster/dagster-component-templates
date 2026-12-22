@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DuckDBPySparkIOManagerComponent",
   "description": "Wrap dagster-duckdb-pyspark so PySpark DataFrames persist to DuckDB.",
+  "summary": "Store asset PySpark DataFrames in a local DuckDB file.",
   "category": "io_manager",
   "icon": "si:duckdb",
   "x-dagster-io": {},

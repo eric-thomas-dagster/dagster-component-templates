@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NewRelicResourceComponent",
   "description": "New Relic API client wrapper (NerdGraph + Logs/Metrics/Events ingestion endpoints). Supports US + EU regions.",
+  "summary": "Share a New Relic API connection for queries and telemetry ingestion with other components.",
   "category": "resource",
   "icon": "si:newrelic",
   "x-dagster-io": {},

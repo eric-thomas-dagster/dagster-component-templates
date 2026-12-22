@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QlikComposeResourceComponent",
   "description": "Shared Qlik Compose REST API connection. Qlik Compose is the data-warehouse automation tool in the Qlik Data Integration platform. Pairs with qlik_compose_workflow_trigger_job / qlik_compose_workflow_status_sensor / qlik_compose_workflow_metrics_ingestion / qlik_compose_workspace.",
+  "summary": "Share a Qlik Compose data-warehouse automation REST API connection.",
   "category": "resource",
   "icon": "si:qlik",
   "attributes": {

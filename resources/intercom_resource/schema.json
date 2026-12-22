@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IntercomResourceComponent",
   "description": "Intercom REST API client for support data ingestion.",
+  "summary": "Share an Intercom support-data API connection with other components.",
   "category": "resource",
   "icon": "si:intercom",
   "x-dagster-io": {},

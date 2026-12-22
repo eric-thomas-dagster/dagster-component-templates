@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterApiCheckToolsComponent",
   "description": "Confirms Dagster names exist in the installed version (with real signatures) and scans source for removed/deprecated/superseded Dagster API usage. Registers a resource and ships a stdio MCP server.",
+  "summary": "Check whether Dagster APIs used in your code exist and aren't deprecated in the installed version.",
   "category": "ai",
   "icon": "Wand",
   "attributes": {

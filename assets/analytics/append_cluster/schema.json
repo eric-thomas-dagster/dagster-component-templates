@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AppendClusterComponent",
   "description": "Cluster rows with k-means and append the cluster label as a new column.",
+  "summary": "Add a k-means cluster label column to each row.",
   "category": "analytics",
   "icon": "Tag",
   "x-dagster-io": {

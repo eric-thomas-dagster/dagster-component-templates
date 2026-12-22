@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SentimentAnalyzerComponent",
   "description": "Analyze sentiment in text using LLMs (GPT/Claude) or transformer models (DistilBERT, RoBERTa), with aspect-based sentiment, emotion detection, and custom categories.",
+  "summary": "Analyze text sentiment using an LLM or a local transformer model.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

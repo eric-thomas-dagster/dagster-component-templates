@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TeamsChatToolsComponent",
   "description": "Gives a chat-triggered agent live read access to the Microsoft Teams thread it's answering, plus (optionally) which knowledge-base receipts a past bot reply in it was built from.",
+  "summary": "Give a chat agent live read access to the Microsoft Teams thread it's answering.",
   "category": "ai",
   "icon": "MicrosoftTeams",
   "attributes": {

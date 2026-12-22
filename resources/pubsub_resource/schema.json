@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PubsubResourceComponent",
   "description": "Register a reusable Google Cloud Pub/Sub topic/subscription lifecycle helper (create/delete, idempotent) for use by other components",
+  "summary": "Manage Google Cloud Pub/Sub topic and subscription lifecycle for other components.",
   "category": "resource",
   "icon": "si:googlecloud",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KMeansClusteringComponent",
   "description": "Cluster records using K-means and assign cluster IDs.",
+  "summary": "Cluster records with K-means and assign each one a cluster ID.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

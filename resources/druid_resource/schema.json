@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DruidResourceComponent",
   "description": "Register an Apache Druid broker SQL HTTP API resource for use by other components",
+  "summary": "Query an Apache Druid broker over its SQL HTTP API.",
   "category": "resource",
   "icon": "si:apachedruid",
   "x-dagster-io": {},

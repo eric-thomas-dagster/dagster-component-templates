@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MultiTouchAttributionComponent",
   "description": "Attribute revenue and conversions across multiple marketing touchpoints using industry-standard attribution models.",
+  "summary": "Attribute revenue across marketing touchpoints using standard attribution models.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

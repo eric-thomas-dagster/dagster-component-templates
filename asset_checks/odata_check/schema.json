@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ODataCheckComponent",
   "description": "Asset check — smoke-test that an OData service URL + entity set is reachable, returns N rows, and contains expected columns.",
+  "summary": "Smoke-test that an OData service endpoint is reachable and returns the expected rows and columns.",
   "category": "check",
   "icon": "si:odata",
   "attributes": {

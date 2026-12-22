@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamicFanoutAssetComponent",
   "description": "Generic DynamicOut fan-out AS AN ASSET: discover → map → collect.",
+  "summary": "Fan out a discovered list of items into parallel per-item runs, then collect results.",
   "category": "transformation",
   "icon": "GitBranch",
   "x-dagster-io": {

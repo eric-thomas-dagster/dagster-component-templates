@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FivetranUsageObservationSensorComponent",
   "description": "Query the Fivetran Platform Connector's INCREMENTAL_MAR table for cumulative month-to-date usage per synced table, and emit an AssetObservation carrying the DELTA since the last tick -- a sum-safe metric for Dagster+ Insights custom metrics, which have no configurable aggregation.",
+  "summary": "Track Fivetran's monthly active rows usage per table as incremental deltas for Dagster+ Insights.",
   "category": "observation",
   "icon": "Eye",
   "x-dagster-io": {

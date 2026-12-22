@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynatraceMetricsQueryComponent",
   "description": "Query Dynatrace metrics via the v2 Metrics API → DataFrame. Returns per-series rows with timestamps + dimensions.",
+  "summary": "Query Dynatrace metrics via the v2 Metrics API and return per-series rows as a DataFrame.",
   "category": "source",
   "icon": "LineChart",
   "x-dagster-io": {

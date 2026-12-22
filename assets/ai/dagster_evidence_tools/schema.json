@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterEvidenceToolsComponent",
   "description": "Read-only deployment-health evidence tools for an improvement-advisor agent over the Dagster+ GraphQL API, GitHub, PyPI and OSV.dev: project overview (assets/freshness/automation/schedules/code refs, retries, partition+check health, runtime changes, dependency/package risk, incidents), deprecated-API scan, latest Dagster release. Registers a resource and ships a stdio MCP server.",
+  "summary": "Give an improvement-advisor agent read-only health evidence about a Dagster+ deployment, GitHub, and dependencies.",
   "category": "ai",
   "icon": "ShieldCheck",
   "attributes": {

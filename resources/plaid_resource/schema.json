@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PlaidResourceComponent",
   "description": "Plaid REST API client for fintech data: accounts, transactions, identity, balance.",
+  "summary": "Share a Plaid connection for fintech account and transaction data with other components.",
   "category": "resource",
   "icon": "CreditCard",
   "x-dagster-io": {},

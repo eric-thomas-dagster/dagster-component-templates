@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RevenueAttributionComponent",
   "description": "Connect marketing spend to actual revenue by attributing conversions and revenue to campaigns, calculating ROI, ROAS, and CAC.",
+  "summary": "Attribute revenue to campaigns and calculate ROI, ROAS, and CAC.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

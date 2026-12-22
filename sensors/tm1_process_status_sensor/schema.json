@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TM1ProcessStatusSensorComponent",
   "description": "Poll a TM1 TI process's execution status via the TM1 REST API; trigger a Dagster job on transitions into a target status set (CompletedSuccessfully / HasMinorErrors / Aborted / QuitCalled). Event-driven pattern for chaining downstream work off process completion or failure. Cursor-deduped so downstream job fires once per execution.",
+  "summary": "Poll a TM1 TI process's status and trigger a job on completion or failure.",
   "category": "sensor",
   "icon": "Bolt",
   "attributes": {

@@ -2,6 +2,7 @@
   "name": "LiteLLM Agent",
   "component_type": "dagster_community_components.LiteLLMAgentComponent",
   "description": "Single-shot LLM agent with MCP tool support (via LiteLLM — works against 100+ providers). Runs a tool-calling loop until the model returns a final answer or max_iterations is hit.",
+  "summary": "Run an LLM agent with MCP tool access through LiteLLM, against any of 100+ providers.",
   "category": "ai",
   "icon": "Bot",
   "x-dagster-io": {

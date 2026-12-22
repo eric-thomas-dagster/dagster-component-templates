@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MongodbWriterComponent",
   "description": "Write a DataFrame to a MongoDB collection, supporting replace, append, or upsert-by-key write modes.",
+  "summary": "Write a DataFrame to a MongoDB collection with replace, append, or upsert-by-key modes.",
   "category": "sink",
   "icon": "si:mongodb",
   "x-dagster-io": {

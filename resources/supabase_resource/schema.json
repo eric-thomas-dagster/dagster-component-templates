@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SupabaseResourceComponent",
   "description": "Register a SupabaseResource wrapping the supabase-py client for use by other components",
+  "summary": "Connect to Supabase via the supabase-py client.",
   "category": "resource",
   "icon": "si:supabase",
   "x-dagster-io": {},

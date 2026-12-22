@@ -31,6 +31,7 @@
     "project"
   ],
   "description": "Register a Google Cloud Firestore resource for serverless document database access",
+  "summary": "Share a Google Cloud Firestore connection with other components.",
   "tags": [
     "resource",
     "firestore",

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgentCardComponent",
   "description": "Declare one hosted agent (reached over MCP or plain HTTP) and its skills, so AgenticPipelineComponent's `delegate` op can discover and dynamically pick it.",
+  "summary": "Declare a hosted agent's identity and skills so pipelines can discover and call it.",
   "category": "ai",
   "icon": "IdCard",
   "x-dagster-io": {

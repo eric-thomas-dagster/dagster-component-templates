@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CampaignPerformanceComponent",
   "description": "Analyze marketing campaign performance with ROI, ROAS, CPA, and conversion metrics, comparing against targets to identify top/bottom performers.",
+  "summary": "Score marketing campaigns on ROI, ROAS, and CPA against their targets.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

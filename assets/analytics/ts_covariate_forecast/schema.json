@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TSCovariateForecastComponent",
   "description": "Forecast a time series with exogenous regressors via SARIMAX.",
+  "summary": "Forecast a time series using SARIMAX with external predictor variables.",
   "category": "analytics",
   "icon": "LineChart",
   "x-dagster-io": {

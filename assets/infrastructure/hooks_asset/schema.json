@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HooksAssetComponent",
   "description": "Asset-scoped success/failure callbacks. Prefect's @task(on_completion=..., on_failure=...) — Dagster's built-in hooks are job-scoped; this component gives you asset-scoped hooks as ordinary `mod:fn` refs. on_success called with (context, result); on_failure called with (context, exception). Callback exceptions are logged, not re-raised — hooks never change the compute's outcome (matches Prefect semantics). Companion `@on_hooks` decorator.",
+  "summary": "Add per-asset success/failure callback hooks, since Dagster's built-in hooks are job-scoped only.",
   "category": "decorator",
   "icon": "Anchor",
   "x-dagster-io": {

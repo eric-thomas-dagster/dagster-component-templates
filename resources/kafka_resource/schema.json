@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KafkaResourceComponent",
   "description": "Register a Kafka resource providing producer and consumer factories. Also implements .observe(topic) -> {data_version, ...}, the client interface external_kafka_asset's resource_key seam expects for its observation sensor.",
+  "summary": "Share a Kafka producer/consumer connection, with topic observation, with other components.",
   "category": "resource",
   "icon": "si:apachekafka",
   "x-dagster-io": {},

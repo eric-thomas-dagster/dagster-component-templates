@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SalesforceToFileAssetComponent",
   "description": "Run one SOQL query on a salesforce_resource (REST /query or /queryAll, or a Bulk API 2.0 query job) and write the rows to one file at an fsspec path (abfss, az, s3, gs, local) as CSV, JSON, JSON Lines or Parquet, with the sink's delimiter, quote, escape, header, encoding, line terminator and null text: the ADF Copy activity's Salesforce / SalesforceV2 source to a DelimitedText sink. Relationship fields become dotted columns (Account.Name).",
+  "summary": "Run a SOQL query against Salesforce and write the results to a file as CSV, JSON, JSON Lines, or Parquet.",
   "category": "ingestion",
   "icon": "Cloud",
   "tags": [

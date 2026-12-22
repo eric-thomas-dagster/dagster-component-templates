@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToSecurityLakeComponent",
   "description": "Write an OCSF DataFrame to AWS Security Lake \u2014 Parquet with snappy compression and the canonical region/accountId/eventDay partition layout.",
+  "summary": "Write OCSF-formatted security events to AWS Security Lake as partitioned Parquet.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

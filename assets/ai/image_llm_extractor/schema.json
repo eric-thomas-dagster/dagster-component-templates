@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageLlmExtractorComponent",
   "description": "Send images to a vision LLM (GPT-4o, Claude, Gemini) and extract structured fields as new DataFrame columns.",
+  "summary": "Pull structured fields out of images with a vision LLM and add them as new DataFrame columns.",
   "category": "ai",
   "icon": "Scan",
   "x-dagster-io": {

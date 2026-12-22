@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FreshnessCheckComponent",
   "description": "FreshnessCheckComponent — warehouse-agnostic DATA freshness check.",
+  "summary": "Check that data in any warehouse was updated within an expected time window.",
   "category": "check",
   "icon": "Clock",
   "attributes": {

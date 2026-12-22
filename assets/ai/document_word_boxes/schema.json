@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentWordBoxesComponent",
   "description": "Extract word-level bounding boxes (text + page + x0/x1/top/bottom position) from a column of PDF file paths or PDF bytes using pdfplumber -- born-digital/text-layer PDFs only.",
+  "summary": "Extract word-level bounding boxes from text-layer PDFs using pdfplumber.",
   "category": "ai",
   "icon": "ScanText",
   "x-dagster-io": {

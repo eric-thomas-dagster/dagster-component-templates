@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseJoinComponent",
   "description": "Join two tables in the warehouse via CTAS. No Python materialization.",
+  "summary": "Join two warehouse tables via CTAS, no data pulled into Python.",
   "category": "transformation",
   "icon": "GitMerge",
   "x-dagster-io": {

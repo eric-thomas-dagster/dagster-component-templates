@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OcsfValidatorComponent",
   "description": "Asset check: validates OCSF v1.x conformance \u2014 required fields, severity range, known class_uid set.",
+  "summary": "Check that log records conform to the OCSF schema: required fields, severity, class_uid.",
   "category": "check",
   "icon": "ShieldCheck",
   "attributes": {

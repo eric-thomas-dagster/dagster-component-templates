@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgentFixtureCheckComponent",
   "description": "Grade an agent's structured outcome against owner-written fixtures (word/phrase groups) -- an asset check attached to the agent's own outcome asset, reporting recall/precision as metadata.",
+  "summary": "Score an agent's output against hand-written fixtures and report recall/precision.",
   "category": "ai",
   "icon": "CheckCircle",
   "attributes": {

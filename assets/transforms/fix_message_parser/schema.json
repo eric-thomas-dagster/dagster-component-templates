@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FixMessageParserComponent",
   "description": "FixMessageParserComponent — parse FIX (Financial Information eXchange) messages.",
+  "summary": "Parse FIX protocol trading messages into structured fields.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

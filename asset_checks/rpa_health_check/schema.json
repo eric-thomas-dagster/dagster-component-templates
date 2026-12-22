@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RPAHealthCheckComponent",
   "description": "Asset check that verifies an RPA asset ran successfully within SLA (freshness + terminal-success status + optional non-empty output).",
+  "summary": "Check that an RPA bot run finished successfully, on time, and produced output.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

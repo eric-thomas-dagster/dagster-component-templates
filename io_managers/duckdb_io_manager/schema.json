@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DuckDBIOManagerComponent",
   "description": "Register a DuckDBPandasIOManager so assets are automatically stored in and loaded from a local DuckDB file",
+  "summary": "Store and load asset pandas DataFrames in a local DuckDB file.",
   "category": "io_manager",
   "icon": "si:duckdb",
   "x-dagster-io": {},

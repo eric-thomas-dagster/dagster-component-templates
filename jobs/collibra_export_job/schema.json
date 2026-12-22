@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CollibraExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Collibra Data Intelligence Platform via the import/json-job endpoint.",
+  "summary": "Push the current Dagster asset graph's lineage into Collibra Data Intelligence Platform.",
   "category": "jobs",
   "icon": "Activity",
   "attributes": {

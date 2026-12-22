@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InsuranceClaimExtractorComponent",
   "description": "Extract structured data from insurance claim documents using an LLM.",
+  "summary": "Pull structured fields out of insurance claim documents using an LLM.",
   "category": "ai",
   "icon": "Shield",
   "x-dagster-io": {

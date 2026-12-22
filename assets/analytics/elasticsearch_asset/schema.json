@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ElasticsearchAssetComponent",
   "description": "Index data into Elasticsearch or query ES and write results to a database table.",
+  "summary": "Index data into Elasticsearch, or query it and write results to a table.",
   "category": "analytics",
   "icon": "si:elasticsearch",
   "x-dagster-io": {

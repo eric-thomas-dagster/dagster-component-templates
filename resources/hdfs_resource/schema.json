@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HDFSResourceComponent",
   "description": "Register an HDFS resource for reading and writing files over WebHDFS -- the Dagster equivalent of Airflow's apache-airflow-providers-apache-hdfs (WebHDFSHook). Common in on-prem/legacy Hadoop shops migrating off Airflow.",
+  "summary": "Read and write files on Hadoop HDFS over WebHDFS for other components.",
   "category": "resource",
   "icon": "Database",
   "x-dagster-io": {},

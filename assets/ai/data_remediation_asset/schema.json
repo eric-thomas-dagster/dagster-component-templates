@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataRemediationAssetComponent",
   "description": "Apply an agent-produced remediation plan to an upstream DataFrame. Bounded action set (drop_nulls, fill_nulls, dedup, cast_type, clip_outliers, filter_range, strip_whitespace, ...) — the LLM picks by name, this component executes safely. Full audit trail in asset metadata.",
+  "summary": "Apply an agent-chosen remediation plan (drop nulls, dedup, etc.) to a DataFrame from a bounded, safe action set.",
   "category": "ai",
   "icon": "Wand",
   "x-dagster-io": {

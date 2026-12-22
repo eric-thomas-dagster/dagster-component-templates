@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricCapacityAdminJobComponent",
   "description": "Pause / resume / scale a Microsoft Fabric capacity via the management REST API. Op-job — schedule it nightly + weekends to halve Fabric capacity spend.",
+  "summary": "Pause, resume, or scale a Microsoft Fabric capacity to cut off-hours spend.",
   "category": "jobs",
   "icon": "Power",
   "x-dagster-io": {},

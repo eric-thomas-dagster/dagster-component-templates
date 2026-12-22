@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GCSParquetIOManagerComponent",
   "description": "Register an IO manager that stores assets as Parquet files on Google Cloud Storage",
+  "summary": "Store asset DataFrames as Parquet files on Google Cloud Storage.",
   "category": "io_manager",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {},

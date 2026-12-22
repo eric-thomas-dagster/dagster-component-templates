@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CastordocExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and enriches existing Castor (CastorDoc / Coalesce Catalog) tables with Dagster-sourced descriptions, tags, data-quality signal, and lineage edges.",
+  "summary": "Enrich existing CastorDoc/Coalesce Catalog tables with lineage and metadata from Dagster's asset graph.",
   "category": "jobs",
   "icon": "Activity",
   "tags": ["castordoc", "castor", "lineage", "catalog"],

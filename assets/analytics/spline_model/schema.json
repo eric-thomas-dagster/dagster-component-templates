@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SplineModelComponent",
   "description": "Fit an OLS regression with cubic-spline transformed features for smooth non-linear effects.",
+  "summary": "Fit an OLS regression on cubic-spline features to model non-linear effects.",
   "category": "analytics",
   "icon": "LineChart",
   "x-dagster-io": {

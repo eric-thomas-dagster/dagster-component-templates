@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HybridKnowledgeSearchQueryComponent",
   "description": "Ask-a-question run against a hybrid (vector + graph) knowledge base, via an already-registered HybridKnowledgeSearchResource.",
+  "summary": "Run a one-off question against a registered hybrid vector-plus-graph knowledge base.",
   "category": "ai",
   "icon": "Search",
   "x-dagster-io": {

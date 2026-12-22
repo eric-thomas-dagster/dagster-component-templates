@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InformaticaWorkspaceComponent",
   "description": "Informatica IDMC (IICS) tasks as Dagster assets. Discovers via /public/core/v3/objects + optionally POSTs /api/v2/job + polls /api/v2/activity/activityLog. Two-step session-ticket auth against regional login URL. Fivetran-shape workspace: block + selector + polling_sensor + freshness_lag_threshold_seconds.",
+  "summary": "Turn Informatica IDMC (IICS) tasks into Dagster assets with polling and freshness checks.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

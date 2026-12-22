@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PriorityScorerComponent",
   "description": "Score ticket priority and urgency using LLM-based, ML-based, or rule-based methods, with SLA breach prediction and escalation triggers.",
+  "summary": "Score ticket priority and predict SLA breaches via LLM, ML, or rules.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

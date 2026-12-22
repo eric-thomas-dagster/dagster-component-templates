@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeSearchServerComponent",
   "description": "Lets an agent search a knowledge base built by context_engineering_pipeline (an embed + write_vector_store step pair), via a search_knowledge(query, top_k=5) tool returning each chunk's text, score, source, doc id, and chunk id as JSON. Registers a resource and ships a stdio MCP server (python -m <module>) for agentic_pipeline's tool_use_loop / mcp_call.",
+  "summary": "Serve an MCP search tool over a vector knowledge base built by context_engineering_pipeline.",
   "category": "ai",
   "icon": "Search",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PlannedCatalogAgentComponent",
   "description": "StateBackedComponent — runs the LLM planner + real materializations once at prepare time (write_state_to_path) and caches the full plan. build_defs_from_state builds REAL Dagster assets from the cached plan on every subsequent load. Zero LLM cost after prepare. Perfect for the 'input a task in Dagster+ UI, real assets appear' UX.",
+  "summary": "Let an LLM plan a task once, then build real cached assets from that plan with no further LLM cost.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

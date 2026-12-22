@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NeuralNetworkModelComponent",
   "description": "Fit a multi-layer perceptron neural network for classification or regression.",
+  "summary": "Fit a multi-layer perceptron classifier or regressor.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

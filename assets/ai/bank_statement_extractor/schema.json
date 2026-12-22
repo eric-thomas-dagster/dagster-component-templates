@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BankStatementExtractorComponent",
   "description": "Extract account info and transactions from bank statements using an LLM.",
+  "summary": "Pull account details and transactions out of bank statements using an LLM.",
   "category": "ai",
   "icon": "Landmark",
   "x-dagster-io": {

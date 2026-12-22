@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FtpTransferAssetComponent",
   "description": "Send, receive or delete files over FTP / FTPS as a Dagster asset, through ftp_resource (the SSIS FTP Task, Airflow's FTPFileTransmitOperator): wildcards for mget / mput / mdelete, overwrite control, binary or ASCII transfer mode, dry_run.",
+  "summary": "Send, receive, or delete files over FTP/FTPS as a Dagster asset.",
   "category": "infrastructure",
   "icon": "ArrowLeftRight",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudStorageCopyAssetComponent",
   "description": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
+  "summary": "Copy files between cloud storage paths, or load them into a warehouse table, like a generic Copy activity.",
   "category": "ingestion",
   "icon": "Copy",
   "attributes": {

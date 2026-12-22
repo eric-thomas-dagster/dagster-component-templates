@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LineageGraphExtractorComponent",
   "description": "Materialize the canonical Dagster asset lineage graph (nodes + edges + source system identity) as an asset. Downstream lineage_to_<catalog> components fan out from this single source so multiple catalogs stay in lock-step.",
+  "summary": "Read the Dagster asset graph's nodes and edges into a single lineage asset.",
   "category": "source",
   "icon": "Network",
   "x-dagster-io": {

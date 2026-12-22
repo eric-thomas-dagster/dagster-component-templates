@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackPrApprovalWatcherComponent",
   "description": "Watch a GitHub-pull-request Slack thread for a reaction; record a GitHub review through a second identity, refuse to approve while checks fail, and optionally merge once approved and checks pass.",
+  "summary": "Watch a Slack PR thread for an approval reaction and record a GitHub review.",
   "category": "sensor",
   "icon": "si:slack",
   "attributes": {

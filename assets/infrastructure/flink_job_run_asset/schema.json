@@ -4,6 +4,7 @@
   "category": "infrastructure",
   "icon": "si:apacheflink",
   "description": "Submit (and optionally wait on) a job on a self-hosted Apache Flink cluster via its real JobManager REST API -- standalone, Kubernetes, or YARN-session, as distinct from AWS's managed runtime.",
+  "summary": "Submit a job to a self-hosted Apache Flink cluster's REST API.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

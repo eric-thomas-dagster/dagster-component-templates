@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeResourceComponent",
   "description": "Register a dagster-snowflake SnowflakeResource for use by other components",
+  "summary": "Share a Snowflake connection with other components.",
   "category": "resource",
   "icon": "si:snowflake",
   "x-dagster-io": {},

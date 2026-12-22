@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PcaComponent",
   "description": "Reduce DataFrame dimensionality using Principal Component Analysis.",
+  "summary": "Reduce a DataFrame's dimensionality using Principal Component Analysis.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

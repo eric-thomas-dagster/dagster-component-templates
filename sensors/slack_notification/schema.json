@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackNotificationSensorComponent",
   "description": "Monitor Slack channels for new messages and trigger jobs.",
+  "summary": "Watch Slack channels for new messages and trigger a job per message.",
   "category": "sensor",
   "icon": "si:slack",
   "x-dagster-io": {

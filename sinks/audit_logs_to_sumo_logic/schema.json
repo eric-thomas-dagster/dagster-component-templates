@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AuditLogsToSumoLogicComponent",
   "description": "Ship audit-log DataFrame to Sumo Logic via an HTTP Hosted Collector.",
+  "summary": "Send audit-log records to Sumo Logic for security monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

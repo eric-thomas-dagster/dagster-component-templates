@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QlikCloudAppReloadComponent",
   "description": "Trigger a Qlik Cloud app reload and poll it to completion, surfacing status/duration/error as materialization metadata.",
+  "summary": "Trigger and poll a single Qlik Cloud app reload as a Dagster asset.",
   "category": "integration",
   "icon": "RefreshCw",
   "x-dagster-io": {

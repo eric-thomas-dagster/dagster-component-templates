@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FieldEncryptionComponent",
   "description": "Field-level encrypt/decrypt using the real AWS Encryption SDK — raw-key or KMS-backed, type-preserving, per-field encryption-context binding.",
+  "summary": "Encrypt or decrypt individual fields with the AWS Encryption SDK.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

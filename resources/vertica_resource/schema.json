@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VerticaResourceComponent",
   "description": "Register a Vertica columnar analytics database resource for use by other components",
+  "summary": "Connect to a Vertica columnar analytics database.",
   "category": "resource",
   "icon": "Database",
   "x-dagster-io": {},

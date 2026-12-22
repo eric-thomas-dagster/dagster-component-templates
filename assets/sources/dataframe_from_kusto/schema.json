@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromKustoComponent",
   "description": "Run a KQL query against an Azure Data Explorer (ADX) cluster and materialize the result as a DataFrame asset. Distinct from azure_log_analytics_query (different SDK + service).",
+  "summary": "Run a KQL query against an Azure Data Explorer cluster and return the result as a DataFrame.",
   "category": "source",
   "icon": "Search",
   "x-dagster-io": {

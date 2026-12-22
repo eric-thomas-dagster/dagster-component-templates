@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LTVPredictionComponent",
   "description": "Predict customer lifetime value from historical purchase patterns, calculating both historical and projected LTV.",
+  "summary": "Project customer lifetime value from historical purchase patterns.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

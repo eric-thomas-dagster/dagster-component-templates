@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JDEOrchestratorWorkspaceComponent",
   "description": "Auto-emit one Dagster asset per JDE orchestration via the Orchestrator REST API. StateBackedComponent — discovery cached to disk, refreshed on explicit trigger. Materializing an asset executes the orchestration (sync or async) and polls to terminal state. The workspace-shape peer of the jde_orchestrator_* low-level components.",
+  "summary": "Turn JD Edwards orchestrations into Dagster assets, run via the Orchestrator REST API.",
   "category": "integration",
   "icon": "AccountTree",
   "x-dagster-io": {

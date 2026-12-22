@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModelCoefficientsComponent",
   "description": "Fit a linear or logistic regression and emit one row per coefficient (β + std error + p-value).",
+  "summary": "Fit a regression and emit one row per coefficient with its p-value.",
   "category": "analytics",
   "icon": "ListOrdered",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AudioTransformAssetComponent",
   "description": "AudioTransformAssetComponent — ffmpeg-based audio resample / convert / trim.",
+  "summary": "Resample, convert, or trim audio files with ffmpeg.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

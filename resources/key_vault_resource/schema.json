@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KeyVaultResourceComponent",
   "description": "Azure Key Vault client for runtime secret retrieval. Replaces per-component *_env_var fields with centralized secret management following Azure RBAC.",
+  "summary": "Fetch secrets from Azure Key Vault at runtime for other components.",
   "category": "resource",
   "icon": "Key",
   "x-dagster-io": {},

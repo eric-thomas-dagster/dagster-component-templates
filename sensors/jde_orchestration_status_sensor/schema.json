@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JDEOrchestrationStatusSensorComponent",
   "description": "Poll a JDE Orchestrator orchestration's last-run status via /history?limit=1; trigger a Dagster job on transitions into target states (SUCCESS / COMPLETED / FAILED / ERROR / CANCELED). Cursor-deduped on (state, jobId) so downstream fires once per run.",
+  "summary": "Poll a JD Edwards Orchestrator run status and trigger a job on completion or failure.",
   "category": "sensor",
   "icon": "Bolt",
   "attributes": {

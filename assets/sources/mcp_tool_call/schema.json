@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MCPToolCallComponent",
   "description": "Deterministic single-shot call to one MCP tool — no LLM in the loop. Args templating supports {partition_key}, {partition_keys.<dim>}, {run_id}.",
+  "summary": "Call one MCP tool directly and materialize its response, with no LLM involved.",
   "category": "source",
   "icon": "Network",
   "x-dagster-io": {

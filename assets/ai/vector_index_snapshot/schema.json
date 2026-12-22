@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VectorIndexSnapshotComponent",
   "description": "Chunk + embed an upstream corpus into a versioned ChromaDB snapshot. Each materialization = new immutable snapshot; registers a new dynamic partition for downstream.",
+  "summary": "Chunk and embed a corpus into a new immutable, partitioned ChromaDB snapshot.",
   "category": "ai",
   "icon": "Database",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TemporalQueryAssetComponent",
   "description": "Materialize the live state of a running Temporal workflow via a Query (read-only). Great for long-lived workflows exposing accumulated state.",
+  "summary": "Read the live state of a running Temporal workflow via a Query.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DecisionTreeModelComponent",
   "description": "Fit a decision tree for classification or regression.",
+  "summary": "Fit a decision tree classifier or regressor.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

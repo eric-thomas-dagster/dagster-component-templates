@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseMultiFieldFormulaComponent",
   "description": "Apply one formula template to N columns via CTAS. Alteryx Multi-Field Formula equivalent.",
+  "summary": "Apply one SQL formula template across multiple columns via CTAS.",
   "category": "transformation",
   "icon": "Calculator",
   "x-dagster-io": {

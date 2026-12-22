@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StateStoreResourceComponent",
   "description": "Register a StateStoreResource (persistent get/set/delete/clear key-value state, with optional per-key TTL) for use by other components, ops, or assets -- a step that needs a value to survive a crash or retry within the same run.",
+  "summary": "Persist key-value state across run retries, with optional per-key TTL.",
   "category": "resource",
   "icon": "si:files",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EmailApprovalGateComponent",
   "description": "Email-native HITL approval gate. Sends the outbound approval-request email via SMTP; polls a shared mailbox via IMAP for replies matching approve/reject keywords from allowlisted approvers; writes the standard JSON approval token on quorum. Composes with HumanApprovalGateComponent via a shared approval_dir. Works over local FS or any fsspec URI (s3:// / gs:// / abfs://) — Dagster+ Serverless-safe (no incoming webhooks required).",
+  "summary": "Request human approval by email and record approve/reject replies polled over IMAP as a JSON token.",
   "category": "ai",
   "icon": "Mail",
   "x-dagster-io": {

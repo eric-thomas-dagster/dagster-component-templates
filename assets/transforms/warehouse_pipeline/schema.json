@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehousePipelineComponent",
   "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape.",
+  "summary": "Run a multi-step warehouse-native pipeline compiled into one SQL plan.",
   "category": "transformation",
   "icon": "Workflow",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ArrangeComponent",
   "description": "Reorder, move, and rename columns in a DataFrame.",
+  "summary": "Reorder, rename, and select which columns appear in a DataFrame.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

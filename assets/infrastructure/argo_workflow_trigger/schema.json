@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ArgoWorkflowTriggerComponent",
   "description": "Trigger an Argo Workflow run via the Argo Server REST API. Supports partitions_def (daily/weekly/monthly/hourly/cron/static/dynamic/multi-axis) with {partition_key}/{date}/{partition.<dim>} substitution in parameters values. wait_for_completion polls GET /api/v1/workflows/{namespace}/{name} to a terminal phase, fails on Failed/Error/Omitted, and surfaces status.outputs.parameters as materialization metadata. demo_mode=true (default) simulates the whole submit/poll lifecycle on stdout with zero external dependencies.",
+  "summary": "Trigger an Argo Workflow run and poll it through to completion.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

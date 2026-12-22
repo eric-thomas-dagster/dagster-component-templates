@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ProfileAssetComponent",
   "description": "Auto-emit a data profile per materialization. Global: row_count, column_count. Per column: dtype, null_count, null_ratio, distinct_count; for numerics: min/max/mean/std; for categoricals (< N distinct): top_value_ratio. Optional custom_probes for extensions. Profile emitted as AssetObservation with typed MetadataValue — searchable in Dagster event log, drift detection is free (compare over time). Companion `@profile` decorator wraps existing @dg.asset.",
+  "summary": "Auto-compute row/column statistics for an asset's output and log them on every materialization.",
   "category": "decorator",
   "icon": "ChartBar",
   "x-dagster-io": {

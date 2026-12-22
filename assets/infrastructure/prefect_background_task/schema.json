@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PrefectBackgroundTaskAssetComponent",
   "description": "Submit a Prefect background task (.delay()) as a Dagster asset. Requires a task worker serving the task. task_import_path must be importable from wherever this component runs \u2014 background tasks have no by-name trigger API.",
+  "summary": "Submit a Prefect background task as a Dagster asset.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

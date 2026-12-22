@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LinearTicketToolsComponent",
   "description": "Team-scoped Linear ticket tools for engineering agents (find_issues/create_issue/list_agent_issues), with a duplicate-check before filing and an optional practice mode. Registers a resource and ships a stdio MCP server.",
+  "summary": "Give an engineering agent Linear ticket tools that check for duplicates before filing a new issue.",
   "category": "ai",
   "icon": "Ticket",
   "attributes": {

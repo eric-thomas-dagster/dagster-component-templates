@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ResourceGateResourceComponent",
   "description": "Named counters (N units each) and shared/exclusive locks that steps hold while they run, kept in a SQL table (SQLite on one host, Postgres/MySQL across hosts): Control-M quantitative and control resources.",
+  "summary": "Coordinate shared counters and locks across steps using a SQL table.",
   "category": "resource",
   "icon": "database",
   "x-dagster-io": {},

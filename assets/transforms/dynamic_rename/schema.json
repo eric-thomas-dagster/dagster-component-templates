@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamicRenameComponent",
   "description": "Pattern-based column renaming with several modes (first_row / add_prefix / add_suffix / replace / mapping / mapping_from_column). Drop-in for Alteryx Dynamic Rename.",
+  "summary": "Rename columns in bulk by pattern -- prefix, suffix, replace, or mapping.",
   "category": "transformation",
   "icon": "Edit",
   "x-dagster-io": {

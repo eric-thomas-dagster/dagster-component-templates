@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnthropicLLMComponent",
   "description": "Process text data using Anthropic's Claude models (Claude 3.5 Sonnet, Claude 3 Opus, Claude 3 Haiku) with support for batch processing, prompt caching, tool use, and extended context windows.",
+  "summary": "Run text through Anthropic's Claude models with batching, caching, and tool-use support.",
   "category": "ai",
   "icon": "si:anthropic",
   "x-dagster-io": {

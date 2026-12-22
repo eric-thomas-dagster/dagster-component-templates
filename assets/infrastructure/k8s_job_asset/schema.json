@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.K8sJobAssetComponent",
   "description": "Run a Kubernetes Job as a Dagster asset via dagster-k8s.",
+  "summary": "Run a Kubernetes Job as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:kubernetes",
   "x-dagster-io": {

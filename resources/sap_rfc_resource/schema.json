@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SapRFCResourceComponent",
   "description": "Register a connection to an SAP system over RFC (Remote Function Call) — for on-prem R/3 / ECC / S/4HANA installs without OData. Uses pyrfc + SAP NW RFC SDK.",
+  "summary": "Connect to an on-prem SAP system over RFC for installs without OData.",
   "category": "resource",
   "icon": "si:sap",
   "attributes": {

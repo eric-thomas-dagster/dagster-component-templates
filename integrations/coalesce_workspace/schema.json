@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CoalesceWorkspaceComponent",
   "description": "Connects to a Coalesce environment, discovers its nodes (SQL transforms), and builds one Dagster asset per node with dependencies mirroring the Coalesce DAG. Materializing an asset triggers and polls a Coalesce run for that node, and surfaces Coalesce's Node-level/column-level test results as a Dagster asset check.",
+  "summary": "Mirror a Coalesce transformation DAG as Dagster assets and surface its test results as checks.",
   "category": "integration",
   "icon": "Server",
   "x-dagster-io": {

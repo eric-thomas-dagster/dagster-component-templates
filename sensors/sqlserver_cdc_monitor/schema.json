@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SQLServerCDCMonitorSensorComponent",
   "description": "Micro-batch change-data-capture sensor that reads SQL Server's native Change Data Capture tables via cdc.fn_cdc_get_all_changes_*, resuming from a stored LSN, classifying each row change as insert/update/delete with real before/after values, and batching a tick's changes into one run until it catches up to the server's current LSN.",
+  "summary": "Tail SQL Server's native CDC tables and trigger a run per batch of row changes.",
   "category": "sensor",
   "icon": "si:microsoftsqlserver",
   "x-dagster-io": {

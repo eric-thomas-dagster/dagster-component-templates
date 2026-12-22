@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WorkdayResourceComponent",
   "description": "Workday REST API client wrapper (OAuth Client Grant flow).",
+  "summary": "Connect to Workday's REST API using OAuth Client Grant.",
   "category": "resource",
   "icon": "Briefcase",
   "x-dagster-io": {},

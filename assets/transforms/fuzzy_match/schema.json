@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FuzzyMatch",
   "description": "Find and optionally deduplicate rows with similar string values using fuzzy matching.",
+  "summary": "Find and optionally deduplicate rows with similar string values.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

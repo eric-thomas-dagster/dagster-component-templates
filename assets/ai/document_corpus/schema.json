@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentCorpusComponent",
   "description": "Materialize a directory of documents as a versioned corpus asset — first-class corpus state, not implicit input.",
+  "summary": "Read a directory of documents matching a glob into a versioned corpus asset.",
   "category": "source",
   "icon": "DocumentText",
   "x-dagster-io": {

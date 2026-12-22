@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.TeradataResourceComponent",
   "name": "Teradata Resource",
   "description": "Register a Teradata connection (teradatasql). execute() returns (error_code, activity_count) like BTEQ's ERRORCODE / ACTIVITYCOUNT; bulk_load() uses FastLoad and bulk_export() FastExport; query/query_df, get_connection() and a teradatasqlalchemy connection_string for the generic SQL components.",
+  "summary": "Connect to Teradata, with FastLoad bulk loading and FastExport bulk export.",
   "category": "resource",
   "icon": "si:teradata",
   "attributes": {

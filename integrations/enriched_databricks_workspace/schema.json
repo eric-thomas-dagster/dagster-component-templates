@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EnrichedDatabricksWorkspaceComponent",
   "description": "A true Python subclass of the native dagster_databricks.DatabricksWorkspaceComponent (0.29.31, verified against its installed source) adding per-task execution (the native component builds one step per JOB, not per task), partition-aware job_parameters (the native component never passes them to run_now), and SQL-warehouse checks (the native component has no check surface at all).",
+  "summary": "Extend Dagster's native Databricks component with per-task execution and SQL-warehouse checks.",
   "category": "integration",
   "icon": "Cube",
   "x-dagster-io": {

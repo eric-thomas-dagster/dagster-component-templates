@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ODataResourceComponent",
   "description": "Register an OData service connection (base URL + auth) once and reuse it across components.",
+  "summary": "Share an OData service connection with other components.",
   "category": "resource",
   "icon": "si:odata",
   "attributes": {

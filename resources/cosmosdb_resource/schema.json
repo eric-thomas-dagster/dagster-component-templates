@@ -32,6 +32,7 @@
     "key_env_var"
   ],
   "description": "Register an Azure Cosmos DB resource for globally distributed multi-model database access",
+  "summary": "Connect to Azure Cosmos DB for multi-model database access.",
   "tags": [
     "resource",
     "cosmosdb",

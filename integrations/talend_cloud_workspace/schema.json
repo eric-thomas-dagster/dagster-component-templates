@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TalendCloudWorkspaceComponent",
   "description": "Talend Cloud (TMC) Tasks + Plans as Dagster assets. Discovers /orchestration/executables/{tasks,plans} + optionally triggers an execution + polls to completion, honoring Dagster's own asset selection. Fivetran-shape workspace: block for auth + selector for filtering + polling_sensor + freshness_lag_threshold_seconds.",
+  "summary": "Turn Talend Cloud (TMC) tasks and plans into Dagster assets with execution and polling.",
   "category": "integration",
   "icon": "si:talend",
   "x-dagster-io": {

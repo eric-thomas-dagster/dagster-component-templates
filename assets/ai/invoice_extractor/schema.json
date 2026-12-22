@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InvoiceExtractorComponent",
   "description": "Extract structured fields from invoice text using an LLM via litellm, returning extracted data as additional DataFrame columns.",
+  "summary": "Pull line items and totals out of invoice text using an LLM and add them as new columns.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

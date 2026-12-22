@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StripeResourceComponent",
   "description": "Register a StripeResource wrapping the Stripe Python SDK for use by other components",
+  "summary": "Connect to Stripe via its Python SDK.",
   "category": "resource",
   "icon": "si:stripe",
   "x-dagster-io": {},

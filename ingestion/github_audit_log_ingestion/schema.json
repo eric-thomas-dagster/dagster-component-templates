@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GithubAuditLogIngestionComponent",
   "description": "Pull GitHub Enterprise / Org audit log via /orgs/:org/audit-log.",
+  "summary": "Pull GitHub Enterprise/Org audit log events for security monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AWSCDKAssetComponent",
   "description": "Deploy AWS CDK stacks as a Dagster asset.",
+  "summary": "Deploy AWS CDK stacks as a Dagster asset.",
   "category": "infrastructure",
   "icon": "Server",
   "x-dagster-io": {

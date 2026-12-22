@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MultiRowFormulaComponent",
   "description": "Apply formulas that reference neighboring rows.",
+  "summary": "Compute formulas that reference neighboring rows, like running totals or lags.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

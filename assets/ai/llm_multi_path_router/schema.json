@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LlmMultiPathRouterComponent",
   "description": "Router agent as a single graph-backed multi-asset per case — ReAct steps are ops visible in the run view; per-branch outputs are separate downstream assets. Only branches the classifier picks are emitted per partition, so downstream lineage stays honest (a voucher-sink only shows partitions for cases that actually issued a voucher).",
+  "summary": "Route each case down one of several branches with an LLM classifier, only materializing the chosen branch's asset.",
   "category": "ai",
   "icon": "GitBranch",
   "x-dagster-io": {

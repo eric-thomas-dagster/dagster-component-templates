@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigtableWriterAssetComponent",
   "description": "BigtableWriterAssetComponent \u2014 write DataFrame rows to a Cloud Bigtable table.",
+  "summary": "Write DataFrame rows into a Google Cloud Bigtable table.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

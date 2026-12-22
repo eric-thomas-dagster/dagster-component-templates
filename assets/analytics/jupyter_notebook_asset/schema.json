@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JupyterNotebookAssetComponent",
   "description": "Execute a Jupyter notebook as a Dagster asset using Papermill.",
+  "summary": "Run a Jupyter notebook as a Dagster asset via Papermill.",
   "category": "analytics",
   "icon": "si:jupyter",
   "x-dagster-io": {

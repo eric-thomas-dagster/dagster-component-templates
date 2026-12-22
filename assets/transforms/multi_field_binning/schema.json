@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MultiFieldBinningComponent",
   "description": "Bin multiple numeric columns at once into quantile or fixed-width bins.",
+  "summary": "Bin several numeric columns into quantile or fixed-width buckets at once.",
   "category": "transformation",
   "icon": "Grid",
   "x-dagster-io": {

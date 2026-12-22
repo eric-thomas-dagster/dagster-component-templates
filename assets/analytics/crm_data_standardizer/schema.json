@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CRMDataStandardizerComponent",
   "description": "Standardize CRM data across platforms (HubSpot, Salesforce, Pipedrive) into a unified schema.",
+  "summary": "Normalize CRM records from HubSpot, Salesforce, and Pipedrive into one schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

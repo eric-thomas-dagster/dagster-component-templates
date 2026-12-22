@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AdlsCleanupJobComponent",
   "description": "Delete Azure ADLS Gen2 / Blob objects older than N days under a prefix.",
+  "summary": "Delete ADLS Gen2 or Blob Storage objects older than a configured age under a prefix.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

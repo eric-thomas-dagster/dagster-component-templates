@@ -4,6 +4,7 @@
   "category": "infrastructure",
   "icon": "Link",
   "description": "Reference an existing asset (dbt, Python, etc.) in a pipeline definition",
+  "summary": "Reference an existing asset by name without redefining it.",
   "x-dagster-io": {
     "inputs": {"type": "asset_reference", "required": false, "description": "Upstream asset(s) referenced by name via deps — no data passed"},
     "outputs": {"type": "asset_reference", "description": "This asset's name, referenceable by other components' deps — no data passed"}

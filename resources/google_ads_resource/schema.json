@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleAdsResourceComponent",
   "description": "Register a GoogleAdsResource wrapping the official google-ads Python client for use by other components",
+  "summary": "Share a Google Ads API connection with other components.",
   "category": "resource",
   "icon": "si:googleads",
   "x-dagster-io": {},

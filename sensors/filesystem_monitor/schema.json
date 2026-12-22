@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FilesystemMonitorSensorComponent",
   "description": "Monitor a local filesystem directory for new files matching a pattern and trigger jobs with file metadata passed via run_config.",
+  "summary": "Watch a local directory for new matching files and trigger a job.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

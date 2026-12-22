@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DuckDBPolarsIOManagerComponent",
   "description": "Wrap dagster-duckdb-polars's DuckDBPolarsIOManager so polars.DataFrame assets persist to DuckDB.",
+  "summary": "Store asset polars DataFrames in a local DuckDB file.",
   "category": "io_manager",
   "icon": "si:duckdb",
   "x-dagster-io": {},

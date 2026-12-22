@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FindReplace",
   "description": "Look up values in one column against a reference DataFrame and replace with mapped values.",
+  "summary": "Look up values in a column against a reference table and replace them.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

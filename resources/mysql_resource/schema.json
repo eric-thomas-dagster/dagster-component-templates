@@ -47,6 +47,7 @@
     "password_env_var"
   ],
   "description": "Register a MySQL resource for relational database access",
+  "summary": "Share a MySQL connection with other components.",
   "tags": [
     "resource",
     "mysql",

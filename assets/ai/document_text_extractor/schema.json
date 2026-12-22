@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentTextExtractorComponent",
   "description": "Extract text content from PDF, DOCX, HTML, Markdown, and other document formats with OCR support and metadata extraction.",
+  "summary": "Extract text and metadata from PDF, DOCX, HTML, Markdown, and other document formats.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

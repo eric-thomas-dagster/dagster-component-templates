@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AdlsResourceComponent",
   "description": "Register an AdlsResource (a saved ADLS Gen2 connection, DataLakeServiceClient) for use by other components via resource_key -- e.g. adls_ingestion's own resource_key field.",
+  "summary": "Share a saved Azure Data Lake Storage Gen2 connection with other components.",
   "category": "resource",
   "icon": "si:microsoftazure",
   "x-dagster-io": {},

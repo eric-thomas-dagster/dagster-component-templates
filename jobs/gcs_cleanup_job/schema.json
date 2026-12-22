@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsCleanupJobComponent",
   "description": "Delete GCS objects older than N days under a prefix.",
+  "summary": "Delete GCS objects older than a configured age under a prefix.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

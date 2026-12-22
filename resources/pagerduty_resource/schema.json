@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PagerDutyResourceComponent",
   "description": "Register a dagster-pagerduty PagerDutyService for use by other components",
+  "summary": "Share a PagerDuty connection for triggering alerts with other components.",
   "category": "resource",
   "icon": "si:pagerduty",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DbtDocsSiteComponent",
   "description": "Build a dbt project's docs site (dbt docs generate, with profiles_dir / profile / target) and publish index.html, manifest.json and catalog.json -- or one static_index.html -- to object storage or a folder (any fsspec URL): the hosted dbt Cloud docs as an asset, with the docs URL as metadata.",
+  "summary": "Build and publish a dbt project's docs site to object storage as a Dagster asset.",
   "category": "integration",
   "icon": "si:dbt",
   "tags": [

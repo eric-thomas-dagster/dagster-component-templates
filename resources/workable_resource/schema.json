@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WorkableResourceComponent",
   "description": "Register a WorkableResource for the Workable SPI v3 REST API (recruiting/ATS) for use by other components",
+  "summary": "Connect to Workable's recruiting/ATS REST API.",
   "category": "resource",
   "icon": "si:workable",
   "x-dagster-io": {},

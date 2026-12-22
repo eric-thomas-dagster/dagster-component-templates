@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NotionDatabaseSensorComponent",
   "description": "Trigger a run when a Notion database has new or updated rows.",
+  "summary": "Watch a Notion database for new or updated rows and trigger a run per row.",
   "category": "sensor",
   "icon": "si:notion",
   "x-dagster-io": {

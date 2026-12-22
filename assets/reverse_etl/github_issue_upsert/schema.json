@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GitHubIssueUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into GitHub Issues in a target repo. Rows are matched to existing issues by a stable key marker embedded in the issue body, not by title (so a human editing the title doesn't break the sync).",
+  "summary": "Mirror a DataFrame into GitHub issues, matching existing issues by an embedded key marker.",
   "category": "reverse_etl",
   "icon": "si:github",
   "x-dagster-io": {

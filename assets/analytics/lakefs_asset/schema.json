@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LakeFSAssetComponent",
   "description": "Interact with a lakeFS repository for data versioning as a Dagster asset.",
+  "summary": "Version data in a lakeFS repository as a Dagster asset.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

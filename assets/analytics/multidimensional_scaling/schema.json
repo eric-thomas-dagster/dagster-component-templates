@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MultidimensionalScalingComponent",
   "description": "Reduce feature dimensions to 2D/3D via metric MDS for visualization.",
+  "summary": "Reduce features to 2D/3D via metric MDS for visualization.",
   "category": "analytics",
   "icon": "Map",
   "x-dagster-io": {

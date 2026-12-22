@@ -532,6 +532,7 @@
     "key_column"
   ],
   "description": "Component for writing a DataFrame into a Hazelcast distributed map.",
+  "summary": "Write a DataFrame into a Hazelcast distributed map.",
   "tags": [
     "sink",
     "hazelcast",

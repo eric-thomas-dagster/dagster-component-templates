@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Db2ResourceComponent",
   "description": "IBM Db2 connection resource for Dagster — provides a SQLAlchemy connection other components can share. Supports the full Db2 family (Linux/Unix/Windows, Db2 on Cloud, and Db2 for i / AS/400) by switching `system_type`; full setup examples are in the README.",
+  "summary": "Share an IBM Db2 connection (LUW, Cloud, or Db2 for i) with other components.",
   "category": "resource",
   "icon": "si:ibm",
   "attributes": {

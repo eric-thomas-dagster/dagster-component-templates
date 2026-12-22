@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeTableObservationSensorComponent",
   "description": "Emit health observations for an external Snowflake table.",
+  "summary": "Observe an external Snowflake table's health without materializing it.",
   "category": "observation",
   "icon": "si:snowflake",
   "x-dagster-io": {

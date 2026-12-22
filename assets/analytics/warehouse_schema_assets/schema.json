@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseSchemaAssetsComponent",
   "description": "Create one external Dagster asset per table/view in a database schema. Optional polling_sensor emits AssetObservation when a table's row count changes; kinds overridable (default ['sql']).",
+  "summary": "Create one external asset per table or view in a database schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

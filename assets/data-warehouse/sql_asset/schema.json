@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SqlAssetComponent",
   "description": "Run one or more SQL statements against any registered resource exposing .get_connection() -- one component covering postgres/mysql/duckdb/databricks_sql/mssql/oracle/db2/doris/starburst/starrocks/timescaledb/trino instead of a dialect-specific asset per resource type.",
+  "summary": "Run SQL statements against any database resource -- Postgres, MySQL, DuckDB, and more -- as a Dagster asset.",
   "category": "integration",
   "icon": "database",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeSnowpipeLoadSensorComponent",
   "description": "Watch a Snowflake PIPE for new file-level loads (COPY_HISTORY) and trigger downstream Dagster runs per ingested file.",
+  "summary": "Watch a Snowflake Snowpipe for new file loads and trigger a run per file.",
   "category": "sensor",
   "icon": "si:snowflake",
   "attributes": {

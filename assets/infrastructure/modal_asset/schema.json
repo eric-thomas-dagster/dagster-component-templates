@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModalAssetComponent",
   "description": "Trigger a Modal function as a Dagster asset.",
+  "summary": "Trigger a Modal serverless function as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:modal",
   "x-dagster-io": {

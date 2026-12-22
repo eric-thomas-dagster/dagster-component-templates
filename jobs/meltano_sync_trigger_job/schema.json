@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MeltanoSyncTriggerJobComponent",
   "description": "Trigger a Meltano Cloud pipeline run via REST API — fire-and-forget or wait for completion.",
+  "summary": "Trigger a Meltano Cloud pipeline run and optionally wait for it to finish.",
   "category": "jobs",
   "icon": "Cog",
   "tags": ["meltano", "elt", "orchestration"],

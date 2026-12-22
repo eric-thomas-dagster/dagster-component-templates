@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GreatExpectationsCheckComponent",
   "description": "Run a Great Expectations expectation suite — one Dagster asset check per expectation.",
+  "summary": "Run a Great Expectations suite, reporting each expectation as its own Dagster asset check.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

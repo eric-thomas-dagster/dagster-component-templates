@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeBaseEvalComponent",
   "description": "Golden-set retrieval quality eval against a LIVE knowledge-search resource (KnowledgeSearchResource or HybridKnowledgeSearchResource), not a vector-index snapshot. Asset check fails below min_score or on regression vs the prior real eval.",
+  "summary": "Check retrieval quality against a golden question set and fail the asset check on a regression.",
   "category": "ai",
   "icon": "Check",
   "x-dagster-io": {

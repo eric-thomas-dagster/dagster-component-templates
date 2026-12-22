@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JDEOrchestratorResourceComponent",
   "description": "Shared JD Edwards EnterpriseOne Orchestrator REST API connection. Orchestrator is Oracle's low-code automation for JDE — composes Business Functions, Data Services, and Interop Services into REST-triggerable orchestrations. Pairs with jde_orchestration_trigger_job / jde_orchestration_status_sensor / jde_orchestration_output_ingestion / jde_orchestrator_workspace.",
+  "summary": "Share a JD Edwards EnterpriseOne Orchestrator connection with other components.",
   "category": "resource",
   "icon": "Server",
   "attributes": {

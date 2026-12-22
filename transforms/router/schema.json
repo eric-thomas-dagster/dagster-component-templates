@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RouterComponent",
   "description": "Multi-output conditional split — emit each output asset with rows matching its predicate. Equivalent to ADF Conditional Split / Informatica Router.",
+  "summary": "Split a DataFrame into multiple outputs by routing rows to matching predicates.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

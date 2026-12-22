@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LegalDocumentExtractorComponent",
   "description": "Extract key information from legal documents (NDAs, agreements, pleadings, briefs) using an LLM.",
+  "summary": "Pull key terms out of NDAs, agreements, pleadings, and briefs using an LLM.",
   "category": "ai",
   "icon": "FileText",
   "x-dagster-io": {

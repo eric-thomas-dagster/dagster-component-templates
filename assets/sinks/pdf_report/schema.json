@@ -2,6 +2,7 @@
   "name": "PDF Report",
   "component_type": "dagster_community_components.PdfReportComponent",
   "description": "Render an upstream DataFrame to a PDF report (reportlab table mode or Jinja2/weasyprint HTML mode). Drop-in for Alteryx Render / Portfolio Composer.",
+  "summary": "Render an upstream DataFrame into a PDF report.",
   "category": "sink",
   "icon": "FileText",
   "x-dagster-io": {

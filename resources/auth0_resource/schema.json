@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Auth0ResourceComponent",
   "description": "Register an Auth0Resource (OAuth2 client_credentials grant against an M2M application) wrapping the Auth0 Management API's user endpoints for use by other components. Exposes only find/create/update/block -- never delete.",
+  "summary": "Manage Auth0 users (find/create/update/block) via the Management API.",
   "category": "resource",
   "icon": "si:auth0",
   "x-dagster-io": {},

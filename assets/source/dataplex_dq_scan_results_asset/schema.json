@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataplexDqScanResultsAssetComponent",
   "description": "DataplexDqScanResultsAssetComponent \u2014 pull the latest Dataplex Data-Quality scan results.",
+  "summary": "Pull the latest GCP Dataplex data-quality scan job results into a DataFrame.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

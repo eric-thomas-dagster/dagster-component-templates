@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PreciselyJobSensorComponent",
   "description": "Fire a Dagster RunRequest when a Precisely Connect ETL job-run reaches terminal SUCCESS. Uses the documented Job Status endpoint only — sensor-only because Precisely does not publish submit / list-runs endpoints.",
+  "summary": "Poll a Precisely Connect ETL job run and trigger a job when it succeeds.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

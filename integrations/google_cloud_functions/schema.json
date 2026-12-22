@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleCloudFunctionsComponent",
   "description": "Imports Google Cloud Functions (2nd gen) as Dagster assets; each function becomes a materializable asset, and materialization invokes the function via the Cloud Functions API.",
+  "summary": "Invoke Google Cloud Functions (2nd gen) as materializable Dagster assets.",
   "category": "integration",
   "icon": "si:googlecloud",
   "x-dagster-io": {

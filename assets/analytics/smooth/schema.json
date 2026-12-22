@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SmoothComponent",
   "description": "Simplify geometries via Douglas-Peucker, reducing point count while preserving overall shape.",
+  "summary": "Simplify geometries with Douglas-Peucker to reduce point count.",
   "category": "analytics",
   "icon": "Pen",
   "x-dagster-io": {

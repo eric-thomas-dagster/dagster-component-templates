@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageCaptionerComponent",
   "description": "Generate captions for images from a file path or URL column using a vision-capable LLM.",
+  "summary": "Write a caption for each image referenced in a DataFrame column, using a vision LLM.",
   "category": "ai",
   "icon": "Image",
   "x-dagster-io": {

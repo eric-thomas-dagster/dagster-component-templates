@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlingReplicationAssetComponent",
   "description": "Run a Sling YAML replication as Dagster assets via dagster-sling.",
+  "summary": "Run a Sling YAML replication config as Dagster assets.",
   "category": "ingestion",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

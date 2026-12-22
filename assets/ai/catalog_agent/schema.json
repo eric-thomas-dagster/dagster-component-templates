@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CatalogAgentComponent",
   "description": "Iterative + catalog. Planner runs per step, sees REAL columns/preview from prior step's materialization, picks next component from the live registry. Handles customer-built data with unknown schemas — schema is discovered at runtime from the actual output.",
+  "summary": "Let an LLM planner pick the next processing step from the live component registry, based on real output data.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

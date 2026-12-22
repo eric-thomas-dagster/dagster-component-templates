@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StreamingRunHealthSensorComponent",
   "description": "Companion sensor to StreamingConsumerComponent. Polls every N seconds; if no run of `job_name` is currently RUNNING/STARTING/QUEUED, fires a new RunRequest. Gives 24/7 uptime from a chain of bounded runs — the consumer exits cleanly, the sensor restarts. Restart gap is bounded by minimum_interval_seconds.",
+  "summary": "Watch for a streaming job stopping and restart it to keep it running continuously.",
   "category": "sensor",
   "icon": "Heart",
   "x-dagster-io": {

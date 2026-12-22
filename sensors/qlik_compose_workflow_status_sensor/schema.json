@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QlikComposeWorkflowStatusSensorComponent",
   "description": "Poll a Qlik Compose workflow's state; trigger a Dagster job on transitions into target states (COMPLETED / ERROR / FAILED / STOPPED). Cursor-deduped so downstream fires once per completion.",
+  "summary": "Poll a Qlik Compose workflow's state and trigger a job on completion or failure.",
   "category": "sensor",
   "icon": "si:qlik",
   "attributes": {

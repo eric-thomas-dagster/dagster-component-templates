@@ -41,6 +41,7 @@
     "hosts"
   ],
   "description": "Register an Elasticsearch resource for full-text search and analytics",
+  "summary": "Share an Elasticsearch connection for search and analytics.",
   "tags": [
     "resource",
     "elasticsearch",

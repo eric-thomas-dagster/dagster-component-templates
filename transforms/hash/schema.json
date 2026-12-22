@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HashComponent",
   "description": "Compute MD5/SHA-1/SHA-256 of one or more columns (or the whole row) — useful for change detection, anonymization, surrogate keys.",
+  "summary": "Hash one or more columns, or a whole row, with MD5, SHA-1, or SHA-256.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

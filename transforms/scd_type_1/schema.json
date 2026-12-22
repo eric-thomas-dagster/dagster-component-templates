@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ScdType1Component",
   "description": "Slowly Changing Dimension Type 1 — overwrite in place. Merge incoming rows into a target on a business key, replacing changed attributes.",
+  "summary": "Merge incoming rows into a target table, overwriting changed attributes in place.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

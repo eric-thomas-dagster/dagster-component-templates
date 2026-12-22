@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnomalyDetectionComponent",
   "description": "Detect anomalies and outliers in customer behavior, transactions, and business metrics using statistical methods.",
+  "summary": "Flag statistical anomalies and outliers in business metrics and transactions.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

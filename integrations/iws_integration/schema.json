@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IWSIntegrationComponent",
   "description": "IBM Workload Scheduler (IWS / TWS) REST API integration — distributed engine (/twsd/v1) and z/OS engine (/twsz/v1). Each declared IWS Job becomes a daily-partitioned Dagster asset with a retry policy. Ships with 5 ops + jobs (rerun, hold, release, kill, reconcile), an external-execution monitor sensor, an inbound-trigger sensor, and an hourly reconciliation schedule. demo_mode=true simulates the full REST API lifecycle on stdout so the whole component runs end-to-end with zero external dependencies.",
+  "summary": "Turn IBM Workload Scheduler (IWS/TWS) jobs into Dagster assets with rerun, hold, and kill controls.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

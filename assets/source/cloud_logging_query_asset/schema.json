@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudLoggingQueryAssetComponent",
   "description": "CloudLoggingQueryAssetComponent \u2014 pull log entries via Cloud Logging filter language.",
+  "summary": "Pull matching log entries from GCP Cloud Logging into a DataFrame.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

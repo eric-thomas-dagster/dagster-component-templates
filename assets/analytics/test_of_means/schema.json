@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TestOfMeansComponent",
   "description": "Run a two-sample t-test on a numeric column grouped by a binary group column.",
+  "summary": "Run a two-sample t-test comparing a numeric column across two groups.",
   "category": "analytics",
   "icon": "GitCompare",
   "x-dagster-io": {

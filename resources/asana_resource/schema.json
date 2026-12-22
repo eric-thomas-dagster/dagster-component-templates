@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AsanaResourceComponent",
   "description": "Register an AsanaResource wrapping the Asana Python SDK for use by other components",
+  "summary": "Share an Asana connection with other components.",
   "category": "resource",
   "icon": "si:asana",
   "x-dagster-io": {},

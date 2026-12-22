@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PartOfSpeechTaggerComponent",
   "description": "Tag parts of speech in a text column using spaCy, with configurable single-column, per-token, or aggregated-count output modes.",
+  "summary": "Tag parts of speech in a text column using spaCy.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

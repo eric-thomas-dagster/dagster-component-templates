@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SQLUrlResourceComponent",
   "description": "Register a SQLUrlResource (connect via a single SQLAlchemy connection URL, dialect-agnostic) for use by other components",
+  "summary": "Connect to any database via a single SQLAlchemy connection URL.",
   "category": "resource",
   "icon": "si:postgresql",
   "x-dagster-io": {},

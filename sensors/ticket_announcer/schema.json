@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TicketAnnouncerComponent",
   "description": "Post each new ticket an engineering agent filed (GitHub Issues with a given label, and/or Linear issues in a given team) to Slack with a short excerpt, once.",
+  "summary": "Watch for new agent-filed tickets in GitHub/Linear and announce each one in Slack.",
   "category": "sensor",
   "icon": "si:slack",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudflareMcpServerComponent",
   "description": "Registers a local stdio MCP server proxying arbitrary Cloudflare MCP tools to Cloudflare's hosted MCP server, authenticated with a static Cloudflare API token -- no OAuth, no token refresh.",
+  "summary": "Proxy Cloudflare's hosted MCP tools through a local server using a static API token.",
   "category": "ai",
   "icon": "si:cloudflare",
   "x-dagster-io": {

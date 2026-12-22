@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextEmbeddingAssetComponent",
   "description": "Embed literal text strings from config into a DataFrame — one row per text with an embedding column. Ideal for RAG query embeddings and intent-label pre-embedding.",
+  "summary": "Embed literal text strings from config into a DataFrame of vectors.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

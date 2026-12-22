@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EventLogToSnowflakeJobComponent",
   "description": "Op-shaped job that streams new Dagster event log entries into a Snowflake table via INSERT batches. Cursor-based; only sends new events.",
+  "summary": "Stream new Dagster event log entries into a Snowflake table.",
   "category": "jobs",
   "icon": "Upload",
   "attributes": {

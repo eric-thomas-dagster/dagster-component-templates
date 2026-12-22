@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ThrottleAssetComponent",
   "description": "Cross-run rate limiting for asset compute. Reads the last ASSET_MATERIALIZATION event via context.instance.get_event_records; if the gap-since-last-materialization is smaller than min_gap_seconds, either SKIP (return + emit AssetObservation) or FAIL (dg.Failure). State lives in the event log — restart-safe, worker-safe, sensor-friendly. Companion @throttle decorator.",
+  "summary": "Rate-limit an asset to a minimum time gap between materializations, tracked via the event log.",
   "category": "decorator",
   "icon": "Timer",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AdaptiveResearchBriefComponent",
   "description": "Adaptive research pipeline where the planner LLM decides N sub-topics at runtime. Row-wise researcher writes one note per subtopic; synthesizer combines into a markdown brief. Where DynamicOutput / dynamic partitions fits — N is truly runtime-decided.",
+  "summary": "Research a topic by letting an LLM decide how many subtopics to explore, then synthesize a brief.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

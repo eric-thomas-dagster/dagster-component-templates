@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StreamSetsWorkspaceComponent",
   "description": "StreamSets Control Hub Jobs as Dagster assets. One asset per declared job; action=start starts the job on materialize and polls currentStatus until ACTIVE (StreamSets jobs are typically continuous streaming pipelines, so this means 'ensure running', not 'run to completion'). Optional shared polling sensor emits AssetObservation when a job's status changes. Optional job_active asset_check. demo_mode runs the whole shape with synthetic data and zero real Control Hub instance.",
+  "summary": "Turn StreamSets Control Hub jobs into Dagster assets that stay running once started.",
   "category": "integration",
   "icon": "Workflow",
   "x-dagster-io": {

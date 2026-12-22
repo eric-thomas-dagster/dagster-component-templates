@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirbyteSyncTriggerJobComponent",
   "description": "Trigger an Airbyte connection sync via REST API \u2014 fire-and-forget or wait for completion.",
+  "summary": "Trigger an Airbyte Cloud connection sync and optionally wait for it to finish.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TsFillerComponent",
   "description": "Fill gaps in a time series by resampling to a regular frequency.",
+  "summary": "Resample a time series onto a regular frequency, filling missing periods.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

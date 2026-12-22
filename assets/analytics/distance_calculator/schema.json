@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DistanceCalculatorComponent",
   "description": "Calculate geographic distance between two coordinate pairs per row.",
+  "summary": "Compute geographic distance between two coordinate pairs per row.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FreshdeskResourceComponent",
   "description": "Register a FreshdeskResource for the Freshdesk REST API for use by other components",
+  "summary": "Connect to the Freshdesk support-desk REST API.",
   "category": "resource",
   "icon": "si:freshdesk",
   "x-dagster-io": {},

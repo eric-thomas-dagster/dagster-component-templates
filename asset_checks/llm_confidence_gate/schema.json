@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LlmConfidenceGateComponent",
   "description": "Attach a confidence/quality threshold to any existing asset and gate it when the asset's score falls below the threshold -- see module docstring for the full design (the 4 pluggable scorer kinds, and why there is no synthetic retry action).",
+  "summary": "Block an asset from passing when its confidence or quality score falls below a threshold.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

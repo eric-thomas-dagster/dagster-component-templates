@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StreamSetsEngineComponent",
   "description": "Standalone StreamSets Data Collector (SDC) engine pipelines as Dagster assets -- no Control Hub involved. One asset per declared pipeline; action=start starts the pipeline on materialize and polls status until RUNNING. Optional shared polling sensor emits AssetObservation when a pipeline's status changes. Optional pipeline_running asset_check. Optional expose_metrics attaches the engine's real metrics endpoint as asset metadata. demo_mode runs the whole shape with synthetic data and zero real engine instance.",
+  "summary": "Turn standalone StreamSets Data Collector pipelines into Dagster assets with start/poll control.",
   "category": "integration",
   "icon": "Workflow",
   "x-dagster-io": {

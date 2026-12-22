@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AlationExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage to Alation Data Catalog via the Integration v2 lineage endpoint.",
+  "summary": "Push the current Dagster asset graph's lineage into Alation Data Catalog.",
   "category": "jobs",
   "icon": "Activity",
   "attributes": {

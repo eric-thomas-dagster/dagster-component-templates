@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KCentroidsDiagnosticsComponent",
   "description": "Compute silhouette + elbow scores across a range of k values to choose the optimal cluster count.",
+  "summary": "Compute silhouette and elbow scores to pick the best k-means cluster count.",
   "category": "analytics",
   "icon": "Activity",
   "x-dagster-io": {

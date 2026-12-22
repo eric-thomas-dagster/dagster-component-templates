@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RedshiftIOManagerComponent",
   "description": "Register a Redshift IO manager so assets are automatically stored in and loaded from Amazon Redshift",
+  "summary": "Store and load asset DataFrames as tables in Amazon Redshift.",
   "category": "io_manager",
   "icon": "si:amazonredshift",
   "x-dagster-io": {},

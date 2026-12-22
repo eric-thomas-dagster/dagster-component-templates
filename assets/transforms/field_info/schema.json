@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.FieldInfoComponent",
   "name": "Field Info",
   "description": "One row per input column with Name, Type (Alteryx type name), Size, Scale, Source and Description (Alteryx Field Info).",
+  "summary": "List each input column with its name, type, size, and source metadata.",
   "category": "transformation",
   "icon": "TableProperties",
   "x-dagster-io": {

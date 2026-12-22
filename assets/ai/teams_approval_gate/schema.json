@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TeamsApprovalGateComponent",
   "description": "A human-approval checkpoint in Microsoft Teams: posts a message and waits for approvers to react with an emoji or reply with a keyword like APPROVE/REJECT, writing the same JSON approval token Dagster's other approval-gate components use. Supports multiple required approvers, an allowlist, and a timeout policy.",
+  "summary": "Gate a pipeline on human approval posted and voted on in Microsoft Teams.",
   "category": "ai",
   "icon": "GroupAdd",
   "x-dagster-io": {

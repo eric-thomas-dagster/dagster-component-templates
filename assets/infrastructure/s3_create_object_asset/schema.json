@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.S3CreateObjectAssetComponent",
   "description": "Write a literal string/bytes value to an S3 object as a Dagster asset -- mirrors Airflow's S3CreateObjectOperator.",
+  "summary": "Write a literal string or bytes value to an S3 object.",
   "category": "infrastructure",
   "icon": "si:amazons3",
   "x-dagster-io": {

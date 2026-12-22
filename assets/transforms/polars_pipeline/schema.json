@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PolarsPipelineComponent",
   "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps).",
+  "summary": "Run a multi-step polars transform pipeline in one Dagster asset.",
   "category": "transformation",
   "icon": "si:polars",
   "x-dagster-io": {

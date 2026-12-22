@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MakeColumnsComponent",
   "description": "Reshape a single column of values into a wide multi-column format.",
+  "summary": "Reshape one column of values into multiple wide-format columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DorisWorkspaceComponent",
   "description": "Auto-discover tables / views / MVs in an Apache Doris database; emit one observable Dagster asset per entity.",
+  "summary": "Auto-discover Apache Doris tables, views, and materialized views as Dagster assets.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

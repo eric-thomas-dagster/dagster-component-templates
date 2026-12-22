@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FreshdeskContactUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into Freshdesk contacts via search-then-write. Freshdesk has no single-call native upsert, so this lists /contacts filtered by unique_external_id, then updates the match or creates a new contact.",
+  "summary": "Upsert DataFrame rows into Freshdesk contacts via search-then-write.",
   "category": "reverse_etl",
   "icon": "si:freshworks",
   "x-dagster-io": {

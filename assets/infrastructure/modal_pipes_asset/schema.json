@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ModalPipesAssetComponent",
   "description": "Launch a Modal serverless function via Dagster Pipes and materialize the emitted asset(s) with the metadata the Modal function reports back. Streams logs + structured metadata + AssetMaterialization events over Pipes during the run — richer observability than the fire-and-track ModalAssetComponent. Requires the user's Modal function to open a `dagster_pipes.open_dagster_pipes()` context.",
+  "summary": "Launch a Modal function via Dagster Pipes and stream back its metadata.",
   "category": "infrastructure",
   "icon": "si:modal",
   "x-dagster-io": {

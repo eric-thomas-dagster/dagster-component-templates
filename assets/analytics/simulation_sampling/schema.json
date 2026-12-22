@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SimulationSamplingComponent",
   "description": "Run Monte Carlo simulations by sampling from statistical distributions defined in an upstream Dagster asset DataFrame.",
+  "summary": "Run Monte Carlo simulations by sampling defined statistical distributions.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

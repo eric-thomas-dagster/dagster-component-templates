@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageExifExtractorComponent",
   "description": "ImageExifExtractorComponent \u2014 pull EXIF + IPTC + XMP-ish metadata from images.",
+  "summary": "Pull EXIF, IPTC, and XMP metadata out of image files.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

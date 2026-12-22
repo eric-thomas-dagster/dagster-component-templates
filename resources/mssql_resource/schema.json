@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MssqlResourceComponent",
   "description": "Register a SQL Server / Azure SQL Database resource for use by other components.",
+  "summary": "Share a SQL Server or Azure SQL Database connection with other components.",
   "category": "resource",
   "icon": "Database",
   "attributes": {

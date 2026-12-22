@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.HiveTableSyncComponent",
   "name": "Hive Table Sync",
   "description": "Keeps a Hive external table in step with an upstream DataFrame, as StreamSets' Hive Metadata processor + Hive Metastore destination do: CREATE EXTERNAL TABLE when missing (partition columns, storage format, location), DESCRIBE vs the frame -> ALTER TABLE ADD COLUMNS (types mapped from the dtypes), ALTER TABLE ADD IF NOT EXISTS PARTITION ... LOCATION for each new partition value. dry_run logs the HQL. Connects to HiveServer2 like hive_query_asset (PyHive or impyla). Returns the DataFrame unchanged.",
+  "summary": "Keep a Hive external table's schema and partitions in sync with a DataFrame.",
   "category": "infrastructure",
   "icon": "si:apachehive",
   "tags": [

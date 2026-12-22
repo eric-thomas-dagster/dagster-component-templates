@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DockerContainerAssetComponent",
   "description": "Run a Docker container as a Dagster asset via dagster-docker.",
+  "summary": "Run a Docker container as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:docker",
   "x-dagster-io": {

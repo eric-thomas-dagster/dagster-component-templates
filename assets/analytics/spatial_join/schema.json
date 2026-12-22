@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpatialJoinComponent",
   "description": "Spatially join a target DataFrame (points, lines or polygons) against a regions DataFrame with a chosen predicate; optional second asset with the unmatched rows.",
+  "summary": "Spatially join geometries against a regions DataFrame by a chosen predicate.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

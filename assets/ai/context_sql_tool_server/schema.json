@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ContextSqlToolServerComponent",
   "description": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric YAML definitions fetched from GitHub (or a local dev-mode directory). sqlglot-based guardrails: single-statement SELECT/CTE/UNION only, a table allowlist from the context's own definitions, hidden-column rejection, masked-column redaction, and required_filter AST rewriting. Registers a resource and (duckdb_path or warehouse backend) a stdio MCP server.",
+  "summary": "Give an agent governed, read-only SQL access to a warehouse, restricted to an allowlisted set of tables.",
   "category": "ai",
   "icon": "si:duckdb",
   "x-dagster-io": {

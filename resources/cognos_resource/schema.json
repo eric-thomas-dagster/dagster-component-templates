@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CognosResourceComponent",
   "description": "Shared IBM Cognos Analytics REST API connection. Session-based auth via /api/v1/session with a security namespace (LDAP / CognosEx / etc.). Pairs with cognos_report_run_job / cognos_report_status_sensor / cognos_report_data_ingestion / cognos_workspace.",
+  "summary": "Share an IBM Cognos Analytics session for Cognos report components.",
   "category": "resource",
   "icon": "Server",
   "attributes": {

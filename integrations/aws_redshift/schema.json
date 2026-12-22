@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AWSRedshiftComponent",
   "description": "Imports AWS Redshift stored procedures and materialized views as Dagster assets via the Redshift Data API; materialization executes the stored procedure (CALL) or refreshes the materialized view (REFRESH MATERIALIZED VIEW).",
+  "summary": "Run Redshift stored procedures and refresh materialized views as Dagster assets.",
   "category": "integration",
   "icon": "si:amazonredshift",
   "x-dagster-io": {

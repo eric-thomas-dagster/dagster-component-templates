@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JsonFlattenComponent",
   "description": "Recursively flatten nested dict columns into dot-notation columns.",
+  "summary": "Flatten nested dict columns into dot-notation columns.",
   "category": "transformation",
   "icon": "Braces",
   "x-dagster-io": {

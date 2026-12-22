@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterRunsToSplunkHecSensorComponent",
   "description": "Push Dagster run lifecycle events (success + failure) directly to Splunk via HTTP Event Collector (HEC). One hop, no OTel Collector required.",
+  "summary": "Watch Dagster run completions and push them straight to Splunk HEC.",
   "category": "sensor",
   "icon": "si:splunk",
   "attributes": {

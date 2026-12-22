@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RAGPipelineComponent",
   "description": "RAG pipeline — retrieve, (optional) rerank, generate. Two shapes: (1) legacy monolithic (embed → retrieve → generate hardcoded to chromadb/pinecone + openai/anthropic) — set `vector_store_provider`+`collection_name`+`llm_provider`+`llm_model`. (2) Ops mode (opt-in via `steps:`) — chain of named ops (`retrieve` / `hybrid_search` / `rerank` / `expand_query` / `generate`) with reusable `personas:` / `retrievers:` / `rerankers:` blocks, LiteLLM for generation, Voyage/Cohere reranking, BM25+vector hybrid search via RRF, HyDE query expansion, and reasoning + prompt caching support.",
+  "summary": "Run a retrieve-rerank-generate RAG pipeline, from a simple setup to a configurable op chain.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

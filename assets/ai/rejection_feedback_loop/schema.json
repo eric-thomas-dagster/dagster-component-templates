@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RejectionFeedbackLoopComponent",
   "description": "When a human rejects something an agent produced and leaves a reason why, this re-runs the agent's job with that reason as new input — so the agent can try again with the specific feedback instead of just failing.",
+  "summary": "Re-run an agent's job with a human's rejection reason so it can try again.",
   "category": "ai",
   "icon": "Loop",
   "x-dagster-io": {

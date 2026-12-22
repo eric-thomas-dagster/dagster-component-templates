@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VectorStoreWriterComponent",
   "description": "Write embeddings to vector databases (Pinecone, ChromaDB, Qdrant, FAISS, AWS S3 Vectors) with metadata and batch operations via Dagster's IO manager pattern.",
+  "summary": "Write embeddings and metadata to a vector database in batches.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

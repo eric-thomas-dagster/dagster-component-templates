@@ -36,6 +36,7 @@
     "region_name"
   ],
   "description": "Register an AWS DynamoDB resource for serverless key-value and document storage",
+  "summary": "Share an AWS DynamoDB connection with other components.",
   "tags": [
     "resource",
     "dynamodb",

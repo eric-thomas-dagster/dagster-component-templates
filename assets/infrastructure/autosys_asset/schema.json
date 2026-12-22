@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AutoSysAssetComponent",
   "description": "AutoSys enterprise job scheduler component.",
+  "summary": "Mirror AutoSys jobs into Dagster assets and run them through the AutoSys API.",
   "category": "infrastructure",
   "icon": "Server",
   "x-dagster-io": {

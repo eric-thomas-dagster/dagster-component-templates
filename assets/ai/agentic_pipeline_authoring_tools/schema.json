@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgenticPipelineAuthoringToolsComponent",
   "description": "Read-only authoring/introspection tools for agentic_pipeline: list_ops, describe_op (real per-op JSON Schema), list_examples, get_example, validate_pipeline (agentic_pipeline's own load-time validation), preview_pipeline (assets/edges/partitioning/env-vars-and-servers-needed, without running a step). Registers a resource and ships a stdio MCP server (python -m this module) that works identically from Claude Code (claude mcp add) and from an agent running inside a code location.",
+  "summary": "Give agents read-only tools to list, describe, validate, and preview agentic_pipeline configs.",
   "category": "ai",
   "icon": "Wand",
   "x-dagster-io": {},

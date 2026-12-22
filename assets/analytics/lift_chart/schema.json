@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LiftChartComponent",
   "description": "Compute a lift/gains chart from actual binary labels and predicted probabilities.",
+  "summary": "Compute a lift/gains chart from true labels and predicted probabilities.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

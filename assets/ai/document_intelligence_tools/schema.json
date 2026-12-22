@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentIntelligenceToolsComponent",
   "description": "Document-intelligence tools for an agent: extract named fields from ONE document, or suggest a field schema from ONE sample document. Registers a resource and ships a stdio MCP server.",
+  "summary": "Give an agent tools to extract fields from one document or suggest a field schema for it.",
   "category": "ai",
   "icon": "FileSearch",
   "attributes": {

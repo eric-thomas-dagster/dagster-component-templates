@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RunningTotalComponent",
   "description": "Calculate a running/cumulative total on a column.",
+  "summary": "Calculate a running cumulative total on a column.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

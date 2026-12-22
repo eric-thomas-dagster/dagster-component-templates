@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MedicalRecordExtractorComponent",
   "description": "Extract clinical data from medical records and clinical notes using an LLM.",
+  "summary": "Pull structured clinical data out of medical records and clinical notes using an LLM.",
   "category": "ai",
   "icon": "Heart",
   "x-dagster-io": {

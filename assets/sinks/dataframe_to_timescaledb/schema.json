@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToTimescaleDBComponent",
   "description": "Write a Pandas DataFrame into a TimescaleDB table, auto-converting it to a hypertable.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToTimescaleDBComponent\n    attributes:\n      asset_name: timescaledb_events_load\n      upstream_asset_key: events_clean\n      resource_key: timescaledb_resource\n      table: events\n      time_column: ts\n    ```",
+  "summary": "Write a DataFrame into a TimescaleDB table, converting it to a hypertable.",
   "category": "sink",
   "icon": "si:timescale",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfaceInferenceEndpointComponent",
   "description": "Call a dedicated HuggingFace Inference Endpoint (paid, scaled, per-model). Different from the shared public Inference API.",
+  "summary": "Call a dedicated, paid HuggingFace Inference Endpoint instead of the shared public API.",
   "category": "ai",
   "icon": "si:huggingface",
   "x-dagster-io": {

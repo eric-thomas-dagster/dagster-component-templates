@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FTPResourceComponent",
   "description": "Register an FTP (or FTPS) resource for reading and writing files over the legacy FTP protocol",
+  "summary": "Read and write files over FTP or FTPS.",
   "category": "resource",
   "icon": "FolderOpen",
   "x-dagster-io": {},

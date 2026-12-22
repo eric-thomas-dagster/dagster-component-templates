@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NearestNeighborsComponent",
   "description": "For each record, find the K nearest neighbors by feature similarity.",
+  "summary": "Find the K nearest neighbors for each record by feature similarity.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

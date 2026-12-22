@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigCommerceResourceComponent",
   "description": "Register a BigCommerceResource (X-Auth-Token REST client for the Catalog API v3) for use by other components",
+  "summary": "Connect to the BigCommerce Catalog API v3.",
   "category": "resource",
   "icon": "si:bigcommerce",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterRunsToPrometheusSensorComponent",
   "description": "Push Dagster run lifecycle metrics (duration / count / last-finished) to a Prometheus-compatible endpoint on every run completion. Targets Push Gateway, VictoriaMetrics import, or remote_write.",
+  "summary": "Watch Dagster run completions and push their metrics to Prometheus.",
   "category": "sensor",
   "icon": "si:prometheus",
   "attributes": {

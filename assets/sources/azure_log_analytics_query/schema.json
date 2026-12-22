@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureLogAnalyticsQueryComponent",
   "description": "Materialize a DataFrame from a KQL query against an Azure Log Analytics workspace. Read-side counterpart to audit_logs_to_sentinel — write logs, then query them back.",
+  "summary": "Run a KQL query against Azure Log Analytics and return the rows as a DataFrame.",
   "category": "source",
   "icon": "Search",
   "x-dagster-io": {

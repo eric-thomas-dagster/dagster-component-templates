@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PolarsIOManagerComponent",
   "description": "Wrap the official `dagster-polars` PolarsParquetIOManager so polars.DataFrame assets persist as Parquet.",
+  "summary": "Store asset polars DataFrames as local Parquet files.",
   "category": "io_manager",
   "icon": "si:polars",
   "x-dagster-io": {},

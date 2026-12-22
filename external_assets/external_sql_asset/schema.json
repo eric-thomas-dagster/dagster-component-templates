@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalSqlAsset",
   "description": "Declare an SQL table as an external asset in the Dagster asset graph — makes it visible for lineage without materializing it from Dagster.",
+  "summary": "Mirror a table in any SQL database as an external asset for lineage.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

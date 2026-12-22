@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JiraIssueSensorComponent",
   "description": "Trigger a run when Jira has new or updated issues matching a JQL query. Each run is tagged jira/issue_key, jira/url, jira/summary, jira/status and jira/priority, so an agent prompt can say which ticket to work with {tag.jira/issue_key}.",
+  "summary": "Watch Jira for issues matching a JQL query and trigger a run per match.",
   "category": "sensor",
   "icon": "si:jira",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarmScheduledJobComponent",
   "description": "Runs one or more cron-scheduled jobs in an always-warm, isolated process instead of through Dagster's normal scheduler — so a job that needs to fire at a precise instant (e.g. because it keeps a model loaded or a connection open) isn't delayed by the scheduler's own tick interval.",
+  "summary": "Run cron-scheduled jobs in an always-warm process for precise-instant firing.",
   "category": "infrastructure",
 
   "vertical": "orchestration",

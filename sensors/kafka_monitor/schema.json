@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KafkaMonitorSensorComponent",
   "description": "Poll a Kafka topic for new messages each evaluation, tracking partition offsets in the sensor cursor for exactly-once processing and triggering a job with message content and metadata.",
+  "summary": "Poll a Kafka topic for new messages and trigger a job with each message's content.",
   "category": "sensor",
   "icon": "si:apachekafka",
   "x-dagster-io": {

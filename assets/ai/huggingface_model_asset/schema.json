@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfaceModelAssetComponent",
   "description": "Observe a HuggingFace Hub model's metadata as a Dagster source asset — downloads, likes, pipeline tag, last_modified, license.",
+  "summary": "Track a HuggingFace Hub model's downloads, likes, and license as a Dagster source asset.",
   "category": "ai",
   "icon": "si:huggingface",
   "x-dagster-io": {

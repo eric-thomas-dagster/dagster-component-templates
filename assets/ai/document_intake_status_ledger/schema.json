@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentIntakeStatusLedgerComponent",
   "description": "A durable, queryable per-file status ledger for batch document intake: a local JSONL store (append-only on disk, latest-write-per-key on read) tracking each file through discovered/processing/extracted/failed/reviewed, keyed by a content hash (e.g. an S3 etag). Registers a DocumentIntakeStatusLedger resource other asset/sensor code reads and writes, plus a summary asset with per-status counts and an optional stuck-processing check. Composes with sensors/s3_monitor without modifying it.",
+  "summary": "Track each intake file's status, from discovered through reviewed, in a durable, queryable JSONL ledger.",
   "category": "ai",
   "icon": "FileCheck",
   "x-dagster-io": {

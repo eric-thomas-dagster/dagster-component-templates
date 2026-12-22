@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HvrHubWorkspaceComponent",
   "description": "Connects to a standalone HVR Hub 6.x server and turns every replicated channel and table into a Dagster asset, so HVR's continuous data replication shows up in the Dagster asset catalog alongside everything else. Can also trigger an HVR refresh, or start/suspend its Capture and Integrate jobs, directly from Dagster.",
+  "summary": "Turn HVR Hub replicated channels and tables into Dagster assets with refresh/start/suspend controls.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

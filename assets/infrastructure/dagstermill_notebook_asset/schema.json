@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagstermillNotebookAssetComponent",
   "description": "Run a Jupyter notebook as a Dagster asset via dagstermill.",
+  "summary": "Run a Jupyter notebook as a Dagster asset via dagstermill.",
   "category": "infrastructure",
   "icon": "BookOpen",
   "x-dagster-io": {

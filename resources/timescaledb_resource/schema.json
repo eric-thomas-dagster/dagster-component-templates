@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TimescaleDBResourceComponent",
   "description": "A TimescaleDB connection resource (a Postgres extension for time-series data), with helpers for creating hypertables and setting compression, retention, and continuous-aggregate policies.",
+  "summary": "Connect to TimescaleDB with helpers for hypertables, compression, and retention policies.",
   "category": "resource",
   "icon": "si:timescale",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PipesPythonAssetComponent",
   "description": "Run a Python script in a fresh virtualenv or a given external interpreter, through Dagster Pipes -- the Airflow @task.virtualenv / @task.external_python equivalent.",
+  "summary": "Run a Python script in a fresh virtualenv through Dagster Pipes.",
   "category": "infrastructure",
   "icon": "Terminal",
   "x-dagster-io": {

@@ -4,6 +4,7 @@
   "category": "source",
   "icon": "si:clickhouse",
   "description": "Execute a SQL query against ClickHouse's real HTTP interface and materialize the result as a Dagster asset.",
+  "summary": "Run a SQL query against ClickHouse over its HTTP interface and return the result as a DataFrame.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

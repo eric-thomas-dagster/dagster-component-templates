@@ -46,6 +46,7 @@
     "hosts"
   ],
   "description": "Register an Apache Cassandra resource for high-throughput distributed database access",
+  "summary": "Connect to an Apache Cassandra cluster for distributed database access.",
   "tags": [
     "resource",
     "cassandra",

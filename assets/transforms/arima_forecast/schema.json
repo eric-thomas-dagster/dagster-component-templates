@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ArimaForecastComponent",
   "description": "Fit an ARIMA time series model and generate forecasts.",
+  "summary": "Fit an ARIMA model to a time series and output forecasted values.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

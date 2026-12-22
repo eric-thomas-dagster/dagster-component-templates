@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PySparkFeedOrchestratorComponent",
   "description": "Folder-scan sibling of pyspark_pipeline. Points at a folder of feed configs (JSON or YAML) and emits one Dagster multi_asset per file, with automatic cross-file lineage — when one feed's sink target matches another feed's source, they wire up in the asset graph. Feed shape is a superset of pyspark_pipeline (adds `schedule:` cron + `owners:` + `description:` at the top level, plus the control-flow step types condition / checkpoint / for_each).",
+  "summary": "Scan a folder of feed configs and emit one PySpark asset per file, auto-wired by lineage.",
   "category": "transformation",
   "icon": "Folder",
   "x-dagster-io": {

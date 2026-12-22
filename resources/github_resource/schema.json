@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GithubResourceComponent",
   "description": "Register a dagster-github GithubResource for use by other components",
+  "summary": "Share a GitHub connection with other components.",
   "category": "resource",
   "icon": "si:github",
   "x-dagster-io": {},

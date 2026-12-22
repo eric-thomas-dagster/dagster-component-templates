@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeGraphBuilderComponent",
   "description": "Chunk text, extract (subject, relation, object) triples, resolve entity aliases, and write a provenance-carrying knowledge graph.",
+  "summary": "Build a knowledge graph from text by extracting subject-relation-object triples and merging alias entities.",
   "category": "ai",
   "icon": "AccountTree",
   "x-dagster-io": {

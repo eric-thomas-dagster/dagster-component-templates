@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DbtCommandAssetComponent",
   "description": "Run one dbt command (build, run, test, seed, snapshot, run-operation, source freshness, ...) with select/exclude/vars/target/full_refresh as a single Dagster asset; non-zero exit fails it; run_results.json summarised into metadata.",
+  "summary": "Run one dbt command (build/run/test/etc.) as a single Dagster asset.",
   "category": "infrastructure",
   "icon": "si:dbt",
   "x-dagster-io": {

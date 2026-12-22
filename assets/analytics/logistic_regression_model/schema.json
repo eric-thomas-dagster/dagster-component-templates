@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LogisticRegressionModelComponent",
   "description": "Fit a logistic regression classifier and output predictions.",
+  "summary": "Fit a logistic regression classifier and predict class probabilities.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NotionMcpServerComponent",
   "description": "Registers a local stdio MCP server proxying notion-search/notion-fetch to Notion's hosted MCP server, refreshing the signed-in person's OAuth token as needed.",
+  "summary": "Proxy Notion's hosted MCP search and fetch tools through a local stdio server, with OAuth token refresh.",
   "category": "ai",
   "icon": "si:notion",
   "x-dagster-io": {

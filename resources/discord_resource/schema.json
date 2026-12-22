@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DiscordResourceComponent",
   "description": "Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components -- mirrors Airflow's discord_webhook provider.",
+  "summary": "Post messages to a Discord channel via an incoming webhook.",
   "category": "resource",
   "icon": "simple-icons:discord",
   "x-dagster-io": {},

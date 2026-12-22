@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TsForecastComponent",
   "description": "Generate time series forecasts using ARIMA, ETS (Holt-Winters), or automatic model selection based on AIC score.",
+  "summary": "Forecast a time series using ARIMA, ETS, or AIC-based auto model selection.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

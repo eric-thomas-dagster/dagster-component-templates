@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterPlusAuditLogIngestionComponent",
   "description": "Pull Dagster+ audit-log entries (logins, deployment changes, permission edits) via the Dagster+ GraphQL API.",
+  "summary": "Pull Dagster+ audit-log events like logins, deployment changes, and permission edits.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

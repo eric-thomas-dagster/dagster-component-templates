@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MQTTMonitorSensorComponent",
   "description": "Subscribe to an MQTT broker topic, collect messages over a configurable window, and trigger one job run per message -- supports wildcard topics, QoS levels, TLS, and username/password auth.",
+  "summary": "Subscribe to an MQTT topic and trigger a job run per message received.",
   "category": "sensor",
   "icon": "si:mqtt",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KeywordExtractorComponent",
   "description": "Extract keywords and key phrases from a text column using TF-IDF, YAKE, or RAKE.",
+  "summary": "Pull keywords and key phrases out of a text column using TF-IDF, YAKE, or RAKE.",
   "category": "ai",
   "icon": "Tag",
   "x-dagster-io": {

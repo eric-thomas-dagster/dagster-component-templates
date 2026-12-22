@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.EventGridSensorComponent",
   "name": "Azure Event Grid Sensor",
   "description": "Start runs from Azure Event Grid events delivered to an Azure Storage Queue or Service Bus queue/topic subscription, filtered on event type and subject, with a run config built from each event.",
+  "summary": "Watch Azure Event Grid events via a queue and trigger a run per matching event.",
   "category": "sensor",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CustomerJourneyMappingComponent",
   "description": "Map and analyze customer journeys from first touch to conversion, identifying common paths and drop-off points.",
+  "summary": "Trace customer journeys from first touch to conversion and find drop-off points.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

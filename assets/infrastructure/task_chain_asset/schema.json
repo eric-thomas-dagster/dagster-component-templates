@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TaskChainAssetComponent",
   "description": "Run an ordered list of command/sql/python steps as a single Dagster asset -- what a job scheduler like RunMyJobs/AutoSys/Control-M calls one job with multiple sequential steps.",
+  "summary": "Run an ordered list of command/SQL/Python steps as one Dagster asset.",
   "category": "infrastructure",
   "icon": "ListOrdered",
   "x-dagster-io": {

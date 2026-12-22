@@ -4,6 +4,7 @@
   "category": "infrastructure",
   "icon": "GitBranch",
   "description": "Define dependencies between assets without modifying component schemas",
+  "summary": "Wire up dependencies between assets without editing their component schemas.",
   "x-dagster-io": {
     "inputs": {"type": "asset_reference", "required": false, "description": "Upstream asset(s) referenced by name in each edge — no data passed"},
     "outputs": {"type": "asset_reference", "description": "The dependency edges declared here, referenceable by other components' deps — no data passed"}

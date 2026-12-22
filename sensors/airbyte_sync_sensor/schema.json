@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirbyteSyncSensorComponent",
   "description": "Trigger a job when an Airbyte connection sync completes.",
+  "summary": "Watch an Airbyte connection and trigger a job when its sync finishes.",
   "category": "sensor",
   "icon": "si:airbyte",
   "x-dagster-io": {

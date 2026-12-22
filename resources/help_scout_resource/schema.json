@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HelpScoutResourceComponent",
   "description": "Register a HelpScoutResource wrapping the Help Scout Mailbox API v2 (OAuth2 client_credentials grant) for use by other components",
+  "summary": "Share a Help Scout Mailbox API connection with other components.",
   "category": "resource",
   "icon": "si:helpscout",
   "x-dagster-io": {},

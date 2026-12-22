@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DbtRunJobComponent",
   "description": "Run a `dbt` command (run, build, test, snapshot) as a Dagster job — no asset modeling.",
+  "summary": "Run a dbt command like run, build, or test as a plain Dagster job.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

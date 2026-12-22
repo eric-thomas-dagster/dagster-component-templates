@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HumanApprovalGateComponent",
   "description": "Gate a downstream asset on a JSON approval token file — the human-in-the-loop primitive. Missing token = approval_pending; approved:false = approval_rejected; approved:true = passthrough of upstream payload plus approver metadata. Pair with FilesystemMonitorSensorComponent for auto-progression.",
+  "summary": "Block a pipeline until a human writes an approval token file, then pass the upstream data through.",
   "category": "ai",
   "icon": "UserCircle",
   "x-dagster-io": {

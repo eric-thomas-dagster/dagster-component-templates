@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HitlSiteGateComponent",
   "description": "Human-in-the-loop requests answered on a review web site (static_site site_type: hitl, signed in with vercel_signin). Files each request (question, context, choices, deadline, who may answer) into a Postgres table the site reads; reviewers approve, reject, answer or edit it there, with an audit trail; a watcher sensor writes the decision as the same approval token HumanApprovalGateComponent and agentic_pipeline read -- the token Slack, Teams and file drops write -- so a pipeline does not care which channel answered.",
+  "summary": "Let reviewers approve or reject pipeline steps from a signed-in web site instead of Slack or a file drop.",
   "category": "ai",
   "icon": "CheckCircle",
   "x-dagster-io": {

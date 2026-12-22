@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InformaticaPowerCenterWorkspaceComponent",
   "description": "Informatica PowerCenter (on-prem) workflows as Dagster assets. Discovers via `pmrep listobjects`, triggers via `pmcmd startworkflow`, polls via `pmcmd getworkflowdetails`. Full workspace shape: selector + translator + state-backed + polling sensor + freshness check + workflow_overrides (paramfile / -parameter).",
+  "summary": "Turn Informatica PowerCenter workflows into Dagster assets via pmrep/pmcmd.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

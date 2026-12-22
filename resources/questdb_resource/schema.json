@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QuestdbResourceComponent",
   "description": "Register a QuestDB HTTP REST API resource for use by other components",
+  "summary": "Connect to QuestDB over its HTTP REST API.",
   "category": "resource",
   "icon": "si:questdb",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DbtArtifactsStoreComponent",
   "description": "Keep a dbt project's production state (target/manifest.json, run_results.json) in object storage: an upload asset runs after the dbt assets you name and copies the artifacts to an fsspec URL (S3, GCS, ADLS, local), and download_at_load puts them back at the project's state_path when definitions load, for dbt --state / --defer and state:modified selection -- what dbt Cloud kept for you.",
+  "summary": "Save a dbt project's manifest and run results to object storage for later --state/--defer runs.",
   "category": "integration",
   "icon": "si:dbt",
   "tags": [

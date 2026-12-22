@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
   "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
+  "summary": "Copy a file between two different object stores via fsspec.",
   "category": "infrastructure",
   "icon": "Copy",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigqueryTableFreshnessCheckComponent",
   "description": "BigqueryTableFreshnessCheckComponent \u2014 SLO check on max-age of a BQ table.",
+  "summary": "Check that a BigQuery table was updated recently enough to meet its freshness SLO.",
   "category": "check",
   "icon": "si:googlebigquery",
   "attributes": {

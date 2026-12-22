@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OutlierClipperComponent",
   "description": "Detect and clip, drop, or flag outliers in numeric columns using IQR, z-score, or quantile thresholds.",
+  "summary": "Clip, drop, or flag numeric outliers using IQR, z-score, or quantile rules.",
   "category": "transformation",
   "icon": "Crop",
   "x-dagster-io": {

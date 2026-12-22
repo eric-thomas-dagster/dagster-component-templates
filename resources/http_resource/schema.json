@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HTTPResourceComponent",
   "description": "Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2 client-credentials, OAuth2 refresh-token, Azure managed identity, custom API-key header, client certificate), 202/Location async polling, multipart/form bodies with retry-with-backoff, a one-shot request() helper, and a paginate() helper for hasNext/nextUrl-style APIs, for use by other components",
+  "summary": "Share a configurable HTTP client, with multiple auth modes and pagination, with other components.",
   "category": "resource",
   "icon": "si:curl",
   "x-dagster-io": {},

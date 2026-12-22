@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ProductUsageAnalyticsComponent",
   "description": "Component that analyzes product feature usage and user engagement.",
+  "summary": "Analyze which product features drive the most user engagement.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

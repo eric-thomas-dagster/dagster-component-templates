@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudDlpInspectAssetComponent",
   "description": "CloudDlpInspectAssetComponent \u2014 scan DataFrame text columns for PII via Cloud DLP.",
+  "summary": "Scan DataFrame text columns for PII using Google Cloud DLP.",
   "category": "ai",
   "x-dagster-io": {
     "inputs": {

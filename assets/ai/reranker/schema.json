@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RerankerComponent",
   "description": "Rerank search results for improved relevance using the Cohere Rerank API, cross-encoder models, or BM25, for optimizing RAG and semantic search pipelines.",
+  "summary": "Rerank search results for better relevance in RAG and semantic search.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

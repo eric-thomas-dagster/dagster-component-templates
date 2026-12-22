@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MicrosoftAdvertisingIngestionComponent",
   "description": "Ingest Microsoft Advertising (Bing Ads) Campaign Management data (campaigns, ad groups, ads) using dlt's generic REST API source against Microsoft's RPC-over-HTTP REST surface.",
+  "summary": "Ingest Microsoft Advertising (Bing Ads) campaign, ad group, and ad data.",
   "category": "ingestion",
   "vertical": "marketing",
   "icon": "Megaphone",

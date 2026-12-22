@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeWorkspaceComponent",
   "description": "Import Snowflake tasks / dynamic tables / stored procedures / streams / views / alerts as Dagster assets. Canonical `workspace:` block IS a dagster_snowflake.SnowflakeResource — same shape as dagster-databricks / dagster-fivetran / dagster-powerbi workspace components. Legacy flat account/user/password fields still accepted (mutually exclusive). assets_by_name supports per-entity partitions_def and procedure_row_count_checks verifies a stored procedure's output table received rows; demo_mode (stored procedures, tasks, and dynamic tables) needs no real Snowflake account.",
+  "summary": "Import Snowflake tasks, dynamic tables, procedures, streams, and alerts as Dagster assets.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

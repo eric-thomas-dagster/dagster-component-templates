@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonSensorComponent",
   "description": "Wraps an arbitrary Python callable in a Dagster sensor -- mirrors Airflow's PythonSensor (trigger mode) and serves as the generic 'discover items via a callable' dynamic-task-mapping source (discover_partitions mode).",
+  "summary": "Run a custom Python callable on each tick to decide whether to trigger a run.",
   "category": "sensor",
   "icon": "python",
   "x-dagster-io": {

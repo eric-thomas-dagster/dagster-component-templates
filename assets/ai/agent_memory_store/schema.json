@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgentMemoryStoreComponent",
   "description": "Form long-term agent memory from a DataFrame of conversation turns using Mem0 (self-hosted) -- distinct from simple chat-history storage, this extracts and consolidates durable facts per user/session via an LLM + vector store, retrievable later via semantic search. Grouped per user (and optionally per agent/session) before calling Mem0's add() once per group.",
+  "summary": "Extract durable facts from conversation turns and store them in Mem0 for later recall.",
   "category": "ai",
   "icon": "Brain",
   "x-dagster-io": {

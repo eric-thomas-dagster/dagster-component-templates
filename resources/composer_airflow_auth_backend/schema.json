@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ComposerAirflowAuthBackendResourceComponent",
   "description": "ComposerAirflowAuthBackendResourceComponent \u2014 dagster-airlift auth backend for Cloud Composer.",
+  "summary": "Authenticate dagster-airlift against a Cloud Composer Airflow environment.",
   "category": "resource",
   "icon": "si:googlecloudcomposer",
   "attributes": {

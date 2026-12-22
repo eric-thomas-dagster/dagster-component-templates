@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticAudioGeneratorComponent",
   "description": "SyntheticAudioGeneratorComponent \u2014 generate sample WAV files for audio demos.",
+  "summary": "Generate sample WAV audio files for audio-pipeline demos.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

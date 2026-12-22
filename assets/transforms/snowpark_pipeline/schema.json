@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowparkPipelineComponent",
   "description": "Multi-step Snowpark pipeline — all compute pushed to Snowflake (one query plan per asset).",
+  "summary": "Run a multi-step transform pipeline with compute pushed to Snowflake via Snowpark.",
   "category": "transformation",
   "icon": "Snowflake",
   "x-dagster-io": {

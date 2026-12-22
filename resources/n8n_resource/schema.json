@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.N8nResourceComponent",
   "description": "Register an N8nResource (trigger an n8n workflow via its real webhook, poll execution status, activate/deactivate workflows) for use by other components, ops, or assets.",
+  "summary": "Trigger and monitor n8n workflows from other components.",
   "category": "resource",
   "icon": "si:n8n",
   "x-dagster-io": {},

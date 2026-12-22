@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OcrExtractorComponent",
   "description": "Extract text from images using Tesseract OCR with optional PIL preprocessing.",
+  "summary": "Extract text from images locally using Tesseract OCR, with optional image preprocessing.",
   "category": "ai",
   "icon": "ScanText",
   "x-dagster-io": {

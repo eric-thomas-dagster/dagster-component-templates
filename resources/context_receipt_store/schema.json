@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.ContextReceiptStoreComponent",
   "name": "Context Receipt Store",
   "description": "Context receipt store with a closed feedback loop: gateway receipts, outcomes (thumbs/edits/escalations), learned item priors, and an optional Dagster sensor that reports aggregated usage, flags stale reads and can request rebuilds.",
+  "summary": "Store gateway receipts and feedback for a closed-loop context quality tracker.",
   "category": "resource",
   "attributes": {
     "resource_key": {

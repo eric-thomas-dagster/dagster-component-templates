@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpreadsheetFinancialExtractorComponent",
   "description": "Extract real cell-level spreadsheet structure (sheets, rows, cells, raw values, formulas, formatting) from a column of .xlsx/.xlsm file paths or bytes using openpyxl -- not a flatten-to-markdown converter.",
+  "summary": "Extract cell-level structure (values, formulas, formatting) from .xlsx/.xlsm files.",
   "category": "ai",
   "icon": "Table",
   "x-dagster-io": {

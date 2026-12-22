@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CreatePointsComponent",
   "description": "Build a `geometry` column of shapely Points from lat/lng columns.",
+  "summary": "Build a geometry column of shapely Points from latitude/longitude columns.",
   "category": "analytics",
   "icon": "MapPin",
   "x-dagster-io": {

@@ -3,6 +3,7 @@
   "name": "ADLS Ingestion",
   "category": "ingestion",
   "description": "Watch an ADLS Gen2 container directory and load new files into any dlt-supported destination. One component owns both the sensor and the load.",
+  "summary": "Watch an Azure Data Lake Storage Gen2 directory and load new files into any dlt-supported destination.",
   "version": "1.0.0",
   "author": "Eric Thomas",
   "icon": "ArrowUpFromLine",

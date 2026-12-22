@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackRunRequestSensorComponent",
   "description": "Polls a Slack channel for chat-requested job/asset runs and launches them -- but only for a requester already listed as an owner of the target.",
+  "summary": "Watch Slack for run requests from an owner and launch the matching job or asset.",
   "category": "sensor",
   "icon": "si:slack",
   "attributes": {

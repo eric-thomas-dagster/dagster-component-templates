@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ApprovalAuditAssetComponent",
   "description": "Materialize the full who/when/why history of an approval workflow as a Dagster DataFrame asset. Reads every JSON approval token in a shared `approval_dir` (written by HumanApprovalGate, SlackApprovalGate, TeamsApprovalGate — or any external system dropping tokens in that dir) and emits one row per token with columns: partition_key, approved, approver, reason, feedback, decided_at, token_file, upstream_asset, source. Governance-grade audit surface — point Insights at it, join to run history, export to GRC on a schedule. Independent of which component WROTE the token — audits Human/Slack/Teams/external-webhook tokens uniformly. Complements the approval-gate components (read-only, additive, no coupling).",
+  "summary": "Turn every approval token written by human-review gates into one audit-trail DataFrame.",
   "category": "ai",
   "icon": "History",
   "x-dagster-io": {

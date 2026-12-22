@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MetronomeResourceComponent",
   "description": "Register a MetronomeResource for the Metronome usage-based billing REST API (static Bearer API key auth) for use by other components",
+  "summary": "Share a Metronome usage-based billing API connection with other components.",
   "category": "resource",
   "icon": "si:metronome",
   "x-dagster-io": {},

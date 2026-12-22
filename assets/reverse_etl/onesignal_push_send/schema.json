@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OneSignalPushSendComponent",
   "description": "Reverse-ETL message activation: send a personalized push notification via the OneSignal REST API (`POST /notifications`, Subscription-ID targeting) to each row of an upstream DataFrame. Sends REAL push notifications the moment this asset materializes -- no upload-for-later-matching indirection.",
+  "summary": "Send a personalized OneSignal push notification per row of an upstream DataFrame.",
   "category": "reverse_etl",
   "icon": "si:onesignal",
   "x-dagster-io": {

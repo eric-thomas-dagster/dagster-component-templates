@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TicketClassifierComponent",
   "description": "Classify support tickets by category, urgency, department, and sentiment using LLM-based (GPT/Claude) or transformer-based (BERT, RoBERTa) methods.",
+  "summary": "Classify support tickets by category, urgency, department, and sentiment.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

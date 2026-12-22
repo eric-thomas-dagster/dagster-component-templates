@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StitchSyncTriggerJobComponent",
   "description": "Trigger a Stitch (Talend/Qlik) replication job via the Stitch Connect API — fire-and-forget or wait for completion.",
+  "summary": "Trigger a Stitch replication job and optionally wait for it to finish.",
   "category": "jobs",
   "icon": "Cog",
   "tags": ["stitch", "talend", "elt", "orchestration"],

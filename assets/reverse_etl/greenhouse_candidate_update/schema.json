@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GreenhouseCandidateUpdateComponent",
   "description": "Reverse-ETL sink: update existing Greenhouse candidates' tags and/or custom fields via PATCH /v1/candidates/{id}. Update-only, not an upsert -- candidates must already exist in Greenhouse.",
+  "summary": "Update tags and custom fields on existing Greenhouse candidates from a DataFrame.",
   "category": "reverse_etl",
   "icon": "si:greenhouse",
   "x-dagster-io": {

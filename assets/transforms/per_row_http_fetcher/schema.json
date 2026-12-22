@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PerRowHttpFetcherComponent",
   "description": "Per-row HTTP request whose URL comes from a column; appends body / status / parsed JSON. Drop-in for Alteryx's Download tool.",
+  "summary": "Make one HTTP request per row using a URL column, appending the response.",
   "category": "transformation",
   "icon": "Globe",
   "x-dagster-io": {

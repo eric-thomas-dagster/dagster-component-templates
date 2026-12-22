@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LocalParquetIOManagerComponent",
   "description": "Store DataFrames as Parquet files on the local filesystem (dev / no-warehouse).",
+  "summary": "Store asset DataFrames as Parquet files on the local filesystem, no warehouse needed.",
   "category": "io_manager",
   "icon": "Save",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenSearchResourceComponent",
   "description": "Register an OpenSearchResource (raw REST auth for the OpenSearch _bulk API) for use by other components",
+  "summary": "Share an OpenSearch bulk-indexing connection with other components.",
   "category": "resource",
   "icon": "si:opensearch",
   "x-dagster-io": {},

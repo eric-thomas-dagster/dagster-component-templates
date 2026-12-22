@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TsModelFactoryComponent",
   "description": "Fit and forecast a separate time series model per group in a DataFrame, returning all group forecasts concatenated into one output DataFrame.",
+  "summary": "Fit and forecast a separate time series model for each group in a DataFrame.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeOpenflowStatusSensorComponent",
   "description": "Poll SNOWFLAKE.TELEMETRY.EVENTS for openflow_metric activity on a named flow; emit AssetMaterialization (and optional RunRequest) when activity advances.",
+  "summary": "Poll Snowflake Openflow telemetry for a named flow's activity and trigger a run.",
   "category": "sensor",
   "icon": "si:snowflake",
   "x-dagster-io": {

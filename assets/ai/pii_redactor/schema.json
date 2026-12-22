@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PiiRedactorComponent",
   "description": "Detect and redact PII from text columns, replacing entities with type placeholders or custom values.",
+  "summary": "Detect and redact PII in text columns with placeholders.",
   "category": "ai",
   "icon": "EyeOff",
   "x-dagster-io": {

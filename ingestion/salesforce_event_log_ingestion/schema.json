@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SalesforceEventLogIngestionComponent",
   "description": "Pull Salesforce EventLogFile records (login, API access, report exports) via SOQL.",
+  "summary": "Pull Salesforce login, API access, and export events via EventLogFile records.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

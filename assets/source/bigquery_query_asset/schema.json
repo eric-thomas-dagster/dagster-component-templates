@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryQueryAssetComponent",
   "description": "Run a SQL query against Google BigQuery and return a pandas DataFrame. Drop-in peer of duckdb_query_reader (DuckDB) and database_query (generic SQL). For multi-asset 'import every BQ entity as an asset' use google_bigquery instead.",
+  "summary": "Run a SQL query against BigQuery and return the result as a DataFrame.",
   "category": "source",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

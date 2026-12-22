@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Base64TransformComponent",
   "description": "Base64 encode or decode one or more DataFrame columns, StreamSets Base64-stage compatible (field pairs, URL-safe variant, string-field record-error semantics).",
+  "summary": "Base64-encode or decode one or more DataFrame columns.",
   "category": "transformation",
   "icon": "Binary",
   "x-dagster-io": {

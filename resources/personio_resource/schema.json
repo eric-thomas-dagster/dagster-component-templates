@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PersonioResourceComponent",
   "description": "Register a PersonioResource wrapping the personio-py client for use by other components",
+  "summary": "Share a Personio HR API connection with other components.",
   "category": "resource",
   "icon": "si:personio",
   "x-dagster-io": {},

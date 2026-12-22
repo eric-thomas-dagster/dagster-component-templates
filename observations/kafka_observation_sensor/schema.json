@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KafkaObservationSensorComponent",
   "description": "Periodically connect to Kafka and record an AssetObservation on the target external asset \u2014 surfaces health metrics in the Dagster UI without triggering a pipeline run.",
+  "summary": "Observe a Kafka topic on a schedule without re-running the ingestion pipeline.",
   "category": "observation",
   "icon": "si:apachekafka",
   "x-dagster-io": {

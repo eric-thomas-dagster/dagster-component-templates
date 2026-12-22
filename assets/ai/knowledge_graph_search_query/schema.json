@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeGraphSearchQueryComponent",
   "description": "Ask-a-question run against a knowledge graph, via an already-registered KnowledgeGraphSearchResource -- no vector-store settings required.",
+  "summary": "Run a one-off question against a registered knowledge graph, no vector store needed.",
   "category": "ai",
   "icon": "Search",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentLayoutAnalyzerComponent",
   "description": "Analyze the layout of document images to detect regions such as text blocks, tables, figures, and headers.",
+  "summary": "Detect layout regions -- text, tables, figures, headers -- in document images.",
   "category": "ai",
   "icon": "Layout",
   "x-dagster-io": {

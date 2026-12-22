@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SpatialProcessComponent",
   "description": "Apply a single geometry op (centroid, boundary, convex_hull, envelope, simplify, buffer, polygon↔points/lines, set_precision) to a column of Shapely geometries.",
+  "summary": "Apply a geometry operation, like centroid or buffer, to a column of geometries.",
   "category": "transformation",
   "icon": "Compass",
   "x-dagster-io": {

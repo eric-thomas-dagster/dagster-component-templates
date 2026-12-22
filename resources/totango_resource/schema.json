@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TotangoResourceComponent",
   "description": "Register a TotangoResource wrapping Totango's REST v2 Search API (app-token auth) for use by other components",
+  "summary": "Connect to Totango's REST v2 Search API.",
   "category": "resource",
   "icon": "UsersRound",
   "x-dagster-io": {},

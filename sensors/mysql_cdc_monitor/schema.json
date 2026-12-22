@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MySQLCDCMonitorSensorComponent",
   "description": "Micro-batch change-data-capture sensor that reads MySQL's binary log (binlog), resuming from a stored position, classifying each row change as insert/update/delete, and batching a tick's changes into one run until it catches up to the server's current position.",
+  "summary": "Tail MySQL's binlog for row changes and trigger a run per batch of changes.",
   "category": "sensor",
   "icon": "si:mysql",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InferenceCostReportComponent",
   "description": "Aggregate per-provider cost + latency + quality (from `InferenceProviderABTestComponent` outputs + optional `ProviderABEvaluatorComponent`) into ONE 'should we go local' report asset. Materialize on a daily schedule and the report becomes a time-series in Dagster+ Insights.",
+  "summary": "Roll up per-provider cost, latency, and quality into one report asset for comparing LLM providers.",
   "category": "ai",
   "icon": "Assessment",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HelmDeployComponent",
   "description": "Deploy or upgrade a Helm chart as a Dagster asset.",
+  "summary": "Deploy or upgrade a Helm chart as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:helm",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoAnywhereIntegrationComponent",
   "description": "Fortra GoAnywhere MFT GACMD REST API integration. Each declared GoAnywhere Project becomes a daily-partitioned Dagster asset with a retry policy, via a client abstraction (submit/poll) shared by demo and real mode so the same calling logic runs either way. Scaffold (rerun/dashboard/reconciliation ops+jobs, inbound-trigger sensor) is opt-in via generate_* flags, off by default. demo_mode=true (default) uses a demo client that logs a simulated GACMD lifecycle on stdout -- GoAnywhere's official Docker images need a trial or paid license key to do anything, so there's no zero-license way to hit a real server.",
+  "summary": "Turn Fortra GoAnywhere MFT projects into Dagster assets, with a stdout demo-mode client.",
   "category": "integration",
   "icon": "Send",
   "x-dagster-io": {

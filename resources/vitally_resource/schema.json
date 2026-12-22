@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VitallyResourceComponent",
   "description": "Register a VitallyResource wrapping Vitally's REST API (subdomain-scoped, HTTP Basic auth) for use by other components",
+  "summary": "Connect to Vitally's REST API via subdomain-scoped HTTP Basic auth.",
   "category": "resource",
   "icon": "SmilePlus",
   "x-dagster-io": {},

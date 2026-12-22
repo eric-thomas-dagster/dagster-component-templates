@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SupportTicketStandardizerComponent",
   "description": "Standardize support ticket data across platforms (Zendesk, Freshdesk, Intercom) into a unified schema.",
+  "summary": "Normalize support ticket data from Zendesk, Freshdesk, and Intercom.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.X12EdiParserComponent",
   "description": "X12EdiParserComponent — parse ASC X12 EDI envelopes into a flat DataFrame.",
+  "summary": "Parse ASC X12 EDI messages into a flat DataFrame.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

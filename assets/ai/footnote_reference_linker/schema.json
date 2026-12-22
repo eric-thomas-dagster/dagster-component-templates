@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FootnoteReferenceLinkerComponent",
   "description": "Detect footnotes on each page of a PDF -- a marker plus its explanatory text -- and link each one back to the exact body-text snippet its marker appears after, with a best-effort bounding box so a reviewer can jump from body text to its footnote.",
+  "summary": "Link each footnote marker on a PDF page back to the body text it follows.",
   "category": "ai",
   "icon": "Link",
   "x-dagster-io": {

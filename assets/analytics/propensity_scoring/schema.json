@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PropensityScoringComponent",
   "description": "Calculate customer propensity scores using either heuristic per-type behavior-pattern scoring or a real scikit-learn classifier fit against a target column.",
+  "summary": "Score customer propensity via heuristic rules or a trained scikit-learn classifier.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

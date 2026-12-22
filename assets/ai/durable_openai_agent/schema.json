@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DurableOpenAIAgentComponent",
   "description": "Single-shot openai-agents SDK agent with a retry-safe replay journal -- a retry_policy retry after a mid-run crash doesn't re-bill completed LLM calls or re-fire hosted tool side effects.",
+  "summary": "Run a single-shot OpenAI agent with a replay journal so a crash retry doesn't re-bill or re-fire tool calls.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

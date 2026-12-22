@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InstructorExtractorComponent",
   "description": "Extract structured Pydantic models from text using the Instructor library with any OpenAI-compatible LLM, expanding fields as new DataFrame columns.",
+  "summary": "Parse text into validated Pydantic models via the Instructor library and add the fields as columns.",
   "category": "ai",
   "icon": "FileCheck",
   "x-dagster-io": {

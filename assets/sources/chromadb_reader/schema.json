@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ChromadbReaderComponent",
   "description": "Query a ChromaDB collection for similar documents using text queries or pre-computed embeddings, returning results as a DataFrame.",
+  "summary": "Query a ChromaDB collection for similar documents and return the matches as a DataFrame.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

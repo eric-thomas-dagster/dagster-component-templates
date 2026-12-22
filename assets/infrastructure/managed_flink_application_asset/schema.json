@@ -4,6 +4,7 @@
   "category": "infrastructure",
   "icon": "si:apacheflink",
   "description": "Ensure an AWS Managed Service for Apache Flink application is running or stopped -- describe/start/stop_application, polled until it settles.",
+  "summary": "Start or stop an AWS Managed Service for Apache Flink application.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

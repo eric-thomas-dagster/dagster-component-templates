@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GcpAuditLogIngestionComponent",
   "description": "Pull GCP audit logs via the Cloud Logging API. Returns a DataFrame.",
+  "summary": "Pull GCP audit logs for security and compliance monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

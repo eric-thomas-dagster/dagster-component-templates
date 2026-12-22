@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocumentSectionSplitterComponent",
   "description": "Split a long document (e.g. an annual report) into its logical sections via one LLM call per document, then optionally suggest a field schema per section type.",
+  "summary": "Split a long document into its logical sections using one LLM call per document.",
   "category": "ai",
   "icon": "FileSearch",
   "x-dagster-io": {

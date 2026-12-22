@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeStreamComponent",
   "description": "Define a Snowflake STREAM (CDC) as Dagster YAML. Materialization runs CREATE OR REPLACE STREAM ON TABLE.",
+  "summary": "Define a Snowflake STREAM for change-data-capture as Dagster-managed YAML.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

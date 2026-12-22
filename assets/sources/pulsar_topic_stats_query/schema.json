@@ -4,6 +4,7 @@
   "category": "source",
   "icon": "si:apachepulsar",
   "description": "Fetch an Apache Pulsar topic's live stats via the broker's real Admin REST API and materialize one row per subscription as a Dagster asset.",
+  "summary": "Fetch a Pulsar topic's live stats and return one row per subscription as a DataFrame.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

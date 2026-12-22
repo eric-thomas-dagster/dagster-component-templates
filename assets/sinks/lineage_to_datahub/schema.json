@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LineageToDataHubComponent",
   "description": "Sink that pushes the upstream lineage_graph to DataHub via Rest.li ingestProposal.",
+  "summary": "Push Dagster's lineage graph to DataHub via its Rest.li ingest API.",
   "category": "sink",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

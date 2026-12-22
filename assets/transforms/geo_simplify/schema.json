@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeoSimplifyComponent",
   "description": "Douglas-Peucker simplification of a geometry column \u2014 reduce vertex count for plotting / tiling / faster joins. Drop-in for Alteryx's Generalize tool.",
+  "summary": "Simplify a geometry column's vertices with Douglas-Peucker reduction.",
   "category": "transformation",
   "icon": "Minimize2",
   "x-dagster-io": {

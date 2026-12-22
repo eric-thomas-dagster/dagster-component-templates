@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OracleResourceComponent",
   "description": "Register an Oracle Database resource for use by other components. Works against XE/Free/Enterprise, Autonomous Database, and OCI DBaaS.",
+  "summary": "Share an Oracle Database connection with other components.",
   "category": "resource",
   "icon": "Database",
   "attributes": {

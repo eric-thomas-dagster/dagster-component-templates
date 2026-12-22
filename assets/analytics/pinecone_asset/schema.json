@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PineconeAssetComponent",
   "description": "Upsert, query, or manage a Pinecone vector index as a Dagster asset.",
+  "summary": "Upsert, query, or manage a Pinecone vector index.",
   "category": "analytics",
   "icon": "si:pinecone",
   "x-dagster-io": {

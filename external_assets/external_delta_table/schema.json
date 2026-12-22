@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalDeltaTableAsset",
   "description": "Declare an external Delta Lake table (written by Spark, Databricks, Trino, Flink, etc.) as an observable Dagster external asset. Engine-agnostic.",
+  "summary": "Mirror an external Delta Lake table written by any engine (Spark, Databricks, Trino, Flink) as an observable asset.",
   "category": "external",
   "x-dagster-io": {
     "outputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StripeEventSensorComponent",
   "description": "Trigger a run when Stripe emits new events (charges, subscriptions, invoices, etc).",
+  "summary": "Watch Stripe for new events and trigger a run per event.",
   "category": "sensor",
   "icon": "si:stripe",
   "x-dagster-io": {

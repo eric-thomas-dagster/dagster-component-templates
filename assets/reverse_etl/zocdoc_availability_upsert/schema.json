@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ZocdocAvailabilityUpsertComponent",
   "description": "Reverse-ETL sink: push warehouse-computed provider availability/timeslots into Zocdoc via PUT /v1/providers/{provider_id}/calendar/timeslots (full replace per provider_id+date). PHI-safe by design: materialization metadata, logs, and error messages never carry request/response bodies -- counts and bare group identifiers only.",
+  "summary": "Push computed provider availability and timeslots into Zocdoc, PHI-safe by design.",
   "category": "reverse_etl",
   "icon": "ClipboardCheck",
   "x-dagster-io": {

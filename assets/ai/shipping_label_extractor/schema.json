@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ShippingLabelExtractorComponent",
   "description": "Extract logistics data from shipping labels and packing slips using an LLM.",
+  "summary": "Extract logistics data from shipping labels and packing slips using an LLM.",
   "category": "ai",
   "icon": "Package",
   "x-dagster-io": {

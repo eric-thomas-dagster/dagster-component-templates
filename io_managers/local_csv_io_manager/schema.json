@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LocalCsvIOManagerComponent",
   "description": "Store DataFrames as CSV files on the local filesystem (dev / human-inspectable).",
+  "summary": "Store asset DataFrames as CSV files on the local filesystem for easy inspection.",
   "category": "io_manager",
   "icon": "Save",
   "x-dagster-io": {},

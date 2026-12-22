@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WooCommerceResourceComponent",
   "description": "Register a WooCommerceResource (REST API v3, HTTP Basic auth) for use by other components",
+  "summary": "Connect to a WooCommerce store's REST API v3.",
   "category": "resource",
   "icon": "si:woocommerce",
   "x-dagster-io": {},

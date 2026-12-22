@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FirebaseFcmSendComponent",
   "description": "Reverse-ETL message activation: send a personalized push notification via Firebase Cloud Messaging (FCM) to each row of an upstream DataFrame (`firebase_admin.messaging.send(...)` against the row's device token). Sends REAL push notifications the moment this asset materializes -- no upload-for-later-matching indirection.",
+  "summary": "Send a personalized push notification via Firebase Cloud Messaging for each DataFrame row.",
   "category": "reverse_etl",
   "icon": "si:firebase",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QdrantResourceComponent",
   "description": "Register a dagster-qdrant QdrantResource for use by other components",
+  "summary": "Share a Qdrant vector database connection with other components.",
   "category": "resource",
   "icon": "si:qdrant",
   "x-dagster-io": {},

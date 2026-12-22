@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VespaResourceComponent",
   "description": "Register a Vespa resource (feed/query/get/delete against an already-deployed Vespa application) for use by other components",
+  "summary": "Feed, query, and delete documents on an already-deployed Vespa application.",
   "category": "resource",
   "icon": "Database",
   "x-dagster-io": {},

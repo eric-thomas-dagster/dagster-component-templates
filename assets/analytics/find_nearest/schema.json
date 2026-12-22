@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FindNearestComponent",
   "description": "For each target row, find the N nearest universe objects (points, lines or polygons) within an optional maximum distance, with rank, geodesic distance (miles / km / m / feet) and direction columns.",
+  "summary": "Find the N nearest geographic objects to each row, with distance and direction.",
   "category": "analytics",
   "icon": "MapPin",
   "x-dagster-io": {

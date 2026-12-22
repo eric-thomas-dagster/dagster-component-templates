@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DspyProgramComponent",
   "description": "Run a DSPy program with automatic prompt optimization against a DataFrame column using a signature-based interface.",
+  "summary": "Run a DSPy program with automatic prompt optimization against a DataFrame column.",
   "category": "ai",
   "icon": "Cpu",
   "x-dagster-io": {

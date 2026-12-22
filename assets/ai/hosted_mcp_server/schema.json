@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HostedMcpServerComponent",
   "description": "Local stdio MCP server proxying an allow-listed subset of tools from any hosted MCP server that uses OAuth, refreshing the signed-in person's token as needed.",
+  "summary": "Proxy a chosen set of tools from any OAuth-protected hosted MCP server to a local stdio client.",
   "category": "ai",
   "icon": "Network",
   "x-dagster-io": {

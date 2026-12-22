@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenLineageExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and emits one OpenLineage RunEvent per asset to a collector (Marquez, OpenLineage Proxy, Datakin).",
+  "summary": "Emit the current Dagster asset graph as OpenLineage run events to a collector.",
   "category": "jobs",
   "icon": "Activity",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.InferenceProviderABTestComponent",
   "description": "Run the same prompt through N LLM providers side-by-side. Each provider's response is a first-class Dagster asset with cost, latency, and token metadata — so 'should we go local' becomes an empirical asset-history query in Insights instead of a benchmarking spreadsheet.",
+  "summary": "Run the same prompt through multiple LLM providers side by side and track cost and latency per provider.",
   "category": "ai",
   "icon": "CompareArrows",
   "x-dagster-io": {

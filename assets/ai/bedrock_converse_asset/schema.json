@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BedrockConverseAssetComponent",
   "description": "Call AWS Bedrock's Converse API directly (boto3, not a litellm passthrough) once per row of an upstream DataFrame, optionally validating the JSON response against a declared output_schema and adding one output column per schema property. Supports text and raw-bytes image input.",
+  "summary": "Call AWS Bedrock's Converse API per row and optionally validate the response against a schema.",
   "category": "ai",
   "icon": "si:amazonwebservices",
   "x-dagster-io": {

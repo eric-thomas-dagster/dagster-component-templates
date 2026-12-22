@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatabricksAssetBundleComponent",
   "description": "Resource for interacting with Databricks workspace.",
+  "summary": "Deploy and run a Databricks Asset Bundle (databricks.yml) as a Dagster asset.",
   "category": "integration",
   "icon": "si:databricks",
   "x-dagster-io": {

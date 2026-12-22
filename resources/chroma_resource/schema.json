@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ChromaResourceComponent",
   "description": "Register a dagster-chroma ChromaResource for use by other components",
+  "summary": "Share a Chroma vector database connection with other components.",
   "category": "resource",
   "icon": "si:chromatic",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SqlCheckComponent",
   "description": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).",
+  "summary": "Fail the check if a SQL query's first row has any falsy value, matching Airflow's SQLCheckOperator.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

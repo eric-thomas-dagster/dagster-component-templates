@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackAgentRequestSensorComponent",
   "description": "Polls a Slack channel and launches a chat-agent asset for a mention, a DM, or a reply in an already-answered thread -- identifiers only in run tags, never the message text.",
+  "summary": "Watch Slack for mentions or DMs and launch a chat-agent run to respond.",
   "category": "sensor",
   "icon": "si:slack",
   "attributes": {

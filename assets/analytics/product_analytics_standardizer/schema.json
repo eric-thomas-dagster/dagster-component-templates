@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ProductAnalyticsStandardizerComponent",
   "description": "Standardize product analytics data across platforms (GA4, Matomo, Mixpanel, Amplitude) into a unified schema.",
+  "summary": "Normalize product analytics data from GA4, Matomo, Mixpanel, and Amplitude.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

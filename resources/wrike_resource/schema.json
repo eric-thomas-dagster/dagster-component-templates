@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WrikeResourceComponent",
   "description": "Wrike REST API v4 client wrapper. Permanent access token sent as a standard Bearer token in the Authorization header.",
+  "summary": "Connect to Wrike's REST API v4 with a permanent bearer token.",
   "category": "resource",
   "icon": "si:wrike",
   "x-dagster-io": {},

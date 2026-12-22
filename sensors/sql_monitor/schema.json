@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SQLMonitorSensorComponent",
   "description": "Query a SQL database table for rows past a watermark column (e.g. updated_at or an auto-increment id), storing the watermark in the sensor cursor and creating one RunRequest per matching row.",
+  "summary": "Poll a SQL table for rows past a watermark and trigger a run per new row.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TsCompareComponent",
   "description": "Compare ARIMA and ETS model performance on a hold-out test set, returning a metrics DataFrame with AIC, MAE, RMSE, and MAPE.",
+  "summary": "Compare ARIMA vs. ETS forecast accuracy on a hold-out test set.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

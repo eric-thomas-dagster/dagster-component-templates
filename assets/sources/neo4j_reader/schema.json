@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Neo4jReaderComponent",
   "description": "Execute a Cypher query against a Neo4j graph database (local or AuraDB) and return the results as a DataFrame.",
+  "summary": "Run a Cypher query against Neo4j and return the results as a DataFrame.",
   "category": "source",
   "icon": "si:neo4j",
   "x-dagster-io": {

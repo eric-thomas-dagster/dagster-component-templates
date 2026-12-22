@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GorgiasResourceComponent",
   "description": "Register a GorgiasResource wrapping Gorgias's REST API (HTTP Basic Auth) for use by other components",
+  "summary": "Share a Gorgias helpdesk API connection with other components.",
   "category": "resource",
   "icon": "si:gorgias",
   "x-dagster-io": {},

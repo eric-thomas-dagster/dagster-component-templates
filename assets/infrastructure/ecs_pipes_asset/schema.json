@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EcsPipesAssetComponent",
   "description": "Launch a containerized batch job on AWS ECS (Fargate, EC2, or GPU-backed capacity providers) via Dagster Pipes, streaming CloudWatch logs and Pipes metadata back into the Dagster event log and materializing the result with optional metadata-driven asset checks. Wraps the real dagster_aws.pipes.PipesECSClient -- requires the task's container to open a dagster_pipes.open_dagster_pipes() context.",
+  "summary": "Launch a containerized batch job on AWS ECS via Dagster Pipes.",
   "category": "infrastructure",
   "icon": "si:amazonecs",
   "x-dagster-io": {

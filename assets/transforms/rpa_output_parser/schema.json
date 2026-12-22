@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RPAOutputParserComponent",
   "description": "Normalize RPA output_payload metadata across UiPath / Automation Anywhere / Blue Prism / Power Automate into one flat DataFrame shape (vendor / run_id / status / asset_key / materialized_at / output_field / raw_payload). Downstream extract / classify / AgenticPipeline steps consume a single shape regardless of which bot vendor produced the raw data.",
+  "summary": "Normalize RPA bot output from different vendors into one flat DataFrame shape.",
   "category": "transformation",
   "icon": "TableView",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PiiHasherComponent",
   "description": "Normalize + SHA-256 hash PII identifier columns (email, phone, generic) in a DataFrame — a destination-agnostic building block for safe downstream activation or compliance/anonymization.",
+  "summary": "Normalize and SHA-256 hash PII columns like email and phone for safe downstream use.",
   "category": "transformation",
   "icon": "Lock",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeTaskCompletionSensorComponent",
   "description": "Poll Snowflake TASK_HISTORY for a named task and emit AssetMaterialization on each new SUCCESS. Optionally fire a downstream Dagster job.",
+  "summary": "Poll Snowflake task history and trigger a job each time the task succeeds.",
   "category": "sensor",
   "icon": "si:snowflake",
   "x-dagster-io": {

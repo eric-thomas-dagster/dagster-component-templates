@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SchemaDriftNarratorComponent",
   "description": "Introspects a source and target database schema (e.g. staging vs. prod) and has an LLM narrate what changed in plain English -- tables/columns added or removed, type/nullability/primary-key changes. Also runnable as a stdio MCP tool server so an agent can compare schemas on demand.",
+  "summary": "Have an LLM narrate schema differences between two databases in plain English.",
   "category": "ai",
   "icon": "GitCompare",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterWorkflowToolsComponent",
   "description": "\"Workflow as tool\": WRITE-capable tools over the Dagster instance (materialize_assets, run_job) for agents -- each a real, synchronous dagster.execute_job run, not a read-only query. Registers a resource and ships a stdio MCP server (python -m <module>) for agentic_pipeline's tool_use_loop / mcp_call. A deliberately separate component from the read-only dagster_instance_tools.",
+  "summary": "Give agents write-capable tools to materialize assets or run jobs in a Dagster instance.",
   "category": "ai",
   "icon": "Zap",
   "x-dagster-io": {},

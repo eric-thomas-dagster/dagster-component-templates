@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PrometheusResourceComponent",
   "description": "Push metrics to a Prometheus pushgateway via dagster-prometheus.",
+  "summary": "Push metrics to a Prometheus pushgateway.",
   "category": "resource",
   "icon": "si:prometheus",
   "x-dagster-io": {},

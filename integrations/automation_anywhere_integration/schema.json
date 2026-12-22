@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AutomationAnywhereIntegrationComponent",
   "description": "Automation Anywhere (A360 on-prem / AAI Cloud) Control Room REST API integration. Each declared Bot (fileId) becomes a daily-partitioned Dagster asset with a retry policy. Ships with 5 ops + jobs (redeploy, pause, resume, stop, reconcile), an external-execution monitor sensor, an inbound-trigger sensor, and an hourly reconciliation schedule. demo_mode=true simulates the full REST API lifecycle on stdout so the whole component runs end-to-end with zero external dependencies.",
+  "summary": "Turn Automation Anywhere bots into Dagster assets with redeploy, pause, and stop controls.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

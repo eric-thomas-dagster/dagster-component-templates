@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PapertrailResourceComponent",
   "description": "Stream Dagster logs to Papertrail via dagster-papertrail.",
+  "summary": "Stream Dagster logs to Papertrail.",
   "category": "resource",
   "icon": "FileText",
   "x-dagster-io": {},

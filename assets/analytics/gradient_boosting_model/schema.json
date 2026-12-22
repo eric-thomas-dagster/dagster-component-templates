@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GradientBoostingModelComponent",
   "description": "Fit a gradient boosting ensemble model for classification or regression.",
+  "summary": "Fit a gradient boosting classifier or regressor.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

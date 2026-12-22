@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GoogleSheetsRowUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into a Google Sheets worksheet. Google Sheets has no upsert concept at the API level: this reads the entire worksheet, matches existing rows against key_column locally, updates changed rows in place, and appends new ones.",
+  "summary": "Mirror a DataFrame into a Google Sheets worksheet, updating matched rows and appending new ones.",
   "category": "reverse_etl",
   "icon": "si:googlesheets",
   "x-dagster-io": {

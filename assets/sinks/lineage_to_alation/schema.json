@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LineageToAlationComponent",
   "description": "Sink that pushes the upstream lineage_graph to Alation Data Catalog.",
+  "summary": "Push Dagster's lineage graph to Alation Data Catalog.",
   "category": "sink",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

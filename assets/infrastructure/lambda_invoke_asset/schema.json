@@ -4,6 +4,7 @@
   "category": "infrastructure",
   "icon": "si:awslambda",
   "description": "Invoke an AWS Lambda function as a Dagster asset -- synchronous (parses the JSON response) or async fire-and-forget, fails loudly on a Lambda-side FunctionError unless told not to.",
+  "summary": "Invoke an AWS Lambda function synchronously or fire-and-forget.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

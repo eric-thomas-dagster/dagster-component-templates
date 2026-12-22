@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseUnionComponent",
   "description": "Stack N tables vertically in the warehouse via UNION [ALL]. No Python materialization.",
+  "summary": "Stack multiple warehouse tables vertically via SQL UNION.",
   "category": "transformation",
   "icon": "Layers",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MinIOResourceComponent",
   "description": "Register a MinIO S3-compatible object storage resource for use by other components",
+  "summary": "Share a MinIO S3-compatible object storage connection with other components.",
   "category": "resource",
   "icon": "si:minio",
   "x-dagster-io": {},

@@ -31,6 +31,7 @@
     "url"
   ],
   "description": "Register a CouchDB resource for document-oriented database access via HTTP",
+  "summary": "Connect to a CouchDB document database over HTTP.",
   "tags": [
     "resource",
     "couchdb",

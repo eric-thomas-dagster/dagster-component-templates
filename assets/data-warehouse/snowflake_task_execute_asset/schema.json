@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeTaskExecuteAssetComponent",
   "description": "Materialize by EXECUTE TASK on a named Snowflake task. Single-entity counterpart to snowflake_workspace's auto-discovered tasks.",
+  "summary": "Execute a named Snowflake task as a Dagster asset.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

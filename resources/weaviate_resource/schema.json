@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WeaviateResourceComponent",
   "description": "Register a dagster-weaviate WeaviateResource for use by other components",
+  "summary": "Share a Weaviate vector database connection with other components.",
   "category": "resource",
   "icon": "si:weaviate",
   "x-dagster-io": {},

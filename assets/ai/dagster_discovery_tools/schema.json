@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterDiscoveryToolsComponent",
   "description": "Read-only 'what exists in this deployment' tools for agents over the Dagster+ GraphQL API: code locations, assets, UI-created components, agents, MCP servers, schedules/sensors, runs, alert policies. Registers a resource and ships a stdio MCP server.",
+  "summary": "Give agents read-only visibility into what exists in a Dagster+ deployment -- assets, schedules, sensors, runs.",
   "category": "ai",
   "icon": "Search",
   "attributes": {

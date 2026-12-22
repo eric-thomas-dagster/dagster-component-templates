@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HeapResourceComponent",
   "description": "Register a HeapResource for use by other components, with an add_user_properties convenience method. Heap's public API is write-only -- there is no read/list endpoint, so this resource exists purely for reverse-ETL.",
+  "summary": "Send user property updates to Heap analytics for reverse-ETL use by other components.",
   "category": "resource",
   "icon": "si:heap",
   "x-dagster-io": {},

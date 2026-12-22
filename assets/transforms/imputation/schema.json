@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImputationComponent",
   "description": "Fill missing values using various imputation strategies.",
+  "summary": "Fill missing values in a DataFrame using a chosen imputation strategy.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

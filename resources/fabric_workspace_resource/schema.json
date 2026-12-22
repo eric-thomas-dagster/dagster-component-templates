@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricWorkspaceResourceComponent",
   "description": "Reusable Microsoft Fabric REST API client (token caching, list_items, trigger_item_run, wait_for_run helpers). Inject as a resource into custom ops that need ad-hoc Fabric API access.",
+  "summary": "Connect to the Microsoft Fabric REST API for ad-hoc workspace calls.",
   "category": "resource",
   "icon": "si:microsoftazure",
   "x-dagster-io": {},

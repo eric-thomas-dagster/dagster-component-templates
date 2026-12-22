@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DomoWorkspaceComponent",
   "description": "Push warehouse-computed data into Domo datasets via the Stream API (create execution, upload CSV parts, commit), with per-dataset APPEND/REPLACE/UPSERT update methods, optional cron/daily/weekly/monthly/static/dynamic partitioning, and an optional sensor observing uploads made outside Dagster (Workbench, manual). Source SQL runs against either a SQLAlchemy URL or the Redshift Data API. State-backed: dataset/stream ids are resolved by name once and cached, so code-location reloads make zero Domo API calls.",
+  "summary": "Push warehouse data into Domo datasets via the Stream API with append, replace, or upsert.",
   "category": "integration",
   "icon": "Database",
   "x-dagster-io": {

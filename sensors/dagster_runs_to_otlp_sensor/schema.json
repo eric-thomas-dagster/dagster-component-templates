@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterRunsToOtlpSensorComponent",
   "description": "Push Dagster run lifecycle events (success + failure) as OTLP/HTTP log records to any OTel-compatible backend (Splunk via Splunk OTC, Datadog OTel ingest, Honeycomb, Sumo, Grafana Loki via OTC).",
+  "summary": "Watch Dagster run completions and push them as OTLP log records.",
   "category": "sensor",
   "icon": "si:opentelemetry",
   "attributes": {

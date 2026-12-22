@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExpenseReportExtractorComponent",
   "description": "Extract structured data from employee expense reports using an LLM.",
+  "summary": "Pull structured data out of employee expense reports using an LLM.",
   "category": "ai",
   "icon": "DollarSign",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.NaiveBayesModelComponent",
   "description": "Fit a Gaussian Naive Bayes classifier (classification only).",
+  "summary": "Fit a Gaussian Naive Bayes classifier.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

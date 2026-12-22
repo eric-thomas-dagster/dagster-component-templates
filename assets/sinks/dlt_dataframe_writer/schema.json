@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DLTDataFrameWriterComponent",
   "description": "Write a pandas DataFrame to any dlt-supported destination database, with automatic schema evolution and credential management.",
+  "summary": "Write a DataFrame to any dlt-supported destination database with automatic schema evolution.",
   "category": "sink",
   "icon": "Database",
   "x-dagster-io": {

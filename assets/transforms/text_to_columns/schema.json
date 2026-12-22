@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextToColumns",
   "description": "Split a text column into multiple columns or rows by a delimiter.",
+  "summary": "Break a delimited text column apart into separate fields or rows.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeoOverlayComponent",
   "description": "Set-theoretic overlay of two (Geo)DataFrames \u2014 intersection / union / difference / symmetric_difference / identity. Drop-in for Alteryx's Spatial Process tool.",
+  "summary": "Overlay two geometry sets with intersection, union, or difference operations.",
   "category": "transformation",
   "icon": "Layers",
   "x-dagster-io": {

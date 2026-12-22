@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MSTeamsResourceComponent",
   "description": "Microsoft Teams notification resource via dagster-msteams.",
+  "summary": "Send notifications to Microsoft Teams from other components.",
   "category": "resource",
   "icon": "MessageSquare",
   "x-dagster-io": {},

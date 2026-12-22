@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CoordinateTransformerComponent",
   "description": "Reproject coordinate columns from one CRS to another using pyproj.",
+  "summary": "Reproject coordinate columns between coordinate reference systems.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

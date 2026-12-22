@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfacePipelineComponent",
   "description": "Run any HuggingFace transformers.pipeline task on a list of inputs — no DataFrame needed. Local or Inference API.",
+  "summary": "Run any HuggingFace transformers pipeline task over a list of inputs, locally or via the Inference API.",
   "category": "ai",
   "icon": "si:huggingface",
   "x-dagster-io": {

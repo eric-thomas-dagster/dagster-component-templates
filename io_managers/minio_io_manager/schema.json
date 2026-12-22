@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MinIOIOManagerComponent",
   "description": "Register a Delta Lake IO manager pointed at MinIO for S3-compatible lakehouse storage",
+  "summary": "Store asset DataFrames as Delta Lake tables on MinIO, an S3-compatible object store.",
   "category": "io_manager",
   "icon": "si:minio",
   "x-dagster-io": {},

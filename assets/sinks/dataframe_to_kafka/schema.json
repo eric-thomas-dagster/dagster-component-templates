@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToKafkaComponent",
   "description": "Send each DataFrame row to a Kafka topic as a JSON message. Destination-side counterpart to kafka_monitor / kafka_to_database_asset, which only consume from Kafka.",
+  "summary": "Send each DataFrame row to a Kafka topic as a JSON message.",
   "category": "sink",
   "icon": "si:apachekafka",
   "x-dagster-io": {

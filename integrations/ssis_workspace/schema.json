@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SsisWorkspaceComponent",
   "description": "SSIS packages as Dagster assets. Discovers SSISDB.catalog.packages + optionally executes via create_execution/start_execution + polls to completion, subsettable (selecting one package runs only that package). Fivetran-shape workspace: block for connection + selector for filtering + assets_by_package for per-package overrides/deps + polling_sensor + freshness_lag_threshold_seconds (staleness) + max_execution_minutes (runtime SLA). demo_mode runs the whole shape with a synthetic catalog and zero SQL Server dependency.",
+  "summary": "Turn SSIS packages into Dagster assets with execution, polling, and runtime SLA checks.",
   "category": "integration",
   "icon": "Server",
   "x-dagster-io": {

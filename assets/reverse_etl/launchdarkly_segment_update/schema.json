@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LaunchDarklySegmentUpdateComponent",
   "description": "Reverse-ETL sink: sync a computed cohort into a LaunchDarkly segment's target list via a semantic patch, adding or removing context keys per row.",
+  "summary": "Sync a computed cohort into a LaunchDarkly segment's target list.",
   "category": "reverse_etl",
   "icon": "si:launchdarkly",
   "x-dagster-io": {

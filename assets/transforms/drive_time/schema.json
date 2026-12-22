@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DriveTimeComponent",
   "description": "Drive-time isochrone polygons per row via openrouteservice / google / mapbox / OSRM. Drop-in for Alteryx's Drive Time / Trade Area tools.",
+  "summary": "Generate drive-time isochrone polygons for each row via a routing API.",
   "category": "transformation",
   "icon": "Clock",
   "x-dagster-io": {

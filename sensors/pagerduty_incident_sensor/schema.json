@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PagerDutyIncidentSensorComponent",
   "description": "Trigger a run when PagerDuty incidents are created or change state.",
+  "summary": "Watch PagerDuty for new or changed incidents and trigger a run per incident.",
   "category": "sensor",
   "icon": "si:pagerduty",
   "x-dagster-io": {

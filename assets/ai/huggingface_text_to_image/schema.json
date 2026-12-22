@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfaceTextToImageComponent",
   "description": "Generate images from text prompts via HuggingFace InferenceClient. Multi-provider routing (wavespeed/falai/replicate/etc.) for cheap/fast inference.",
+  "summary": "Generate images from text prompts, routed across multiple HuggingFace inference providers.",
   "category": "ai",
   "icon": "si:huggingface",
   "x-dagster-io": {

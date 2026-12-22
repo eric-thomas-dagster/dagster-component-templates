@@ -32,6 +32,7 @@
     "connection_string_env_var"
   ],
   "description": "Register a MongoDB resource for flexible document database access via pymongo",
+  "summary": "Share a MongoDB connection with other components.",
   "tags": [
     "resource",
     "mongodb",

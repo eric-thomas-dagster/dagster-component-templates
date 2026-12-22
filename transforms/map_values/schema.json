@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MapValuesComponent",
   "description": "Replace values in a column according to a lookup dict — country code → country name, status code → status text, etc.",
+  "summary": "Replace values in a column using a lookup dictionary, like mapping codes to labels.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

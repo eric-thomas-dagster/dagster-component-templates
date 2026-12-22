@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ClickHouseTableObservationSensorComponent",
   "description": "Emit health observations for an external ClickHouse table.",
+  "summary": "Observe an external ClickHouse table's health without materializing it.",
   "category": "observation",
   "icon": "si:clickhouse",
   "x-dagster-io": {

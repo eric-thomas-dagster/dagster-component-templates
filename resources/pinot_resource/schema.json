@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PinotResourceComponent",
   "description": "Register an Apache Pinot broker SQL HTTP API resource for use by other components",
+  "summary": "Query an Apache Pinot broker over its SQL HTTP API from other components.",
   "category": "resource",
   "icon": "si:apachepinot",
   "x-dagster-io": {},

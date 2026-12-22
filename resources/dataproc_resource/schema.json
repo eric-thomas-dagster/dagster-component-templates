@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataprocResourceComponent",
   "description": "Register a DataprocResource (Google Cloud Dataproc cluster lifecycle + job submission) for use by other components",
+  "summary": "Manage Google Cloud Dataproc clusters and submit jobs.",
   "category": "resource",
   "icon": "si:googlecloud",
   "x-dagster-io": {},

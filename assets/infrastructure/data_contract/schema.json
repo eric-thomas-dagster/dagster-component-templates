@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataContractComponent",
   "description": "Enforces a data contract on an asset at materialization time: checks its schema, freshness, and row count against agreed rules, and either blocks the run or just warns when a rule is violated.",
+  "summary": "Check an asset's schema, freshness, and row count against agreed rules, and block or warn on violations.",
   "category": "decorator",
   "icon": "ShieldCheck",
   "x-dagster-io": {

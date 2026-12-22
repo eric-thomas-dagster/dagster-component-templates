@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ProviderABEvaluatorComponent",
   "description": "LLM-as-judge that scores N candidate outputs against a rubric in ONE pass. Pairs with `InferenceProviderABTestComponent` (upstream) to close the 'should we go local' loop with a quality signal. Optional `min_winner_score` asset check makes the pair a branch-deploy merge gate.",
+  "summary": "Score multiple LLM provider candidates against a rubric with an LLM judge.",
   "category": "ai",
   "icon": "Balance",
   "x-dagster-io": {

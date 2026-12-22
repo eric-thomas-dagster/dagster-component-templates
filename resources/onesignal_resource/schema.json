@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OneSignalResourceComponent",
   "description": "Register a OneSignalResource (REST API app id + key auth) for use by other components",
+  "summary": "Share a OneSignal push-notification API connection with other components.",
   "category": "resource",
   "icon": "si:onesignal",
   "x-dagster-io": {},

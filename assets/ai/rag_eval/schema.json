@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RagEvalComponent",
   "description": "Golden-set retrieval eval against a specific vector_index_snapshot partition. Asset check fails on regression vs the prior materialization.",
+  "summary": "Check retrieval quality against a golden query set and flag regressions.",
   "category": "ai",
   "icon": "Check",
   "x-dagster-io": {

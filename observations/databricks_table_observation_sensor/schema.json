@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatabricksTableObservationSensorComponent",
   "description": "Emit health observations for an external Databricks Delta table.",
+  "summary": "Observe an external Databricks Delta table's health without materializing it.",
   "category": "observation",
   "icon": "si:databricks",
   "x-dagster-io": {

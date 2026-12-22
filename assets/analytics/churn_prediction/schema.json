@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ChurnPredictionComponent",
   "description": "Predict customer churn risk using either heuristic activity-decline scoring or a real scikit-learn classifier fit against a target column.",
+  "summary": "Score customer churn risk via heuristic rules or a trained scikit-learn classifier.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

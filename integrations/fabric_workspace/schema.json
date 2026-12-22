@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricWorkspaceComponent",
   "description": "Import Microsoft Fabric workspace items (Lakehouse, Warehouse, Notebook, DataPipeline, Dataflow) as Dagster assets via the Fabric REST API.",
+  "summary": "Import Microsoft Fabric lakehouses, warehouses, notebooks, and pipelines as Dagster assets.",
   "category": "integration",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

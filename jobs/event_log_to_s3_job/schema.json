@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EventLogToS3JobComponent",
   "description": "Op-shaped job that streams new Dagster event log entries to S3 as gzipped JSONL batches, partitioned by hour. Cursor-based; only sends new events since prior successful run.",
+  "summary": "Stream new Dagster event log entries to S3 as gzipped, hourly-partitioned JSONL.",
   "category": "jobs",
   "icon": "Upload",
   "attributes": {

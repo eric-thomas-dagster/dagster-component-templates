@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CloudDlpPiiCheckComponent",
   "description": "CloudDlpPiiCheckComponent \u2014 pass/fail asset check for PII in a DataFrame.",
+  "summary": "Scan a DataFrame for PII using Google Cloud DLP and fail the check if any is found.",
   "category": "check",
   "icon": "si:googlecloud",
   "attributes": {

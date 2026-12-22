@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AlterRowComponent",
   "description": "Mark each row with a CDC operation (insert / update / delete / upsert) based on conditions — same semantics as ADF Alter Row.",
+  "summary": "Tag each row with an insert, update, delete, or upsert operation based on conditions.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

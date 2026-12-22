@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PySparkPipelineComponent",
   "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps).",
+  "summary": "Run a multi-step PySpark transform pipeline in one Dagster asset.",
   "category": "transformation",
   "icon": "Zap",
   "x-dagster-io": {

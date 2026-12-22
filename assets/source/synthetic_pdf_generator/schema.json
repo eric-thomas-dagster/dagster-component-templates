@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticPdfGeneratorComponent",
   "description": "SyntheticPdfGeneratorComponent \u2014 generate sample PDFs for OCR / Document AI demos.",
+  "summary": "Generate sample PDF files for OCR and document-AI pipeline demos.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricPipelineTriggerJobComponent",
   "description": "Op-job that triggers a Microsoft Fabric Data Pipeline / Notebook / Dataflow Gen2 run via the Fabric REST API. For workspace-wide imports use fabric_workspace; use this when you want one specific item run as a Dagster job (with optional schedule).",
+  "summary": "Trigger a single Microsoft Fabric pipeline, notebook, or dataflow run.",
   "category": "jobs",
   "icon": "Play",
   "x-dagster-io": {},

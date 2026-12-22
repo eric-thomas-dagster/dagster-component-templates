@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterFailuresToOtlpSensorComponent",
   "description": "Push Dagster run failure events as OTLP/HTTP log records. Targets Honeycomb, Datadog OTel-ingest, OTel Collector / Grafana Loki, AWS CloudWatch OTel, etc.",
+  "summary": "Watch for Dagster run failures and push them as OTLP log records.",
   "category": "sensor",
   "icon": "si:opentelemetry",
   "attributes": {

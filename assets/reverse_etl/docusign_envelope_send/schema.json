@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocuSignEnvelopeSendComponent",
   "description": "Reverse-ETL e-signature activation: create and send a DocuSign envelope from a template for each row of an upstream DataFrame (`POST /envelopes` with templateId + templateRoles). Creates REAL envelopes and, by default, immediately emails a signature request the moment this asset materializes.",
+  "summary": "Send a DocuSign envelope for signature from a template, one per DataFrame row.",
   "category": "reverse_etl",
   "icon": "si:docusign",
   "x-dagster-io": {

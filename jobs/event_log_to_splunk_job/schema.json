@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EventLogToSplunkJobComponent",
   "description": "Op-shaped job that ships new Dagster event log entries to Splunk via the HTTP Event Collector (HEC). Simpler than dagster_plus_to_siem_job: OSS event log only, single-destination.",
+  "summary": "Ship new Dagster event log entries to Splunk via HTTP Event Collector.",
   "category": "jobs",
   "icon": "Upload",
   "attributes": {

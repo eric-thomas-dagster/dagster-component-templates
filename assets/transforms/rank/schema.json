@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RankComponent",
   "description": "Rank records by a column, with optional grouping.",
+  "summary": "Rank records by a column, optionally within groups.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MLflowModelInferenceComponent",
   "description": "Loads a registered MLflow model version (any pyfunc flavor) and scores an upstream DataFrame. Per-run metadata: model URI, row count, latency.",
+  "summary": "Score a DataFrame with a registered MLflow model version and log the model URI, row count, and latency.",
   "category": "ai",
   "x-dagster-io": {
     "inputs": {

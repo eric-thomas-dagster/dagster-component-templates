@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsCopyAssetComponent",
   "description": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's GCSToGCSOperator (single object) and GCSSynchronizeBucketsOperator (prefix/bucket sync).",
+  "summary": "Copy or sync objects between GCS locations as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {

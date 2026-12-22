@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatabricksResourceComponent",
   "description": "Register a Databricks workspace resource for use by other components",
+  "summary": "Share a Databricks workspace connection with other components.",
   "category": "resource",
   "icon": "si:databricks",
   "x-dagster-io": {},

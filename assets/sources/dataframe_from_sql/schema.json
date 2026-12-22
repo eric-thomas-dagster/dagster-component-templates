@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromSqlComponent",
   "description": "Run a SQL query and return results as a DataFrame.",
+  "summary": "Run a SQL query against a database URL from an env var and return the result as a DataFrame.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

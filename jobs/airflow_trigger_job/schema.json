@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirflowTriggerJobComponent",
   "description": "Trigger an Airflow DAG run via the Airflow REST API as a Dagster job.",
+  "summary": "Trigger an Airflow DAG run from Dagster via the Airflow REST API.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

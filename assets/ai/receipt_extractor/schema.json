@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ReceiptExtractorComponent",
   "description": "Extract structured fields from retail receipts using an LLM.",
+  "summary": "Extract structured fields from retail receipts using an LLM.",
   "category": "ai",
   "icon": "Receipt",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VantaResourceComponent",
   "description": "Register a Vanta API v1 resource (OAuth2 client-credentials, cached + auto-refreshed) for use by other components",
+  "summary": "Connect to the Vanta API v1 with cached, auto-refreshed OAuth2 credentials.",
   "category": "resource",
   "icon": "Shield",
   "x-dagster-io": {},

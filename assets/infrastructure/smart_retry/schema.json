@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SmartRetryComponent",
   "description": "Retry classification beyond Dagster's built-in RetryPolicy — retry on HTTP 429 + 5xx but fail immediately on 400/401/403/404. Classifies raised exceptions against configurable rules (HTTP status codes, exception classes) and re-raises as Dagster RetryRequested (retryable) or Failure (permanent). Wraps a Python callable, shell command, or one-off HTTP call. Configurable backoff + jitter + max attempts.",
+  "summary": "Retry only on transient errors like HTTP 429/5xx, and fail immediately on permanent ones like 400/401/404.",
   "category": "decorator",
   "icon": "RefreshCw",
   "x-dagster-io": {

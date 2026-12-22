@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.EmailInboxSensorComponent",
   "description": "Poll an IMAP mailbox and trigger a run when a new message matches.",
+  "summary": "Poll an IMAP inbox and trigger a run when a matching email arrives.",
   "category": "sensor",
   "icon": "Mail",
   "x-dagster-io": {

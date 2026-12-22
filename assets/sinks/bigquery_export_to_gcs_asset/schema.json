@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryExportToGcsAssetComponent",
   "description": "Export a BigQuery table or query result to GCS as parquet / CSV / JSONL / AVRO. The classic warehouse → lake step at the end of an ELT pipeline. Two source modes: source_table_id (uses BQ EXTRACT job — faster for whole tables) or source_query (uses EXPORT DATA SQL — flexible).",
+  "summary": "Export a BigQuery table or query result to Google Cloud Storage as Parquet, CSV, JSONL, or Avro.",
   "category": "sink",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

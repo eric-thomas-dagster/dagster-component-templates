@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeJoin",
   "description": "Join two DataFrame assets on common or specified columns.",
+  "summary": "Join two DataFrame assets together on common or specified columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

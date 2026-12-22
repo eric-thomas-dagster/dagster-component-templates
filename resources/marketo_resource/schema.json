@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MarketoResourceComponent",
   "description": "Marketo REST API client wrapper. OAuth client_credentials grant.",
+  "summary": "Share a Marketo marketing-automation API connection with other components.",
   "category": "resource",
   "icon": "Megaphone",
   "x-dagster-io": {},

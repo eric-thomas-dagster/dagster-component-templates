@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VifComponent",
   "description": "Compute variance inflation factors (VIF) for each feature column to flag multicollinearity.",
+  "summary": "Compute variance inflation factors to flag multicollinear features.",
   "category": "analytics",
   "icon": "GitMerge",
   "x-dagster-io": {

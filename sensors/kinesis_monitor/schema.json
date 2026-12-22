@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KinesisMonitorSensorComponent",
   "description": "Read new records from all shards of an AWS Kinesis Data Stream each evaluation, tracking per-shard sequence numbers in the sensor cursor for exactly-once processing across restarts.",
+  "summary": "Poll an AWS Kinesis Data Stream for new records and trigger a job per record.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

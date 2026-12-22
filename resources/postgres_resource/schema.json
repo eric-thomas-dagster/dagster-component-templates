@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PostgresResourceComponent",
   "description": "Register a PostgreSQL resource for use by other components",
+  "summary": "Share a PostgreSQL connection with other components.",
   "category": "resource",
   "icon": "si:postgresql",
   "x-dagster-io": {},

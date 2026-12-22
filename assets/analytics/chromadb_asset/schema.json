@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ChromadbAssetComponent",
   "description": "Read documents from an upstream Dagster asset (DataFrame), generate embeddings via OpenAI,",
+  "summary": "Embed documents via OpenAI and upsert them into a ChromaDB collection.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

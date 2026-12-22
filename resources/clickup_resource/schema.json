@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ClickUpResourceComponent",
   "description": "ClickUp REST API v2 client wrapper. Personal API token or OAuth2 access token, sent raw (no Bearer prefix) in the Authorization header.",
+  "summary": "Connect to the ClickUp REST API v2.",
   "category": "resource",
   "icon": "si:clickup",
   "x-dagster-io": {},

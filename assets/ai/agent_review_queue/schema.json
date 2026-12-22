@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AgentReviewQueueComponent",
   "description": "The review queue for agentic pipelines: aggregates the pending human-review records written by agentic_pipeline's `approve` op (local or s3:// gs:// abfs:// approval dirs) into a DataFrame asset, with an asset check that flags overdue reviews and an optional refresh schedule. Read-only.",
+  "summary": "Collect pending human-review requests from agentic pipelines into one queryable, overdue-flagging asset.",
   "category": "ai",
   "icon": "UserCircle",
   "x-dagster-io": {

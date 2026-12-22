@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GithubPullRequestAgentSensorComponent",
   "description": "On each new or updated pull request, launch an agent asset selection with the PR number on the run's tags and announce it in Slack with approve/reject reactions seeded.",
+  "summary": "Watch GitHub pull requests and launch an agent to review each, announced in Slack.",
   "category": "sensor",
   "icon": "si:github",
   "attributes": {

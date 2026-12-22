@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GithubEventSensorComponent",
   "description": "Trigger a run when a GitHub repo has new events (PRs opened/merged, pushes, issues).",
+  "summary": "Watch a GitHub repo for new events and trigger a run per event.",
   "category": "sensor",
   "icon": "si:github",
   "x-dagster-io": {

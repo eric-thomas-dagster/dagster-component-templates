@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SentryAlertJobComponent",
   "description": "Fire a Sentry event as a scheduled (or on-demand) job \u2014 no asset materialized. Matches the pattern of http_webhook_job / observability_heartbeat_job. Configurable message, level, tags, extras, fingerprint, environment, release.",
+  "summary": "Fire a configurable Sentry event as a scheduled or on-demand job.",
   "category": "jobs",
   "icon": "AlertCircle",
   "attributes": {

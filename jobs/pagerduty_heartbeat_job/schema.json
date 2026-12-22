@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PagerdutyHeartbeatJobComponent",
   "description": "Send a PagerDuty heartbeat (resolve event) \u2014 confirms a job is alive on a cadence.",
+  "summary": "Send a PagerDuty heartbeat to confirm a scheduled job is still alive.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

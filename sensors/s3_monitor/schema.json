@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.S3MonitorSensorComponent",
   "description": "Monitor an Amazon S3 bucket prefix for new objects matching a key pattern and trigger jobs with object metadata passed via run_config.",
+  "summary": "Watch an S3 bucket prefix for new matching objects and trigger a job.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

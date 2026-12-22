@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigQueryMLPredictAssetComponent",
   "description": "Run ML.PREDICT / ML.FORECAST / ML.EXPLAIN_PREDICT / ML.DETECT_ANOMALIES against a BQML model and return a DataFrame.",
+  "summary": "Run predictions from a trained BigQuery ML model and return the results as a DataFrame.",
   "category": "ai",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MLPipelineComponent",
   "description": "Standardized end-to-end ML pipeline in one YAML — source + steps + outputs. 36 ops covering feature engineering, hyperparameter tuning (grid / random / **bayesian** via Optuna), evaluation, interpretability, and model persistence. Any sklearn / XGBoost / LightGBM estimator via `sklearn_class:` escape hatch. Opt-in `experiment_tracking:` block auto-logs params / metrics / model artifacts to MLflow and/or Weights & Biases from every train / evaluate / *_search / cross_validate step. Rich per-step metadata (elapsed_seconds, model_class, hyperparams, CV mean/std, evaluate metrics, top feature) surfaces as `MetadataValue` on emitted assets — promote to Dagster+ Insights for training-cost / accuracy dashboards. Warehouse-connected via any Dagster resource. Partition-aware.",
+  "summary": "Configure an end-to-end ML pipeline -- features, tuning, evaluation, persistence -- in YAML.",
   "category": "analytics",
   "icon": "Workflow",
   "x-dagster-io": {

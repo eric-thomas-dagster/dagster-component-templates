@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnomaloCheckComponent",
   "description": "Trigger an Anomalo check run for a table and surface each configured check as its own Dagster asset check.",
+  "summary": "Run an Anomalo check suite on a table, reporting each check as its own Dagster asset check.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

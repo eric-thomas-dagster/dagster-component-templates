@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PrestoResourceComponent",
   "description": "Register a PrestoDB distributed SQL query engine resource for use by other components -- the original Presto lineage, separate from Trino/Starburst since the 2019 fork.",
+  "summary": "Share a PrestoDB SQL query engine connection with other components.",
   "category": "resource",
   "icon": "Database",
   "x-dagster-io": {},

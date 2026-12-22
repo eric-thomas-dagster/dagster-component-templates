@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RandomForestModelComponent",
   "description": "Fit a random forest ensemble model for classification or regression.",
+  "summary": "Fit a random forest classifier or regressor.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

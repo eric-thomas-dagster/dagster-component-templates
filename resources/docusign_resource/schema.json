@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DocuSignResourceComponent",
   "description": "Register a DocuSignResource (JWT Grant OAuth2 eSignature REST API client) for use by other components",
+  "summary": "Connect to DocuSign's eSignature API via JWT Grant OAuth2.",
   "category": "resource",
   "icon": "si:docusign",
   "x-dagster-io": {},

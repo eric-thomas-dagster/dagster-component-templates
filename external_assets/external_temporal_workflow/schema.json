@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalTemporalWorkflowAsset",
   "description": "Declare a Temporal Workflow as an external Dagster asset. Pair with temporal_workflow_sensor when Temporal owns the schedule.",
+  "summary": "Declare a Temporal Workflow as an external asset for lineage when Temporal owns the schedule.",
   "category": "external",
   "icon": "si:temporal",
   "x-dagster-io": {},

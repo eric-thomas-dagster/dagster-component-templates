@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseFormulaComponent",
   "description": "Add/replace columns via inline SQL expressions (CTAS pushdown). Alteryx Formula In-DB equivalent.",
+  "summary": "Add or replace columns using inline SQL expressions, pushed down to the warehouse.",
   "category": "transformation",
   "icon": "Calculator",
   "x-dagster-io": {

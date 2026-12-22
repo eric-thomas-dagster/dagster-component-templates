@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OktaResourceComponent",
   "description": "Register an OktaResource (OAuth2 client_credentials grant against an Okta API Service Integration) wrapping the Okta Users API for use by other components. Exposes only find/create/update/deactivate -- never delete.",
+  "summary": "Manage Okta users (find, create, update, deactivate) from other components.",
   "category": "resource",
   "icon": "si:okta",
   "x-dagster-io": {},

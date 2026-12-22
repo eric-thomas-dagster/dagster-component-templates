@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MemcachedCacheFlushJobComponent",
   "description": "Flush Memcached — entire cache or a key list — as a Dagster job.",
+  "summary": "Flush an entire Memcached cache or a specific list of keys.",
   "category": "jobs",
   "icon": "si:memcached",
   "attributes": {

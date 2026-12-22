@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeGraphCaptureServerComponent",
   "description": "Live, conversational write path into a knowledge graph built by KnowledgeGraphBuilderComponent via a single capture_triple MCP tool.",
+  "summary": "Let an agent add new facts to a knowledge graph live via a single capture_triple MCP tool.",
   "category": "ai",
   "icon": "Edit",
   "x-dagster-io": {

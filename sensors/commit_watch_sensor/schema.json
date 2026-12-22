@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CommitWatchSensorComponent",
   "description": "Trigger a run when a GitHub branch/ref's HEAD commit SHA moves (not the laggier Events feed).",
+  "summary": "Watch a GitHub branch's HEAD commit SHA and trigger a run when it changes.",
   "category": "sensor",
   "icon": "si:github",
   "x-dagster-io": {

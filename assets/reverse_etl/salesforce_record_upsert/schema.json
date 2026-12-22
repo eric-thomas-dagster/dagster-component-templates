@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SalesforceRecordUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into a Salesforce SObject via the native External-ID upsert endpoint. `PATCH /services/data/vXX.0/sobjects/{Object}/{ExtIdField}/{Value}` atomically creates or updates in one request — no search-then-write. Composite mode batches 200 records per HTTP call for high throughput.",
+  "summary": "Upsert DataFrame rows into a Salesforce object via its native External-ID upsert endpoint.",
   "category": "reverse_etl",
   "icon": "si:salesforce",
   "x-dagster-io": {

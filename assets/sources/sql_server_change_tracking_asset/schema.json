@@ -4,6 +4,7 @@
   "category": "source",
   "icon": "si:microsoftsqlserver",
   "description": "Read changed rows from a SQL Server table with Change Tracking enabled, using CHANGETABLE(CHANGES ...) -- the real native SQL Server CDC-lite mechanism, not a generic polling diff.",
+  "summary": "Read changed rows since a given version from a SQL Server Change Tracking table.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

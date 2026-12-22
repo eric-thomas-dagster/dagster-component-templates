@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ServiceBusObservationSensorComponent",
   "description": "Periodically connect to Service Bus and record an AssetObservation on the target external asset — surfaces health metrics in the Dagster UI without triggering a pipeline run.",
+  "summary": "Observe an Azure Service Bus queue or topic on a schedule without re-running the pipeline.",
   "category": "observation",
   "icon": "Eye",
   "x-dagster-io": {

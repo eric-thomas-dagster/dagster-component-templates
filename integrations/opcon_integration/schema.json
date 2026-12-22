@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OpConIntegrationComponent",
   "description": "SMA Technologies / Continuous OpCon workload-automation REST API integration. Each declared OpCon Daily Job becomes a daily-partitioned Dagster asset with a retry policy, via a client abstraction (submit/poll) shared by demo and real mode so the same calling logic runs either way. Scaffold (force-restart/hold/release/cancel/reconciliation ops+jobs, inbound-trigger sensor) is opt-in via generate_* flags, off by default. demo_mode=true (default) uses a demo client that logs a simulated REST lifecycle (token exchange + scheduleactions + dailyjobs status polling) on stdout -- OpCon is on-prem software with no public Docker image.",
+  "summary": "Turn SMA OpCon workload-automation jobs into Dagster assets, with a stdout demo-mode client.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

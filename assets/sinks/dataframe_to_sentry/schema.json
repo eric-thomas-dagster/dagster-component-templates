@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToSentryComponent",
   "description": "Send each row of an upstream DataFrame to Sentry as an event via the official sentry-sdk. Supports level, tags, extras, and grouping fingerprints per row. Common use: pipe Dagster+ run-failure events into Sentry so on-call sees data-pipeline health alongside application errors.",
+  "summary": "Send each row of a DataFrame to Sentry as an event, for alongside-app error visibility.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

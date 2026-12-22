@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HubSpotResourceComponent",
   "description": "Register a HubSpotResource wrapping the hubspot-api-client for use by other components",
+  "summary": "Share a HubSpot CRM API connection with other components.",
   "category": "resource",
   "icon": "si:hubspot",
   "x-dagster-io": {},

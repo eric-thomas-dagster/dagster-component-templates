@@ -130,6 +130,7 @@
   },
   "required": [],
   "description": "Register a Hazelcast resource for use by other components.",
+  "summary": "Share a Hazelcast in-memory data grid connection with other components.",
   "tags": [
     "resource",
     "hazelcast",

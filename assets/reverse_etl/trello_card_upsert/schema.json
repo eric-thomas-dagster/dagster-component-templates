@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TrelloCardUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into Trello cards in a target List. Rows are matched to existing cards by a key marker embedded in the card description (e.g. <!-- dagster-key: INC-1001 -->); Trello has no native upsert endpoint for cards.",
+  "summary": "Mirror a DataFrame into Trello cards, matching existing cards by an embedded key marker.",
   "category": "reverse_etl",
   "icon": "si:trello",
   "x-dagster-io": {

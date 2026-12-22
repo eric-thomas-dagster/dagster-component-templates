@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RPAQueueConcurrencyLockComponent",
   "description": "Cross-run concurrency limit keyed on a named pool. Wraps a Dagster asset with an acquire/release protocol backed by AssetObservation events on a synthetic pool asset key (__pool_<pool_key>). Multiple assets sharing the same pool_key share one concurrency counter — solves RPA-bot license overrun (fixed number of UiPath / Automation Anywhere / Blue Prism seats vs Dagster fan-out). on_capacity: wait (poll then RetryRequested) | skip (log + no-op) | fail (dg.Failure). Stale acquires older than ttl_seconds auto-expire so killed runs don't permanently hold slots. Borrows the event-log state pattern from partition_lock_asset.",
+  "summary": "Cap concurrent runs against a shared named pool, such as a limited number of RPA bot licenses.",
   "category": "decorator",
   "icon": "Lock",
   "x-dagster-io": {

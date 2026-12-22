@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataprocJobAssetComponent",
   "description": "Submit a Dataproc job (PySpark, Spark, Spark SQL, Hive, Pig) to an existing or ephemeral cluster, or run a Dataproc Serverless batch, and wait, as a Dagster asset; uses the DataprocResource at resource_key.",
+  "summary": "Submit a Dataproc job to a cluster or serverless batch and wait for it to finish.",
   "category": "infrastructure",
   "icon": "si:googlecloud",
   "x-dagster-io": {

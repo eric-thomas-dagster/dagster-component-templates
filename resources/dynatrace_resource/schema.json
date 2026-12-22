@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynatraceResourceComponent",
   "description": "Dynatrace API client wrapper (Environment API v2 + Metrics API v2). Works with SaaS and Managed environments.",
+  "summary": "Connect to Dynatrace's Environment and Metrics REST APIs.",
   "category": "resource",
   "icon": "si:dynatrace",
   "x-dagster-io": {},

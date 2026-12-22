@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageObjectDetectorComponent",
   "description": "Detect objects in images using HuggingFace DETR models, returning bounding boxes, labels, and confidence scores.",
+  "summary": "Detect objects in images with a HuggingFace DETR model, returning boxes, labels, and scores.",
   "category": "ai",
   "icon": "Crosshair",
   "x-dagster-io": {

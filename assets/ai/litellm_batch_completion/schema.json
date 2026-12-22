@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LitellmBatchCompletionComponent",
   "description": "Process a DataFrame column row-by-row through any LLM using LiteLLM with parallel threads, fallback routing, and cost tracking.",
+  "summary": "Run every row of a DataFrame column through an LLM in parallel via LiteLLM, with cost tracking.",
   "category": "ai",
   "icon": "si:openai",
   "x-dagster-io": {

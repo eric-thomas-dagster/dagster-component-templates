@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextChunkerComponent",
   "description": "Split text into chunks using fixed-token, sentence, paragraph, or semantic strategies for embedding generation, LLM processing, or batch operations.",
+  "summary": "Split text into chunks for embedding or LLM processing.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

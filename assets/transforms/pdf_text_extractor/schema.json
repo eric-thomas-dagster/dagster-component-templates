@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PdfTextExtractorComponent",
   "description": "Extract text from a column containing PDF file paths or PDF bytes.",
+  "summary": "Extract text from PDF files referenced by a column.",
   "category": "transformation",
   "icon": "FileText",
   "x-dagster-io": {

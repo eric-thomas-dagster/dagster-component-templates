@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.QlikReplicateResourceComponent",
   "description": "Shared Qlik Enterprise Manager REST API connection (base URL + auth). Supports session-based (username/password) auth for dev and API-token auth for production. Pairs with qlik_replicate_task_trigger_job (control), qlik_replicate_task_status_sensor (event-drive), and qlik_replicate_task_metrics_ingestion (observability).",
+  "summary": "Share a Qlik Enterprise Manager REST API connection for controlling Replicate tasks.",
   "category": "resource",
   "icon": "si:qlik",
   "attributes": {

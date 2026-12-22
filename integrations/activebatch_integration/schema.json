@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ActiveBatchIntegrationComponent",
   "description": "ActiveBatch (Redwood) REST API integration. Each declared Job becomes a daily-partitioned Dagster asset with a retry policy. Ships with 5 ops + jobs (restart, hold, release, abort, reconcile), an external-execution monitor sensor, an inbound-trigger sensor, and an hourly reconciliation schedule. demo_mode=true simulates the full REST API lifecycle on stdout so the whole component runs end-to-end with zero external dependencies.",
+  "summary": "Turn ActiveBatch jobs into Dagster assets with restart, hold, and release controls.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

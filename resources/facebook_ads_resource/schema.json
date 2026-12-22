@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FacebookAdsResourceComponent",
   "description": "Register a FacebookAdsResource wrapping the Facebook Business SDK for use by other components",
+  "summary": "Connect to the Facebook/Meta Ads API.",
   "category": "resource",
   "icon": "si:facebook",
   "x-dagster-io": {},

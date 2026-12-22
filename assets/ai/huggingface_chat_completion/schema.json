@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.HuggingfaceChatCompletionComponent",
   "description": "Call a chat-completion model via the HuggingFace router (OpenAI-compatible) — any hosted chat model on the Hub with one SDK.",
+  "summary": "Call any chat model hosted on the HuggingFace Hub through one OpenAI-compatible router.",
   "category": "ai",
   "icon": "si:huggingface",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CustomerHealthScoreComponent",
   "description": "Component that calculates customer health scores from multiple data sources.",
+  "summary": "Score customer health from engagement, usage, subscription, and support data.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RedisStreamsMonitorSensorComponent",
   "description": "Poll a Redis Stream via XREAD for entries newer than the last-seen entry ID, storing that ID in the sensor cursor for exactly-once processing across restarts.",
+  "summary": "Poll a Redis Stream for new entries and trigger a job for each new entry.",
   "category": "sensor",
   "icon": "si:redis",
   "x-dagster-io": {

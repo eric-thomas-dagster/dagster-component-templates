@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MetricThresholdAlertComponent",
   "description": "An asset check over the rows a dashboard is built from: computes one metric (an aggregate of a column with filters, or a DuckDB SQL expression), optionally over the last day / week / month against the period before, and notifies Slack, Microsoft Teams or email when it goes above or below a threshold, changes too much, or has no data. A cooldown stops repeats and an optional recovery notice is sent when it clears; state is read back from the check's own history. Runs with the asset's materializations and optionally on a cron. Secrets are env var names; dry_run writes payloads without sending.",
+  "summary": "Check an asset's data against a threshold and alert Slack, Teams, or email when it's breached.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

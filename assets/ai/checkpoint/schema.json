@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CheckpointComponent",
   "description": "The answer-artifact / checkpoint gate for a data-answering agent: a submit_artifact MCP tool takes an artifact (question/answer/metric/definition/numbers cited/context commit), re-verified by 5 deterministic checks plus pluggable LLM-judge verifiers. An artifact asset + accepted asset share one DynamicPartitionsDefinition, a sensor turns each new ledger entry into a run, and a blocking asset check on the agent's own asset refuses to call a run 'accepted' unless an artifact for that run actually passed.",
+  "summary": "Gate an agent's answer behind deterministic and LLM-judge checks before marking a run accepted.",
   "category": "ai",
   "icon": "ShieldCheck",
   "x-dagster-io": {

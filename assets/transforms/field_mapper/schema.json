@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FieldMapperComponent",
   "description": "Rename or remap column names according to a mapping dictionary, with optional column filtering.",
+  "summary": "Rename columns according to a mapping dictionary, with optional filtering.",
   "category": "transformation",
   "icon": "ArrowRightLeft",
   "x-dagster-io": {

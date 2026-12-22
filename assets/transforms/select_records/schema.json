@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SelectRecordsComponent",
   "description": "Select rows by index range, head/tail, or specific row indices.",
+  "summary": "Keep a subset of rows by index range, head/tail, or specific indices.",
   "category": "transformation",
   "icon": "ListFilter",
   "x-dagster-io": {

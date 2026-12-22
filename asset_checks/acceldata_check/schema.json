@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AcceldataCheckComponent",
   "description": "Trigger an Acceldata rule execution and surface results as a Dagster asset check.",
+  "summary": "Run an Acceldata data quality rule and report the result as a Dagster asset check.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

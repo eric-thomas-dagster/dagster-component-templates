@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamicsCrmRecordUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into a Microsoft Dynamics 365 (Dataverse) entity set via its native alternate-key upsert endpoint. `PATCH {org_url}/api/data/{api_version}/{entity_set}({key}='{value}')` atomically creates or updates in one request -- no search-then-write. One PATCH per row (Dataverse has no single-call bulk/composite upsert the way Salesforce does).",
+  "summary": "Upsert DataFrame rows into Microsoft Dynamics 365 (Dataverse) records.",
   "category": "reverse_etl",
   "vertical": "crm-sales",
   "icon": "Building2",

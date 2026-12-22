@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JsonPathExtractorComponent",
   "description": "Extract values from dict/JSON columns using JSONPath expressions.",
+  "summary": "Pull specific values out of dict/JSON columns by JSONPath query.",
   "category": "transformation",
   "icon": "Search",
   "x-dagster-io": {

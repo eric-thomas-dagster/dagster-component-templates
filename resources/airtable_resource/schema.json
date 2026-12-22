@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirtableResourceComponent",
   "description": "Register an AirtableResource wrapping the pyairtable client for use by other components",
+  "summary": "Share an Airtable connection (via pyairtable) with other components.",
   "category": "resource",
   "icon": "si:airtable",
   "x-dagster-io": {},

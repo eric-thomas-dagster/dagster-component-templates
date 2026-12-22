@@ -45,6 +45,7 @@
   },
   "required": [],
   "description": "Register a Redis resource for in-memory key-value store and pub/sub access",
+  "summary": "Share a Redis key-value store and pub/sub connection with other components.",
   "tags": [
     "resource",
     "redis",

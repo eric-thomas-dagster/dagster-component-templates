@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WarehouseDedupComponent",
   "description": "Deduplicate rows in the warehouse via CTAS. No Python materialization.",
+  "summary": "Deduplicate rows directly in the warehouse via CTAS, no data pulled into Python.",
   "category": "transformation",
   "icon": "Copy",
   "x-dagster-io": {

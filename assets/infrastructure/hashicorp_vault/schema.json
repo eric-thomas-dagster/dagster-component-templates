@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VaultAssetComponent",
   "description": "Dagster resource for reading secrets from a HashiCorp Vault cluster.",
+  "summary": "Fetch secrets from HashiCorp Vault and expose them as environment variables.",
   "category": "infrastructure",
   "icon": "si:hashicorp",
   "x-dagster-io": {

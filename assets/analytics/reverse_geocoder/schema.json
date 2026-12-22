@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ReverseGeocoderComponent",
   "description": "Reverse geocode lat/lng coordinates to addresses in a DataFrame.",
+  "summary": "Reverse geocode latitude/longitude coordinates into street addresses.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamicPartitionMappingSensorComponent",
   "description": "Derives a downstream DynamicPartitionsDefinition's keys from one or more upstream DynamicPartitionsDefinition(s) each tick -- the dynamic-to-dynamic partition mapping sensor (identity/product/allowed_keys/fan_out/rollup/custom).",
+  "summary": "Mirror upstream dynamic partitions onto a downstream asset's partition set.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

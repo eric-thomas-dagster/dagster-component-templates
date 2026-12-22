@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.JsonParseLongComponent",
   "name": "JSON Parse (Long Format)",
   "description": "Parse a JSON string column into one row per leaf value: JSON_Name (dotted path) and JSON_ValueString, or typed value columns (Alteryx JSON Parse).",
+  "summary": "Parse a JSON string column into one row per leaf value with its dotted path.",
   "category": "transformation",
   "icon": "Braces",
   "x-dagster-io": {

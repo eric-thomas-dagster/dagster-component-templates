@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CountRegressionComponent",
   "description": "Fit a Poisson regression for count outcomes and emit predictions.",
+  "summary": "Fit a Poisson regression model to predict count-based outcomes.",
   "category": "analytics",
   "icon": "Calculator",
   "x-dagster-io": {

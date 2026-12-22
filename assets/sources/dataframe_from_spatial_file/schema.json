@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromSpatialFileComponent",
   "description": "Read a shapefile (pyshp; .shp or .zip) or GeoJSON file as a pandas DataFrame: attributes as columns plus a WKT or GeoJSON geometry column, reprojected to WGS84 (or target_crs) when the .prj says otherwise. No geopandas/GDAL needed.",
+  "summary": "Read a shapefile or GeoJSON file into a DataFrame with attribute columns and a geometry column.",
   "category": "source",
   "icon": "Map",
   "x-dagster-io": {

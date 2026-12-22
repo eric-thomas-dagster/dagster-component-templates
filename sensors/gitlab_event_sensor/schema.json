@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GitlabEventSensorComponent",
   "description": "Trigger a run when a GitLab project has new events (push, merge, issue, comment).",
+  "summary": "Watch a GitLab project for new events and trigger a run per event.",
   "category": "sensor",
   "icon": "si:gitlab",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VercelDeploymentSensorComponent",
   "description": "Poll Vercel for deployment state, emit AssetMaterialization/Observation on READY, and fire a Dagster job. Optionally fire on ERROR for alert flows.",
+  "summary": "Poll Vercel for a deployment reaching READY (or ERROR) and trigger a job.",
   "category": "sensor",
   "icon": "si:vercel",
   "attributes": {

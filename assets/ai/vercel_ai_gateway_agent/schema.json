@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.VercelAIGatewayAgentComponent",
   "description": "Single-shot LLM agent via Vercel AI Gateway — OpenAI-compatible proxy that routes to any provider with unified billing + automatic fallback + Vercel observability.",
+  "summary": "Run a single-shot LLM agent routed through Vercel AI Gateway's provider proxy.",
   "category": "ai",
   "icon": "si:vercel",
   "x-dagster-io": {

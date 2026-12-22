@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SemanticModelRefreshAssetComponent",
   "description": "Trigger a Power BI / Fabric semantic model (dataset) refresh via the Power BI REST API and wait for it to finish. Supports basic (notify_option) and enhanced (selective table/partition, parallelism, incremental-refresh effectiveDate override) refresh.",
+  "summary": "Trigger a Power BI / Fabric semantic model refresh and wait for it to finish.",
   "category": "infrastructure",
   "icon": "RefreshCw",
   "attributes": {

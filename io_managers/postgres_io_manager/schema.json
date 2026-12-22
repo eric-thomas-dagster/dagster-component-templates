@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PostgresIOManagerComponent",
   "description": "Register a PostgreSQL IO manager so assets are automatically stored in and loaded from Postgres tables",
+  "summary": "Store and load asset DataFrames as tables in PostgreSQL.",
   "category": "io_manager",
   "icon": "si:postgresql",
   "x-dagster-io": {},

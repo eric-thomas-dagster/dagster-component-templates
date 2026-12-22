@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GCSResourceComponent",
   "description": "Register a dagster-gcp GCSResource for use by other components",
+  "summary": "Share a Google Cloud Storage connection with other components.",
   "category": "resource",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {},

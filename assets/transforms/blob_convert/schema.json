@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BlobConvertComponent",
   "description": "Convert a bytes/text column between common encodings: base64 (encode/decode), hex (encode/decode), text/bytes (utf-8). Drop-in for Alteryx Blob Convert tool.",
+  "summary": "Convert a bytes/text column between base64, hex, and UTF-8 encodings.",
   "category": "transformation",
   "icon": "Binary",
   "x-dagster-io": {

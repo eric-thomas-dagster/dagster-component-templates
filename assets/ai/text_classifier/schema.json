@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextClassifierComponent",
   "description": "Classify text using LLMs with custom categories, confidence scores, and reasoning explanations.",
+  "summary": "Classify text into custom categories using an LLM.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

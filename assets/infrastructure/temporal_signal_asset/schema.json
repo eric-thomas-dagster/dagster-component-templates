@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TemporalSignalAssetComponent",
   "description": "Send a Signal to a running Temporal workflow as a Dagster asset. For long-lived workflows that need Dagster-driven state pushes (flush, add, kick, shutdown).",
+  "summary": "Send a signal to a running Temporal workflow as a Dagster asset.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

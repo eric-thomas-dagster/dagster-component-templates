@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageSimilarityScorerComponent",
   "description": "Score visual similarity between images using CLIP embeddings and cosine similarity.",
+  "summary": "Score how visually similar two images are using CLIP embeddings and cosine similarity.",
   "category": "ai",
   "icon": "GitCompare",
   "x-dagster-io": {

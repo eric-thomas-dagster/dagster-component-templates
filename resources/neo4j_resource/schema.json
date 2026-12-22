@@ -37,6 +37,7 @@
     "password_env_var"
   ],
   "description": "Register a Neo4j resource for graph database queries via the Bolt protocol",
+  "summary": "Share a Neo4j graph database connection with other components.",
   "tags": [
     "resource",
     "neo4j",

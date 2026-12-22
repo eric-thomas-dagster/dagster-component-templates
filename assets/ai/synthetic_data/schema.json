@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticDataComponent",
   "description": "Generate synthetic data rows using an LLM based on a schema definition.",
+  "summary": "Generate synthetic data rows with an LLM from a schema definition.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

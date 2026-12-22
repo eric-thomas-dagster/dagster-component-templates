@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.KnowledgeGraphSearchServerComponent",
   "description": "Lets an agent search a knowledge graph built by KnowledgeGraphBuilderComponent via search_entities/get_entity/get_neighbors/find_path/top_entities.",
+  "summary": "Serve an MCP server that lets an agent search, traverse, and query a knowledge graph.",
   "category": "ai",
   "icon": "Search",
   "x-dagster-io": {

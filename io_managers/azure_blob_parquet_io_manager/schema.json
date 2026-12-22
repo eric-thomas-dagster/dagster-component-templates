@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureBlobParquetIOManagerComponent",
   "description": "Store DataFrames as Parquet on Azure Blob Storage.",
+  "summary": "Store asset DataFrames as Parquet files on Azure Blob Storage.",
   "category": "io_manager",
   "icon": "si:microsoftazure",
   "x-dagster-io": {},

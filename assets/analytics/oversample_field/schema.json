@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OversampleFieldComponent",
   "description": "Balance imbalanced datasets using SMOTE, random oversampling, or ADASYN.",
+  "summary": "Balance an imbalanced dataset via SMOTE, random oversampling, or ADASYN.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

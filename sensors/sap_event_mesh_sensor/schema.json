@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SapEventMeshSensorComponent",
   "description": "Poll an SAP Event Mesh queue and trigger Dagster runs per event (job or dynamic-partition mode). REST polling against Event Mesh on BTP, OAuth client_credentials via XSUAA.",
+  "summary": "Poll an SAP Event Mesh queue and trigger a Dagster run per event.",
   "category": "sensor",
   "icon": "si:sap",
   "attributes": {

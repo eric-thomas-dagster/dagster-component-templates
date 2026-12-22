@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.StonebranchUACIntegrationComponent",
   "description": "Stonebranch Universal Automation Center (UAC) REST API integration. Each declared Task becomes a daily-partitioned Dagster asset with a retry policy. Ships with 5 ops + jobs (rerun, hold, release, cancel, reconcile), an external-execution monitor sensor, an inbound-trigger sensor, and an hourly reconciliation schedule. demo_mode=true simulates the full REST API lifecycle on stdout so the whole component runs end-to-end with zero external dependencies.",
+  "summary": "Turn Stonebranch UAC tasks into Dagster assets with rerun, hold, and cancel controls.",
   "category": "integration",
   "icon": "Schedule",
   "x-dagster-io": {

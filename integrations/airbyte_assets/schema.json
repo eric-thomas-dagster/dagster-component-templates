@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AirbyteAssetsComponent",
   "description": "Import each Airbyte connection as a Dagster external asset via dagster-airbyte.",
+  "summary": "Mirror each Airbyte Cloud connection as a Dagster external asset.",
   "category": "integration",
   "icon": "si:airbyte",
   "x-dagster-io": {

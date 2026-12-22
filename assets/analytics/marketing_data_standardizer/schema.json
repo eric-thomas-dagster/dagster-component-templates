@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MarketingDataStandardizerComponent",
   "description": "Transform platform-specific marketing data into a unified, standardized schema for cross-platform analysis.",
+  "summary": "Normalize platform-specific marketing data into one shared schema.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -3,6 +3,7 @@
   "name": "CosmosDB Writer",
   "category": "sink",
   "description": "Write a DataFrame to an Azure Cosmos DB container with upsert or insert mode",
+  "summary": "Write a DataFrame to an Azure Cosmos DB container, upserting or inserting rows.",
   "icon": "si:microsoftazure",
   "x-dagster-io": {
     "inputs": {

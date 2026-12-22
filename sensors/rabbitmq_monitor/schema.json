@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RabbitMQMonitorSensorComponent",
   "description": "Poll a RabbitMQ queue with basic_get (no persistent consumer connection) and create one RunRequest per message, acknowledging after RunRequests are created.",
+  "summary": "Poll a RabbitMQ queue for new messages and trigger a run per message.",
   "category": "sensor",
   "icon": "si:rabbitmq",
   "x-dagster-io": {

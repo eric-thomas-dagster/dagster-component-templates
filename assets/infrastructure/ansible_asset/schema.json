@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AnsibleAssetComponent",
   "description": "Run an Ansible playbook as a Dagster asset.",
+  "summary": "Run an Ansible playbook as a Dagster asset step.",
   "category": "infrastructure",
   "icon": "si:ansible",
   "x-dagster-io": {

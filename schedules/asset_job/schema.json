@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AssetJobComponent",
   "description": "Define a named Dagster job from a set of asset keys (without scheduling it).",
+  "summary": "Group asset keys into one named, runnable Dagster job.",
   "category": "infrastructure",
   "icon": "Clock",
   "x-dagster-io": {},

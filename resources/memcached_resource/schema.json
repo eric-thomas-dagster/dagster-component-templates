@@ -30,6 +30,7 @@
   },
   "required": [],
   "description": "Register a Memcached resource for high-performance in-memory caching.",
+  "summary": "Share a Memcached caching connection with other components.",
   "tags": [
     "resource",
     "memcached",

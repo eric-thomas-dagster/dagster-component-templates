@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PandasPipelineComponent",
   "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset — the pandas-engine sibling to polars_pipeline.",
+  "summary": "Run a multi-step pandas transform pipeline in one Dagster asset.",
   "category": "transformation",
   "icon": "si:pandas",
   "x-dagster-io": {

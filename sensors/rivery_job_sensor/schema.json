@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RiveryJobSensorComponent",
   "description": "Trigger a Dagster job when a Rivery river run completes.",
+  "summary": "Watch a Rivery river run and trigger a Dagster job when it completes.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

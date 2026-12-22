@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CrossTabComponent",
   "description": "Pivot table / cross-tabulation — rotate column values into new column headers.",
+  "summary": "Pivot column values into new column headers to build a cross-tab table.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

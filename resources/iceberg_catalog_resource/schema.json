@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.IcebergCatalogResourceComponent",
   "description": "Register a PyIceberg catalog (REST / Glue / Hive / Hadoop / SQL) once and reuse across many ingestion / sink / observation components.",
+  "summary": "Share one Apache Iceberg catalog connection across ingestion and sink components.",
   "category": "resource",
   "icon": "si:apacheiceberg",
   "attributes": {

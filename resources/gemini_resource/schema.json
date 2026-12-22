@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeminiResourceComponent",
   "description": "Register a dagster-gemini GeminiResource for use by other components",
+  "summary": "Share a Google Gemini API connection with other components.",
   "category": "resource",
   "icon": "si:googlegemini",
   "x-dagster-io": {},

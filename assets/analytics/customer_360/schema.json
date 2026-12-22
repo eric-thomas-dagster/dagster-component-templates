@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.Customer360Component",
   "description": "Create unified customer profiles by combining data from multiple sources (CRM, payments, marketing, analytics) into a single comprehensive view.",
+  "summary": "Merge CRM, payments, marketing, and analytics data into one customer profile.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

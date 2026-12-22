@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ClickUpTaskUpsertComponent",
   "description": "Reverse-ETL sink: mirror an upstream DataFrame into ClickUp tasks in a target List. Rows are matched to existing tasks by a key marker embedded in the task description (e.g. <!-- dagster-key: INC-1001 -->); ClickUp has no native upsert endpoint for tasks.",
+  "summary": "Mirror a DataFrame into ClickUp tasks, matching existing tasks by an embedded key marker.",
   "category": "reverse_etl",
   "icon": "si:clickup",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MSTeamsMessageSendComponent",
   "description": "MSTeamsMessageSendComponent \u2014 post business-data-driven alerts to Microsoft Teams.",
+  "summary": "Post business-data-driven alerts to Microsoft Teams.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

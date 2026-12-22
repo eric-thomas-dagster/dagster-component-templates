@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ABTreatmentsComponent",
   "description": "Deterministically assign each user to a control/treatment variant via hashing.",
+  "summary": "Assign each user to an A/B test variant deterministically via hashing.",
   "category": "analytics",
   "icon": "GitBranch",
   "x-dagster-io": {

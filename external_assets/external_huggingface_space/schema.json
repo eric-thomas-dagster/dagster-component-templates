@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalHuggingfaceSpaceAsset",
   "description": "Declare a HuggingFace Space as an external Dagster asset (declare-only AssetSpec). Pair with huggingface_space_status_sensor to materialize on stage transitions.",
+  "summary": "Declare a HuggingFace Space as an external asset that can materialize on stage changes.",
   "category": "external",
   "icon": "si:huggingface",
   "x-dagster-io": {

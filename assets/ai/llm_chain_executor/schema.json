@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LLMChainExecutorComponent",
   "description": "Execute chains of LLM calls with context passing row-by-row over an upstream DataFrame, running multi-step reasoning workflows via Dagster's IO manager pattern.",
+  "summary": "Run a chain of LLM calls row-by-row over a DataFrame, passing context between steps.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

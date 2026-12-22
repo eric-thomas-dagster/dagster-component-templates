@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ObservabilityHeartbeatJobComponent",
   "description": "Compound op job: send a heartbeat to multiple destinations (Slack + PagerDuty + HTTP) on cron \u2014 single YAML config.",
+  "summary": "Send a scheduled heartbeat to Slack, PagerDuty, and an HTTP endpoint in one job.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

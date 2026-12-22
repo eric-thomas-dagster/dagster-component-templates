@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FailedRunAgentSensorComponent",
   "description": "On a failed run, launch an agent asset selection with the failed run id on the launched run's tags, and announce it in Slack -- the thread stays open for slack_reply. Rate-limited per (job, error signature).",
+  "summary": "Watch for Dagster run failures and launch an agent to investigate, announced in Slack.",
   "category": "sensor",
   "icon": "si:slack",
   "attributes": {

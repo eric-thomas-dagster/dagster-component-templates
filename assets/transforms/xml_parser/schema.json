@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.XmlParser",
   "description": "Parse XML content in a column into separate fields using XPath expressions.",
+  "summary": "Parse XML content in a column into separate fields using XPath.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

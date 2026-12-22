@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TextModeratorComponent",
   "description": "Detect toxic content, hate speech, PII, profanity, and inappropriate content using the OpenAI Moderation API, Perspective API, transformer models, or LLM-based methods.",
+  "summary": "Detect toxic, hateful, or inappropriate content in text.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

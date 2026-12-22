@@ -4,6 +4,7 @@
   "category": "ai",
   "icon": "Image",
   "description": "Submit a ComfyUI workflow (exported in API format) as a Dagster asset: queue, poll to completion, and download the generated image(s) -- LoRA/ControlNet/inpainting/img2img/batching all live in the workflow graph itself.",
+  "summary": "Submit a ComfyUI image-generation workflow, wait for it to finish, and download the results.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

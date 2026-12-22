@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ImageMetadataExtractorComponent",
   "description": "Extract technical metadata from images including dimensions, format, color mode, and EXIF data such as GPS coordinates and camera model.",
+  "summary": "Read dimensions, format, color mode, and EXIF data like GPS and camera model from images.",
   "category": "ai",
   "icon": "Camera",
   "x-dagster-io": {

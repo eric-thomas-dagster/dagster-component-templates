@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.JobPostingExtractorComponent",
   "description": "Extract structured data from job postings and descriptions using an LLM.",
+  "summary": "Pull structured fields like title, salary, and requirements out of job postings using an LLM.",
   "category": "ai",
   "icon": "Briefcase",
   "x-dagster-io": {

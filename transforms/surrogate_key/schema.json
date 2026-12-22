@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SurrogateKeyComponent",
   "description": "Generate stable surrogate keys — deterministic SHA-256 hash of business-key columns, or sequential integers.",
+  "summary": "Generate stable surrogate keys from business-key columns via hashing or sequence.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

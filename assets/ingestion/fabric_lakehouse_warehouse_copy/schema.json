@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FabricLakehouseWarehouseCopyComponent",
   "description": "Copy a Fabric Lakehouse table (Delta on OneLake, via deltalake) to a SQL / Fabric Warehouse table (SQLAlchemy URL from an env var), or a SQL table / query into a Lakehouse table, as one asset: the Fabric Copy activity's LakehouseTableSource -> DataWarehouseSink and back, with tableOption autoCreate, append / overwrite, a pre-copy script and dry_run.",
+  "summary": "Copy data between a Fabric Lakehouse Delta table and a SQL/Fabric Warehouse table, in either direction.",
   "category": "ingestion",
   "icon": "ArrowLeftRight",
   "attributes": {

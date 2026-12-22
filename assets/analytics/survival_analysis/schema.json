@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SurvivalAnalysisComponent",
   "description": "Estimate survival functions using Kaplan-Meier or Cox proportional hazards model.",
+  "summary": "Estimate survival functions with Kaplan-Meier or Cox proportional hazards.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

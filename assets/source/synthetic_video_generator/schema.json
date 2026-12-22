@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticVideoGeneratorComponent",
   "description": "SyntheticVideoGeneratorComponent \u2014 generate tiny test videos via ffmpeg.",
+  "summary": "Generate tiny test video clips via ffmpeg for pipeline demos.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

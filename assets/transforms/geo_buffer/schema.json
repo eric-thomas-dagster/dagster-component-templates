@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GeoBufferComponent",
   "description": "Expand each geometry by a distance, producing a polygon buffer. Drop-in for Alteryx's Buffer / Trade Area tools.",
+  "summary": "Expand each geometry by a distance to produce a polygon buffer.",
   "category": "transformation",
   "icon": "Maximize2",
   "x-dagster-io": {

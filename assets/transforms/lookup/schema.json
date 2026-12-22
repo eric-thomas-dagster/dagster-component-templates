@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LookupComponent",
   "description": "Match rows against a lookup stream by key column(s): deterministic multiple-match resolution ('first'/'last' via match_sort_by, 'all' fan-out, 'all_as_list'), on_no_match pass/error, columns_to_add/rename, and output_mode='is_match' for a single boolean column instead of attached lookup columns (ADF's Lookup transform).",
+  "summary": "Match rows against a reference stream by key and attach or flag the matched columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

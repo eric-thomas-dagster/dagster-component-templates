@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SentryMonitorCheckinJobComponent",
   "description": "Fire a Sentry Cron Monitoring check-in (in_progress + ok) as a scheduled job. Sentry watches for missing check-ins and alerts on-call when the schedule silently drops a beat. Optional monitor_config auto-creates the monitor on first check-in.",
+  "summary": "Send a Sentry Cron Monitoring check-in so missed schedules trigger alerts.",
   "category": "jobs",
   "icon": "Clock",
   "attributes": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MLflowResourceComponent",
   "description": "Register an MLflow resource for experiment tracking and model registry",
+  "summary": "Share an MLflow experiment-tracking and model-registry connection with other components.",
   "category": "resource",
   "icon": "si:mlflow",
   "x-dagster-io": {},

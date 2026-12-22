@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.S3ObservationSensorComponent",
   "description": "Periodically connect to S3 and record an AssetObservation on the target external asset \u2014 surfaces health metrics in the Dagster UI without triggering a pipeline run.",
+  "summary": "Observe an S3 bucket or path on a schedule without re-running the ingestion pipeline.",
   "category": "observation",
   "icon": "Eye",
   "x-dagster-io": {

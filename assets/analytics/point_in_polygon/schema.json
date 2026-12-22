@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PointInPolygonComponent",
   "description": "Annotate each row with the GeoJSON polygon region it falls inside.",
+  "summary": "Tag each row with the GeoJSON polygon region it falls inside.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

@@ -3,6 +3,7 @@
   "name": "CouchDB Writer",
   "category": "sink",
   "description": "Write a DataFrame to an Apache CouchDB database with upsert or insert mode and optional custom document IDs",
+  "summary": "Write a DataFrame to an Apache CouchDB database, upserting or inserting documents.",
   "icon": "si:apachecouchdb",
   "x-dagster-io": {
     "inputs": {

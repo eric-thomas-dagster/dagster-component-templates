@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.WordCloudComponent",
   "description": "Compute word frequency tables, top-N word lists, or TF-IDF weighted word rankings from a text column.",
+  "summary": "Compute word frequency and TF-IDF rankings from a text column.",
   "category": "ai",
   "icon": "Sparkles",
   "x-dagster-io": {

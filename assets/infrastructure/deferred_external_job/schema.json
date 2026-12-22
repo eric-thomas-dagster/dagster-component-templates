@@ -2,6 +2,7 @@
   "component_type": "dagster_community_components.DeferredExternalJobComponent",
   "name": "Deferred External Job",
   "description": "Run a Databricks job, dbt Cloud job, Snowflake statement, Kubernetes Job, AWS Step Functions execution, AWS Glue job, AWS Batch job, BigQuery query or Redshift Data API statement as an asset without a Dagster run waiting on it — the run starts the job and ends in seconds, a sensor polls it from the code server, and a short collect run materializes it. No custom agent image or run launcher.",
+  "summary": "Start an external job and let a sensor poll it instead of a waiting Dagster run.",
   "category": "infrastructure",
   "icon": "Clock",
   "x-dagster-io": {

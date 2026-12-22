@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DatadogResourceComponent",
   "description": "Register a dagster-datadog DatadogResource for use by other components",
+  "summary": "Share a Datadog connection with other components.",
   "category": "resource",
   "icon": "si:datadog",
   "x-dagster-io": {},

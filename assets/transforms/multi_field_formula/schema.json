@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.MultiFieldFormulaComponent",
   "description": "Apply a formula expression to multiple columns at once.",
+  "summary": "Apply the same formula expression across multiple columns at once.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalSftpPathAsset",
   "description": "Declare an SFTP directory (or several, via paths:) as an observable external asset. The optional observation sensor only re-materializes a path when its data_version actually changes (cursor-based, not every poll), and an optional arrival check verifies a path is reachable and non-empty using the same client interface.",
+  "summary": "Mirror one or more SFTP directories as external assets, re-materializing only when data actually changes.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

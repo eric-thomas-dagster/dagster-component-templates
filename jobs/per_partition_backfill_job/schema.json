@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.PerPartitionBackfillJobComponent",
   "description": "Cron-driven parallel backfill of N partitions of an existing partitioned asset. Complements Dagster's first-class backfill machinery for predictable recurring rebuilds.",
+  "summary": "Backfill a set number of partitions of an existing asset on a recurring schedule.",
   "category": "jobs",
   "icon": "Bolt",
   "attributes": {

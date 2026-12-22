@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SyntheticPromptGeneratorComponent",
   "description": "Emit str-valued prompt assets for LLM / agent demos. Five modes: literal {key: text} map, template+topics, fixed single, composed (systematic composition from persona/style/length/task_type/format_hint/depth levers, no LLM), or LLM (LiteLLM-elevated paraphraser using the same levers as natural-language hints). Sibling of synthetic_image_generator / synthetic_audio_generator / synthetic_pdf_generator / synthetic_video_generator.",
+  "summary": "Generate text prompts for LLM/agent demos, literal, templated, composed, or LLM-paraphrased.",
   "category": "source",
   "icon": "ChatBubble",
   "x-dagster-io": {

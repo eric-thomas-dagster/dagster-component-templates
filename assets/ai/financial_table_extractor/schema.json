@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FinancialTableExtractorComponent",
   "description": "Extract real table structure (rows, columns, cell values) from a column of PDF file paths or PDF bytes using pdfplumber -- not a bounding-box detector.",
+  "summary": "Extract real table structure -- rows, columns, cell values -- from PDFs using pdfplumber.",
   "category": "ai",
   "icon": "Table",
   "x-dagster-io": {

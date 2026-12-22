@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.BigtableReaderAssetComponent",
   "description": "BigtableReaderAssetComponent — read rows from a Cloud Bigtable table into a DataFrame.",
+  "summary": "Read rows from a Cloud Bigtable table into a DataFrame.",
   "category": "source",
   "x-dagster-io": {
     "outputs": {

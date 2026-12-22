@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TileBinningComponent",
   "description": "Assign records to bins based on a numeric column's value range.",
+  "summary": "Bucket a single numeric column into labeled value ranges.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

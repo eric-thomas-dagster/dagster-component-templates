@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromTableComponent",
   "description": "Read a database table and output a DataFrame.",
+  "summary": "Read an entire database table into a DataFrame.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

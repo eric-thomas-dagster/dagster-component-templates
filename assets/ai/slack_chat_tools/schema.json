@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackChatToolsComponent",
   "description": "MCP server exposing get_thread() -- the live Slack conversation a chat-triggered agent run is answering, fetched fresh every call from the channel/thread identifiers this run's own tags name.",
+  "summary": "Give a chat agent live MCP read access to the Slack thread it's answering.",
   "category": "ai",
   "icon": "si:slack",
   "attributes": {

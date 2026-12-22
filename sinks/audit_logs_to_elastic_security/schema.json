@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.AuditLogsToElasticSecurityComponent",
   "description": "Ship audit-log DataFrame to Elastic Security via the bulk indexing API.",
+  "summary": "Send audit-log records to Elastic Security for security monitoring.",
   "category": "security",
   "vertical": "security",
   "x-dagster-io": {

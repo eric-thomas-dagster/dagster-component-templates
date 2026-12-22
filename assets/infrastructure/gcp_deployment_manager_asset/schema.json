@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.GcpDeploymentManagerAssetComponent",
   "description": "Deploy a GCP Deployment Manager configuration (.yaml or jinja) as a Dagster asset.",
+  "summary": "Deploy a GCP Deployment Manager configuration as a Dagster asset.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.OracleCDCMonitorSensorComponent",
   "description": "Micro-batch change-data-capture sensor that reads Oracle's redo/archive logs via LogMiner, resuming from a stored SCN, classifying each row change as insert/update/delete with column-level before/after values, and batching a tick's changes into one run until it catches up to the database's current SCN.",
+  "summary": "Tail Oracle's redo logs via LogMiner and trigger a run per batch of row changes.",
   "category": "sensor",
   "icon": "si:oracle",
   "x-dagster-io": {

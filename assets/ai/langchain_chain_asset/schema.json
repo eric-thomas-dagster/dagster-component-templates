@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.LangChainChainAssetComponent",
   "description": "Run a LangChain chain over rows from an upstream asset DataFrame and return enriched DataFrame.",
+  "summary": "Run a LangChain chain row-by-row over an upstream DataFrame and return the enriched result.",
   "category": "ai",
   "icon": "si:langchain",
   "x-dagster-io": {

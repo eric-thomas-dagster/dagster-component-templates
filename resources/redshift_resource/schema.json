@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.RedshiftResourceComponent",
   "description": "Register a Redshift client resource (built on dagster-aws) for use by other components. dagster-aws/psycopg2 are imported lazily, only on first real use, so a project that declares this resource without those packages installed doesn't crash its whole Definitions build. Exposes a parameterized execute_query(query, params) and get_connection() alongside the plain get_client().",
+  "summary": "Connect to Amazon Redshift for queries from other components.",
   "category": "resource",
   "icon": "si:amazonredshift",
   "x-dagster-io": {},

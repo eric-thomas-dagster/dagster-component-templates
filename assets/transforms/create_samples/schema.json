@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.CreateSamplesComponent",
   "description": "Split a DataFrame into train/test/validation sets.",
+  "summary": "Split a DataFrame into train, test, and validation subsets.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SalesforceResourceComponent",
   "description": "Self-contained Salesforce REST API workhorse. Auth modes: OAuth 2.0 password grant, OAuth 2.0 JWT Bearer (SF-recommended for new orgs), SOAP login, or OAuth 2.0 client credentials. Retry on 401 (token refresh) / 429 / 5xx. Convenience methods for read (soql cursor, describe_sobject, get_record, find_record) + write (create_record, update_record, upsert_record via native External-ID, composite_upsert, bulk_upsert via Bulk 2.0 async API, delete_record).",
+  "summary": "Connect to Salesforce's REST API with multiple OAuth modes and retry handling.",
   "category": "resource",
   "icon": "si:salesforce",
   "x-dagster-io": {},

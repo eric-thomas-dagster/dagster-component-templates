@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.FirebaseResourceComponent",
   "description": "Register a Firebase Admin SDK resource (Firestore + Cloud Storage + Realtime DB) for use by other components.",
+  "summary": "Share a Firebase Admin SDK connection (Firestore, Storage, Realtime DB).",
   "category": "resource",
   "icon": "si:firebase",
   "x-dagster-io": {},

@@ -4,6 +4,7 @@
   "category": "external",
   "icon": "si:apacheflink",
   "description": "Declare one or several Flink jobs on a self-hosted cluster as external assets in the Dagster asset graph (jobs: for several jobs sharing one sensor/overview call) -- makes them visible for lineage without materializing them from Dagster.",
+  "summary": "Mirror one or more self-hosted Flink jobs as external assets sharing a single sensor.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.TwilioResourceComponent",
   "description": "Register a dagster-twilio TwilioResource for use by other components",
+  "summary": "Share a Twilio connection with other components.",
   "category": "resource",
   "icon": "si:twilio",
   "x-dagster-io": {},

@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalPreciselyJobAsset",
   "description": "Declare a Precisely Connect ETL job as an external Dagster asset (declare-only AssetSpec). Pair with precisely_job_sensor to materialize on terminal SUCCESS.",
+  "summary": "Declare a Precisely Connect ETL job as an external asset that materializes on success.",
   "category": "external",
   "icon": "Radar",
   "x-dagster-io": {

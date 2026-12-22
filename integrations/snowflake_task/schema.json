@@ -1,6 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeTaskComponent",
   "description": "Define a Snowflake TASK as Dagster YAML. Materialization runs CREATE OR REPLACE TASK and (optionally) EXECUTE TASK.",
+  "summary": "Define and execute a Snowflake TASK as Dagster-managed YAML.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

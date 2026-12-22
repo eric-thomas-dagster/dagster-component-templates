@@ -534,10 +534,18 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
                 "over the whole DataFrame)."
             )
         if exprs:
-            select_cols = ["*"] + [f"({e}) AS {name}" for name, e in exprs.items()]
+            # A name that's already a column REPLACES it (like polars' with_columns). Plain `SELECT *, (e) AS revenue`
+            # kept the old `revenue` and DuckDB renamed the new one `revenue_1`.
+            def _q(n):
+                return '"' + str(n).replace('"', '""') + '"'
+            existing = set(map(str, df.columns))
+            replaced = [f"({e}) AS {_q(n)}" for n, e in exprs.items() if str(n) in existing]
+            added = [f"({e}) AS {_q(n)}" for n, e in exprs.items() if str(n) not in existing]
+            star = f"* REPLACE ({', '.join(replaced)})" if replaced else "*"
+            select_sql = ", ".join([star] + added)
             conn = _duckdb_conn_with(df, step_outputs)
             try:
-                df = conn.execute(f"SELECT {', '.join(select_cols)} FROM self").fetchdf()
+                df = conn.execute(f"SELECT {select_sql} FROM self").fetchdf()
             except Exception as e:  # noqa: BLE001
                 raise ValueError(
                     f"with_columns.expressions failed at SQL parse (DuckDB SQL, not "

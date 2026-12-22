@@ -80,6 +80,8 @@ All four lifecycle methods are idempotent by default: calling `ensure_*` a secon
 
 Distinct from `GooglePubSubComponent` (`integrations/google_pubsub`), which only *observes* pre-existing topics/subscriptions as read-only assets — this resource manages lifecycle (create/delete), not observation.
 
+**Cleanup:** at the end of each run (even a failed one) the resource stops the cached publisher client and closes the cached subscriber client (`teardown_after_execution`); nothing happens if neither was created.
+
 ## Authentication
 
 All secret fields accept an **environment variable name** (not the secret value itself).

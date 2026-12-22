@@ -106,6 +106,25 @@ class ResourceGateResource(dg.ConfigurableResource):
         _ENGINES[(url, self.table_prefix)] = (engine, holds, mutex)
         return engine, holds, mutex
 
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the pooled connections of this gate's engine at the end of the run (Dagster calls
+        this even when a step failed), so a SQLite file or a Postgres/MySQL server isn't left
+        holding idle connections. The engine stays cached and usable -- SQLAlchemy reopens on the
+        next checkout -- so another resource instance sharing it in this process is unaffected.
+        A no-op if the gate was never used; a cleanup error is logged as a warning, never raised."""
+        try:
+            cached = _ENGINES.get((self._url(), self.table_prefix))
+        except Exception:  # e.g. database_url_env_var unset: nothing was ever opened
+            return
+        if cached is None:
+            return
+        try:
+            cached[0].dispose()
+        except Exception as e:
+            log = getattr(context, "log", None)
+            if log is not None:
+                log.warning(f"resource_gate: engine dispose() failed during teardown: {e}")
+
     @contextlib.contextmanager
     def _serialized(self):
         """One transaction that no other gate transaction runs alongside."""

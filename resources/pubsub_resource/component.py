@@ -34,6 +34,16 @@ import dagster as dg
 from pydantic import Field, PrivateAttr
 
 
+def _warn(context: Any, message: str) -> None:
+    log = getattr(context, "log", None)
+    if log is not None:
+        log.warning(message)
+    else:
+        import logging
+
+        logging.getLogger(__name__).warning(message)
+
+
 class PubsubResource(dg.ConfigurableResource):
     """Reusable Google Cloud Pub/Sub topic/subscription lifecycle helper.
 
@@ -85,6 +95,30 @@ class PubsubResource(dg.ConfigurableResource):
             self._ensure_creds_env()
             self._client_cache["subscriber"] = pubsub_v1.SubscriberClient()
         return self._client_cache["subscriber"]
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Release the cached Pub/Sub clients (gRPC channels, the publisher's batch thread) at
+        the end of the run -- Dagster calls this even when a step failed. A no-op if no client
+        was created; a cleanup error is logged as a warning, never raised."""
+        cache = self._client_cache
+        publisher = cache.pop("publisher", None)
+        subscriber = cache.pop("subscriber", None)
+        if publisher is not None:
+            # stop(): send anything still batched and end the batch thread; __exit__: the
+            # publisher's documented way to release its transport (it has no close()).
+            for step in ("stop", "__exit__"):
+                fn = getattr(publisher, step, None)
+                if fn is None:
+                    continue
+                try:
+                    fn() if step == "stop" else fn(None, None, None)
+                except Exception as e:  # never fail the run on cleanup
+                    _warn(context, f"PubsubResource: publisher {step}() failed during teardown: {e}")
+        if subscriber is not None and hasattr(subscriber, "close"):
+            try:
+                subscriber.close()
+            except Exception as e:
+                _warn(context, f"PubsubResource: subscriber close() failed during teardown: {e}")
 
     def ensure_topic(
         self,

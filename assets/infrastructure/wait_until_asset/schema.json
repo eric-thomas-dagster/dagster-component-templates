@@ -27,8 +27,15 @@
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy.",
+      "description": "condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute (Airflow's PokeReturnValue, or any look-alike) is judged by `is_done`.",
       "required": false
+    },
+    "return_check_value": {
+      "type": "boolean",
+      "label": "Return Check Value",
+      "description": "condition='callable' only: when the condition is met, the callable's value becomes this asset's value (Airflow's PokeReturnValue(is_done, xcom_value) -> XCom), instead of None. The callable may return an object with `is_done` + `xcom_value` attributes (e.g. Airflow's PokeReturnValue), a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), or any other value (truthy = done, and that value is the asset value). Default false: the asset value is None, as before.",
+      "required": false,
+      "default": false
     },
     "command": {
       "type": "string",

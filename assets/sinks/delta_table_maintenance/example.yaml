@@ -1,0 +1,15 @@
+type: dagster_community_components.DeltaTableMaintenanceComponent
+attributes:
+  asset_name: events_delta_maintenance
+  table_uri: s3://my-bucket/lakehouse/events
+  table_asset_key: events_delta_loaded
+  storage_options:
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+    AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+  operations: [delete, optimize, vacuum]
+  delete_predicate: "event_date < '2024-01-01'"
+  optimize_z_order_columns: [customer_id]
+  vacuum_retention_hours: 168
+  group_name: lakehouse
+  description: "Nightly purge of pre-2024 events, then compaction and file cleanup."

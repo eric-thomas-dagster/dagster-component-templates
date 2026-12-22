@@ -98,6 +98,16 @@
       "description": "Alternative to discover_callable_path when there's no custom discovery logic: either a literal list of items (used verbatim), or an upstream Dagster asset key (slash-delimited) whose materialized value IS the items list. A string here is ALWAYS treated as an asset key, never a single literal item -- wrap a one-item case in a list. Mutually exclusive with `upstream_asset_key`.",
       "default": null
     },
+    "items_from_assets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Items From Assets",
+      "required": false,
+      "description": "Items from SEVERAL upstream assets, concatenated in the listed order -- Airflow's `XComArg.concat()` (`a.concat(b)` feeding one `.expand()`). Each entry is an asset key (slash-delimited) whose materialized value is a list of items; a single key works too. A separate field because a list in `items_from` is a literal items list. Mutually exclusive with `items_from`, `discover_callable_path` and `upstream_asset_key`.",
+      "default": null
+    },
     "process_callable_path": {
       "type": "string",
       "label": "Process Callable Path",

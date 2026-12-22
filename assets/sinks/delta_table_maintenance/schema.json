@@ -1,0 +1,199 @@
+{
+  "component_type": "dagster_community_components.DeltaTableMaintenanceComponent",
+  "description": "Run maintenance on a Delta Lake table with delta-rs (no Spark / JVM): delete rows by predicate (or all rows), vacuum unreferenced files (retention hours, dry run), and optimize (compact, optional Z-order), in the listed order. Records the outcome as metadata, and as an observation on the table's own asset.",
+  "summary": "Delete rows from, vacuum, or optimize (compact / Z-order) a Delta Lake table.",
+  "category": "sink",
+  "icon": "si:databricks",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Per-operation metadata: deleted_rows, vacuum_removed_files / vacuum_would_remove_files, optimize_numFilesAdded / optimize_numFilesRemoved, delta_version_before / delta_version_after."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Dagster asset key of this maintenance step (slash-delimited), e.g. 'events_delta_maintenance'.",
+      "required": true
+    },
+    "table_uri": {
+      "type": "string",
+      "label": "Table URI",
+      "description": "Delta table location (s3://, az://, abfss://, gs://, or a local path).",
+      "required": true
+    },
+    "storage_options": {
+      "type": "object",
+      "label": "Storage Options",
+      "description": "Cloud credentials + config passed to delta-rs, e.g. {AWS_REGION: us-east-1}. ${ENV_VAR} values are read from the environment at run time.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "operations": {
+      "type": "array",
+      "label": "Operations",
+      "description": "Maintenance to run, in this order: 'delete' (rows matching delete_predicate, or every row with delete_all_rows), 'vacuum' (remove unreferenced files older than the retention window), 'optimize' (compact small files; Z-order with optimize_z_order_columns). A single name or a list, e.g. [delete, optimize, vacuum].",
+      "required": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "delete",
+          "vacuum",
+          "optimize"
+        ]
+      }
+    },
+    "table_asset_key": {
+      "type": "string",
+      "label": "Table Asset Key",
+      "description": "The Delta table's own asset key (e.g. the dataframe_to_delta_table sink that writes it). Added as an upstream of this asset, and every run logs an AssetObservation on it with the maintenance outcome, so the history shows on the table's own page.",
+      "required": false
+    },
+    "delete_predicate": {
+      "type": "string",
+      "label": "Delete Predicate",
+      "description": "operations includes 'delete': SQL predicate selecting the rows to delete, e.g. \"event_date < '2024-01-01'\" or \"status = 'void'\". Set this OR delete_all_rows.",
+      "required": false
+    },
+    "delete_all_rows": {
+      "type": "boolean",
+      "label": "Delete All Rows",
+      "description": "operations includes 'delete' with no delete_predicate: must be true to delete EVERY row (a guard against an accidentally empty predicate). The table and its schema stay; only rows go.",
+      "required": false,
+      "default": false
+    },
+    "vacuum_retention_hours": {
+      "type": "integer",
+      "label": "Vacuum Retention Hours",
+      "description": "operations includes 'vacuum': remove unreferenced files older than this many hours. Unset: the table's delta.deletedFileRetentionDuration (7 days by default).",
+      "required": false
+    },
+    "vacuum_dry_run": {
+      "type": "boolean",
+      "label": "Vacuum Dry Run",
+      "description": "operations includes 'vacuum': only list the files vacuum would remove (as metadata), delete nothing. Default false: files are removed (delta-rs's own default is a dry run; this step exists to clean up).",
+      "required": false,
+      "default": false
+    },
+    "vacuum_enforce_retention_duration": {
+      "type": "boolean",
+      "label": "Vacuum Enforce Retention Duration",
+      "description": "operations includes 'vacuum': refuse a vacuum_retention_hours shorter than the table's configured retention (delta-rs's safety check). Set false to vacuum below it -- readers time-travelling to older versions can then fail.",
+      "required": false,
+      "default": true
+    },
+    "optimize_z_order_columns": {
+      "type": "array",
+      "label": "Optimize Z-Order Columns",
+      "description": "operations includes 'optimize': Z-order the data by these columns (co-locates related values for data skipping). Unset: plain bin-packing compaction.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "optimize_target_size": {
+      "type": "integer",
+      "label": "Optimize Target Size",
+      "description": "operations includes 'optimize': target file size in bytes. Unset: the table's delta.targetFileSize, else delta-rs's default (100 MB).",
+      "required": false
+    },
+    "fail_if_table_missing": {
+      "type": "boolean",
+      "label": "Fail If Table Missing",
+      "description": "Fail when table_uri holds no Delta table. false: succeed without doing anything, with metadata table_missing=true.",
+      "required": false,
+      "default": true
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Dagster asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "description": "Other upstream Dagster asset keys this maintenance must run after (lineage-only).",
+      "required": false,
+      "items": {
+        "type": "string"
+      }
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "description": "Asset kinds for the catalog. Default: ['deltalake'].",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient storage errors or a concurrent-commit conflict.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between retries (default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "required": false,
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "ui:widget": "select",
+      "default": "fixed"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (slots configured at the deployment level), e.g. to keep maintenance from overlapping with writers.",
+      "required": false
+    }
+  },
+  "tags": [
+    "sink",
+    "delta",
+    "delta-lake",
+    "lakehouse",
+    "delta-rs",
+    "maintenance",
+    "vacuum",
+    "optimize"
+  ]
+}

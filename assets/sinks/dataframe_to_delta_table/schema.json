@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToDeltaTableComponent",
-  "description": "Write a pandas DataFrame to an EXISTING Delta Lake table (append / overwrite / merge). Uses delta-rs — no Spark / JVM. For cross-engine Delta scenarios on S3 / ADLS / GCS / Unity Catalog.",
-  "summary": "Append, overwrite, or merge a DataFrame into an existing Delta Lake table.",
+  "description": "Write a pandas DataFrame to a Delta Lake table (append / overwrite / merge / error / ignore), creating the table on the first write if it is missing. Uses delta-rs — no Spark / JVM. For cross-engine Delta scenarios on S3 / ADLS / GCS / Unity Catalog.",
+  "summary": "Append, overwrite, or merge a DataFrame into a Delta Lake table (created if missing).",
   "category": "sink",
   "icon": "si:databricks",
   "x-dagster-io": {
@@ -44,7 +44,7 @@
     "mode": {
       "type": "string",
       "label": "Mode",
-      "description": "'append' (default) | 'overwrite' | 'merge' | 'error' | 'ignore'",
+      "description": "'append' (default) | 'overwrite' | 'merge' | 'error' | 'ignore' -- the write_deltalake modes plus merge. 'error': fail if the table already exists, else create it. 'ignore': do nothing (no rows written) if the table already exists, else create it. A missing table is created by every mode unless create_if_missing=false. For complex MERGE logic, use Spark/Databricks SQL.",
       "required": false,
       "default": "append",
       "enum": [
@@ -55,6 +55,13 @@
         "ignore"
       ],
       "ui:widget": "select"
+    },
+    "create_if_missing": {
+      "type": "boolean",
+      "label": "Create If Missing",
+      "description": "Create the Delta table on the first write when table_uri has none yet (default true, the behavior so far; partition_by sets its partitioning). false: mode append / overwrite / merge fail with a clear error instead, for a sink that must only ever write into a table some other engine created. 'error' and 'ignore' always create a missing table -- that is what those modes are for.",
+      "required": false,
+      "default": true
     },
     "partition_by": {
       "description": "Partition columns. Set ONCE at table creation — must match the table's existing partitioning.",

@@ -691,7 +691,18 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Validation activity), optionally with minimum_size / child_items."
         ),
     )
-    callable_path: Optional[str] = Field(default=None, description="condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy.")
+    callable_path: Optional[str] = Field(default=None, description="condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute (Airflow's PokeReturnValue, or any look-alike) is judged by `is_done`.")
+    return_check_value: bool = Field(
+        default=False,
+        description=(
+            "condition='callable' only: when the condition is met, the callable's value becomes this "
+            "asset's value (Airflow's PokeReturnValue(is_done, xcom_value) -> XCom), instead of None. "
+            "The callable may return an object with `is_done` + `xcom_value` attributes (e.g. Airflow's "
+            "PokeReturnValue), a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), "
+            "or any other value (truthy = done, and that value is the asset value). Default false: the "
+            "asset value is None, as before."
+        ),
+    )
     command: Optional[str] = Field(default=None, description="condition='shell_exit_zero' only (required then): shell command run via bash -c each poll.")
     retry_exit_code: Optional[int] = Field(
         default=None,
@@ -930,6 +941,8 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("WaitUntilAssetComponent: condition='http_ok' with http_auth_type='basic' requires `http_auth_username_env_var` and `http_auth_password_env_var`.")
         if self.condition == "http_ok" and self.http_auth_type == "bearer" and not self.http_auth_token_env_var:
             raise ValueError("WaitUntilAssetComponent: condition='http_ok' with http_auth_type='bearer' requires `http_auth_token_env_var`.")
+        if self.return_check_value and self.condition != "callable":
+            raise ValueError("WaitUntilAssetComponent: return_check_value=true needs condition='callable' (only a callable returns a value).")
         return self
 
     @classmethod
@@ -1024,12 +1037,16 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             attempts = 0
             while True:
                 attempts += 1
-                met, hard_fail = _check_condition(check, reference_time)
+                if check.condition == "callable":
+                    met, hard_fail, check_value = _poke_callable(check)
+                else:
+                    met, hard_fail = _check_condition(check, reference_time)
+                    check_value = None
                 if hard_fail:
                     raise dg.Failure(description=f"wait_until: condition check failed: {hard_fail}")
                 if met:
                     yield dg.Output(
-                        None, output_name="result",
+                        check_value if component.return_check_value else None, output_name="result",
                         metadata={
                             "met": dg.MetadataValue.bool(True),
                             "attempts": dg.MetadataValue.int(attempts),
@@ -1088,14 +1105,46 @@ def _resolve_reference_time(context: dg.AssetExecutionContext) -> datetime:
     return datetime.now(_dt_timezone.utc)
 
 
+def _unpack_poke_value(ret):
+    """Airflow PokeReturnValue semantics for a callable's return -> (is_done, value).
+
+    - an object with an `is_done` attribute (Airflow's PokeReturnValue or a look-alike):
+      (is_done, xcom_value)
+    - a dict with an 'is_done' key: (is_done, xcom_value)
+    - a 2-tuple / list (is_done, value)
+    - anything else: (truthy, the value itself)
+    """
+    if hasattr(ret, "is_done") and not isinstance(ret, (dict, str, bytes)):
+        return bool(ret.is_done), getattr(ret, "xcom_value", None)
+    if isinstance(ret, dict) and "is_done" in ret:
+        return bool(ret["is_done"]), ret.get("xcom_value")
+    if isinstance(ret, (tuple, list)) and len(ret) == 2 and isinstance(ret[0], bool):
+        return ret[0], ret[1]
+    return bool(ret), ret
+
+
+def _poke_callable(component):
+    """condition='callable': returns (met, hard_fail, value). Without return_check_value only an
+    `is_done` object is unpacked (it is judged by is_done, never by plain truthiness) and value is
+    always None -- the previous behavior for every other return."""
+    fn = _resolve_callable(component.callable_path)
+    try:
+        ret = fn()
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}", None
+    if component.return_check_value:
+        met, value = _unpack_poke_value(ret)
+        return met, None, value
+    if hasattr(ret, "is_done") and not isinstance(ret, (dict, str, bytes)):
+        return bool(ret.is_done), None, None
+    return bool(ret), None, None
+
+
 def _check_condition(component, reference_time: datetime):
     """Returns (met: bool, hard_fail: Optional[str])."""
     if component.condition == "callable":
-        fn = _resolve_callable(component.callable_path)
-        try:
-            return bool(fn()), None
-        except Exception as exc:  # noqa: BLE001
-            return False, f"{type(exc).__name__}: {exc}"
+        met, hard_fail, _value = _poke_callable(component)
+        return met, hard_fail
 
     if component.condition == "shell_exit_zero":
         import subprocess

@@ -352,6 +352,136 @@ def _jinja_render_deep(value: Any, jinja_ctx: Dict[str, Any]) -> Any:
     return value
 
 
+# --------------------------------------------------------------------------
+# Airflow Param validation (param_schema) -- a small, dependency-free subset of JSON Schema,
+# matching what Airflow's `Param(default, type=..., enum=..., minimum=...)` is used for.
+# --------------------------------------------------------------------------
+
+_PARAM_TYPES = {"string", "integer", "number", "boolean", "array", "object", "null"}
+_PARAM_SCHEMA_KEYS = {
+    "type", "enum", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+    "minLength", "maxLength", "pattern", "format", "default", "description", "title",
+}
+
+
+def _param_spec(spec: Any) -> Dict[str, Any]:
+    """'integer' / ['integer', 'null'] shorthand -> {'type': ...}; a dict passes through."""
+    if isinstance(spec, (str, list)):
+        return {"type": spec}
+    return dict(spec or {})
+
+
+def _validate_param_schema_spec(param_schema: Optional[Dict[str, Any]]) -> None:
+    for name, raw in (param_schema or {}).items():
+        if not isinstance(raw, (str, list, dict)):
+            raise ValueError(
+                f"param_schema[{name!r}] must be a type name ('integer'), a list of type names, or a "
+                f"dict like {{type: integer, minimum: 0}}; got {raw!r}"
+            )
+        spec = _param_spec(raw)
+        unknown = set(spec) - _PARAM_SCHEMA_KEYS
+        if unknown:
+            raise ValueError(
+                f"param_schema[{name!r}]: unsupported key(s) {sorted(unknown)} -- supported: "
+                f"{sorted(_PARAM_SCHEMA_KEYS)}"
+            )
+        types = spec.get("type")
+        for t in ([types] if isinstance(types, str) else (types or [])):
+            if t not in _PARAM_TYPES:
+                raise ValueError(
+                    f"param_schema[{name!r}]: unknown type {t!r} -- use one of {sorted(_PARAM_TYPES)}"
+                )
+        if "pattern" in spec:
+            re.compile(spec["pattern"])
+
+
+def _param_type_ok(value: Any, t: str) -> bool:
+    if t == "null":
+        return value is None
+    if t == "boolean":
+        return isinstance(value, bool)
+    if t == "integer":
+        return isinstance(value, int) and not isinstance(value, bool) or (
+            isinstance(value, float) and value.is_integer()
+        )
+    if t == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if t == "string":
+        return isinstance(value, str)
+    if t == "array":
+        return isinstance(value, (list, tuple))
+    if t == "object":
+        return isinstance(value, dict)
+    return True
+
+
+def _param_errors(name: str, value: Any, spec: Dict[str, Any]) -> List[str]:
+    errors: List[str] = []
+    types = spec.get("type")
+    if types is not None:
+        tlist = [types] if isinstance(types, str) else list(types)
+        if not any(_param_type_ok(value, t) for t in tlist):
+            want = tlist[0] if len(tlist) == 1 else " or ".join(tlist)
+            errors.append(f"param {name!r}={value!r} is {type(value).__name__}, expected type {want}")
+            return errors
+    if "enum" in spec and value not in spec["enum"]:
+        errors.append(f"param {name!r}={value!r} is not one of {spec['enum']!r}")
+    is_num = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if is_num:
+        if "minimum" in spec and value < spec["minimum"]:
+            errors.append(f"param {name!r}={value!r} is below minimum {spec['minimum']!r}")
+        if "maximum" in spec and value > spec["maximum"]:
+            errors.append(f"param {name!r}={value!r} is above maximum {spec['maximum']!r}")
+        if "exclusiveMinimum" in spec and value <= spec["exclusiveMinimum"]:
+            errors.append(f"param {name!r}={value!r} must be > {spec['exclusiveMinimum']!r}")
+        if "exclusiveMaximum" in spec and value >= spec["exclusiveMaximum"]:
+            errors.append(f"param {name!r}={value!r} must be < {spec['exclusiveMaximum']!r}")
+    if isinstance(value, str):
+        if "minLength" in spec and len(value) < spec["minLength"]:
+            errors.append(f"param {name!r} is shorter than minLength {spec['minLength']}")
+        if "maxLength" in spec and len(value) > spec["maxLength"]:
+            errors.append(f"param {name!r} is longer than maxLength {spec['maxLength']}")
+        if "pattern" in spec and not re.search(spec["pattern"], value):
+            errors.append(f"param {name!r}={value!r} does not match pattern {spec['pattern']!r}")
+        fmt = spec.get("format")
+        if fmt in ("date", "date-time", "time"):
+            try:
+                if fmt == "date":
+                    datetime.strptime(value, "%Y-%m-%d")
+                elif fmt == "date-time":
+                    datetime.fromisoformat(value.replace("Z", "+00:00"))
+                else:
+                    datetime.strptime(value.split("+")[0].split(".")[0], "%H:%M:%S")
+            except ValueError:
+                errors.append(f"param {name!r}={value!r} is not a valid {fmt}")
+    return errors
+
+
+def _apply_param_schema(params: Dict[str, Any], param_schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Fill schema defaults for missing params, then validate every schema'd param. Returns the
+    filled params; raises ValueError listing every problem at once. Params with no schema entry
+    pass through unchecked (like an Airflow param given as a plain value)."""
+    if not param_schema:
+        return params
+    out = dict(params)
+    errors: List[str] = []
+    for name, raw in param_schema.items():
+        spec = _param_spec(raw)
+        if name not in out:
+            if "default" in spec:
+                out[name] = spec["default"]
+            else:
+                types = spec.get("type")
+                tlist = [types] if isinstance(types, str) else list(types or [])
+                if "null" not in tlist:
+                    errors.append(f"param {name!r} has no value and no default in param_schema")
+                continue
+        errors.extend(_param_errors(name, out[name], spec))
+    if errors:
+        raise ValueError("Invalid params: " + "; ".join(errors))
+    return out
+
+
 def _resolve_callable(callable_path: str):
     if ":" not in callable_path:
         raise ValueError(f"callable_path must be 'module.path:function_name', got {callable_path!r}")
@@ -408,6 +538,27 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Run tag name carrying a JSON-encoded `dag_run.conf` dict -- set `dg launch --tags "
             "'airflow/dag_run_conf={\"key\": \"value\"}'` (or your own tag name). Absent tag -> `{}`. "
             "Set to None/null to disable."
+        ),
+    )
+    dag_run_conf_overrides_params: bool = Field(
+        default=True,
+        description=(
+            "context_mode='airflow': keys in the triggering run's conf (the `dag_run_conf_tag` run "
+            "tag) override the same keys of `params`, key by key, for that run -- Airflow 2's default "
+            "(core.dag_run_conf_overrides_params=True). `dag_run.conf` itself is always the raw conf. "
+            "Set false to keep `params` exactly as configured."
+        ),
+    )
+    param_schema: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Optional validation of `params` (Airflow's `Param(default, type=...)`), checked in "
+            "context_mode='airflow' after the run conf is merged in: {name: type} or {name: {type, "
+            "enum, minimum, maximum, exclusiveMinimum, exclusiveMaximum, minLength, maxLength, "
+            "pattern, format (date / date-time / time are checked), default}}. Types: string, integer, number, boolean, array, object, null (or a "
+            "list of them). A `default` fills a missing param. A param with no value, no default and "
+            "no 'null' type, or a value of the wrong type, fails the step with a clear error. Params "
+            "with no entry here are not checked."
         ),
     )
     airflow_version: Literal[2, 3] = Field(
@@ -496,6 +647,15 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.context_mode == "airflow":
             _validate_jinja_identifiers(self.args, field_name="args")
             _validate_jinja_identifiers(self.kwargs, field_name="kwargs")
+        _validate_param_schema_spec(self.param_schema)
+        if self.param_schema:
+            # Static params with a wrong type fail at load time, not on the first run. A missing
+            # param is not an error here: the run conf may still supply it.
+            for _name, _value in (self.params or {}).items():
+                if _name in self.param_schema:
+                    _errs = _param_errors(_name, _value, _param_spec(self.param_schema[_name]))
+                    if _errs:
+                        raise ValueError("PythonCallableAssetComponent: " + "; ".join(_errs))
         return self
 
     @classmethod
@@ -667,6 +827,14 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 f"dag_run_conf_tag {component.dag_run_conf_tag!r} is not valid JSON, ignoring: {raw!r}"
                             )
 
+                effective_params: Dict[str, Any] = dict(component.params or {})
+                if component.dag_run_conf_overrides_params and isinstance(dag_run_conf, dict):
+                    effective_params.update(dag_run_conf)
+                try:
+                    effective_params = _apply_param_schema(effective_params, component.param_schema)
+                except ValueError as exc:
+                    raise dg.Failure(description=f"{component.asset_key}: {exc}") from None
+
                 airflow_ctx: Dict[str, Any] = {
                     "ds": logical_date.strftime("%Y-%m-%d"),
                     "ds_nodash": logical_date.strftime("%Y%m%d"),
@@ -675,7 +843,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "data_interval_start": data_interval_start,
                     "data_interval_end": data_interval_end,
                     "run_id": context.run.run_id,
-                    "params": component.params or {},
+                    "params": effective_params,
                     "dag_run": _AirflowDagRun(dag_run_conf),
                     "ti": _AirflowTaskInstance(upstream_kwargs, context.retry_number),
                     "Variable": _AirflowVariable,
@@ -690,7 +858,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 jinja_ctx = {
                     "ds": airflow_ctx["ds"], "ds_nodash": airflow_ctx["ds_nodash"],
-                    "logical_date": logical_date, "params": component.params or {}, "var": _Var(),
+                    "logical_date": logical_date, "params": effective_params, "var": _Var(),
                 }
                 call_args = _jinja_render_deep(call_args, jinja_ctx)
                 call_kwargs = _jinja_render_deep(call_kwargs, jinja_ctx)

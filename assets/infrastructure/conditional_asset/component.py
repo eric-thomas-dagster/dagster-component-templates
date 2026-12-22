@@ -143,14 +143,15 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     materialize this run, and every downstream asset depending on it is skipped (not failed) --
     cascading through the whole downstream chain.
 
-    `mode: "branch"`: the callable returns the name of exactly one of the statically-declared
+    `mode: "branch"`: the callable returns the name of one of the statically-declared
     `branches` (mirroring Airflow's BranchPythonOperator -- the *set* of possible branches is
-    always known at authoring time; only which one runs is dynamic). Only that branch's asset
-    materializes; every other branch -- and everything depending on it -- skips.
+    always known at authoring time; only which one runs is dynamic), or -- like Airflow's list
+    of followed task ids -- a list of branch names. Only the named branches' assets
+    materialize; every other branch -- and everything depending on it -- skips.
     """
 
     mode: Literal["short_circuit", "branch"] = Field(description="'short_circuit': one asset, materializes or not. 'branch': pick exactly one of several statically-declared branches.")
-    callable_path: str = Field(description="'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), or (branch_name, payload) for an explicit payload.")
+    callable_path: str = Field(description="'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task ids) -- every named branch materializes, an empty list skips them all.")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
     inputs: Optional[Dict[str, str]] = Field(
@@ -182,10 +183,11 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default="summary",
         description=(
             "What the always-materialized decision asset stores as its value. 'summary' (default): "
-            "{'passed': bool} (short_circuit) or {'chosen': branch} (branch). 'result': the callable's "
-            "own return value, unchanged -- what Airflow keeps in XCom for a ShortCircuitOperator / "
-            "BranchPythonOperator task, so a migrated task's value matches the original. The outcome "
-            "metadata is recorded either way."
+            "{'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': [branches]} "
+            "when the callable returned a list). 'result': exactly what the callable returned "
+            "(a string, a list of branch names, a tuple, ...) -- what Airflow keeps in XCom for a "
+            "ShortCircuitOperator / BranchPythonOperator task, so a migrated task's value matches "
+            "the original. The outcome metadata is recorded either way."
         ),
     )
     group_name: str = Field(default="infrastructure", description="Dagster asset group name (applied to every branch uniformly in branch mode).")
@@ -343,21 +345,40 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             result = _run_with_timeout(
                 lambda: _bind_call(fn, component.args, component.kwargs, upstream_kwargs), component.timeout_seconds,
             )
-            if isinstance(result, tuple) and len(result) == 2:
-                chosen, payload = result
+            if isinstance(result, list):
+                # Airflow BranchPythonOperator: a list of followed task ids -> every named
+                # branch runs (order kept, duplicates dropped); [] skips every branch.
+                chosen_list: List[Any] = []
+                for name in result:
+                    if name not in chosen_list:
+                        chosen_list.append(name)
+                payloads = list(chosen_list)
+                summary: Dict[str, Any] = {"chosen": list(chosen_list)}
             else:
-                chosen, payload = result, result
-            if chosen not in branches:
+                if isinstance(result, tuple) and len(result) == 2:
+                    chosen, payload = result
+                else:
+                    chosen, payload = result, result
+                chosen_list = [chosen]
+                payloads = [payload]
+                summary = {"chosen": chosen}
+            unknown = [c for c in chosen_list if not isinstance(c, str) or c not in branches]
+            if unknown:
                 raise dg.Failure(
-                    description=f"callable {component.callable_path!r} returned branch {chosen!r}, "
+                    description=f"callable {component.callable_path!r} returned branch "
+                    f"{unknown[0] if len(chosen_list) == 1 and not isinstance(result, list) else unknown!r}, "
                     f"not one of the declared branches {sorted(branches)}."
                 )
-            context.log.info(f"branch: chose {chosen!r}; {sorted(set(branches) - {chosen})} will skip.")
+            context.log.info(f"branch: chose {chosen_list!r}; {sorted(set(branches) - set(chosen_list))} will skip.")
             yield dg.Output(
-                result if component.decision_value == "result" else {"chosen": chosen}, output_name="decision",
-                metadata={"chosen_branch": dg.MetadataValue.text(chosen)},
+                result if component.decision_value == "result" else summary, output_name="decision",
+                metadata={
+                    "chosen_branch": dg.MetadataValue.text(",".join(chosen_list)),
+                    "chosen_branch_count": dg.MetadataValue.int(len(chosen_list)),
+                },
             )
-            yield dg.Output(payload, output_name=chosen)
+            for name, payload in zip(chosen_list, payloads):
+                yield dg.Output(payload, output_name=name)
 
         return dg.Definitions(assets=[_conditional])
 

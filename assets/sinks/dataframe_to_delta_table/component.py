@@ -1,17 +1,21 @@
 """Dataframe → Delta Table sink component.
 
-Write a pandas DataFrame to an EXISTING Delta Lake table. Uses `delta-rs` (no
-Spark / JVM). For Delta tables shared with other engines — Databricks, Trino,
+Write a pandas DataFrame to a Delta Lake table -- an existing one, or (by default)
+creating it on the first write. Uses `delta-rs` (no Spark / JVM). For Delta tables shared with other engines — Databricks, Trino,
 Spark, Flink — where Dagster is one of the writers.
 
 Differs from `dataframe_to_databricks` (Databricks-specific, Unity Catalog
 focused) and from the official `dagster_deltalake.DeltaLakePyarrowIOManager`
 (which OWNS the table as an IO manager).
 
-Modes: `append`, `overwrite`, `merge` (MERGE by key: when-matched-update,
-when-not-matched-insert, and — with `delete_column` set — when-matched-delete,
-i.e. real CDC apply). `merge` auto-creates the target table on first write
-(via an initial insert-only append) rather than requiring it to exist.
+Modes (deltalake's `write_deltalake` modes plus merge): `append`, `overwrite`,
+`error` (fail if the table already exists, else create it), `ignore` (do nothing if
+the table already exists, else create it), `merge` (MERGE by key:
+when-matched-update, when-not-matched-insert, and — with `delete_column` set —
+when-matched-delete, i.e. real CDC apply). A missing table is created on the first
+write for every mode (`merge` via an initial insert-only append) unless
+`create_if_missing: false`, which makes append/overwrite/merge require an
+existing table.
 """
 
 import os
@@ -26,6 +30,7 @@ from dagster import (
     Component,
     ComponentLoadContext,
     Definitions,
+    Failure,
     MetadataValue,
     Model,
     MaterializeResult,
@@ -271,7 +276,7 @@ def _is_delete_flag(value) -> bool:
 
 
 class DataframeToDeltaTableComponent(Component, Model, Resolvable):
-    """Sink — write a DataFrame to an existing Delta Lake table.
+    """Sink — write a DataFrame to a Delta Lake table (created on the first write if missing).
 
     Example — append to S3-backed Delta table:
 
@@ -300,8 +305,21 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
     mode: str = Field(
         default="append",
         description=(
-            "'append' | 'overwrite' | 'merge' (basic) | 'error' | 'ignore'. "
+            "'append' (default) | 'overwrite' | 'merge' | 'error' | 'ignore' -- the write_deltalake "
+            "modes plus merge. 'error': fail if the table already exists, else create it. 'ignore': "
+            "do nothing (no rows written) if the table already exists, else create it. A missing "
+            "table is created by every mode unless create_if_missing=false. "
             "For complex MERGE logic, use Spark/Databricks SQL."
+        ),
+    )
+    create_if_missing: bool = Field(
+        default=True,
+        description=(
+            "Create the Delta table on the first write when table_uri has none yet (default true, "
+            "the behavior so far; partition_by sets its partitioning). false: mode append / "
+            "overwrite / merge fail with a clear error instead, for a sink that must only ever "
+            "write into a table some other engine created. 'error' and 'ignore' always create a "
+            "missing table -- that is what those modes are for."
         ),
     )
 
@@ -537,7 +555,42 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
             if component.schema_mode:
                 kwargs["schema_mode"] = component.schema_mode
 
-            if mode == "merge":
+            from deltalake.exceptions import TableNotFoundError
+
+            try:
+                DeltaTable(component.table_uri, storage_options=storage_opts or None)
+                table_existed = True
+            except TableNotFoundError:
+                table_existed = False
+
+            if not table_existed and not component.create_if_missing and mode in ("append", "overwrite", "merge"):
+                raise Failure(
+                    description=(
+                        f"Delta sink: no Delta table at {component.table_uri!r} and "
+                        f"create_if_missing=false (mode={mode!r}). Create the table first, or set "
+                        f"create_if_missing: true to create it on this write."
+                    )
+                )
+            if table_existed and mode == "error":
+                raise Failure(
+                    description=(
+                        f"Delta sink: mode='error' and a Delta table already exists at "
+                        f"{component.table_uri!r}. Use mode 'ignore' to leave it alone, or "
+                        f"'append'/'overwrite'/'merge' to write into it."
+                    )
+                )
+            rows_written = len(df)
+            skipped_existing = False
+
+            if mode == "ignore" and table_existed:
+                # write_deltalake(mode='ignore') is a no-op on an existing table; skip the call
+                # and record that nothing was written instead of claiming len(df) rows.
+                rows_written = 0
+                skipped_existing = True
+                context.log.info(
+                    f"Delta sink: mode='ignore' and a table already exists at {component.table_uri} -- nothing written."
+                )
+            elif mode == "merge":
                 if not component.merge_predicate:
                     raise ValueError("mode='merge' requires merge_predicate.")
                 delete_col = component.delete_column
@@ -549,15 +602,7 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
                     df = df.copy()
                     df[delete_col] = df[delete_col].apply(_is_delete_flag)
 
-                from deltalake.exceptions import TableNotFoundError
-
-                try:
-                    dt = DeltaTable(component.table_uri, storage_options=storage_opts or None)
-                    table_exists = True
-                except TableNotFoundError:
-                    table_exists = False
-
-                if not table_exists:
+                if not table_existed:
                     # Nothing to merge against yet -- auto-create via an initial
                     # insert-only write. Rows flagged for delete have nothing to
                     # delete and must never be inserted.
@@ -566,6 +611,7 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
                     init_kwargs["mode"] = "append"
                     write_deltalake(component.table_uri, init_df, **init_kwargs)
                 else:
+                    dt = DeltaTable(component.table_uri, storage_options=storage_opts or None)
                     # delta-rs MERGE API: TableMerger.execute()
                     merge = dt.merge(
                         source=df,
@@ -586,7 +632,7 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
                     else:
                         merge = merge.when_matched_update_all().when_not_matched_insert_all()
                     merge.execute()
-            elif mode == "overwrite" and component.overwrite_partition_filter:
+            elif mode == "overwrite" and component.overwrite_partition_filter and table_existed:
                 # Partition-level overwrite via predicate
                 pfilters = []
                 for f in component.overwrite_partition_filter:
@@ -622,11 +668,14 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
             dt = DeltaTable(component.table_uri, storage_options=storage_opts or None)
 
             metadata: Dict[str, Any] = {
-                "rows_written": MetadataValue.int(len(df)),
+                "rows_written": MetadataValue.int(rows_written),
                 "mode": MetadataValue.text(mode),
                 "table_uri": MetadataValue.text(component.table_uri),
                 "delta_version": MetadataValue.int(dt.version()),
+                "table_created": MetadataValue.bool(not table_existed),
             }
+            if skipped_existing:
+                metadata["skipped_existing_table"] = MetadataValue.bool(True)
             if partition_key:
                 metadata["partition_key"] = MetadataValue.text(partition_key)
             try:
@@ -638,7 +687,8 @@ class DataframeToDeltaTableComponent(Component, Model, Resolvable):
             except Exception:
                 pass
             context.log.info(
-                f"Delta sink: wrote {len(df)} rows ({mode}) → {component.table_uri} (v{dt.version()})"
+                f"Delta sink: wrote {rows_written} rows ({mode}) → {component.table_uri} (v{dt.version()})"
+                + (" -- created the table" if not table_existed else "")
             )
             # MaterializeResult, not Output(value=None): a sink has no value to persist, and a
             # single_run backfill range makes the IO manager fail in handle_output.

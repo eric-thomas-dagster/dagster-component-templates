@@ -22466,7 +22466,7 @@
       "component_type": "dagster_community_components.DataframeToDeltaTableComponent",
       "name": "Dataframe \u2192 Delta Table",
       "category": "sink",
-      "description": "Write a pandas DataFrame to an EXISTING Delta Lake table (append / overwrite / merge). Uses delta-rs \u2014 no Spark / JVM. For cross-engine Delta scenarios on S3 / ADLS / GCS / Unity Catalog.",
+      "description": "Write a pandas DataFrame to a Delta Lake table (append / overwrite / merge / error / ignore), creating the table on the first write if it is missing. Uses delta-rs \u2014 no Spark / JVM. For cross-engine Delta scenarios on S3 / ADLS / GCS / Unity Catalog.",
       "path": "assets/sinks/dataframe_to_delta_table",
       "tags": [
         "sink",
@@ -22492,8 +22492,8 @@
       "agent_hints": {
         "inputs": "Any DataFrame to write.",
         "outputs": "None (sink \u2014 writes to a Delta Lake table).",
-        "side_effects": "Writes to Delta on ADLS/S3/local. Mode: append/overwrite/merge. Requires deltalake or Spark.",
-        "anti_uses": "For Iceberg use dataframe_to_iceberg_table. For Databricks specifically use dataframe_to_databricks (typed).",
+        "side_effects": "Writes to Delta on ADLS/S3/GCS/local. Mode: append/overwrite/merge/error/ignore; creates the table on the first write unless create_if_missing=false. Requires deltalake.",
+        "anti_uses": "For Iceberg use dataframe_to_iceberg_table. For Databricks specifically use dataframe_to_databricks (typed). For delete/vacuum/optimize maintenance use delta_table_maintenance.",
         "requires_resources": [
           "storage_resource"
         ]
@@ -22524,7 +22524,7 @@
         "merge"
       ],
       "first_added": "2026-05-13T21:19:38+00:00",
-      "summary": "Append, overwrite, or merge a DataFrame into an existing Delta Lake table."
+      "summary": "Append, overwrite, or merge a DataFrame into a Delta Lake table (created if missing)."
     },
     {
       "id": "dataframe_to_doris",
@@ -25853,6 +25853,74 @@
       ],
       "first_added": "2026-03-16T19:23:10+00:00",
       "summary": "Store asset DataFrames as Delta Lake tables on local disk, S3, GCS, or Azure ADLS."
+    },
+    {
+      "id": "delta_table_maintenance",
+      "name": "Delta Table Maintenance",
+      "category": "sink",
+      "description": "Run maintenance on a Delta Lake table with delta-rs (no Spark / JVM): delete rows by predicate (or all rows), vacuum unreferenced files (retention hours, dry run), and optimize (compact, optional Z-order), in the listed order. Records the outcome as metadata, and as an observation on the table's own asset.",
+      "path": "assets/sinks/delta_table_maintenance",
+      "tags": [
+        "sink",
+        "delta",
+        "delta-lake",
+        "lakehouse",
+        "delta-rs",
+        "maintenance",
+        "vacuum",
+        "optimize"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/delta_table_maintenance/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/delta_table_maintenance/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/delta_table_maintenance/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/delta_table_maintenance/example.yaml",
+      "summary": "Delete rows from, vacuum, or optimize (compact / Z-order) a Delta Lake table.",
+      "component_type": "dagster_community_components.DeltaTableMaintenanceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/delta_table_maintenance/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "deltalake>=0.15.0"
+        ]
+      },
+      "first_added": "2026-12-22T19:22:40+00:00",
+      "icon": "si:databricks",
+      "vendor": "Databricks",
+      "validation": {
+        "level": "unit",
+        "last_validated": "2026-12-22",
+        "evidence": "tests/ in the component dir: dg.materialize against real delta-rs tables in tmp_path -- delete by predicate and all rows, optimize compact and z-order (file counts), vacuum dry run vs real removal and the retention guard, operations in listed order with an AssetObservation on the table's asset key, missing-table fail/skip."
+      },
+      "agent_hints": {
+        "when_to_use": "Delete rows (by predicate or all), vacuum old files, or optimize/Z-order a Delta Lake table -- e.g. an Airflow task calling DeltaTable.delete()/vacuum()/optimize, or Databricks DELETE / VACUUM / OPTIMIZE ZORDER BY maintenance.",
+        "not_for": "Writing or merging data (use dataframe_to_delta_table); Iceberg tables; Databricks-SQL-warehouse-only maintenance (use a sql/databricks component).",
+        "inputs": "None (reads the Delta table at table_uri directly).",
+        "outputs": "MaterializeResult metadata: deleted_rows, vacuum_removed_files / vacuum_would_remove_files, optimize_numFilesAdded / optimize_numFilesRemoved, delta_version_before / delta_version_after; plus an AssetObservation on table_asset_key.",
+        "side_effects": "Deletes rows and/or data files from the Delta table (vacuum is permanent; vacuum_dry_run lists only)."
+      },
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:delta_lake"
+      ],
+      "keywords": [
+        "delta lake",
+        "deltalake",
+        "vacuum",
+        "optimize",
+        "z-order",
+        "zorder",
+        "compaction",
+        "compact",
+        "delete rows",
+        "purge",
+        "retention",
+        "maintenance",
+        "databricks delta"
+      ]
     },
     {
       "id": "deltalake_polars_io_manager",
@@ -93429,5 +93497,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1638
+  "total": 1639
 }

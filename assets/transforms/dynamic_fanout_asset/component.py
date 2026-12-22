@@ -200,6 +200,16 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`upstream_asset_key` (set `deps` instead for lineage-only ordering alongside it)."
         ),
     )
+    items_from_assets: Optional[Union[List[str], str]] = Field(
+        default=None,
+        description=(
+            "Items from SEVERAL upstream assets, concatenated in the listed order -- Airflow's "
+            "`XComArg.concat()` (`a.concat(b)` feeding one `.expand()`). Each entry is an asset key "
+            "(slash-delimited) whose materialized value is a list of items; a single key works too. "
+            "A separate field because a list in `items_from` is a literal items list. Mutually "
+            "exclusive with `items_from`, `discover_callable_path` and `upstream_asset_key`."
+        ),
+    )
 
     process_callable_path: str = Field(
         description="'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs)."
@@ -266,7 +276,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=(), tags=('tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'items_from_assets'), csv=(), tags=('tags',))
 
     @model_validator(mode="before")
     @classmethod
@@ -277,10 +287,19 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _validate_items_source(self):
         has_discover = bool(self.discover_callable_path)
         has_items = self.items_from is not None
-        if has_discover and has_items:
-            raise ValueError("DynamicFanoutAssetComponent: set discover_callable_path OR items_from, not both.")
-        if not has_discover and not has_items:
-            raise ValueError("DynamicFanoutAssetComponent: set discover_callable_path or items_from.")
+        has_items_assets = bool(self.items_from_assets)
+        if sum([has_discover, has_items, has_items_assets]) > 1:
+            raise ValueError(
+                "DynamicFanoutAssetComponent: set only one of discover_callable_path, items_from, "
+                "items_from_assets, not both."
+            )
+        if not (has_discover or has_items or has_items_assets):
+            raise ValueError("DynamicFanoutAssetComponent: set discover_callable_path or items_from (or items_from_assets).")
+        if has_items_assets and self.upstream_asset_key:
+            raise ValueError(
+                "DynamicFanoutAssetComponent: items_from_assets and upstream_asset_key are both set -- "
+                "list every items source in items_from_assets (use `deps` for lineage-only ordering)."
+            )
         if isinstance(self.items_from, str) and self.upstream_asset_key:
             raise ValueError(
                 "DynamicFanoutAssetComponent: items_from (asset key) and upstream_asset_key are "
@@ -319,10 +338,17 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # `upstream` @ins loads and `_discover` reads via load_asset_value.
         _upstream_source_key = _upstream_key or _items_asset_key
         _dep_names: List[str] = [f"_dep_{i}" for i, _ in enumerate(self.deps or [])]
+        # items_from_assets: several value sources, concatenated in order (XComArg.concat()).
+        _items_asset_keys: List[str] = (
+            [self.items_from_assets] if isinstance(self.items_from_assets, str) else list(self.items_from_assets or [])
+        )
+        _items_in_names: List[str] = [f"_items_{i}" for i, _ in enumerate(_items_asset_keys)]
 
         _discover_ins: Dict[str, Any] = {}
         if _upstream_source_key:
             _discover_ins["upstream"] = dg.In(dg.Nothing)
+        for n in _items_in_names:
+            _discover_ins[n] = dg.In(dg.Nothing)
         for n in _dep_names:
             _discover_ins[n] = dg.In(dg.Nothing)
 
@@ -332,6 +358,18 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if _items_asset_key is not None:
                 val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(_items_asset_key))
                 return list(val)
+            if _items_asset_keys:
+                combined: list = []
+                for key in _items_asset_keys:
+                    val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(key))
+                    if val is None:
+                        continue
+                    if isinstance(val, (str, bytes, dict)) or not hasattr(val, "__iter__"):
+                        raise TypeError(
+                            f"items_from_assets: {key!r} materialized a {type(val).__name__}, not a list of items."
+                        )
+                    combined.extend(val)
+                return combined
             fn = _resolve(_self.discover_callable_path)
             if _upstream_key:
                 upstream_val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(_upstream_key))
@@ -341,7 +379,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.op(out=dg.DynamicOut(), ins=_discover_ins)
         def _discover(context, **_ignored):
             items = _get_items(context)
-            source = "items_from" if (_items_literal is not None or _items_asset_key is not None) else _self.discover_callable_path
+            source = (
+                "items_from" if (_items_literal is not None or _items_asset_key is not None)
+                else f"items_from_assets {_items_asset_keys}" if _items_asset_keys
+                else _self.discover_callable_path
+            )
             context.log.info(f"discovered {len(items)} item(s) via {source}")
             if not items and _self.fail_on_empty:
                 raise Exception("discover returned no items and fail_on_empty=True")
@@ -390,6 +432,8 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # the graph edge but the IO manager is never asked to load a value.
         # Used when the upstream asset writes to an external store (dbt models
         # in DuckDB, external warehouses, etc.) instead of the IO manager.
+        for name, key in zip(_items_in_names, _items_asset_keys):
+            _ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
         _dep_names: List[str] = []
         for i, d in enumerate(self.deps or []):
             name = f"_dep_{i}"
@@ -401,7 +445,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # Build graph function whose signature matches @graph_asset's declared
         # ins (upstream first if set, then one param per Nothing-typed dep).
         # Each parameter is routed into _discover as its Nothing-typed input.
-        params = (["upstream"] if _upstream_source_key else []) + _dep_names
+        params = (["upstream"] if _upstream_source_key else []) + _items_in_names + _dep_names
         if params:
             arglist = ", ".join(params)
             discover_kwargs_pass = ", ".join(f"{n}={n}" for n in params)

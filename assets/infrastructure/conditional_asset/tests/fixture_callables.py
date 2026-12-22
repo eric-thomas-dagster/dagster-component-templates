@@ -52,3 +52,15 @@ def slow_true():
 
 def returns_truthy_value():
     return {"rows": 3}
+
+
+def choose_list_a_c():
+    return ["a", "c"]
+
+
+def choose_empty_list():
+    return []
+
+
+def choose_list_with_undeclared():
+    return ["a", "nope"]

@@ -17,7 +17,7 @@ Run an arbitrary Python callable as a Dagster asset — the Airflow `PythonOpera
 | `logical_date` | see below |
 | `data_interval_start` / `data_interval_end` | see below — run tags, then the partition window, then a loud fallback |
 | `run_id` | `context.run.run_id` |
-| `params` | the component's static `params` field |
+| `params` | the component's static `params` field, with the run conf's keys merged over it (see below) |
 | `dag_run` | object with `.conf` — JSON-decoded from the `dag_run_conf_tag` run tag, or `{}` |
 | `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`) and `.try_number` (`context.retry_number + 1`) |
 | `Variable` | `Variable.get(key, default_var=None)` reads env var `AIRFLOW_VAR_<KEY upper>` — Airflow's own real, documented env-var-backing convention |
@@ -35,6 +35,37 @@ attributes:
   context_mode: airflow
   on_missing_date: fail   # refuse rather than silently use now() if the tag is somehow missing
 ```
+
+## `params`, the run conf, and `param_schema`
+
+Like Airflow 2 (`core.dag_run_conf_overrides_params = True`, its default), the triggering run's
+conf (the JSON in the `dag_run_conf_tag` run tag) overrides `params` **key by key** for that run:
+`params: {limit: 10, table: orders}` launched with conf `{"limit": 50}` gives the callable
+`params == {"limit": 50, "table": "orders"}`, and `{{ params.limit }}` renders `50`.
+`dag_run.conf` is always the raw conf. Set `dag_run_conf_overrides_params: false` to keep
+`params` exactly as configured.
+
+`param_schema` adds Airflow `Param(type=...)` validation, checked after the conf is merged in:
+
+```yaml
+attributes:
+  context_mode: airflow
+  params: {limit: 10}
+  param_schema:
+    limit: {type: integer, minimum: 1, maximum: 1000}   # Param(10, type="integer", minimum=1, ...)
+    env: {type: string, enum: [dev, prod], default: dev}
+    run_date: {type: string, format: date}             # no default: conf must supply it
+    note: [string, "null"]                              # shorthand: just the type(s)
+```
+
+Supported keys: `type` (string, integer, number, boolean, array, object, null, or a list),
+`enum`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`, `maxLength`,
+`pattern`, `format` (`date`, `date-time` and `time` are checked), `default`, plus
+`description`/`title`. A value of the wrong type (e.g. conf `{"limit": "fifty"}`), or a schema'd
+param with no value, no default and no `null` type, fails the step before the callable runs, with
+every problem listed (`Invalid params: param 'limit'='fifty' is str, expected type integer`). A
+static `params` value of the wrong type fails at load time. Params with no `param_schema` entry
+are not checked. Any other JSON Schema key is rejected at load time rather than silently ignored.
 
 ## `inputs` — replacing XCom
 
@@ -175,7 +206,7 @@ Dagster step fails and moves on. Pairs with `retry_policy_max_retries`/etc. belo
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -192,6 +223,8 @@ Dagster step fails and moves on. Pairs with `retry_policy_max_retries`/etc. belo
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} loads the whole value via the IO manager. {name: 'upstream_asset_key.metadata_key'} (a '.' in the value) instead reads just that named metadata entry off the upstream asset's materialization ev… _(full docs in schema.json + component README)_ |
 | `context_mode` | `Literal['none', 'airflow']` | `"none"` | 'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`. |
 | `dag_run_conf_tag` | `str` | `"airflow/dag_run_conf"` | Run tag name carrying a JSON-encoded `dag_run.conf` dict -- set `dg launch --tags 'airflow/dag_run_conf={"key": "value"}'` (or your own tag name). Absent tag -> `{}`. Set to None/null to disable. |
+| `dag_run_conf_overrides_params` | `bool` | `true` | context_mode='airflow': keys in the triggering run's conf (the `dag_run_conf_tag` run tag) override the same keys of `params`, key by key, for that run -- Airflow 2's default (core.dag_run_conf_overrides_params=True). `d… _(full docs in schema.json + component README)_ |
+| `param_schema` | `Dict[str, Any]` | — | Optional validation of `params` (Airflow's `Param(default, type=...)`), checked in context_mode='airflow' after the run conf is merged in: {name: type} or {name: {type, enum, minimum, maximum, exclusiveMinimum, exclusive… _(full docs in schema.json + component README)_ |
 | `airflow_version` | `Literal[2, 3]` | `2` | Controls only `logical_date`: 2 (default) = partition interval start (Airflow 2's execution_date semantics -- the overwhelmingly common case for already-written DAGs). 3 = partition interval end (approximates Airflow 3's… _(full docs in schema.json + component README)_ |
 | `on_missing_date` | `Literal['warn', 'fail']` | `"warn"` | Only matters for context_mode='airflow' on an UN-PARTITIONED asset with no logical_date/data_interval_* run tags available (neither cron_schedule's/interval_schedule's add_logical_date_tag/add_interval_tags nor a partiti… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |

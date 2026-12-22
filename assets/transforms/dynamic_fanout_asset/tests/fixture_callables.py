@@ -25,3 +25,8 @@ def double(item, **kwargs):
 def total(results):
     CALLS["collected"] = list(results)
     return sum(results)
+
+
+def greet(guest, greeting="hi"):
+    CALLS.setdefault("guests", []).append(guest)
+    return f"{greeting} {guest}"

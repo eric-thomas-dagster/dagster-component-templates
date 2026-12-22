@@ -48,3 +48,7 @@ def slow_true():
     import time
     time.sleep(1)
     return True
+
+
+def returns_truthy_value():
+    return {"rows": 3}

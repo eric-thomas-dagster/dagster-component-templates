@@ -138,3 +138,31 @@ def test_rejects_items_from_asset_key_together_with_upstream_asset_key(mod):
             asset_name="fanout", items_from="source", upstream_asset_key="other",
             process_callable_path="x:y",
         )
+
+
+# --- item_arg and pool -----------------------------------------------------------------
+
+def test_item_arg_passes_each_item_by_keyword(mod, fx):
+    component = mod.DynamicFanoutAssetComponent(
+        asset_name="greetings",
+        items_from=["ann", "bo"],
+        process_callable_path=f"{FIXTURES_PATH}:greet",
+        process_kwargs={"greeting": "hello"},
+        item_arg="guest",
+    )
+    result = materialize(component)
+    assert result.success
+    assert sorted(fx.CALLS["guests"]) == ["ann", "bo"]
+    assert sorted(result.output_for_node("greetings", output_name="result")) == ["hello ann", "hello bo"]
+
+
+def test_pool_is_set_on_the_process_op(mod):
+    component = mod.DynamicFanoutAssetComponent(
+        asset_name="pooled",
+        items_from=[1, 2],
+        process_callable_path=f"{FIXTURES_PATH}:double",
+        pool="my_garden_pool",
+    )
+    asset_def = component.build_defs(context=None).assets[0]
+    process = next(n for n in asset_def.node_def.iterate_node_defs() if n.name == "process")
+    assert process.pool == "my_garden_pool"

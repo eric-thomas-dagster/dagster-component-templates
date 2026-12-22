@@ -94,6 +94,8 @@ one-item case in a list: `items_from: [single_item]`). Mutually exclusive with
 | `collect_callable_path` | `str` | — | Optional 'module:function' that takes the list of process results and returns the asset's final value. If omitted, the asset materializes as the raw list of process results. |
 | `mapping_key_field` | `str` | — | If items are dicts, use this field as the DynamicOutput mapping_key so per-item retries are stable across runs. None → the loop index is used (stable within a run, not across). |
 | `max_concurrent_tag_value` | `str` | — | If set, applies `dagster/concurrency_key=<value>` to the process op so an instance-level concurrency limit governs fan-out parallelism. |
+| `pool` | `str` | — | Dagster's native named concurrency pool for the per-item process op (e.g. Airflow's `pool` on a mapped task -- a fixed number of slots shared by every op using the same pool name). The slot count is deployment configurat… _(full docs in schema.json + component README)_ |
+| `item_arg` | `str` | — | Pass each item to the process callable as this keyword argument instead of as the first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs) -- what Airflow's `.partial(...).expand(guest=[...])` does. |
 | `fail_on_empty` | `bool` | `false` | Fail the graph if discover returns no items. |
 
 [//]: # (FIELDS:END)

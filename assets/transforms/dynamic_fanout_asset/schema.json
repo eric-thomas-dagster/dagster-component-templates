@@ -125,6 +125,18 @@
       "description": "If items are dicts, use this field as the DynamicOutput mapping_key so per-item retries are stable across runs. None → the loop index is used (stable within a run, not across).",
       "default": null
     },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool for the per-item process op (e.g. Airflow's `pool` on a mapped task -- a fixed number of slots shared by every op using the same pool name). The slot count is deployment configuration (`dagster instance concurrency set <pool> <n>`, dagster.yaml's concurrency: pools:, or the Dagster+ UI). Preferred over `max_concurrent_tag_value`; both may be set.",
+      "required": false
+    },
+    "item_arg": {
+      "type": "string",
+      "label": "Item Argument",
+      "description": "Pass each item to the process callable as this keyword argument instead of as the first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs) -- what Airflow's `.partial(...).expand(guest=[...])` does.",
+      "required": false
+    },
     "max_concurrent_tag_value": {
       "type": "string",
       "label": "Max Concurrent Tag Value",

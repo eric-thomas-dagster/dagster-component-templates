@@ -22,7 +22,7 @@ catalog with proper lineage:
 Same 3 user-provided callables as the job version:
 
     discover(upstream=<upstream_value>, **discover_kwargs) → List[item]
-    process(item, **process_kwargs)                        → Any
+    process(item, **process_kwargs)                        → Any   (or process(<item_arg>=item, ...))
     collect(results: List[Any])                            → Any   (optional)
 
 Set `upstream_asset_key` when discovery reads from another Dagster asset —
@@ -235,6 +235,26 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    pool: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dagster's native named concurrency pool for the per-item process op (e.g. Airflow's "
+            "`pool` on a mapped task -- a fixed number of slots shared by every op using the same "
+            "pool name). The slot count is deployment configuration (`dagster instance concurrency "
+            "set <pool> <n>`, dagster.yaml's concurrency: pools:, or the Dagster+ UI). Preferred over "
+            "`max_concurrent_tag_value`; both may be set."
+        ),
+    )
+
+    item_arg: Optional[str] = Field(
+        default=None,
+        description=(
+            "Pass each item to the process callable as this keyword argument instead of as the "
+            "first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs) -- "
+            "what Airflow's `.partial(...).expand(guest=[...])` does."
+        ),
+    )
+
     retry_max_retries: Optional[int] = Field(default=None, description="Per-item retry max.")
     retry_delay_seconds: Optional[int] = Field(default=None)
     retry_backoff: str = Field(default="exponential")
@@ -332,11 +352,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     key = str(i)
                 yield dg.DynamicOutput(item, mapping_key=key)
 
-        @dg.op(retry_policy=retry, tags=op_tags, name="process")
+        @dg.op(retry_policy=retry, tags=op_tags, name="process", pool=self.pool)
         def _process(context, item):
             fn = _resolve(_self.process_callable_path)
             extra = _self.process_kwargs or {}
-            result = fn(item, **extra)
+            result = fn(**{_self.item_arg: item}, **extra) if _self.item_arg else fn(item, **extra)
             context.log.info(f"processed → {str(result)[:200]}")
             return result
 

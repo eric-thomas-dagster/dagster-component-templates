@@ -178,6 +178,16 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    decision_value: Literal["summary", "result"] = Field(
+        default="summary",
+        description=(
+            "What the always-materialized decision asset stores as its value. 'summary' (default): "
+            "{'passed': bool} (short_circuit) or {'chosen': branch} (branch). 'result': the callable's "
+            "own return value, unchanged -- what Airflow keeps in XCom for a ShortCircuitOperator / "
+            "BranchPythonOperator task, so a migrated task's value matches the original. The outcome "
+            "metadata is recorded either way."
+        ),
+    )
     group_name: str = Field(default="infrastructure", description="Dagster asset group name (applied to every branch uniformly in branch mode).")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
@@ -291,7 +301,7 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 passed = bool(result)
                 yield dg.Output(
-                    {"passed": passed}, output_name="decision",
+                    result if component.decision_value == "result" else {"passed": passed}, output_name="decision",
                     metadata={"passed": dg.MetadataValue.bool(passed)},
                 )
                 if passed:
@@ -344,7 +354,7 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
             context.log.info(f"branch: chose {chosen!r}; {sorted(set(branches) - {chosen})} will skip.")
             yield dg.Output(
-                {"chosen": chosen}, output_name="decision",
+                result if component.decision_value == "result" else {"chosen": chosen}, output_name="decision",
                 metadata={"chosen_branch": dg.MetadataValue.text(chosen)},
             )
             yield dg.Output(payload, output_name=chosen)

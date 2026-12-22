@@ -294,3 +294,35 @@ def test_branch_mode_without_shared_parent_requires_explicit_decision_key(mod):
         mod.ConditionalAssetComponent(
             mode="branch", callable_path=f"{FIXTURES_PATH}:choose_a", branches={"a": "t/a", "b": "u/b"},
         ).build_defs(context=None)
+
+
+# --- decision_value -------------------------------------------------------------------------
+
+def test_decision_value_summary_is_the_default(mod):
+    component = mod.ConditionalAssetComponent(
+        mode="short_circuit", callable_path=f"{FIXTURES_PATH}:returns_truthy_value", asset_key="dv/gate",
+    )
+    result = dg.materialize(component.build_defs(context=None).assets, resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    assert result.asset_value(dg.AssetKey(["dv", "gate_decision"])) == {"passed": True}
+
+
+def test_decision_value_result_keeps_the_callables_return_value(mod):
+    for callable_name, expected in (("returns_truthy_value", {"rows": 3}), ("returns_false", False)):
+        component = mod.ConditionalAssetComponent(
+            mode="short_circuit", callable_path=f"{FIXTURES_PATH}:{callable_name}", asset_key="dv/gate",
+            decision_value="result",
+        )
+        result = dg.materialize(component.build_defs(context=None).assets, resources={"io_manager": dg.InMemoryIOManager()})
+        assert result.success
+        assert result.asset_value(dg.AssetKey(["dv", "gate_decision"])) == expected
+
+
+def test_decision_value_result_in_branch_mode(mod):
+    component = mod.ConditionalAssetComponent(
+        mode="branch", callable_path=f"{FIXTURES_PATH}:choose_a",
+        branches={"a": "dvb/a", "b": "dvb/b"}, decision_value="result",
+    )
+    result = dg.materialize(component.build_defs(context=None).assets, resources={"io_manager": dg.InMemoryIOManager()})
+    assert result.success
+    assert result.asset_value(dg.AssetKey(["dvb", "decision_a_b"])) == "a"

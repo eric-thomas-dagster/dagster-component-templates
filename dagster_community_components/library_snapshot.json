@@ -101921,7 +101921,7 @@
   },
   "ConditionalAssetComponent": {
     "deps_missing": false,
-    "doc": "Branch / short-circuit as a Dagster asset -- the Airflow `ShortCircuitOperator` /\n    `BranchPythonOperator` equivalent.\n\n    `mode: \"short_circuit\"`: the callable returns a truthy/falsy value. Truthy -> the single\n    `asset_key` materializes and everything downstream runs normally. Falsy -> it doesn't\n    materialize this run, and every downstream asset depending on it is skipped (not failed) --\n    cascading through the whole downstream chain.\n\n    `mode: \"branch\"`: the callable returns the name of exactly one of the statically-declared\n    `branches` (mirroring Airflow's BranchPythonOperator -- the *set* of possible branches is\n    always known at authoring time; only which one runs is dynamic). Only that branch's asset\n    materializes; every other branch -- and everything depending on it -- skips.\n    ",
+    "doc": "Branch / short-circuit as a Dagster asset -- the Airflow `ShortCircuitOperator` /\n    `BranchPythonOperator` equivalent.\n\n    `mode: \"short_circuit\"`: the callable returns a truthy/falsy value. Truthy -> the single\n    `asset_key` materializes and everything downstream runs normally. Falsy -> it doesn't\n    materialize this run, and every downstream asset depending on it is skipped (not failed) --\n    cascading through the whole downstream chain.\n\n    `mode: \"branch\"`: the callable returns the name of one of the statically-declared\n    `branches` (mirroring Airflow's BranchPythonOperator -- the *set* of possible branches is\n    always known at authoring time; only which one runs is dynamic), or -- like Airflow's list\n    of followed task ids -- a list of branch names. Only the named branches' assets\n    materialize; every other branch -- and everything depending on it -- skips.\n    ",
     "module": "dagster_community_components.assets.infrastructure.conditional_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -101995,7 +101995,7 @@
           "title": "Branches"
         },
         "callable_path": {
-          "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), or (branch_name, payload) for an explicit payload.",
+          "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task ids) -- every named branch materializes, an empty list skips them all.",
           "title": "Callable Path",
           "type": "string"
         },
@@ -150022,7 +150022,7 @@
   },
   "DataframeToDeltaTableComponent": {
     "deps_missing": false,
-    "doc": "Sink \u2014 write a DataFrame to an existing Delta Lake table.\n\n    Example \u2014 append to S3-backed Delta table:\n\n        ```yaml\n        type: dagster_community_components.DataframeToDeltaTableComponent\n        attributes:\n          asset_name: events_delta_loaded\n          upstream_asset_key: curated_events\n          table_uri: s3://my-bucket/lakehouse/events\n          storage_options:\n            AWS_REGION: us-east-1\n          mode: append\n          partition_by: [event_date]\n        ```\n    ",
+    "doc": "Sink \u2014 write a DataFrame to a Delta Lake table (created on the first write if missing).\n\n    Example \u2014 append to S3-backed Delta table:\n\n        ```yaml\n        type: dagster_community_components.DataframeToDeltaTableComponent\n        attributes:\n          asset_name: events_delta_loaded\n          upstream_asset_key: curated_events\n          table_uri: s3://my-bucket/lakehouse/events\n          storage_options:\n            AWS_REGION: us-east-1\n          mode: append\n          partition_by: [event_date]\n        ```\n    ",
     "module": "dagster_community_components.assets.sinks.dataframe_to_delta_table.component",
     "schema": {
       "additionalProperties": false,
@@ -150087,6 +150087,18 @@
           ],
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "create_if_missing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Create If Missing"
         },
         "delete_column": {
           "anyOf": [
@@ -150487,6 +150499,7 @@
         "table_uri",
         "storage_options",
         "mode",
+        "create_if_missing",
         "partition_by",
         "overwrite_partition_filter",
         "merge_predicate",
@@ -176533,6 +176546,386 @@
       "tags": []
     }
   },
+  "DeltaTableMaintenanceComponent": {
+    "deps_missing": false,
+    "doc": "Delete rows from, vacuum, and/or optimize a Delta Lake table (delta-rs).\n\n    Example -- nightly purge of old rows, then compaction and cleanup:\n\n        ```yaml\n        type: dagster_community_components.DeltaTableMaintenanceComponent\n        attributes:\n          asset_name: events_delta_maintenance\n          table_uri: s3://my-bucket/lakehouse/events\n          table_asset_key: events_delta_loaded\n          storage_options:\n            AWS_REGION: us-east-1\n          operations: [delete, optimize, vacuum]\n          delete_predicate: \"event_date < '2024-01-01'\"\n          optimize_z_order_columns: [customer_id]\n          vacuum_retention_hours: 168\n        ```\n    ",
+    "module": "dagster_community_components.assets.sinks.delta_table_maintenance.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Dagster asset key of this maintenance step (slash-delimited), e.g. 'events_delta_maintenance'.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "delete_all_rows": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Delete All Rows"
+        },
+        "delete_predicate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delete Predicate"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "fail_if_table_missing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Fail If Table Missing"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "operations": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "delete",
+                  "vacuum",
+                  "optimize"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "enum": [
+                "delete",
+                "vacuum",
+                "optimize"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Maintenance to run, in this order: 'delete' (rows matching delete_predicate, or every row with delete_all_rows), 'vacuum' (remove unreferenced files older than the retention window), 'optimize' (compact small files; Z-order with optimize_z_order_columns). A single name or a list, e.g. [delete, optimize, vacuum].",
+          "title": "Operations"
+        },
+        "optimize_target_size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Optimize Target Size"
+        },
+        "optimize_z_order_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Optimize Z Order Columns"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "storage_options": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Storage Options"
+        },
+        "table_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Asset Key"
+        },
+        "table_uri": {
+          "description": "Delta table location (s3://, az://, abfss://, gs://, or a local path).",
+          "title": "Table Uri",
+          "type": "string"
+        },
+        "vacuum_dry_run": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Vacuum Dry Run"
+        },
+        "vacuum_enforce_retention_duration": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Vacuum Enforce Retention Duration"
+        },
+        "vacuum_retention_hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vacuum Retention Hours"
+        }
+      },
+      "required": [
+        "asset_name",
+        "table_uri",
+        "operations"
+      ],
+      "title": "Delta Table Maintenance",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "table_uri",
+        "storage_options",
+        "operations",
+        "table_asset_key",
+        "delete_predicate",
+        "delete_all_rows",
+        "vacuum_retention_hours",
+        "vacuum_dry_run",
+        "vacuum_enforce_retention_duration",
+        "optimize_z_order_columns",
+        "optimize_target_size",
+        "fail_if_table_missing",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "pool"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "DependencyGraphComponent": {
     "deps_missing": false,
     "doc": "Defines the dependency graph between assets in a pipeline.\n\n    This component doesn't create any assets - it only specifies how\n    existing assets depend on each other. This allows you to wire up\n    dependencies between assets from different components without\n    requiring those components to have a 'deps' field.\n\n    The dependency graph is used by:\n    1. The UI to draw edges between asset nodes\n    2. The code generator to create implicit dependencies (parameter names matching asset names)\n    3. Dagster's IO manager pattern to pass data between assets\n\n    Example:\n        # Define three assets using different components\n        type: dagster_community_components.RestApiIngestionComponent\n        attributes:\n          asset_name: api_data\n          api_url: https://api.example.com/data\n          output_format: dataframe\n\n        ---\n\n        type: dagster_community_components.DataFrameTransformerComponent\n        attributes:\n          asset_name: cleaned_data\n          drop_duplicates: true\n\n        ---\n\n        # Wire them together with DependencyGraphComponent\n        type: dagster_community_components.DependencyGraphComponent\n        attributes:\n          edges:\n            - source: api_data\n              target: cleaned_data\n\n    The code generator will create:\n        @asset\n        def api_data():\n            ...\n\n        @asset\n        def cleaned_data(api_data):  # Implicit dependency via parameter name\n            ...\n\n    And Dagster's IO manager will automatically pass the api_data DataFrame\n    to cleaned_data.\n    ",
@@ -197367,6 +197760,24 @@
           "default": null,
           "title": "Items From"
         },
+        "items_from_assets": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items From Assets"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -197554,6 +197965,7 @@
         "discover_callable_path",
         "discover_kwargs",
         "items_from",
+        "items_from_assets",
         "process_callable_path",
         "process_kwargs",
         "collect_callable_path",
@@ -481971,6 +482383,18 @@
           "default": "none",
           "title": "Context Mode"
         },
+        "dag_run_conf_overrides_params": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Dag Run Conf Overrides Params"
+        },
         "dag_run_conf_tag": {
           "anyOf": [
             {
@@ -482158,6 +482582,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "param_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Param Schema"
         },
         "params": {
           "anyOf": [
@@ -482371,6 +482811,8 @@
         "context_mode",
         "params",
         "dag_run_conf_tag",
+        "dag_run_conf_overrides_params",
+        "param_schema",
         "airflow_version",
         "on_missing_date",
         "group_name",
@@ -655642,6 +656084,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "return_check_value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Return Check Value"
+        },
         "run_window": {
           "anyOf": [
             {
@@ -655913,6 +656367,7 @@
         "asset_name",
         "condition",
         "callable_path",
+        "return_check_value",
         "command",
         "retry_exit_code",
         "file_pattern",

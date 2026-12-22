@@ -197851,9 +197851,58 @@
           "title": "Pool"
         },
         "process_callable_path": {
-          "description": "'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs).",
-          "title": "Process Callable Path",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Process Callable Path"
+        },
+        "process_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Process Command"
+        },
+        "process_cwd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Process Cwd"
+        },
+        "process_env": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Process Env"
         },
         "process_kwargs": {
           "anyOf": [
@@ -197906,6 +197955,33 @@
           "default": null,
           "title": "Retry Max Retries"
         },
+        "skip_on_empty": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Skip On Empty"
+        },
+        "skip_on_exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skip On Exit Code"
+        },
         "tags": {
           "anyOf": [
             {
@@ -197948,8 +198024,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "process_callable_path"
+        "asset_name"
       ],
       "title": "Dynamic Fanout Asset",
       "type": "object",
@@ -197967,6 +198042,10 @@
         "items_from",
         "items_from_assets",
         "process_callable_path",
+        "process_command",
+        "process_env",
+        "process_cwd",
+        "skip_on_exit_code",
         "process_kwargs",
         "collect_callable_path",
         "mapping_key_field",
@@ -197976,7 +198055,8 @@
         "retry_max_retries",
         "retry_delay_seconds",
         "retry_backoff",
-        "fail_on_empty"
+        "fail_on_empty",
+        "skip_on_empty"
       ],
       "x-app-managed": true
     },

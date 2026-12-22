@@ -52,6 +52,10 @@ env:
     assets/transforms/pandas_pipeline/tests/test_pipeline_data.py
     assets/transforms/pandas_pipeline/tests/test_validation.py
     assets/transforms/polars_pipeline/tests/test_interpreter_in_sync.py
+    assets/transforms/warehouse_pipeline/tests/test_control_flow.py
+    assets/transforms/warehouse_pipeline/tests/test_converter_target.py
+    assets/transforms/warehouse_pipeline/tests/test_pipeline_data.py
+    assets/transforms/warehouse_pipeline/tests/test_validation.py
 
 jobs:
   checks:

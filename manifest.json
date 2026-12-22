@@ -90654,7 +90654,7 @@
       "component_type": "dagster_community_components.WarehousePipelineComponent",
       "name": "Warehouse Pipeline",
       "category": "transformation",
-      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape.",
+      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in the warehouse.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/warehouse_pipeline",
@@ -90692,7 +90692,11 @@
         "reshape",
         "upsert",
         "idempotent write",
-        "backfill"
+        "backfill",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "emitted_assets": {
         "pattern": "One Dagster asset per entry in `sinks[]`. Asset key = each sink's `asset_name`.",

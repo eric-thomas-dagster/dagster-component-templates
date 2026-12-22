@@ -1662,6 +1662,16 @@ _REQUIRED = {
 }
 _NESTED = {"foreach": ("steps",), "until": ("steps",), "if": ("if_true", "if_false"), "switch": ("default",)}
 
+# Keys of a data source spec that hold SQL text ('@{...}' in them becomes a SQL literal).
+_SQL_SOURCE_KEYS = ("query", "sql")
+
+
+def _resolve_source(src, run, scope):
+    """Resolve a data source spec: SQL text in it ('query' / 'sql') gets SQL literals, everything else resolves as usual."""
+    if not isinstance(src, dict):
+        return _resolve(src, run, scope)
+    return {k: (_resolve_sql(v, run, scope) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
+
 
 def _norm_deps(raw, where: str):
     """depends_on: 'A' | ['A', {step: B, conditions: [Failed]}] | {A: Succeeded, B: [Failed, Skipped]} -> [(name, [conds])]."""
@@ -2095,7 +2105,7 @@ def _op_lookup(run, scope, st):
     if st.get("input"):
         frame = scope.dataset(_resolve(st["input"], run, scope))
     else:
-        spec = {k: (_resolve_sql(v, run, scope) if k == "query" else _resolve(v, run, scope))
+        spec = {k: (_resolve_sql(v, run, scope) if k == "query" else _resolve_source(v, run, scope) if k == "source" else _resolve(v, run, scope))
                 for k, v in st.items() if not k.startswith("_") and k not in ("depends_on",)}
         frame = run.engine.read(spec, run)
     first_only = _truthy(st.get("first_row_only", True))
@@ -2450,7 +2460,7 @@ class _PandasStepEngine:
 
     def data_step(self, run, scope, st):
         datasets = scope.visible_datasets()
-        df = self._source_frame(st["id"], _resolve(st.get("source") or {}, run, scope), datasets)
+        df = self._source_frame(st["id"], _resolve_source(st.get("source") or {}, run, scope), datasets)
         for op in st.get("operations") or []:
             sql_fields = _SQL_OP_FIELDS.get(str(op.get("op", "")).lower(), ())
             op = {k: (v if k in _LITERAL_OP_FIELDS else _resolve_sql(v, run, scope) if k in sql_fields else _resolve(v, run, scope))

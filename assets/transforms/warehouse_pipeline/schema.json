@@ -76,7 +76,7 @@
       "items": {
         "type": "object"
       },
-      "description": "Multi-step form. Each step: {id, source: {kind: table|ref|sql, ...}, operations: [...]}. Use 'ref' to consume an earlier step. Use 'op: sql' for raw-SQL escape (supports <<self>> and <<step_id>> placeholders)."
+      "description": "Multi-step form. Each step: {id, source: {kind: table|ref|sql, ...}, operations: [...]}. Use 'ref' to consume an earlier step. Use 'op: sql' for raw-SQL escape (supports <<self>> and <<step_id>> placeholders). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
     },
     "sinks": {"label": "Sinks", 
       "type": "array",
@@ -252,6 +252,36 @@
       "type": "string",
       "label": "Partition Cron Fmt",
       "description": "strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule.",
+      "required": false
+    },
+    "parameters": {
+      "type": "object",
+      "label": "Parameters",
+      "description": "Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>.",
+      "required": false
+    },
+    "variables": {
+      "type": "object",
+      "label": "Variables",
+      "description": "Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>').",
+      "required": false
+    },
+    "outputs": {
+      "type": "object",
+      "label": "Outputs",
+      "description": "Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+      "required": false
+    },
+    "pipelines": {
+      "type": "object",
+      "label": "Pipelines",
+      "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
+      "required": false
+    },
+    "global_parameters": {
+      "type": "object",
+      "label": "Global Parameters",
+      "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
       "required": false
     }
   }

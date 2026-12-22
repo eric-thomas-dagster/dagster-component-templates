@@ -5,6 +5,8 @@ Ships with **28 convenience methods** over the GitHub REST v3 API so your
 assets can call `context.resources.github.list_issues("owner/repo")` without
 touching HTTP.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Supports GitHub Enterprise Server via `api_base_url`. Auto-paginated via
 `Link` headers. For GitHub App auth (installation tokens, higher rate
 limits), pair this with the official `dagster_github.GithubResource` under

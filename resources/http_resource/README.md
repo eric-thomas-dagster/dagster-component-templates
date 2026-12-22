@@ -6,6 +6,8 @@ helper, and a `paginate()` helper for `hasNext`/`nextUrl`-style APIs, for use by
 other components -- the reusable operator logic behind the Airflow `SimpleHttpOperator`
 equivalent, injectable into any op/asset rather than tied to one pre-built asset shape.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_session()` still returns a new session that the caller owns.
+
 `base_url` is optional -- it's validated lazily, only when an actual relative-path request
 needs it. A caller whose every request already passes an absolute URL never needs it set.
 

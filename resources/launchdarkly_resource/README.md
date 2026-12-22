@@ -2,6 +2,8 @@
 
 Registers a `LaunchDarklyResource` (API token auth) for other components to use via `resource_key`.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Beyond the raw `.get_client()` escape hatch (an authenticated `requests.Session`), this resource provides `.add_segment_targets(project_key, env_key, segment_key, add_keys=..., remove_keys=..., context_kind=...)` -- a LaunchDarkly "semantic patch" (`PATCH /api/v2/segments/{proj}/{env}/{segment}` with a special `domain-model=launchdarkly.semanticpatch` content type) that adds/removes context keys from a segment's target list.
 
 ## Pairs with

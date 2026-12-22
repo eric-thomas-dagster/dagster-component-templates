@@ -14,11 +14,11 @@ usage), use the official `dagster_github.GithubResource` alongside this one
 via a different resource key.
 """
 import base64
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class GitHubResource(ConfigurableResource):
@@ -49,11 +49,37 @@ class GitHubResource(ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"github_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"{self.api_base_url}{path}"
 
     def _get(self, path: str, **params) -> dict:
-        r = self.get_client().get(self._url(path), params=params, timeout=60)
+        r = self._session().get(self._url(path), params=params, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -63,7 +89,7 @@ class GitHubResource(ConfigurableResource):
 
     def _iter_paginated(self, path: str, per_page: int = 100, **params) -> Iterator[dict]:
         """Auto-paginate a GET endpoint via Link headers."""
-        session = self.get_client()
+        session = self._session()
         url = self._url(path)
         params = {**params, "per_page": per_page}
         while url:
@@ -212,7 +238,7 @@ class GitHubResource(ConfigurableResource):
             payload["assignees"] = assignees
         if milestone is not None:
             payload["milestone"] = milestone
-        r = self.get_client().post(self._url(f"/repos/{repo}/issues"), json=payload, timeout=60)
+        r = self._session().post(self._url(f"/repos/{repo}/issues"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -238,20 +264,20 @@ class GitHubResource(ConfigurableResource):
             payload["labels"] = labels
         if assignees is not None:
             payload["assignees"] = assignees
-        r = self.get_client().patch(self._url(f"/repos/{repo}/issues/{number}"), json=payload, timeout=60)
+        r = self._session().patch(self._url(f"/repos/{repo}/issues/{number}"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def close_issue(self, repo: str, number: int, reason: str = "completed") -> dict:
         """Close an issue. `reason` is 'completed' or 'not_planned'."""
         payload = {"state": "closed", "state_reason": reason}
-        r = self.get_client().patch(self._url(f"/repos/{repo}/issues/{number}"), json=payload, timeout=60)
+        r = self._session().patch(self._url(f"/repos/{repo}/issues/{number}"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def add_issue_comment(self, repo: str, number: int, body: str) -> dict:
         """Add a comment to an issue or PR (they share the /issues/{n}/comments endpoint)."""
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/repos/{repo}/issues/{number}/comments"),
             json={"body": body},
             timeout=60,
@@ -279,7 +305,7 @@ class GitHubResource(ConfigurableResource):
         }
         if target_commitish:
             payload["target_commitish"] = target_commitish
-        r = self.get_client().post(self._url(f"/repos/{repo}/releases"), json=payload, timeout=60)
+        r = self._session().post(self._url(f"/repos/{repo}/releases"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -298,7 +324,7 @@ class GitHubResource(ConfigurableResource):
         payload: dict = {"ref": ref}
         if inputs:
             payload["inputs"] = inputs
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/repos/{repo}/actions/workflows/{workflow_id}/dispatches"),
             json=payload,
             timeout=60,
@@ -307,7 +333,7 @@ class GitHubResource(ConfigurableResource):
 
     def set_labels(self, repo: str, number: int, labels: List[str]) -> List[dict]:
         """Replace the labels on an issue/PR. Pass [] to clear."""
-        r = self.get_client().put(
+        r = self._session().put(
             self._url(f"/repos/{repo}/issues/{number}/labels"),
             json={"labels": labels},
             timeout=60,
@@ -323,7 +349,7 @@ class GitHubResource(ConfigurableResource):
         Returns `{"content": <decoded str>, "sha": <sha>}`, or `None` if the
         file doesn't exist at `ref`.
         """
-        r = self.get_client().get(self._url(f"/repos/{repo}/contents/{path}"), params={"ref": ref}, timeout=60)
+        r = self._session().get(self._url(f"/repos/{repo}/contents/{path}"), params={"ref": ref}, timeout=60)
         if r.status_code == 404:
             return None
         r.raise_for_status()
@@ -336,7 +362,7 @@ class GitHubResource(ConfigurableResource):
 
         Each entry is `{"name":, "path":, "type":}` (type is 'file' or 'dir').
         """
-        r = self.get_client().get(self._url(f"/repos/{repo}/contents/{path}"), params={"ref": ref}, timeout=60)
+        r = self._session().get(self._url(f"/repos/{repo}/contents/{path}"), params={"ref": ref}, timeout=60)
         r.raise_for_status()
         entries = r.json()
         return [{"name": e["name"], "path": e["path"], "type": e["type"]} for e in entries]
@@ -363,13 +389,13 @@ class GitHubResource(ConfigurableResource):
         }
         if sha is not None:
             payload["sha"] = sha
-        r = self.get_client().put(self._url(f"/repos/{repo}/contents/{path}"), json=payload, timeout=60)
+        r = self._session().put(self._url(f"/repos/{repo}/contents/{path}"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def delete_file_contents(self, repo: str, path: str, sha: str, message: str, branch: str = "main") -> dict:
         """Delete a file via the Contents API. `sha` must be the file's current sha."""
-        r = self.get_client().delete(
+        r = self._session().delete(
             self._url(f"/repos/{repo}/contents/{path}"),
             json={"message": message, "sha": sha, "branch": branch},
             timeout=60,
@@ -381,7 +407,7 @@ class GitHubResource(ConfigurableResource):
         """Create a new branch pointed at `from_branch`'s current tip commit."""
         ref = self._get(f"/repos/{repo}/git/ref/heads/{from_branch}")
         sha = ref["object"]["sha"]
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/repos/{repo}/git/refs"),
             json={"ref": f"refs/heads/{new_branch}", "sha": sha},
             timeout=60,
@@ -393,13 +419,13 @@ class GitHubResource(ConfigurableResource):
         """Open a pull request. `head` is the branch with the changes (or
         `owner:branch` for cross-repo PRs); `base` is the branch to merge into."""
         payload = {"title": title, "head": head, "base": base, "body": body}
-        r = self.get_client().post(self._url(f"/repos/{repo}/pulls"), json=payload, timeout=60)
+        r = self._session().post(self._url(f"/repos/{repo}/pulls"), json=payload, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def merge_pull_request(self, repo: str, pr_number: int, merge_method: str = "squash") -> dict:
         """Merge a pull request. `merge_method` is 'merge', 'squash', or 'rebase'."""
-        r = self.get_client().put(
+        r = self._session().put(
             self._url(f"/repos/{repo}/pulls/{pr_number}/merge"),
             json={"merge_method": merge_method},
             timeout=60,

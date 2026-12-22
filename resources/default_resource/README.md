@@ -2,6 +2,8 @@
 
 Register a `DefaultResource` wrapping the [Default](https://default.com) (default.com) GTM/revenue-operations platform REST API for use by other Dagster components — workflow automation, lead routing, and scheduling.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 ## Installation
 
 ```bash

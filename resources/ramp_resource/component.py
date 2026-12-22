@@ -64,7 +64,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 _VALID_DISTANCE_UNITS = {"KILOMETERS", "MILES"}
 
@@ -183,6 +183,36 @@ class RampResource(dg.ConfigurableResource):
         )
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        else:
+            # The OAuth token may have been refreshed since the session was
+            # built: re-apply the current one (a cache hit until it nears expiry).
+            self._cached_session.headers["Authorization"] = f"Bearer {self._get_access_token()}"
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"ramp_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _auth_headers(self) -> Dict[str, str]:
         return {
             "Authorization": f"Bearer {self._get_access_token()}",
@@ -224,7 +254,7 @@ class RampResource(dg.ConfigurableResource):
         if waypoints:
             body["waypoints"] = waypoints
 
-        session = self.get_client()
+        session = self._session()
         resp = session.post(
             f"{self.base_url.rstrip('/')}/developer/v1/reimbursements/mileage",
             json=body,
@@ -325,7 +355,7 @@ class RampResource(dg.ConfigurableResource):
         if allowed_overage_percent_override is not None:
             body["allowed_overage_percent_override"] = allowed_overage_percent_override
 
-        session = self.get_client()
+        session = self._session()
         if self.vault_base_url:
             url = f"{self.vault_base_url.rstrip('/')}/cards/vault"
         else:
@@ -357,7 +387,7 @@ class RampResource(dg.ConfigurableResource):
         if not body:
             raise ValueError("update_physical_card: at least one of display_name/fund_id/automatic_routing_enabled must be set")
 
-        session = self.get_client()
+        session = self._session()
         resp = session.patch(
             f"{self.base_url.rstrip('/')}/developer/v1/cards/physical/{card_id}",
             json=body,

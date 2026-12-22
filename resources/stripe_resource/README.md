@@ -7,6 +7,8 @@ refunds, events) so your assets can call
 `context.resources.stripe.list_customers(...)` or
 `.create_payment_intent(amount=1000, ...)` without touching HTTP.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 Every write method accepts an `idempotency_key` — Stripe's native
 retry-safety mechanism. Same key sent twice returns the original result.
 

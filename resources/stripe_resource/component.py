@@ -16,11 +16,11 @@ result, so retrying a create is safe.
 Drop to `.get_client()` for anything not covered — returns an
 authenticated `requests.Session` pointed at `api.stripe.com/v1`.
 """
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class StripeResource(ConfigurableResource):
@@ -53,6 +53,32 @@ class StripeResource(ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"stripe_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"{self.api_base_url}{path}"
 
@@ -78,14 +104,14 @@ class StripeResource(ConfigurableResource):
         return out
 
     def _get(self, path: str, **params) -> dict:
-        r = self.get_client().get(self._url(path), params=params, timeout=60)
+        r = self._session().get(self._url(path), params=params, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def _post(
         self, path: str, data: Optional[dict] = None, idempotency_key: Optional[str] = None
     ) -> dict:
-        session = self.get_client()
+        session = self._session()
         headers = {}
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
@@ -95,13 +121,13 @@ class StripeResource(ConfigurableResource):
         return r.json()
 
     def _delete(self, path: str) -> dict:
-        r = self.get_client().delete(self._url(path), timeout=60)
+        r = self._session().delete(self._url(path), timeout=60)
         r.raise_for_status()
         return r.json()
 
     def _iter_paginated(self, path: str, page_size: int = 100, **params) -> Iterator[dict]:
         """Auto-paginate a Stripe list endpoint via `starting_after` cursor."""
-        session = self.get_client()
+        session = self._session()
         starting_after: Optional[str] = None
         while True:
             resp_params = {**params, "limit": page_size}

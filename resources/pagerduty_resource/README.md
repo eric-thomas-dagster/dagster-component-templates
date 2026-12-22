@@ -7,6 +7,8 @@ programmatic alert dispatch) so your assets can call
 `context.resources.pd.list_incidents(...)` or `.send_alert(...)` without
 touching HTTP.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 ## Installation
 
 ```bash

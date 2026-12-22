@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urljoin, urlsplit, unquote
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 def _parse_connection_uri(uri: str) -> Dict[str, Any]:
@@ -425,6 +425,42 @@ class HTTPResource(dg.ConfigurableResource):
         session = requests.Session()
         if self.client_cert_pfx:
             session.cert = _client_cert_pem_files(self.client_cert_pfx, self.client_cert_password or None)
+        self._apply_auth(session)
+        return session
+
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (get/post/request/poke/paginate -- connection reuse) and closed in
+    # teardown_after_execution, which Dagster calls at the end of a run even when
+    # a step fails. Outside a run it is released at garbage collection.
+    # get_session() still returns a NEW session on every call -- that one belongs
+    # to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_session(). On reuse the
+        auth is applied again, so a refreshed OAuth2/Azure token (a cache hit until it
+        nears expiry) replaces the one the session was built with."""
+        if self._cached_session is None:
+            self._cached_session = self.get_session()
+        else:
+            self._apply_auth(self._cached_session)
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"http_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
+    def _apply_auth(self, session) -> None:
+        """Set the configured auth (header, basic auth or a current bearer token) on `session`."""
         custom_header = bool(self.auth_header_name) and self.auth_header_name.lower() != "authorization"
         if self.auth_header_value:
             session.headers[self.auth_header_name or "Authorization"] = self.auth_header_value
@@ -467,7 +503,6 @@ class HTTPResource(dg.ConfigurableResource):
                 self.azure_client_certificate_password or None,
             )
             session.headers["Authorization"] = f"Bearer {token}"
-        return session
 
     def _resolve_url(self, path: str) -> str:
         """base_url is optional (a caller whose every request already passes an absolute
@@ -485,10 +520,10 @@ class HTTPResource(dg.ConfigurableResource):
         return f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
 
     def get(self, path: str, **kwargs):
-        return self.get_session().get(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
+        return self._session().get(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
 
     def post(self, path: str, **kwargs):
-        return self.get_session().post(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
+        return self._session().post(self._resolve_url(path), timeout=self.timeout_seconds, **kwargs)
 
     def request(
         self,
@@ -529,12 +564,14 @@ class HTTPResource(dg.ConfigurableResource):
         ADF's Web activity follows. Raises dg.Failure after async_poll_timeout_seconds."""
         import requests
 
-        session = self.get_session()
+        session = self._session()
+        # Per-call headers go on this call only: the session is shared by every helper.
+        call_headers = dict(session.headers)
         if headers:
-            session.headers.update(headers)
+            call_headers.update(headers)
 
         url = self._resolve_url(path)
-        request_kwargs: Dict[str, Any] = {"headers": dict(session.headers), "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
+        request_kwargs: Dict[str, Any] = {"headers": call_headers, "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
         if params is not None:
             request_kwargs["params"] = params
         if json_body is not None:
@@ -572,7 +609,7 @@ class HTTPResource(dg.ConfigurableResource):
 
         should_poll = self.poll_async_location if poll_async_location is None else poll_async_location
         if should_poll:
-            response, url = self._poll_location(session, response, url, request_kwargs["timeout"])
+            response, url = self._poll_location(session, response, url, request_kwargs["timeout"], headers=call_headers)
 
         response_json = _safe_json(response)
 
@@ -598,7 +635,7 @@ class HTTPResource(dg.ConfigurableResource):
             )
         return result
 
-    def _poll_location(self, session, response, url: str, timeout: Any):
+    def _poll_location(self, session, response, url: str, timeout: Any, headers: Optional[Dict[str, str]] = None):
         """Follow a 202 Accepted + Location header until the status is no longer 202."""
         deadline = _time.monotonic() + float(self.async_poll_timeout_seconds)
         polls = 0
@@ -613,7 +650,7 @@ class HTTPResource(dg.ConfigurableResource):
                 )
             _time.sleep(_retry_after_seconds(response, float(self.async_poll_interval_seconds)))
             url = urljoin(url, location)
-            response = session.request("GET", url, headers=dict(session.headers), timeout=timeout)
+            response = session.request("GET", url, headers=dict(headers if headers is not None else session.headers), timeout=timeout)
             polls += 1
         return response, url
 
@@ -635,11 +672,13 @@ class HTTPResource(dg.ConfigurableResource):
         bool` callable) for a custom rule (e.g. checking a response body field)."""
         import requests
 
-        session = self.get_session()
+        session = self._session()
+        # Per-call headers go on this call only: the session is shared by every helper.
+        call_headers = dict(session.headers)
         if headers:
-            session.headers.update(headers)
+            call_headers.update(headers)
         url = self._resolve_url(path)
-        request_kwargs: Dict[str, Any] = {"headers": dict(session.headers), "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
+        request_kwargs: Dict[str, Any] = {"headers": call_headers, "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds}
         if params is not None:
             request_kwargs["params"] = params
 
@@ -691,16 +730,18 @@ class HTTPResource(dg.ConfigurableResource):
         status_code), `.status_codes` and `.success`."""
         import requests
 
-        session = self.get_session()
+        session = self._session()
+        # Per-call headers go on this call only: the session is shared by every helper.
+        call_headers = dict(session.headers)
         if headers:
-            session.headers.update(headers)
+            call_headers.update(headers)
 
         url = self._resolve_url(path)
         results = PaginateResult()
         page_params = params
         for _ in range(max_pages):
             request_kwargs: Dict[str, Any] = {
-                "headers": dict(session.headers),
+                "headers": dict(call_headers),
                 "timeout": timeout_seconds if timeout_seconds is not None else self.timeout_seconds,
             }
             if page_params is not None:

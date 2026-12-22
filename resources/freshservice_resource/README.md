@@ -2,6 +2,8 @@
 
 Register a `FreshserviceResource` for the Freshservice ITSM REST API (v2) for use by other Dagster components.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_session()` still returns a new session that the caller owns.
+
 Freshservice is a **different Freshworks product from Freshdesk** -- an ITSM tool (tickets, assets, changes, requesters/agents) rather than a helpdesk/contacts tool. The auth shape is identical to Freshdesk (HTTP Basic, API key as username, literal `"X"` as password), but the API surface and the methods this resource exposes are Freshservice-specific.
 
 ## Installation

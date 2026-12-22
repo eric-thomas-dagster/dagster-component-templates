@@ -35,7 +35,7 @@ import time
 from typing import Any, Dict, Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class OktaResource(dg.ConfigurableResource):
@@ -131,12 +131,42 @@ class OktaResource(dg.ConfigurableResource):
         )
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        else:
+            # The OAuth token may have been refreshed since the session was
+            # built: re-apply the current one (a cache hit until it nears expiry).
+            self._cached_session.headers["Authorization"] = f"Bearer {self._get_access_token()}"
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"okta_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def find_user(self, identifier: str) -> Optional[Dict[str, Any]]:
         """GET /api/v1/users/{id|login|email}. Okta's Get User endpoint
         accepts any of the three as the path segment. Returns None on 404
         (not found) rather than raising, so callers can treat 'no such
         user' as an ordinary branch, not an error."""
-        session = self.get_client()
+        session = self._session()
         resp = session.get(
             f"{self.org_url.rstrip('/')}/api/v1/users/{identifier}",
             timeout=30,
@@ -153,7 +183,7 @@ class OktaResource(dg.ConfigurableResource):
         activate: bool = True,
     ) -> Dict[str, Any]:
         """POST /api/v1/users?activate=... Body: {'profile': {...}[, 'credentials': {...}]}."""
-        session = self.get_client()
+        session = self._session()
         body: Dict[str, Any] = {"profile": profile}
         if credentials:
             body["credentials"] = credentials
@@ -172,7 +202,7 @@ class OktaResource(dg.ConfigurableResource):
         already on the user is left alone. (Okta's PUT is a strict replace
         that deletes any attribute you don't specify -- deliberately never
         used here.)"""
-        session = self.get_client()
+        session = self._session()
         resp = session.post(
             f"{self.org_url.rstrip('/')}/api/v1/users/{user_id}",
             json={"profile": profile},
@@ -186,7 +216,7 @@ class OktaResource(dg.ConfigurableResource):
         lifecycle endpoint, structurally separate from create_user /
         update_user. There is no delete_user method on this resource at
         all -- see the module docstring."""
-        session = self.get_client()
+        session = self._session()
         resp = session.post(
             f"{self.org_url.rstrip('/')}/api/v1/users/{user_id}/lifecycle/deactivate",
             params={"sendEmail": str(bool(send_email)).lower()},

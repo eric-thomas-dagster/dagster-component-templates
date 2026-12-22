@@ -1,8 +1,10 @@
 """Freshdesk Resource component."""
 import os
+from typing import Any
+
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class FreshdeskResource(ConfigurableResource):
@@ -23,12 +25,38 @@ class FreshdeskResource(ConfigurableResource):
         session.base_url = base_url  # type: ignore[attr-defined]
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_session() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_session()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_session()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"freshdesk_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def upsert_contact(self, unique_external_id: str, fields: dict) -> dict:
         """Freshdesk has no single-call native upsert: lists `/contacts`
         filtered by `unique_external_id` (a real, documented filter param),
         then PUTs the match or POSTs a new contact with that external_id set.
         """
-        session = self.get_session()
+        session = self._session()
         base_url = session.base_url  # type: ignore[attr-defined]
         search_resp = session.get(f"{base_url}/contacts", params={"unique_external_id": unique_external_id}, timeout=60)
         search_resp.raise_for_status()

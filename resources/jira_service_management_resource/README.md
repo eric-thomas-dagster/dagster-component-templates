@@ -2,6 +2,8 @@
 
 Shared Jira Service Management (JSM) connection: HTTP Basic auth (email + Atlassian API token) over the `/rest/servicedeskapi/...` surface, plus the slice of the CORE Jira Cloud REST v3 API (`/rest/api/3/...`) that JSM itself has no equivalent for.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. `get_client()` still returns a new session that the caller owns.
+
 ## Why this is a separate resource from `jira_resource`
 
 This repo already has `jira_resource`, which wraps the core Jira Cloud REST v3 API (`/rest/api/3/...` — issues, JQL search, comments, transitions, projects). Every one of its methods builds a URL under that one base path. It has **zero** methods touching `/rest/servicedeskapi/`, and it cannot create a customer request the way Jira Service Management needs:

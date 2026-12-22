@@ -8,11 +8,11 @@ Drop to `.get_client()` for anything not covered — returns an authenticated
 `requests.Session`. For OAuth 2.0 / installed-app auth, use a custom
 resource and pass the resulting token into the session yourself.
 """
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class JiraResource(ConfigurableResource):
@@ -42,11 +42,37 @@ class JiraResource(ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"jira_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"{self.base_url.rstrip('/')}{path}"
 
     def _get(self, path: str, **params):
-        r = self.get_client().get(self._url(path), params=params, timeout=60)
+        r = self._session().get(self._url(path), params=params, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -75,7 +101,7 @@ class JiraResource(ConfigurableResource):
         body: dict = {"jql": jql, "maxResults": max_results}
         if fields:
             body["fields"] = fields
-        r = self.get_client().post(self._url("/rest/api/3/search/jql"), json=body, timeout=60)
+        r = self._session().post(self._url("/rest/api/3/search/jql"), json=body, timeout=60)
         r.raise_for_status()
         return r.json().get("issues", [])
 
@@ -89,7 +115,7 @@ class JiraResource(ConfigurableResource):
 
         Uses token-based pagination via `nextPageToken` (Atlassian's new /search/jql).
         """
-        session = self.get_client()
+        session = self._session()
         next_page_token: Optional[str] = None
         while True:
             body: dict = {"jql": jql, "maxResults": page_size}
@@ -168,7 +194,7 @@ class JiraResource(ConfigurableResource):
             fields["priority"] = {"name": priority}
         if extra_fields:
             fields.update(extra_fields)
-        r = self.get_client().post(self._url("/rest/api/3/issue"), json={"fields": fields}, timeout=60)
+        r = self._session().post(self._url("/rest/api/3/issue"), json={"fields": fields}, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -198,7 +224,7 @@ class JiraResource(ConfigurableResource):
             fields.update(extra_fields)
         if not fields:
             return
-        r = self.get_client().put(
+        r = self._session().put(
             self._url(f"/rest/api/3/issue/{key}"),
             json={"fields": fields},
             timeout=60,
@@ -225,7 +251,7 @@ class JiraResource(ConfigurableResource):
         payload: dict = {"transition": {"id": match["id"]}}
         if comment:
             payload["update"] = {"comment": [{"add": {"body": _plain_to_adf(comment)}}]}
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/rest/api/3/issue/{key}/transitions"),
             json=payload,
             timeout=60,
@@ -234,7 +260,7 @@ class JiraResource(ConfigurableResource):
 
     def add_comment(self, key: str, body: str) -> dict:
         """Add a comment to an issue."""
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/rest/api/3/issue/{key}/comment"),
             json={"body": _plain_to_adf(body)},
             timeout=60,
@@ -244,7 +270,7 @@ class JiraResource(ConfigurableResource):
 
     def assign_issue(self, key: str, account_id: Optional[str]) -> None:
         """Assign an issue. Pass `None` to unassign."""
-        r = self.get_client().put(
+        r = self._session().put(
             self._url(f"/rest/api/3/issue/{key}/assignee"),
             json={"accountId": account_id},
             timeout=60,
@@ -254,7 +280,7 @@ class JiraResource(ConfigurableResource):
     def delete_issue(self, key: str, delete_subtasks: bool = False) -> None:
         """Delete an issue permanently. Prefer `transition_issue` to a 'Done' state."""
         params = {"deleteSubtasks": str(delete_subtasks).lower()}
-        r = self.get_client().delete(
+        r = self._session().delete(
             self._url(f"/rest/api/3/issue/{key}"),
             params=params,
             timeout=60,

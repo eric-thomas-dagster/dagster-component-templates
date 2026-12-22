@@ -10,11 +10,11 @@ handy for the "monitoring system → PagerDuty alert" pattern.
 Drop to `.get_client()` for anything not covered — returns an authenticated
 `requests.Session` for the REST API.
 """
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class PagerDutyResource(ConfigurableResource):
@@ -57,17 +57,43 @@ class PagerDutyResource(ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"pagerduty_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"{self._BASE}{path}"
 
     def _get(self, path: str, **params) -> dict:
-        r = self.get_client().get(self._url(path), params=params, timeout=60)
+        r = self._session().get(self._url(path), params=params, timeout=60)
         r.raise_for_status()
         return r.json()
 
     def _iter_paginated(self, path: str, key: str, page_size: int = 100, **params) -> Iterator[dict]:
         """Auto-paginate a PagerDuty REST list endpoint (offset-based)."""
-        session = self.get_client()
+        session = self._session()
         offset = 0
         while True:
             resp_params = {**params, "limit": page_size, "offset": offset}
@@ -234,9 +260,8 @@ class PagerDutyResource(ConfigurableResource):
             incident["escalation_policy"] = {"id": escalation_policy_id, "type": "escalation_policy_reference"}
         if assignee_user_id:
             incident["assignments"] = [{"assignee": {"id": assignee_user_id, "type": "user_reference"}}]
-        session = self.get_client()
-        session.headers.update(self._write_headers())
-        r = session.post(self._url("/incidents"), json={"incident": incident}, timeout=60)
+        session = self._session()
+        r = session.post(self._url("/incidents"), json={"incident": incident}, headers=self._write_headers(), timeout=60)
         r.raise_for_status()
         return r.json().get("incident", {})
 
@@ -261,9 +286,8 @@ class PagerDutyResource(ConfigurableResource):
             incident["priority"] = {"id": priority_id, "type": "priority_reference"}
         if resolution:
             incident["resolution"] = resolution
-        session = self.get_client()
-        session.headers.update(self._write_headers())
-        r = session.put(self._url(f"/incidents/{incident_id}"), json={"incident": incident}, timeout=60)
+        session = self._session()
+        r = session.put(self._url(f"/incidents/{incident_id}"), json={"incident": incident}, headers=self._write_headers(), timeout=60)
         r.raise_for_status()
         return r.json().get("incident", {})
 
@@ -277,11 +301,11 @@ class PagerDutyResource(ConfigurableResource):
 
     def add_incident_note(self, incident_id: str, content: str) -> dict:
         """Add a note to an incident."""
-        session = self.get_client()
-        session.headers.update(self._write_headers())
+        session = self._session()
         r = session.post(
             self._url(f"/incidents/{incident_id}/notes"),
             json={"note": {"content": content}},
+            headers=self._write_headers(),
             timeout=60,
         )
         r.raise_for_status()

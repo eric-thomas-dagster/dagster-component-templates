@@ -2,6 +2,8 @@
 
 Registers an `OktaResource` (OAuth2 `client_credentials` grant against an Okta API Service Integration) wrapping the Okta Users API for other components to use via `resource_key`.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_client()` still returns a new session that the caller owns.
+
 ## Auth: client_credentials via an API Service Integration, not the SSWS token used elsewhere in this repo
 
 `okta_management_ingestion` (the read-side component) authenticates with a static `SSWS` API token. This resource deliberately uses a different, OAuth2-native flow instead: Okta's **API Service Integration** (a Service/machine-to-machine app type), which mints short-lived, scoped access tokens via `client_credentials` — the flow Okta documents as the one that can carry first-party Okta API scopes like `okta.users.manage`.

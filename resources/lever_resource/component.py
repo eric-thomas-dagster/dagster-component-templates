@@ -16,9 +16,11 @@ component config.
 Drop to `.get_client()` for anything not covered -- returns an authenticated
 `requests.Session`.
 """
+from typing import Any
+
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class LeverResource(ConfigurableResource):
@@ -54,6 +56,32 @@ class LeverResource(ConfigurableResource):
         session.headers.update({"Content-Type": "application/json"})
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"lever_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"{self.base_url.rstrip('/')}{path}"
 
@@ -66,7 +94,7 @@ class LeverResource(ConfigurableResource):
         `{"data": [...], "hasNext": bool, ...}` -- returns the `data` list
         (empty list if no match).
         """
-        resp = self.get_client().get(self._url("/opportunities"), params={"email": email}, timeout=60)
+        resp = self._session().get(self._url("/opportunities"), params={"email": email}, timeout=60)
         resp.raise_for_status()
         return resp.json().get("data", [])
 
@@ -84,7 +112,7 @@ class LeverResource(ConfigurableResource):
         params = {"perform_as": self.perform_as}
         if posting_id:
             params["posting"] = posting_id
-        resp = self.get_client().post(self._url("/opportunities"), params=params, json=body, timeout=60)
+        resp = self._session().post(self._url("/opportunities"), params=params, json=body, timeout=60)
         resp.raise_for_status()
         return resp.json()["data"]
 
@@ -96,7 +124,7 @@ class LeverResource(ConfigurableResource):
         only add tags, never remove or replace existing ones. This is a real
         limitation of Lever's API, not a bug in this wrapper.
         """
-        resp = self.get_client().post(
+        resp = self._session().post(
             self._url(f"/opportunities/{opportunity_id}/addTags"),
             params={"perform_as": self.perform_as},
             json={"tags": tags},
@@ -110,7 +138,7 @@ class LeverResource(ConfigurableResource):
 
         `PUT /opportunities/{id}/stage?perform_as={perform_as}` body `{"stage": stage_id}`.
         """
-        resp = self.get_client().put(
+        resp = self._session().put(
             self._url(f"/opportunities/{opportunity_id}/stage"),
             params={"perform_as": self.perform_as},
             json={"stage": stage_id},
@@ -124,7 +152,7 @@ class LeverResource(ConfigurableResource):
 
         `PUT /opportunities/{id}/archived?perform_as={perform_as}` body `{"reason": reason}`.
         """
-        resp = self.get_client().put(
+        resp = self._session().put(
             self._url(f"/opportunities/{opportunity_id}/archived"),
             params={"perform_as": self.perform_as},
             json={"reason": reason},

@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional
 
 import dagster as dg
 from dagster import ConfigurableResource
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 
 class JiraServiceManagementResource(ConfigurableResource):
@@ -70,6 +70,32 @@ class JiraServiceManagementResource(ConfigurableResource):
         })
         return session
 
+    # ONE requests.Session per resource instance, shared by this resource's own
+    # helpers (connection reuse) and closed in teardown_after_execution, which
+    # Dagster calls at the end of a run even when a step fails. Outside a run it
+    # is released at garbage collection. get_client() still returns a NEW session
+    # on every call -- that one belongs to the caller.
+    _cached_session: Any = PrivateAttr(default=None)
+
+    def _session(self):
+        """This resource's cached session, built lazily by get_client()."""
+        if self._cached_session is None:
+            self._cached_session = self.get_client()
+        return self._cached_session
+
+    def teardown_after_execution(self, context: dg.InitResourceContext) -> None:
+        """Close the cached session. No-op if no helper ever ran; a close error
+        is logged as a warning, never raised."""
+        session, self._cached_session = self._cached_session, None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as e:  # cleanup must never fail the run
+                log = getattr(context, "log", None)
+                if log is not None:
+                    log.warning(f"jira_service_management_resource: error closing the HTTP session: {e}")
+        super().teardown_after_execution(context)
+
     def _url(self, path: str) -> str:
         return f"https://{self.site_domain}.atlassian.net{path}"
 
@@ -95,7 +121,7 @@ class JiraServiceManagementResource(ConfigurableResource):
         }
         if raise_on_behalf_of:
             body["raiseOnBehalfOf"] = raise_on_behalf_of
-        r = self.get_client().post(self._url("/rest/servicedeskapi/request"), json=body, timeout=60)
+        r = self._session().post(self._url("/rest/servicedeskapi/request"), json=body, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -105,7 +131,7 @@ class JiraServiceManagementResource(ConfigurableResource):
         `public=False` posts an internal/agent-only comment, invisible on
         the customer portal.
         """
-        r = self.get_client().post(
+        r = self._session().post(
             self._url(f"/rest/servicedeskapi/request/{issue_id_or_key}/comment"),
             json={"body": body_text, "public": public},
             timeout=60,
@@ -137,7 +163,7 @@ class JiraServiceManagementResource(ConfigurableResource):
         body: Dict[str, Any] = {"jql": jql, "maxResults": max_results}
         if fields:
             body["fields"] = fields
-        r = self.get_client().post(self._url("/rest/api/3/search/jql"), json=body, timeout=60)
+        r = self._session().post(self._url("/rest/api/3/search/jql"), json=body, timeout=60)
         r.raise_for_status()
         return r.json().get("issues", [])
 
@@ -149,7 +175,7 @@ class JiraServiceManagementResource(ConfigurableResource):
         since a service desk request IS a Jira issue under the hood.
         Returns None (Jira returns 204 No Content on success).
         """
-        r = self.get_client().put(
+        r = self._session().put(
             self._url(f"/rest/api/3/issue/{issue_id_or_key}"),
             json={"fields": fields},
             timeout=60,

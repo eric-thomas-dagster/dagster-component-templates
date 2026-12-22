@@ -2,6 +2,8 @@
 
 Register a `HelpScoutResource` for the Help Scout Mailbox API v2 (`https://api.helpscout.net/v2`) for use by other Dagster components.
 
+**Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_client()` still returns a new session that the caller owns.
+
 ## Installation
 
 ```bash

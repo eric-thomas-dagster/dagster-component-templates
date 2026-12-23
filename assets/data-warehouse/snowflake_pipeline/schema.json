@@ -1,0 +1,233 @@
+{
+  "component_type": "dagster_community_components.SnowflakePipelineComponent",
+  "description": "Chain Snowflake SQL, stored procedures, tasks (waiting for each run), dynamic-table refreshes and COPY INTO in one asset, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
+  "summary": "Orchestrate Snowflake procedures, tasks, dynamic tables and SQL as one pipeline asset.",
+  "category": "integration",
+  "icon": "si:snowflake",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "None",
+      "description": "Step log, variables, outputs and the SQL statements run, as metadata; write steps with asset_key are their own assets"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "description": "Asset key of the pipeline asset (the step log, variables and outputs are its metadata).",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "steps": {
+      "description": "The pipeline, in order. Snowflake steps: {name, op: sql, statement} (one statement or a list), {name, op: call_procedure, procedure, args}, {name, op: execute_task, task, wait, retry_last, poll_interval_seconds, max_wait_seconds}, {name, op: refresh_dynamic_table, table}, {name, op: copy_into, table, stage (written without its leading @, e.g. db.schema.stage/path/), file_format, pattern, options}. Data steps: {id, source: {kind: table | sql | ref, ...}} (a SQL relation; <<step_id>> in sql reads an earlier one). Control steps: filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python. Any step takes depends_on, retry, retry_interval_seconds, timeout_seconds and state: inactive. Fields take @expressions; @{...} inside SQL text becomes a SQL literal.",
+      "type": "array",
+      "label": "Steps",
+      "required": true
+    },
+    "parameters": {
+      "description": "Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>.",
+      "type": "object",
+      "label": "Parameters"
+    },
+    "variables": {
+      "description": "Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>').",
+      "type": "object",
+      "label": "Variables"
+    },
+    "outputs": {
+      "description": "Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+      "type": "object",
+      "label": "Outputs"
+    },
+    "pipelines": {
+      "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
+      "type": "object",
+      "label": "Pipelines"
+    },
+    "global_parameters": {
+      "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
+      "type": "object",
+      "label": "Global Parameters"
+    },
+    "resource_key": {
+      "description": "Key of a dagster-snowflake SnowflakeResource (its get_connection() is used). When set, the *_env_var fields are ignored.",
+      "type": "string",
+      "label": "Resource Key"
+    },
+    "account_env_var": {
+      "description": "Env var with the Snowflake account identifier.",
+      "type": "string",
+      "label": "Account Env Var",
+      "ui:widget": "env_var"
+    },
+    "user_env_var": {
+      "description": "Env var with the Snowflake username.",
+      "type": "string",
+      "label": "User Env Var",
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "description": "Env var with the Snowflake password (or use PAT / key-pair auth).",
+      "type": "string",
+      "label": "Password Env Var",
+      "ui:widget": "env_var"
+    },
+    "pat_env_var": {
+      "description": "Env var with a Snowflake Programmatic Access Token.",
+      "type": "string",
+      "label": "Pat Env Var",
+      "ui:widget": "env_var"
+    },
+    "private_key_path_env_var": {
+      "description": "Env var with the path to an RSA private key (key-pair auth).",
+      "type": "string",
+      "label": "Private Key Path Env Var",
+      "ui:widget": "env_var"
+    },
+    "private_key_passphrase_env_var": {
+      "description": "Env var with the private-key passphrase (optional).",
+      "type": "string",
+      "label": "Private Key Passphrase Env Var",
+      "ui:widget": "env_var"
+    },
+    "warehouse_env_var": {
+      "description": "Env var with the Snowflake warehouse.",
+      "type": "string",
+      "label": "Warehouse Env Var",
+      "ui:widget": "env_var"
+    },
+    "role_env_var": {
+      "description": "Env var with the Snowflake role.",
+      "type": "string",
+      "label": "Role Env Var",
+      "ui:widget": "env_var"
+    },
+    "database": {
+      "description": "Default database for the session.",
+      "type": "string",
+      "label": "Database"
+    },
+    "schema": {
+      "description": "Default schema for the session.",
+      "type": "string",
+      "label": "Schema"
+    },
+    "group_name": {
+      "description": "",
+      "type": "string",
+      "label": "Group Name"
+    },
+    "description": {
+      "description": "",
+      "type": "string",
+      "label": "Description"
+    },
+    "owners": {
+      "description": "",
+      "type": "array",
+      "label": "Owners"
+    },
+    "asset_tags": {
+      "description": "",
+      "type": [
+        "object",
+        "array"
+      ],
+      "label": "Asset Tags"
+    },
+    "kinds": {
+      "description": "Asset kinds (default: snowflake).",
+      "type": "array",
+      "label": "Kinds"
+    },
+    "deps": {
+      "description": "Upstream asset keys (ordering only).",
+      "type": "array",
+      "label": "Deps"
+    },
+    "partition_type": {
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', or None. The key is @pipeline().partitionKey and <<partition_key>> in any string.",
+      "type": "string",
+      "label": "Partition Type"
+    },
+    "partition_start": {
+      "description": "Partition start date (ISO), for time-based partitions.",
+      "type": "string",
+      "label": "Partition Start"
+    },
+    "partition_values": {
+      "description": "Comma-separated values for static partitions.",
+      "type": [
+        "string",
+        "array"
+      ],
+      "label": "Partition Values"
+    },
+    "dynamic_partition_name": {
+      "description": "Name of the DynamicPartitionsDefinition (partition_type='dynamic').",
+      "type": "string",
+      "label": "Dynamic Partition Name"
+    },
+    "partition_cron_schedule": {
+      "description": "Cron expression for partition_type='cron'.",
+      "type": "string",
+      "label": "Partition Cron Schedule"
+    },
+    "partition_cron_fmt": {
+      "description": "strftime format for partition_type='cron' keys.",
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "description": "Include the current, in-progress window when 1.",
+      "type": "integer",
+      "label": "Partition End Offset",
+      "default": 0
+    },
+    "partition_timezone": {
+      "description": "IANA timezone for time partitions (default UTC).",
+      "type": "string",
+      "label": "Partition Timezone"
+    },
+    "backfill_policy": {
+      "description": "Backfill execution strategy for a partitioned asset.",
+      "type": "string",
+      "label": "Backfill Policy",
+      "enum": [
+        "single_run",
+        "multi_run"
+      ]
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "description": "For backfill_policy='multi_run': maximum partitions per run.",
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run"
+    },
+    "retry_policy_max_retries": {
+      "description": "Retries of the whole asset on failure (per-step retry is the step's own `retry:`).",
+      "type": "integer",
+      "label": "Retry Policy Max Retries"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between asset retries (default 1).",
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds"
+    },
+    "retry_policy_backoff": {
+      "description": "Asset retry backoff: 'fixed', 'linear' or 'exponential'.",
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "default": "fixed"
+    }
+  },
+  "tags": [
+    "snowflake",
+    "pipeline",
+    "orchestration",
+    "stored-procedure",
+    "task",
+    "dynamic-table",
+    "control-flow"
+  ],
+  "name": "Snowflake Pipeline"
+}

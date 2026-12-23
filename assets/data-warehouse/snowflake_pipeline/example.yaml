@@ -1,0 +1,59 @@
+type: dagster_community_components.SnowflakePipelineComponent
+attributes:
+  asset_name: nightly_orders
+  resource_key: snowflake                # a dagster-snowflake SnowflakeResource; or account_env_var / user_env_var / ...
+  parameters:
+    run_date: {type: string, default: "2026-01-01"}
+  variables:
+    removed: 0
+  steps:
+    # 1. Land the day's files
+    - name: load
+      op: copy_into
+      table: RAW.ORDERS
+      stage: "RAW.LANDING/orders/@{pipeline().parameters.run_date}/"   # the stage path, without its leading @
+      file_format: {type: CSV, skip_header: 1}
+      retry: 2
+      retry_interval_seconds: 60
+    # 2. Only if anything arrived: dedupe with a stored procedure, keep its return value
+    - name: anything_new
+      op: if
+      depends_on: load
+      condition: "@greater(activity('load').output.rowsLoaded, 0)"
+      if_true:
+        - name: dedupe
+          op: call_procedure
+          procedure: RAW.DEDUPE_ORDERS
+          args: ["@pipeline().parameters.run_date"]
+        - name: keep_count
+          op: set_variable
+          depends_on: dedupe
+          variable: removed
+          value: "@activity('dedupe').output.returnValue.removed"
+    # 3. Refresh the dynamic table, then run the publish task and wait for it
+    - {name: refresh, op: refresh_dynamic_table, table: ANALYTICS.ORDERS_DT, depends_on: anything_new}
+    - {name: publish, op: execute_task, task: ANALYTICS.PUBLISH_ORDERS, depends_on: refresh, max_wait_seconds: 1800}
+    # 4. Per-region summary tables, written as their own asset
+    - id: regions
+      depends_on: publish
+      source: {kind: sql, sql: "SELECT DISTINCT REGION FROM ANALYTICS.ORDERS_DT"}
+    - {name: region_list, op: lookup, input: regions, first_row_only: false, depends_on: regions}
+    - name: per_region
+      op: foreach
+      depends_on: region_list
+      items: "@activity('region_list').output.value"
+      batch_count: 4
+      steps:
+        - id: region_orders
+          source:
+            kind: sql
+            sql: "SELECT ORDER_DATE, SUM(AMOUNT) AS REVENUE FROM ANALYTICS.ORDERS_DT WHERE REGION = @{item().REGION} GROUP BY ORDER_DATE"
+        - {name: save, op: write, from: region_orders, table: "ANALYTICS.REVENUE_@{item().REGION}", depends_on: region_orders, asset_key: revenue_by_region}
+    # On failure of the publish task: record it, and the run still reports the failure handler's outcome
+    - name: alert
+      op: sql
+      depends_on: {publish: Failed}
+      statement: "INSERT INTO OPS.PIPELINE_ALERTS (RUN_ID, MESSAGE) VALUES (@{pipeline().RunId}, @{activity('publish').error.message})"
+  outputs:
+    rows_loaded: "@activity('load').output.rowsLoaded"
+    removed: "@variables('removed')"

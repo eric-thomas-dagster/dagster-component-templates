@@ -37,19 +37,36 @@ attributes:
 ```
 
 - **`callable_return`** (default) — Airflow's "the task computes the key as it runs" case.
-  The callable must return a `(key, payload)` 2-tuple.
+  The callable returns a `(key, payload)` 2-tuple. To record **several keys in one run**
+  (Airflow calling `outlet_events[asset].add_partitions(...)` more than once), return one of:
+  - a list of keys -- `["us|2026-06-14T03:00:00", "eu|2026-06-14T03:00:00"]` (no payload);
+  - a `{key: payload}` dict -- each key gets its own payload;
+  - a `(list_of_keys, payload)` tuple -- every key gets the same payload.
+
+  Each key is registered on `dynamic_partitions_name` if it's new (one call for all new keys)
+  and gets its own materialization of `asset_key`. An empty list records nothing (with a
+  warning). The runner's own materialization lists them in `chosen_partition_keys`
+  (`chosen_partition_key` is still set when there is exactly one).
 - **`run_tag`** — Airflow's "triggered externally with a region code" case. The key comes
   from a run tag (`key_run_tag`) set by whoever launches the run; the callable is called
   normally and its return value is the payload.
 - **`run_config`** — same calling convention as `run_tag`, but the key comes from an op
-  config field (`key_config_field`) instead.
+  config field (`key_config_field`) instead. The field may hold a list of keys to record
+  several partitions in one run.
+
+```python
+# Airflow: ingest_regional_sales -- one composite region|timestamp partition per region
+def ingest_sales():
+    timestamp = "2026-06-14T03:00:00"
+    return [f"{region}|{timestamp}" for region in ("us", "eu", "apac")]
+```
 
 ## Two assets, on purpose
 
 This component emits **two** `AssetsDefinition`/`AssetSpec` entries:
 
 - `asset_key` — the catalog-facing asset, dynamically partitioned by `dynamic_partitions_name`.
-  Has no compute op; its materialization history is entirely reported, one event per run.
+  Has no compute op; its materialization history is entirely reported, one event per chosen key.
 - `executor_asset_key` (defaults to `<asset_key>_runner`) — the real, unpartitioned asset
   that actually runs `callable_path`. This is the one you depend on / schedule / sensor-trigger.
 
@@ -101,7 +118,7 @@ see [`partition_window_sensor`](https://dagster-component-ui.vercel.app/c/partit
 | `group_name` | `str` | `"infrastructure"` | Dagster asset group name (applied to both the executor and the catalog-facing asset). |
 | `description` | `str` | — | Asset description (applied to the catalog-facing asset). |
 | `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
-| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the catalog-facing asset. |
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional tags applied to the catalog-facing asset in the Dagster catalog: a mapping ({team: data}; non-string values become strings), or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (a tag with an… _(full docs in schema.json + component README)_ |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. |
 
 ### Retry policy
@@ -110,7 +127,7 @@ see [`partition_window_sensor`](https://dagster-component-ui.vercel.app/c/partit
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on the executing asset's own step if it fails. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

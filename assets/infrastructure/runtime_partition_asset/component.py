@@ -62,6 +62,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _bare_tags_to_pairs(data, field="asset_tags"):
+    """A list-form tag with no '=' / ':' (e.g. `asset_tags: [pii, team=data]`) is a bare tag: it
+    becomes "<tag>=" so coerce_field_shapes turns the list into {"pii": "", "team": "data"}
+    (Dagster's own convention for value-less tags, as kinds use)."""
+    if isinstance(data, dict) and isinstance(data.get(field), (list, tuple)):
+        data = dict(data)
+        data[field] = [
+            f"{x.strip()}=" if isinstance(x, str) and "=" not in x and ":" not in x else x
+            for x in data[field] if not (isinstance(x, str) and not x.strip())
+        ]
+    return data
+
+
 # BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
 def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
     """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
@@ -92,6 +105,31 @@ def _resolve_callable(callable_path: str):
     mod_path, fn_name = callable_path.split(":", 1)
     mod = importlib.import_module(mod_path)
     return getattr(mod, fn_name)
+
+
+def _keys_and_payloads(result, callable_path):
+    """key_source='callable_return': normalize the callable's return value to [(key, payload), ...].
+
+    - (key, payload) 2-tuple with a scalar key -> one key (the original, unchanged shape)
+    - (keys, payload) 2-tuple whose first item is a list/tuple/set -> every key, same payload
+    - list / set of keys -> every key, no payload (Airflow: several `add_partitions(...)` calls)
+    - dict {key: payload} -> every key, each with its own payload
+    """
+    if isinstance(result, dict):
+        return [(k, v) for k, v in result.items()]
+    if isinstance(result, tuple) and len(result) == 2:
+        keys, payload = result
+        if isinstance(keys, (list, tuple, set, frozenset)):
+            return [(k, payload) for k in keys]
+        return [(keys, payload)]
+    if isinstance(result, (list, set, frozenset)):
+        return [(k, None) for k in result]
+    raise dg.Failure(
+        description=(
+            f"key_source='callable_return': callable {callable_path!r} must return a (key, payload) "
+            f"2-tuple, a list of keys, or a {{key: payload}} dict; got {type(result).__name__}."
+        ),
+    )
 
 
 def _bind_call(fn, args, kwargs, upstream_kwargs):
@@ -128,9 +166,13 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "externally with a region code' case; the callable is called as normal and its "
             "return value is the materialized value. 'run_config': read from an op config "
             "field (`key_config_field`) passed at launch time; same calling convention. "
-            "'callable_return' (default): the callable itself decides the key -- it must "
-            "return a (key, payload) 2-tuple; Airflow's PartitionedAtRuntime case where the "
-            "task computes the key as it runs."
+            "'callable_return' (default): the callable itself decides the key -- it returns a "
+            "(key, payload) 2-tuple; Airflow's PartitionedAtRuntime case where the task computes "
+            "the key as it runs. To record SEVERAL keys in one run (several "
+            "`outlet_events[asset].add_partitions(...)` calls), return a list of keys, a "
+            "{key: payload} dict, or a (list_of_keys, payload) tuple: each key is registered if "
+            "new and gets its own materialization. With key_source='run_config' the config "
+            "field may likewise hold a list of keys."
         ),
     )
     key_run_tag: Optional[str] = Field(default=None, description="key_source='run_tag' only (required then): the run tag name holding the chosen key.")
@@ -150,7 +192,7 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     group_name: str = Field(default="infrastructure", description="Dagster asset group name (applied to both the executor and the catalog-facing asset).")
     description: Optional[str] = Field(default=None, description="Asset description (applied to the catalog-facing asset).")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
-    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the catalog-facing asset.")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional tags applied to the catalog-facing asset in the Dagster catalog: a mapping ({team: data}; non-string values become strings), or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (a tag with an empty value) -- e.g. [pii, team=data] -> {pii: '', team: data}.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog.")
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on the executing asset's own step if it fails. Defines a RetryPolicy.")
@@ -180,7 +222,7 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=(), tags=('asset_tags',))
+        return coerce_field_shapes(_bare_tags_to_pairs(data), lists=('deps', 'owners', 'kinds'), csv=(), tags=('asset_tags',))
 
     @model_validator(mode="after")
     def _validate_key_source(self):
@@ -250,11 +292,7 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if component.key_source == "callable_return":
                 result = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, upstream_kwargs), component.timeout_seconds)
-                if not (isinstance(result, tuple) and len(result) == 2):
-                    raise dg.Failure(
-                        description=f"key_source='callable_return': callable {component.callable_path!r} must return a (key, payload) 2-tuple, got {type(result).__name__}.",
-                    )
-                chosen_key, payload = result
+                keyed = _keys_and_payloads(result, component.callable_path)
             else:
                 if component.key_source == "run_tag":
                     chosen_key = (context.run.tags or {}).get(component.key_run_tag)
@@ -266,28 +304,43 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if not chosen_key:
                     raise dg.Failure(description=f"RuntimePartitionAssetComponent: {source_desc} is not set on this run; required for key_source={component.key_source!r}.")
                 payload = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, upstream_kwargs), component.timeout_seconds)
+                chosen_keys = chosen_key if isinstance(chosen_key, (list, tuple)) else [chosen_key]
+                keyed = [(k, payload) for k in chosen_keys]
 
-            chosen_key = str(chosen_key)
-            if not context.instance.has_dynamic_partition(component.dynamic_partitions_name, chosen_key):
-                context.instance.add_dynamic_partitions(component.dynamic_partitions_name, [chosen_key])
-                context.log.info(f"Registered new dynamic partition {chosen_key!r} on {component.dynamic_partitions_name!r}.")
+            # str() each key, drop empties, de-dupe (a later duplicate's payload wins), keep order.
+            by_key: Dict[str, Any] = {}
+            for k, v in keyed:
+                if k is None or str(k) == "":
+                    raise dg.Failure(description=f"RuntimePartitionAssetComponent: empty partition key from {component.callable_path!r}.")
+                by_key[str(k)] = v
+            if not by_key:
+                context.log.warning("RuntimePartitionAssetComponent: no partition keys chosen this run; nothing reported.")
 
-            report_metadata: Dict[str, Any] = {"runtime_partition_key": dg.MetadataValue.text(chosen_key)}
-            if component.report_value_as_metadata and payload is not None:
-                try:
-                    report_metadata["value"] = dg.MetadataValue.json(payload)
-                except (TypeError, ValueError):
-                    report_metadata["value"] = dg.MetadataValue.text(str(payload))
+            new_keys = [k for k in by_key if not context.instance.has_dynamic_partition(component.dynamic_partitions_name, k)]
+            if new_keys:
+                context.instance.add_dynamic_partitions(component.dynamic_partitions_name, new_keys)
+                context.log.info(f"Registered new dynamic partition(s) {new_keys!r} on {component.dynamic_partitions_name!r}.")
 
-            context.instance.report_runless_asset_event(
-                dg.AssetMaterialization(asset_key=target_key, partition=chosen_key, metadata=report_metadata),
-            )
-            context.log.info(f"Reported materialization of {target_key.to_user_string()} partition={chosen_key!r}.")
+            for chosen_key, payload in by_key.items():
+                report_metadata: Dict[str, Any] = {"runtime_partition_key": dg.MetadataValue.text(chosen_key)}
+                if component.report_value_as_metadata and payload is not None:
+                    try:
+                        report_metadata["value"] = dg.MetadataValue.json(payload)
+                    except (TypeError, ValueError):
+                        report_metadata["value"] = dg.MetadataValue.text(str(payload))
 
-            return dg.MaterializeResult(metadata={
-                "chosen_partition_key": dg.MetadataValue.text(chosen_key),
+                context.instance.report_runless_asset_event(
+                    dg.AssetMaterialization(asset_key=target_key, partition=chosen_key, metadata=report_metadata),
+                )
+                context.log.info(f"Reported materialization of {target_key.to_user_string()} partition={chosen_key!r}.")
+
+            result_metadata: Dict[str, Any] = {
+                "chosen_partition_keys": dg.MetadataValue.json(list(by_key)),
                 "dynamic_partitions_name": dg.MetadataValue.text(component.dynamic_partitions_name),
                 "target_asset_key": dg.MetadataValue.text(target_key.to_user_string()),
-            })
+            }
+            if len(by_key) == 1:
+                result_metadata["chosen_partition_key"] = dg.MetadataValue.text(next(iter(by_key)))
+            return dg.MaterializeResult(metadata=result_metadata)
 
         return dg.Definitions(assets=[_runner, target_spec])

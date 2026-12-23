@@ -24,13 +24,13 @@
       "required": true
     },
     "callable_path": {
-      "description": "'module.path:function_name', the real compute.",
+      "description": "'module.path:function_name', the real compute. With key_source='callable_return' it returns (key, payload) for one partition key, or a list of keys / a {key: payload} dict / a (list_of_keys, payload) tuple to record several keys in one run.",
       "type": "string",
       "label": "Callable Path",
       "required": true
     },
     "key_source": {
-      "description": "'run_tag' | 'run_config' | 'callable_return' -- where the chosen partition key comes from.",
+      "description": "'run_tag' | 'run_config' | 'callable_return' -- where the chosen partition key(s) come from. 'callable_return' (default): the callable returns (key, payload), or a list of keys / {key: payload} dict / (list_of_keys, payload) for several keys in one run (Airflow: several outlet_events[asset].add_partitions(...) calls). 'run_config': the config field may also hold a list of keys. Each key is registered as a dynamic partition if new and gets its own materialization.",
       "type": "string",
       "enum": ["run_tag", "run_config", "callable_return"],
       "label": "Key Source",
@@ -105,11 +105,11 @@
       "ui:widget": "list"
     },
     "asset_tags": {
-      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "description": "Tags applied to the catalog-facing asset in the Dagster catalog: a mapping, e.g. {\"domain\": \"finance\"}, or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (empty value) -- e.g. [\"pii\", \"team=data\"].",
       "label": "Asset Tags",
       "required": false,
-      "type": "object",
-      "ui:widget": "key-value"
+      "type": ["object", "array"],
+      "items": { "type": "string" }
     },
     "kinds": {
       "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",

@@ -22,6 +22,9 @@ Run an arbitrary Python callable as a Dagster asset — the Airflow `PythonOpera
 | `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`), `.xcom_push(key, value)` / `.xcom_pull(key=...)` for keyed XComs of this task (recorded as `xcom/<key>` metadata, see below), `.task_id` and `.try_number` (`context.retry_number + 1`) |
 | `Variable` | `Variable.get(key, default_var=None)` reads env var `AIRFLOW_VAR_<KEY upper>` — Airflow's own real, documented env-var-backing convention |
 | `S3Hook` | a small, **explicitly partial** shim over boto3: `get_key`, `check_for_key`, `load_string`, `read_key` only |
+| `outlet_events` | `outlet_events[asset].extra` -- see [Asset events and state](#asset-events-and-state-outlet_events-previous_metadata-asset_state_store) |
+| `previous_metadata` | dict: metadata of this asset's previous materialization (see below) |
+| `asset_state_store` | `asset_state_store[asset].get(key, default=None)` / `.set(key, value)` (see below) |
 
 **Where `logical_date`/`data_interval_start`/`data_interval_end` come from — in this priority order:**
 
@@ -153,6 +156,47 @@ def extract(ti):
     return dg.Output(rows, metadata={"source": "api"})
 ```
 
+## Asset events and state: `outlet_events`, `previous_metadata`, `asset_state_store`
+
+These three are passed to any callable whose signature names them, **in either `context_mode`**
+(and, with `context_mode: airflow`, to a callable that takes `**kwargs`). The asset an Airflow body
+indexes them with -- an `Asset`/`Dataset` object (anything with `.uri`/`.name`) or a plain string --
+always means *this* asset, since the component materializes exactly one.
+
+- **`outlet_events`** -- Airflow's `outlet_events[asset].extra`. Assign a dict
+  (`outlet_events[asset].extra = {"row_count": 12}`) or set keys
+  (`outlet_events[asset].extra["source"] = "api"`); every key becomes metadata on this
+  materialization (dicts/lists as JSON, other values as they are, non-JSON values as their `repr`).
+  Keys of a returned `dg.Output` / `dg.MaterializeResult` win over the same keys from `.extra`.
+  `outlet_events[asset].add_partitions(...)` is not supported here: use
+  `RuntimePartitionAssetComponent`, whose callable returns the partition keys.
+- **`previous_metadata`** -- a plain dict of the metadata of this asset's latest materialization
+  before this run (any partition), `{}` the first time. Values are plain Python values (JSON
+  metadata comes back as dicts/lists). Use it to carry state run to run:
+  write it with `outlet_events[...].extra` (or a returned `dg.Output`'s metadata), read it back next run.
+- **`asset_state_store`** -- Airflow 3's `asset_state_store[asset]` (AIP-103), backed by the same
+  metadata: `.get(key, default=None)`, `.set(key, value)`, `.delete(key)`, `.clear()`. Every key is
+  written to the materialization as `state/<key>` metadata and read back from the previous
+  materialization next run, so state persists until deleted -- `example_asset_state_store_producer`'s
+  watermark task runs unchanged:
+
+```python
+ORDERS = Asset(name="orders/daily", uri="s3://warehouse/orders/daily")
+
+def load(asset_state_store=None, outlet_events=None):
+    state = asset_state_store[ORDERS]
+    watermark = state.get("watermark", default="2026-01-01T00:00:00+00:00")
+    records = fetch_records(since=watermark)
+    state.set("watermark", datetime.now(tz=UTC).isoformat())
+    state.set("total_runs", state.get("total_runs", default=0) + 1)
+    outlet_events[ORDERS].extra = {"rows_loaded": len(records)}
+    return len(records)
+```
+
+A downstream asset in the same run reads it with `inputs: {watermark: "orders/daily.state/watermark"}`;
+from another run (Airflow's consumer DAG), use
+`get_upstream_value(context, "orders/daily", metadata_key="state/watermark", scope="latest")`.
+
 ## `pool` / `timeout_seconds`
 
 ```yaml
@@ -209,7 +253,7 @@ attributes:
 | `description` | `str` | — | Human-readable description surfaced in the Dagster UI. |
 | `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. |
 | `owners` | `List[str]` | — | Asset owners -- team names ('team:analytics') or email addresses. |
-| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional tags applied to the asset in the Dagster catalog: a mapping ({team: data}; non-string values become strings), or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (a tag with an empty value) -… _(full docs in schema.json + component README)_ |
 | `kinds` | `List[str]` | — | Asset kinds for the catalog. Auto-inferred from component name when unset. |
 
 ### Freshness
@@ -254,7 +298,7 @@ attributes:
 | `args` | `List[Any]` | — | Static positional arguments passed to the callable. |
 | `kwargs` | `Dict[str, Any]` | — | Static keyword arguments passed to the callable. |
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} loads the whole value via the IO manager. {name: 'upstream_asset_key.metadata_key'} (a '.' in the value) instead reads just that named metadata entry off the upstream asset's materialization ev… _(full docs in schema.json + component README)_ |
-| `context_mode` | `Literal['none', 'airflow']` | `"none"` | 'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`. |
+| `context_mode` | `Literal['none', 'airflow']` | `"none"` | 'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`. In either mode a callable that declares `outlet_events` (Airflow's outlet_events[asset].extra -> this… _(full docs in schema.json + component README)_ |
 | `dag_run_conf_tag` | `str` | `"airflow/dag_run_conf"` | Run tag name carrying a JSON-encoded `dag_run.conf` dict -- set `dg launch --tags 'airflow/dag_run_conf={"key": "value"}'` (or your own tag name). Absent tag -> `{}`. Set to None/null to disable. |
 | `dag_run_conf_overrides_params` | `bool` | `true` | context_mode='airflow': keys in the triggering run's conf (the `dag_run_conf_tag` run tag) override the same keys of `params`, key by key, for that run -- Airflow 2's default (core.dag_run_conf_overrides_params=True). `d… _(full docs in schema.json + component README)_ |
 | `param_schema` | `Dict[str, Any]` | — | Optional validation of `params` (Airflow's `Param(default, type=...)`), checked in context_mode='airflow' after the run conf is merged in: {name: type} or {name: {type, enum, minimum, maximum, exclusiveMinimum, exclusive… _(full docs in schema.json + component README)_ |

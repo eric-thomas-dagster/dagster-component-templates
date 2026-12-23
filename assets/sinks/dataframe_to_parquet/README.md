@@ -1,4 +1,4 @@
-# dataframe_to_parquet
+# Write to Parquet File (`dataframe_to_parquet`)
 
 ## Purpose
 

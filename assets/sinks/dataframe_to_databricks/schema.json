@@ -366,5 +366,5 @@
     "dataframe",
     "databricks"
   ],
-  "name": "DataFrame to Databricks"
+  "name": "Write to Databricks"
 }

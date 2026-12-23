@@ -1,4 +1,4 @@
-# Dataframe → HTTP sink
+# Write to HTTP (`dataframe_to_http`)
 
 Write rows from a pandas DataFrame to any HTTP/REST endpoint via POST / PUT. The generic
 destination for APIs that don't have a dedicated component in this registry — a StreamSets

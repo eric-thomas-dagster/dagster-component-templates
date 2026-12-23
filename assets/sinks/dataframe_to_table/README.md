@@ -1,4 +1,4 @@
-# dataframe_to_table
+# Write to Database Table (`dataframe_to_table`)
 
 ## Purpose
 

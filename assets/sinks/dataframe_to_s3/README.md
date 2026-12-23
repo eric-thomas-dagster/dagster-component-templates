@@ -1,4 +1,4 @@
-# DataFrame to S3
+# Write to S3 (`dataframe_to_s3`)
 
 Write a pandas DataFrame to Amazon S3 as Parquet, CSV, or JSON using s3fs.
 

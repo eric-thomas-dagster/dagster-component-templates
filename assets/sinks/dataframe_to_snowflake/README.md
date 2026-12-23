@@ -1,4 +1,4 @@
-# DataFrame to Snowflake
+# Write to Snowflake (`dataframe_to_snowflake`)
 
 Write a pandas DataFrame to a Snowflake table using the native Snowflake Connector for Python.
 

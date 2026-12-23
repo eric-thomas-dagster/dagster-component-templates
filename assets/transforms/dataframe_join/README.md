@@ -1,4 +1,4 @@
-# DataframeJoin
+# Join Tables (`dataframe_join`)
 
 Join two upstream DataFrame assets using pandas merge. Supports all standard join types (inner, left, right, outer, cross), joining on shared column names or on different column names via `left_on`/`right_on`, and custom suffixes for overlapping column names.
 

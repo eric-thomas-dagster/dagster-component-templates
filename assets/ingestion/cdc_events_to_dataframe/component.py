@@ -279,7 +279,7 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
-        return ComponentFormConfig(label="CDC Events to DataFrame", editable=True)
+        return ComponentFormConfig(label="Change Events (CDC) to Table", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         asset_key = dg.AssetKey.from_user_string(self.asset_name)

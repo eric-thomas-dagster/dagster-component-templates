@@ -1,4 +1,4 @@
-# dataframe_to_clickhouse
+# Write to ClickHouse (`dataframe_to_clickhouse`)
 
 ## Purpose
 

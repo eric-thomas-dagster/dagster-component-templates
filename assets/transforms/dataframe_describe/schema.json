@@ -328,5 +328,5 @@
     "statistics",
     "data-quality"
   ],
-  "name": "DataFrame Describe"
+  "name": "Column Summary Statistics"
 }

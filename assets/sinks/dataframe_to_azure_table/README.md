@@ -1,4 +1,4 @@
-# DataFrame → Azure Tables
+# Write to Azure Table (`dataframe_to_azure_table`)
 
 Write DataFrame rows as entities to Azure Table Storage. NoSQL key-value store, way cheaper than Cosmos for simple structured data ($0.045/GB/mo + $0.00036 per 10K transactions).
 

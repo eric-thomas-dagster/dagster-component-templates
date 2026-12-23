@@ -326,5 +326,5 @@
     "dataframe",
     "redshift"
   ],
-  "name": "DataFrame to Redshift"
+  "name": "Write to Redshift"
 }

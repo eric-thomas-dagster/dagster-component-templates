@@ -1,4 +1,4 @@
-# DataFrame → OTLP Metrics
+# Write to OTLP Metrics (`dataframe_to_otlp_metrics`)
 
 Push DataFrame rows as OpenTelemetry metrics via OTLP/HTTP. ONE sink, ANY backend (OTel collector, Honeycomb, Lightstep, Datadog, Splunk Observability, Grafana Cloud, etc.).
 

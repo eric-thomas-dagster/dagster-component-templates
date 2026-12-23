@@ -1,4 +1,4 @@
-# dataframe_to_influxdb
+# Write to InfluxDB (`dataframe_to_influxdb`)
 
 ## Purpose
 

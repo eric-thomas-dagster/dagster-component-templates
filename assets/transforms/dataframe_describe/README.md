@@ -1,4 +1,4 @@
-# DataframeDescribeComponent
+# Column Summary Statistics (`dataframe_describe`)
 
 Profile every column in a DataFrame — pandas `df.describe()` exposed as a Dagster asset. Right for the first pass of data exploration, ongoing data-quality monitoring, or as a sibling check asset for schema/distribution drift detection.
 

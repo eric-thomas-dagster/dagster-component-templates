@@ -262,5 +262,5 @@
     "geojson",
     "file"
   ],
-  "name": "DataframeFromSpatialFile"
+  "name": "Spatial File (GeoJSON, Shapefile)"
 }

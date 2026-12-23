@@ -71,7 +71,7 @@ from pydantic import Field, model_validator
 
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
@@ -510,6 +510,19 @@ def _ntile_rank(
 
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
 def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
     """Row count and, for a random sample, the sorted row positions to keep (None = the first `count` rows).
 
@@ -637,6 +650,21 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         return df.head(op["n"])
     if kind == "tail":
         return df.tail(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        df = df.copy()
+        for c in cols:
+            s = df[c].astype("string")
+            if case == "upper":
+                out = s.str.upper()
+            elif case == "lower":
+                out = s.str.lower()
+            elif case == "title":
+                out = s.str.title()
+            else:
+                out = s.str[:1].str.upper() + s.str[1:].str.lower()
+            df[c + suffix] = out
+        return df
     if kind == "sample":
         count, positions = _sample_positions(len(df), op)
         return df.head(count) if positions is None else df.iloc[positions]
@@ -1123,7 +1151,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         (default: last step).
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
-    sort, head/limit, tail, head_per_group, sample, unique, join, union,
+    sort, head/limit, tail, head_per_group, sample, text_case, unique, join, union,
     drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation.
 
     **Expression syntax is SQL, not Python** for `filter.predicate`,

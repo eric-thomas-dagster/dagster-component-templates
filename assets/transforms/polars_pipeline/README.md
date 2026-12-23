@@ -122,6 +122,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
 | `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
+| `text_case` | `columns: [cols]`, `case: upper \| lower \| title \| sentence`, `suffix` (optional) | Change the case of text: `title` = "Sam Moore", `sentence` = "Sam moore". Replaces the columns in place, or writes `<col><suffix>` next to them when `suffix` is set. Same fields in every pipeline component |
 | `unique` | `subset: [cols]`, `keep: first/last/none` | Dedup |
 | `drop_nulls` | `subset: [cols]` (optional) | Drop rows with null in subset |
 | `fill_null` | `value: <any>` | Fill nulls |

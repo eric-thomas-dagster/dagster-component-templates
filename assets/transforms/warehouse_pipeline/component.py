@@ -139,7 +139,7 @@ _SUPPORTED_DIALECTS = {"duckdb", "postgres", "postgresql", "snowflake", "bigquer
                         "redshift", "databricks", "mssql", "mysql"}
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "limit", "sample", "top_n", "top_n_per_group",
+              "group_by", "sort", "limit", "sample", "text_case", "top_n", "top_n_per_group",
               "dedup", "distinct", "union", "join", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
@@ -312,6 +312,64 @@ def _resolve_sql_template(sql: str, prev_ref: str, step_refs: Dict[str, str], di
     return out
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
+# Dialects with a native INITCAP (title case). DuckDB has none, so it gets a list-function equivalent below.
+_INITCAP_DIALECTS = {"postgres", "postgresql", "redshift", "snowflake", "bigquery", "databricks"}
+# Dialects whose `* REPLACE (expr AS col)` swaps a column in place, keeping the column order.
+_REPLACE_COLUMNS_DIALECTS = {"duckdb", "snowflake", "bigquery"}
+
+
+def _text_case_expr(col_sql: str, case: str, dialect: str) -> str:
+    if case == "upper":
+        return f"UPPER({col_sql})"
+    if case == "lower":
+        return f"LOWER({col_sql})"
+    if case == "title":
+        if dialect in _INITCAP_DIALECTS:
+            return f"INITCAP({col_sql})"
+        if dialect == "duckdb":
+            return (f"array_to_string(list_transform(string_split(lower({col_sql}), ' '), "
+                    f"lambda w: upper(w[1:1]) || w[2:]), ' ')")
+        raise ValueError(f"text_case op: title case isn't available in {dialect} SQL; use upper, lower or sentence")
+    # sentence: first character upper, the rest lower; a NULL stays NULL
+    if dialect == "mssql":
+        return f"UPPER(LEFT({col_sql}, 1)) + LOWER(SUBSTRING({col_sql}, 2, LEN({col_sql})))"
+    if dialect == "mysql":
+        return f"CONCAT(UPPER(SUBSTR({col_sql}, 1, 1)), LOWER(SUBSTR({col_sql}, 2)))"
+    return f"UPPER(SUBSTR({col_sql}, 1, 1)) || LOWER(SUBSTR({col_sql}, 2))"
+
+
+def _text_case_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    """`text_case`: with a suffix, new columns on every dialect; in place where the dialect can swap a column
+    (REPLACE keeps the order; EXCEPT on Databricks moves the changed columns to the end)."""
+    cols, case, suffix = _text_case_settings(op)
+    exprs = {c + suffix: _text_case_expr(_quote(c, dialect), case, dialect) for c in cols}
+    if suffix:
+        new = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT *, {new} FROM {prev}"
+    if dialect in _REPLACE_COLUMNS_DIALECTS:
+        rep = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT * REPLACE ({rep}) FROM {prev}"
+    if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+        drop = ", ".join(_quote(c, dialect) for c in cols)
+        new = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} ({drop}), {new} FROM {prev}"
+    raise ValueError(f"text_case op: changing a column in place needs SELECT * REPLACE/EXCEPT, which {dialect} lacks; "
+                     "set 'suffix' to write new columns instead")
+
+
 def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
     """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
     n, fraction = op.get("n"), op.get("fraction")
@@ -433,6 +491,8 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
         return f"SELECT * FROM {prev} LIMIT {int(op['n'])}"
     if kind == "sample":
         return _sample_sql(prev, op, dialect)
+    if kind == "text_case":
+        return _text_case_sql(prev, op, dialect)
     if kind == "top_n":
         sort_by = op["sort_by"]
         ascending = op.get("ascending", False)
@@ -1131,7 +1191,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
       multiple sink tables from one asset.
 
     Supported ops (in any step): filter / with_columns / select / drop /
-    group_by / sort / limit / sample / top_n / top_n_per_group / dedup / distinct /
+    group_by / sort / limit / sample / text_case / top_n / top_n_per_group / dedup / distinct /
     union / join / sql / pivot / lookup / window_calculation.
 
     The `op: sql` body may reference `<<self>>` (previous CTE in this

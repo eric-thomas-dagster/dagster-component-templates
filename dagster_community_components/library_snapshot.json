@@ -42290,6 +42290,18 @@
           "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder.",
           "title": "Monitored Selection"
         },
+        "require_all": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Require All"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -42308,7 +42320,8 @@
         "monitored_selection",
         "job_name",
         "minimum_interval_seconds",
-        "default_status"
+        "default_status",
+        "require_all"
       ],
       "x-app-managed": true
     },
@@ -483099,6 +483112,18 @@
           "default": null,
           "title": "Kwargs"
         },
+        "op_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Op Name"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -483146,7 +483171,8 @@
         "default_status",
         "tags",
         "callable_path",
-        "kwargs"
+        "kwargs",
+        "op_name"
       ],
       "x-app-managed": true
     },
@@ -544938,6 +544964,22 @@
           "default": null,
           "title": "Kinds"
         },
+        "on_skip_exit_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "continue",
+          "title": "On Skip Exit Code"
+        },
         "on_window_closed": {
           "anyOf": [
             {
@@ -545401,6 +545443,7 @@
         "env_vars",
         "template_vars",
         "skip_on_exit_code",
+        "on_skip_exit_code",
         "timeout_seconds",
         "success_exit_codes",
         "fail_on_output_pattern",

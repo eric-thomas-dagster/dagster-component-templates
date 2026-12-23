@@ -24,7 +24,7 @@ BEGIN, END = "# BEGIN partition row-filter helper", "# END partition row-filter 
 def _ported():
     """The dlt connectors that filter `combined_df` (other ingestion components share the helper but have their own tests)."""
     return [p.parent for p in sorted(ROOT.glob("assets/ingestion/*/component.py"))
-            if BEGIN in p.read_text() and "combined_df = _filter_df_to_partition(" in p.read_text()]
+            if BEGIN in p.read_text(encoding="utf-8") and "combined_df = _filter_df_to_partition(" in p.read_text(encoding="utf-8")]
 
 
 class _Permissive:
@@ -162,7 +162,7 @@ REQUIRED = {
 def _build(folder, monkeypatch, extra):
     _block_network(monkeypatch)
     extra = {**REQUIRED.get(folder.name, {}), **extra}
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     # Most connectors take credentials as literal fields (any placeholder string works, since the
     # network is fully faked). A few instead take an *_env_var field holding the NAME of an env var
     # the component resolves itself at run time -- for those, the named env var must actually be set
@@ -203,10 +203,10 @@ def _build(folder, monkeypatch, extra):
 def test_helper_copies_identical_and_everything_is_wired():
     blocks = {}
     for f in _ported():
-        s = (f / "component.py").read_text()
+        s = (f / "component.py").read_text(encoding="utf-8")
         blocks.setdefault(re.search(rf"{BEGIN}.*?{END}", s, re.S).group(0), []).append(f.name)
         assert re.search(r"combined_df = pd\.concat\(all_data, ignore_index=True\)\n\s+combined_df = _filter_df_to_partition\(", s), f
-        props = json.loads((f / "schema.json").read_text())
+        props = json.loads((f / "schema.json").read_text(encoding="utf-8"))
         props = props.get("attributes") or props.get("properties")
         assert {"partition_date_column", "partition_static_column", "backfill_policy", "backfill_policy_max_partitions_per_run"} <= set(props), f
         assert "does not currently use the partition key" not in props["partition_type"]["description"], f
@@ -249,7 +249,7 @@ WINDOW = {"start_param": "updated_since", "end_param": "updated_until"}
 
 
 def _window_ported():
-    return [p for p in _ported() if "BEGIN partition window helper" in (p / "component.py").read_text()]
+    return [p for p in _ported() if "BEGIN partition window helper" in (p / "component.py").read_text(encoding="utf-8")]
 
 
 @pytest.mark.parametrize("folder", _window_ported(), ids=lambda p: p.name)
@@ -279,7 +279,7 @@ def test_window_is_only_applied_to_a_partitioned_time_run_and_in_the_chosen_form
 
 
 def test_resources_can_be_limited_and_the_helper_is_identical_everywhere():
-    blocks = {re.search(r"# BEGIN partition window helper.*?# END partition window helper", (p / "component.py").read_text(), re.S).group(0)
+    blocks = {re.search(r"# BEGIN partition window helper.*?# END partition window helper", (p / "component.py").read_text(encoding="utf-8"), re.S).group(0)
               for p in _window_ported()}
     assert len(blocks) == 1 and len(_window_ported()) == 132
     ns = {}

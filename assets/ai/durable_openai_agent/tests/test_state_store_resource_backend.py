@@ -146,7 +146,7 @@ def _install_fixture_tool(tmp_path, monkeypatch):
         "CALLS = []\n"
         "def lookup_account(account_id: str) -> dict:\n"
         "    CALLS.append(account_id)\n"
-        "    return {'id': account_id, 'status': 'active'}\n"
+        "    return {'id': account_id, 'status': 'active'}\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     return f"{modname}:lookup_account", modname
@@ -226,7 +226,7 @@ def test_hitl_park_and_resume_with_state_store_resource_key(monkeypatch, mod, tm
     # The pending record is STILL a real file -- gate compatibility depends on this.
     pending_path = approval_dir / "pending" / f"{key}.json"
     assert pending_path.exists()
-    pending = json.loads(pending_path.read_text())
+    pending = json.loads(pending_path.read_text(encoding="utf-8"))
     assert pending["checkpoint_backend"] == "resource"
     # checkpoint_path is now a state-store key, NOT a filesystem path.
     checkpoint_key = pending["checkpoint_path"]
@@ -242,7 +242,7 @@ def test_hitl_park_and_resume_with_state_store_resource_key(monkeypatch, mod, tm
         "approved": True, "approver": "a_human", "reason": "looks fine",
         "fingerprint": pending["fingerprint"],
     }
-    (approval_dir / f"{key}.json").write_text(json.dumps(token))
+    (approval_dir / f"{key}.json").write_text(json.dumps(token), encoding="utf-8")
 
     sensor_def = defs.get_sensor_def("support_agent_approval_resume_sensor")
     sctx = dg.build_sensor_context(instance=instance, definitions=defs)

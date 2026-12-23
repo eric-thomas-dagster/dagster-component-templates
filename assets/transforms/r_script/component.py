@@ -416,7 +416,7 @@ class RScriptComponent(Component, Model, Resolvable):
             else:
                 df.to_csv(in_path, index=False)
 
-            with open(script_path, "w") as f:
+            with open(script_path, "w", encoding="utf-8") as f:
                 f.write(self.script)
 
             install_lines = ""
@@ -445,7 +445,7 @@ class RScriptComponent(Component, Model, Resolvable):
                 + 'if (!exists("out_df")) stop("r_script: user code did not assign `out_df`")\n'
                 + write_call
             )
-            with open(wrapper_path, "w") as f:
+            with open(wrapper_path, "w", encoding="utf-8") as f:
                 f.write(wrapper)
 
             try:
@@ -454,7 +454,7 @@ class RScriptComponent(Component, Model, Resolvable):
                     capture_output=True,
                     text=True,
                     timeout=self.timeout_seconds,
-                    check=False,
+                    check=False, encoding="utf-8",
                 )
             except subprocess.TimeoutExpired as e:
                 raise TimeoutError(

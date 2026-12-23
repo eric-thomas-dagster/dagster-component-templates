@@ -1432,7 +1432,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                     # Also write to temp file so the path is available if needed
                     with tempfile.NamedTemporaryFile(
-                        mode="w", suffix=".pem", delete=False
+                        mode="w", suffix=".pem", delete=False, encoding="utf-8"
                     ) as kf:
                         kf.write(key_content)
                         tmp_key_file = kf.name

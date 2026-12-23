@@ -1404,7 +1404,7 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "workspace_id": self.workspace.workspace_id,
             **buckets,
         }
-        state_path.write_text(json.dumps(state, indent=2, default=str))
+        state_path.write_text(json.dumps(state, indent=2, default=str), encoding="utf-8")
 
     def _warn_on_unmatched_item_settings(self, runnable_names: set) -> None:
         """Warn when a key in item_parameters/item_pools/item_partitions/
@@ -1558,7 +1558,7 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state: Dict[str, Any] = json.loads(state_path.read_text())
+        state: Dict[str, Any] = json.loads(state_path.read_text(encoding="utf-8"))
         return self._build_defs_from_state_dict(state)
 
     def _build_defs_from_state_dict(self, state: Dict[str, Any]) -> Definitions:

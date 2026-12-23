@@ -66,7 +66,7 @@ def test_kinds_field_overrides_the_default():
 def test_polling_sensor_off_by_default(tmp_path):
     comp = _component()
     state_path = tmp_path / "state.json"
-    state_path.write_text(json.dumps(_TABLES))
+    state_path.write_text(json.dumps(_TABLES), encoding="utf-8")
     defs = comp.build_defs_from_state(None, state_path)
     assert not defs.sensors
 
@@ -108,7 +108,7 @@ def test_polling_sensor_emits_only_on_row_count_change(tmp_path, monkeypatch):
     monkeypatch.setenv("WAREHOUSE_URL", "postgresql://fake")
     comp = _component(polling_sensor=True)
     state_path = tmp_path / "state.json"
-    state_path.write_text(json.dumps(_TABLES))
+    state_path.write_text(json.dumps(_TABLES), encoding="utf-8")
     defs = comp.build_defs_from_state(None, state_path)
     sensor_def = next(iter(defs.sensors))
 

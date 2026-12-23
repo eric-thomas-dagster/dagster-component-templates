@@ -41,7 +41,7 @@ def test_compose_scenes_captions_and_page(mod, tmp_path):
     assert res["scenes"] == 2 and res["skipped_rows"] == 1
     # scene 1 = 2s clip, silent; scene 2 = 3.5s narration + 0.4s tail held over a 2s clip
     assert 5.6 < res["duration_seconds"] < 6.4
-    probe = subprocess.run([FF, "-hide_banner", "-i", res["video_path"]], capture_output=True, text=True).stderr
+    probe = subprocess.run([FF, "-hide_banner", "-i", res["video_path"]], capture_output=True, text=True, encoding="utf-8").stderr
     assert "720x1280" in probe and "aac" in probe and "h264" in probe
     files = set(res["files"])
     assert {"video.mp4", "index.html", "storyboard.json"} <= files and any(f.startswith("archive/") for f in files)

@@ -45,7 +45,7 @@ def extract_metadata_from_comments(yaml_content: str) -> Dict[str, str]:
 
 def parse_pipeline_yaml(file_path: Path) -> Dict[str, Any]:
     """Parse a pipeline YAML file and extract all metadata."""
-    with open(file_path, 'r') as f:
+    with open(file_path, 'r', encoding="utf-8") as f:
         content = f.read()
 
     # Extract metadata from comments
@@ -204,7 +204,7 @@ def generate_manifest():
     manifest_path = pipelines_dir / 'manifest.json'
     existing_manifest = {}
     if manifest_path.exists():
-        with open(manifest_path, 'r') as f:
+        with open(manifest_path, 'r', encoding="utf-8") as f:
             existing_manifest = json.load(f)
 
         # Merge environment-specific params and show_if conditions from existing manifest
@@ -245,7 +245,7 @@ def generate_manifest():
     }
 
     # Write manifest
-    with open(manifest_path, 'w') as f:
+    with open(manifest_path, 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print(f"\n✅ Generated manifest with {len(pipelines)} pipelines")

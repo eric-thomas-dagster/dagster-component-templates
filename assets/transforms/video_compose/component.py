@@ -47,7 +47,7 @@ def find_ffmpeg(explicit: Optional[str] = None) -> str:
 
 def media_duration(ffmpeg: str, path: str) -> float:
     """Duration in seconds, read from ffmpeg's own probe output (no ffprobe needed)."""
-    proc = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True)
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True, encoding="utf-8")
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
     if not m:
         raise ValueError(f"could not read the duration of {path}")
@@ -261,7 +261,7 @@ class VideoComposeComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @staticmethod
     def _ffmpeg(args: List[str], what: str) -> None:
-        proc = subprocess.run(args, capture_output=True, text=True)
+        proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg failed on {what}: {(proc.stderr or '').strip()[-800:]}")
 

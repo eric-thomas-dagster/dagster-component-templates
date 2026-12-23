@@ -387,7 +387,7 @@ def scaffold_native_yaml(plan: ConnectorPlan) -> Optional[str]:
     example_path = INGESTION_DIR / plan.native_component / "example.yaml"
     if not example_path.exists():
         return None
-    template = example_path.read_text()
+    template = example_path.read_text(encoding="utf-8")
 
     connector = plan.connector
     asset_name = _slugify(connector.display_name) or _slugify(connector.raw_vendor_type)
@@ -492,7 +492,7 @@ def main() -> int:
     out_dir = Path(args.out_dir) if args.out_dir else REPO_ROOT / "migration_audit" / args.platform
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    (out_dir / "report.json").write_text(json.dumps(report, indent=2))
+    (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     scaffolds_dir = out_dir / "scaffolds"
     for p in plans:
@@ -501,7 +501,7 @@ def main() -> int:
             scaffolds_dir.mkdir(parents=True, exist_ok=True)
             slug = _slugify(p.connector.display_name)
             scaffold_file = scaffolds_dir / f"{slug}.yaml"
-            scaffold_file.write_text(yaml_text)
+            scaffold_file.write_text(yaml_text, encoding="utf-8")
             try:
                 p.scaffold_path = str(scaffold_file.relative_to(REPO_ROOT))
             except ValueError:

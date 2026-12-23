@@ -199,7 +199,7 @@ class ModalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         ) as proc:
             assert proc.stdout is not None
             for line in iter(proc.stdout.readline, ""):

@@ -12,7 +12,7 @@ GOOD_FACTS = json.dumps({"invoice_no": "INV-2291", "vendor": "Acme", "total": 41
 
 
 def component(mod, tmp_path):
-    cfg = yaml.safe_load(EXAMPLE.read_text().replace("./approvals", str(tmp_path / "approvals")))["attributes"]
+    cfg = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8").replace("./approvals", str(tmp_path / "approvals")))["attributes"]
     return mod.AgenticPipelineComponent(**cfg)
 
 
@@ -50,7 +50,7 @@ def test_exception_path_is_stopped_at_the_gate_with_a_review_queue_entry(mod, fa
     result = dg.materialize(component(mod, tmp_path).build_defs(None).assets, raise_on_error=False)
     assert not result.success                                         # no approval token => the safe default: do not pay
     assert "timeout_default_reject" in failure_message(result)         # it failed AT THE GATE, for the right reason
-    pending = json.loads((tmp_path / "approvals" / "pending" / "INV-2291.json").read_text())
+    pending = json.loads((tmp_path / "approvals" / "pending" / "INV-2291.json").read_text(encoding="utf-8"))
     assert pending["outcome"] == "timeout_default_reject"              # stays queued (marked) so a reviewer can still approve it as written
     assert [c["model"] for c in fake_litellm.calls][:2] == ["ollama/qwen3:8b", "gpt-4o-mini"]   # cascade order
     assert len(fake_litellm.calls) == 4                                # facts x2, decision, verify -- and NO audit-record call
@@ -63,7 +63,7 @@ def test_exception_path_continues_once_a_human_approves(mod, fake_litellm, tmp_p
     # the reviewer approves the pending record as the example ships it (token copies the record's fingerprint)
     fingerprint = mod._approval_fingerprint("gate", "", _SUMMARY, ["summary"])
     (tmp_path / "approvals" / "INV-2291.json").write_text(json.dumps({
-        "approved": True, "approver": "eric", "reason": "PO confirmed by phone", "fingerprint": fingerprint, "approved_at": mod._now_iso()}))
+        "approved": True, "approver": "eric", "reason": "PO confirmed by phone", "fingerprint": fingerprint, "approved_at": mod._now_iso()}), encoding="utf-8")
     fake_litellm.reply(GOOD_FACTS)                                    # the cheap model is fine this time
     fake_litellm.reply(decision("needs_review"))
     fake_litellm.reply(VERIFIED)
@@ -75,7 +75,7 @@ def test_exception_path_continues_once_a_human_approves(mod, fake_litellm, tmp_p
     assert md["decision__outcome"].value == "needs_review"
     assert md["gate__approved"].value == "True" and md["gate__approver"].value == "eric"
     # reuse: once -- the approval was spent by that run
-    assert json.loads((tmp_path / "approvals" / "INV-2291.json").read_text())["consumed_at"]
+    assert json.loads((tmp_path / "approvals" / "INV-2291.json").read_text(encoding="utf-8"))["consumed_at"]
     assert "INV-2291" in md["record__text"].value
     assert md["record__policy_usage"].value["llm_calls"] == 4
 

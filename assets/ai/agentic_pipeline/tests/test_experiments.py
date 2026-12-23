@@ -209,8 +209,8 @@ def test_receipt_id_reaches_the_sinks(mod, fake_litellm, store, tmp_path, per_st
                "json_sinks": [{"from": "polish", "path": str(tmp_path / "j" / "{receipt_id}.json")}]}
     r = run(comp(mod, receipts={"resource_key": KEY}, outputs=outputs, experiments=exp(fraction=1), per_step_ops=per_step_ops), store, "p4")
     rid = md(r)["receipt_id"]
-    assert (tmp_path / "t" / f"p4-{rid}.txt").read_text() == "ok"
-    body = json.loads((tmp_path / "j" / f"{rid}.json").read_text())
+    assert (tmp_path / "t" / f"p4-{rid}.txt").read_text(encoding="utf-8") == "ok"
+    body = json.loads((tmp_path / "j" / f"{rid}.json").read_text(encoding="utf-8"))
     assert body["receipt_id"] == rid and body["experiment"] == "tone" and body["experiment_variant"] == "warm" and body["text"] == "ok"
 
 
@@ -375,7 +375,7 @@ def e2e(mod, fake_litellm, store, tmp_path, n, per_step_ops=False, extra=None):
     for k in keys:
         run(c, store, k, instance=inst)                       # run 1: every partition lands in the review queue
     for k in keys:
-        pend = json.loads((tmp_path / "ap" / "pending" / f"{k}.json").read_text())
+        pend = json.loads((tmp_path / "ap" / "pending" / f"{k}.json").read_text(encoding="utf-8"))
         mod.approve_pending(str(tmp_path / "ap"), k, approved="GOOD" in pend["preview"], approver="reviewer")
     for k in keys:
         run(c, store, k, instance=inst)                       # run 2: the decisions are honoured
@@ -487,7 +487,7 @@ def test_unit_run_assigns_per_run(mod, fake_litellm, store):
 # ── drift: the inlined bootstrap comparison is the rag_pipeline one, byte for byte ──────────────
 
 def _segments(path, names):
-    src = pathlib.Path(path).read_text()
+    src = pathlib.Path(path).read_text(encoding="utf-8")
     out = {}
     for node in ast.parse(src).body:
         if isinstance(node, ast.FunctionDef) and node.name in names:
@@ -502,6 +502,6 @@ def test_compare_recipes_block_is_identical_to_rag_pipelines():
     assert set(mine) == names and set(theirs) == names
     for n in sorted(names):
         assert mine[n] == theirs[n], f"{n} drifted from assets/ai/rag_pipeline/component.py"
-    text = (pathlib.Path(__file__).resolve().parent.parent / "component.py").read_text()
+    text = (pathlib.Path(__file__).resolve().parent.parent / "component.py").read_text(encoding="utf-8")
     block = text.split("# BEGIN compare-recipes", 1)[1].split("# END compare-recipes", 1)[0]
     assert all(f"def {n}(" in block for n in names)          # and they live between the markers

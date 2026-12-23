@@ -42,9 +42,9 @@ def test_backfill_policy_single_run_sets_a_real_backfill_policy(tmp_path):
 
 def test_single_run_over_a_range_counts_votes_under_the_joined_key(tmp_path):
     gate = _build(tmp_path, backfill_policy="single_run")
-    (tmp_path / "2024-01-01,2024-01-02.alice.json").write_text(json.dumps({"approved": True}))
+    (tmp_path / "2024-01-01,2024-01-02.alice.json").write_text(json.dumps({"approved": True}), encoding="utf-8")
     # A stray vote filed against "default" must NOT count for this range.
-    (tmp_path / "default.alice.json").write_text(json.dumps({"approved": False}))
+    (tmp_path / "default.alice.json").write_text(json.dumps({"approved": False}), encoding="utf-8")
 
     result = dg.materialize(
         [gate, _upstream()],

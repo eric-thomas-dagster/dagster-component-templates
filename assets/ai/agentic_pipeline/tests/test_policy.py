@@ -108,7 +108,7 @@ def test_filesystem_roots(mod, activate, tmp_path):
 def test_filesystem_blocks_dotdot_and_symlink_escapes(mod, activate, tmp_path):
     data = tmp_path / "data"
     data.mkdir()
-    (tmp_path / "secret.txt").write_text("s")
+    (tmp_path / "secret.txt").write_text("s", encoding="utf-8")
     (data / "link").symlink_to(tmp_path / "secret.txt")
     activate({"filesystem": {"read": [str(data)]}})
     for sneaky in (data / ".." / "secret.txt", data / "link"):
@@ -334,7 +334,7 @@ def test_sink_inside_allowed_root_writes_and_reports_policy_metadata(mod, fake_l
     out = tmp_path / "out"
     comp = _component(mod, tmp_path, out, {"filesystem": {"write": [str(out)]}, "budget": {"max_llm_calls": 5}})
     result = dg.materialize(comp.build_defs(None).assets, raise_on_error=False)
-    assert result.success and (out / "out.txt").read_text() == "ok"
+    assert result.success and (out / "out.txt").read_text(encoding="utf-8") == "ok"
     md = result.get_asset_materialization_events()[0].materialization.metadata
     assert md["a__policy_usage"].value["llm_calls"] == 1
 
@@ -350,8 +350,8 @@ def test_sink_outside_allowed_root_fails_the_run_and_writes_nothing(mod, fake_li
 def test_file_source_outside_read_root_is_refused(mod, fake_litellm, tmp_path):
     ok_dir, secret = tmp_path / "data", tmp_path / "secret.txt"
     ok_dir.mkdir()
-    secret.write_text("TOP SECRET")
-    (ok_dir / "in.txt").write_text("fine")
+    secret.write_text("TOP SECRET", encoding="utf-8")
+    (ok_dir / "in.txt").write_text("fine", encoding="utf-8")
     steps = [{"id": "a", "op": "llm_call", "model": "gpt-4o-mini", "prompt_template": "{text}"}]
 
     def run(path):

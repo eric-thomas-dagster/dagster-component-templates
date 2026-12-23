@@ -77,7 +77,7 @@ class CloudDlpPiiCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         if creds_dict is None:
             cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
             if cred_path:
-                with open(cred_path, "r") as fh:
+                with open(cred_path, "r", encoding="utf-8") as fh:
                     creds_dict = json.load(fh)
         if creds_dict is None:
             raise ValueError("Provide credentials, credentials_path, or set GOOGLE_APPLICATION_CREDENTIALS.")

@@ -25,7 +25,7 @@ def test_s3vectors_demo_mode_round_trips_against_a_real_writer_shaped_json_file(
                 }
             }
         }
-    }))
+    }), encoding="utf-8")
 
     class _FakeVec(list):
         def tolist(self):

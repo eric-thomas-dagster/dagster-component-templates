@@ -15,7 +15,7 @@ def test_library_snapshot_json_matches_the_live_component_registry():
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=120, encoding="utf-8", errors="replace",
     )
     assert result.returncode == 0, (
         "dagster_community_components/library_snapshot.json is stale. It only matches when generated with the "

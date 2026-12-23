@@ -19,7 +19,7 @@ _ApprovalFS = mod._ApprovalFS
 def test_move_plain_local_path_does_not_raise(tmp_path):
     src = tmp_path / "pending" / "token.json"
     src.parent.mkdir(parents=True)
-    src.write_text('{"approved": false}')
+    src.write_text('{"approved": false}', encoding="utf-8")
 
     fs = _ApprovalFS(str(tmp_path))
     dst = str(tmp_path / "consumed" / "token.json")
@@ -28,12 +28,12 @@ def test_move_plain_local_path_does_not_raise(tmp_path):
 
     assert not src.exists()
     assert (tmp_path / "consumed" / "token.json").exists()
-    assert (tmp_path / "consumed" / "token.json").read_text() == '{"approved": false}'
+    assert (tmp_path / "consumed" / "token.json").read_text(encoding="utf-8") == '{"approved": false}'
 
 
 def test_move_creates_destination_parent_dir(tmp_path):
     src = tmp_path / "token.json"
-    src.write_text("{}")
+    src.write_text("{}", encoding="utf-8")
     fs = _ApprovalFS(str(tmp_path))
     dst = str(tmp_path / "a" / "b" / "c" / "token.json")
 

@@ -345,7 +345,7 @@ if _HAS_STATE_BACKED:
                 "plan": plan,
                 "task_hash": hashlib.sha256(self.task.encode()).hexdigest()[:12],
                 "timing": _timing,
-            }, indent=2))
+            }, indent=2), encoding="utf-8")
 
         def build_defs_from_state(
             self,
@@ -364,7 +364,7 @@ if _HAS_STATE_BACKED:
                     state=None,
                 )])
 
-            state = json.loads(state_path.read_text())
+            state = json.loads(state_path.read_text(encoding="utf-8"))
             plan = state.get("plan") or []
             if not plan:
                 return dg.Definitions(assets=[self._make_placeholder(
@@ -523,7 +523,7 @@ if _HAS_STATE_BACKED:
         def _load_manifest_and_filter(self):
             _dcc = importlib.import_module("dagster_community_components")
             if self.manifest_path:
-                with open(self.manifest_path, "r") as fh:
+                with open(self.manifest_path, "r", encoding="utf-8") as fh:
                     manifest = json.load(fh)
             else:
                 with urlopen(self.manifest_url, timeout=30) as resp:
@@ -978,7 +978,7 @@ if _HAS_STATE_BACKED:
                     if _pkg_root and entry.get("path"):
                         _p = _pkg_root / entry["path"] / "schema.json"
                         if _p.exists():
-                            text = _p.read_text()
+                            text = _p.read_text(encoding="utf-8")
                 except Exception:  # noqa: BLE001
                     pass
                 # Fall back to schema_url

@@ -19,7 +19,7 @@ def _load(folder):
     spec = importlib.util.spec_from_file_location(f"ai_{folder.name}", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     return getattr(mod, doc["type"].rsplit(".", 1)[-1]), dict(doc["attributes"])
 
 

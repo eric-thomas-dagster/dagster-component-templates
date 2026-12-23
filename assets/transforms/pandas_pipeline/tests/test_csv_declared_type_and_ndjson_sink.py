@@ -33,7 +33,7 @@ def _materialize_file_source(mod, path, **source_overrides):
 def test_dtype_overrides_keeps_a_zero_padded_code_as_a_string(mod, tmp_path):
     """The exact failure this exists to fix: pandas' own default inference turns "001" into 1."""
     path = tmp_path / "codes.csv"
-    path.write_text("account_code,amount\n001,10.5\n002,20.0\n")
+    path.write_text("account_code,amount\n001,10.5\n002,20.0\n", encoding="utf-8")
 
     without_override = _materialize_file_source(mod, path)
     assert without_override["account_code"].tolist() == [1, 2]  # the bug, reproduced
@@ -45,14 +45,14 @@ def test_dtype_overrides_keeps_a_zero_padded_code_as_a_string(mod, tmp_path):
 
 def test_dtype_overrides_accepts_the_nullable_string_dtype(mod, tmp_path):
     path = tmp_path / "codes.csv"
-    path.write_text("account_code\n007\n")
+    path.write_text("account_code\n007\n", encoding="utf-8")
     out = _materialize_file_source(mod, path, dtype_overrides={"account_code": "string"})
     assert out["account_code"].tolist() == ["007"]
 
 
 def test_unknown_dtype_override_is_a_clear_error(mod, tmp_path):
     path = tmp_path / "codes.csv"
-    path.write_text("account_code\n001\n")
+    path.write_text("account_code\n001\n", encoding="utf-8")
     comp = mod.PandasPipelineComponent(
         asset_name="out_asset",
         source={
@@ -68,7 +68,7 @@ def test_unknown_dtype_override_is_a_clear_error(mod, tmp_path):
 
 def test_has_header_false_reads_a_headerless_file(mod, tmp_path):
     path = tmp_path / "headerless.csv"
-    path.write_text("1,10.5\n2,20.0\n")
+    path.write_text("1,10.5\n2,20.0\n", encoding="utf-8")
     out = _materialize_file_source(mod, path, has_header=False)
     assert len(out) == 2
     assert len(out.columns) == 2
@@ -76,14 +76,14 @@ def test_has_header_false_reads_a_headerless_file(mod, tmp_path):
 
 def test_quote_char_handles_a_non_default_quote_character(mod, tmp_path):
     path = tmp_path / "quoted.csv"
-    path.write_text("id,note\n1,'a,b'\n")
+    path.write_text("id,note\n1,'a,b'\n", encoding="utf-8")
     out = _materialize_file_source(mod, path, quote_char="'")
     assert out["note"].tolist() == ["a,b"]  # the quoted comma was not treated as a field separator
 
 
 def test_default_behavior_unchanged_when_new_options_unset(mod, tmp_path):
     path = tmp_path / "plain.csv"
-    path.write_text("id,amount\n1,10.5\n2,20.0\n")
+    path.write_text("id,amount\n1,10.5\n2,20.0\n", encoding="utf-8")
     out = _materialize_file_source(mod, path)
     assert out["id"].tolist() == [1, 2]
     assert out["amount"].tolist() == [10.5, 20.0]
@@ -111,7 +111,7 @@ def test_ndjson_sink(mod, tmp_path):
     out = pd.read_json(path, orient="records", lines=True)
     assert out["a"].tolist() == [1, 2]
     # genuinely newline-delimited, one JSON object per line -- not a JSON array
-    lines = [l for l in open(path).read().splitlines() if l.strip()]
+    lines = [l for l in open(path, encoding="utf-8").read().splitlines() if l.strip()]
     assert len(lines) == 2
     assert json.loads(lines[0]) == {"a": 1}
 

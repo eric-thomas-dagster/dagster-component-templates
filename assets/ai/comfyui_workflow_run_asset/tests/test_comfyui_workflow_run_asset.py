@@ -198,7 +198,7 @@ def test_workflow_and_workflow_path_both_set_is_rejected(comfy_server, tmp_path)
 
 def test_workflow_path_loads_a_real_json_file(comfy_server, tmp_path):
     wf_file = tmp_path / "workflow.json"
-    wf_file.write_text(json.dumps(WORKFLOW))
+    wf_file.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     comp = _comp(comfy_server, tmp_path, workflow=None, workflow_path=str(wf_file))
     dg.materialize(list(comp.build_defs(None).assets))
     assert _ComfyHandler.submit_requests[0]["prompt"] == WORKFLOW

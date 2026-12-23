@@ -155,7 +155,7 @@ class _Shell:
         self.q: "queue.Queue[Optional[str]]" = queue.Queue()
         self.proc = subprocess.Popen([self.bash, "--noprofile", "--norc"], cwd=self.cwd, env=self.env, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                                     start_new_session=os.name != "nt")
+                                     start_new_session=os.name != "nt", encoding="utf-8")
         proc, q = self.proc, self.q
 
         def pump():
@@ -547,7 +547,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def _run(self, cmd: List[str], env: Dict[str, str], cwd: Path, status: Optional[Path], log, tail: Optional[List[str]] = None) -> int:
         log.info("$ " + " ".join(cmd)[:500])
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", encoding="utf-8")
         tail = tail if tail is not None else []
 
         def pump():
@@ -574,7 +574,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
         if not status or not status.exists():
             return seen, phase
         try:
-            st = json.loads(status.read_text())
+            st = json.loads(status.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return seen, phase
         lines = st.get("log") or []
@@ -788,13 +788,13 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                 uv_env = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "UV_PYTHON")}
                 uv_env["UV_PYTHON_DOWNLOADS"] = "automatic"
                 uv_env.update(disk_env)
-                r = subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], capture_output=True, text=True, env=uv_env)
+                r = subprocess.run([uv, "venv", "-q", "-p", comp.python_version, str(venv)], capture_output=True, text=True, env=uv_env, encoding="utf-8")
                 if r.returncode != 0:
                     raise dg.Failure(f"creating the run's Python {comp.python_version} virtualenv failed:\n" + (r.stderr or r.stdout)[-2000:])
                 py = str(venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
                 if comp.packages:
                     log.info(f"installing {len(comp.packages)} package(s) into the run's virtualenv")
-                    r = subprocess.run([uv, "pip", "install", "-q", "--python", py, *comp.packages], capture_output=True, text=True, env=uv_env)
+                    r = subprocess.run([uv, "pip", "install", "-q", "--python", py, *comp.packages], capture_output=True, text=True, env=uv_env, encoding="utf-8")
                     if r.returncode != 0:
                         raise dg.Failure("installing packages failed:\n" + (r.stderr or r.stdout)[-2000:])
                 values = {"python": py, "repo": str(repo), "skill": str(repo / comp.skill_path) if comp.skill_path else str(repo),
@@ -841,7 +841,7 @@ class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
                 if comp.report_file:
                     rp = Path(comp._expand(comp.report_file, values))
                     if rp.exists():
-                        report = json.loads(rp.read_text())
+                        report = json.loads(rp.read_text(encoding="utf-8"))
                 meta: Dict[str, Any] = {"input": dg.MetadataValue.json(got), "requested_by": config.requested_by or "",
                                         "seconds": round(time.time() - t0, 1), "exit_codes": dg.MetadataValue.json(codes)}
                 if comp.skill_repo:

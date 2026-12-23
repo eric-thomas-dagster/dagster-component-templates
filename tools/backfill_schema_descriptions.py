@@ -94,7 +94,7 @@ def _infer_resource_key_description(attrs: dict) -> str | None:
         comp = REPO_ROOT / candidate / "component.py"
         if not comp.exists():
             continue
-        src = comp.read_text()
+        src = comp.read_text(encoding="utf-8")
         m = re.search(r"class\s+(\w+ResourceComponent)\b", src)
         if m:
             return f"Resource key registered by {m.group(1)}."
@@ -225,7 +225,7 @@ def process_dir(d: Path, apply: bool) -> tuple[int, list[str]]:
     schema_path = d / "schema.json"
     component_path = d / "component.py"
 
-    raw_text = schema_path.read_text()
+    raw_text = schema_path.read_text(encoding="utf-8")
     schema = json.loads(raw_text)
     attrs = schema.get("attributes")
     if not isinstance(attrs, dict) or not attrs:
@@ -270,7 +270,7 @@ def process_dir(d: Path, apply: bool) -> tuple[int, list[str]]:
     if apply and changes:
         # Confirm the fully-spliced file is still valid JSON before writing.
         json.loads(working_text)
-        schema_path.write_text(working_text)
+        schema_path.write_text(working_text, encoding="utf-8")
 
     return len(changes), changes
 

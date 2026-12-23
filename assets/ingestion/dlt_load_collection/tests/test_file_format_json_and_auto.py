@@ -15,8 +15,8 @@ def _rows(resource):
 
 def test_json_format_reads_array_and_single_object_files(tmp_path):
     mod = load_component_module()
-    (tmp_path / "a.json").write_text('[{"id": 1, "name": "x"}, {"id": 2, "name": "y"}]')
-    (tmp_path / "b.json").write_text('{"id": 3, "name": "z"}')
+    (tmp_path / "a.json").write_text('[{"id": 1, "name": "x"}, {"id": 2, "name": "y"}]', encoding="utf-8")
+    (tmp_path / "b.json").write_text('{"id": 3, "name": "z"}', encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -31,8 +31,8 @@ def test_json_format_reads_array_and_single_object_files(tmp_path):
 
 def test_auto_format_dispatches_csv_and_jsonl_by_extension(tmp_path):
     mod = load_component_module()
-    (tmp_path / "x.csv").write_text("id,name\n1,a\n2,b\n")
-    (tmp_path / "y.jsonl").write_text('{"id": 3, "name": "c"}\n{"id": 4, "name": "d"}\n')
+    (tmp_path / "x.csv").write_text("id,name\n1,a\n2,b\n", encoding="utf-8")
+    (tmp_path / "y.jsonl").write_text('{"id": 3, "name": "c"}\n{"id": 4, "name": "d"}\n', encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

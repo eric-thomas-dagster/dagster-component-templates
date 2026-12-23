@@ -89,7 +89,7 @@ def test_resource_missing_returns_skip():
     # (Real Dagster refuses to construct the sensor context without the resource key,
     # so we validate the None-guard by manually invoking the body function.)
     # This case is defensive; we verify the skip_reason wording exists in source.
-    src = (kafka.__file__ and open(kafka.__file__).read()) or ""
+    src = (kafka.__file__ and open(kafka.__file__, encoding="utf-8").read()) or ""
     assert "not found on context" in src
 
 

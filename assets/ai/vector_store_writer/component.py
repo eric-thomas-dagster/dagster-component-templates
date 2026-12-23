@@ -383,13 +383,13 @@ class _DemoS3VectorsClient:
     def _load(self) -> Dict[str, Any]:
         if os.path.exists(self._path):
             import json
-            with open(self._path) as f:
+            with open(self._path, encoding="utf-8") as f:
                 return json.load(f)
         return {"indexes": {}}
 
     def _save(self, data: Dict[str, Any]) -> None:
         import json
-        with open(self._path, "w") as f:
+        with open(self._path, "w", encoding="utf-8") as f:
             json.dump(data, f)
 
     def create_vector_bucket(self, vectorBucketName: str, **_kw) -> None:

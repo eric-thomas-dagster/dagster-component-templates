@@ -82,7 +82,7 @@ class StateStoreResource(dg.ConfigurableResource):
         path = Path(self._local_path())
         path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = str(path) + ".lock"
-        with open(lock_path, "a+") as lock_file:
+        with open(lock_path, "a+", encoding="utf-8") as lock_file:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
             try:
                 return fn()

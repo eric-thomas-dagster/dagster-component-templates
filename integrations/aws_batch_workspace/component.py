@@ -950,7 +950,7 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                         "vcpus": container.get("vcpus"),
                         "memory": container.get("memory"),
                     })
-        state_path.write_text(json.dumps({"job_definitions": job_definitions}, default=str))
+        state_path.write_text(json.dumps({"job_definitions": job_definitions}, default=str), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -966,7 +966,7 @@ class AwsBatchWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 )
             return Definitions()
 
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         job_definitions = state.get("job_definitions", [])
         if not job_definitions:
             return Definitions()

@@ -35,7 +35,7 @@ def _key_pattern(node):
 
 
 def emitted_numeric_keys(path):
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     consts = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     pats = []
     for n in ast.walk(tree):
@@ -90,7 +90,7 @@ def test_all_preset_entries_valid():
 
 
 def test_agentic_preset_matches_component_literal_when_present():
-    tree = ast.parse((AI / "agentic_pipeline" / "component.py").read_text())
+    tree = ast.parse((AI / "agentic_pipeline" / "component.py").read_text(encoding="utf-8"))
     lit = None
     for n in tree.body:
         if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "INSIGHTS_METRICS" for t in n.targets):

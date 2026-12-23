@@ -344,17 +344,17 @@ class _ApprovalFS:
             Path(target).mkdir(parents=True, exist_ok=True)
     def read_json(self, p: str) -> Any:
         if self.is_uri:
-            with self.fs.open(p, "r") as f: return json.loads(f.read())
-        return json.loads(Path(p).read_text())
+            with self.fs.open(p, "r", encoding="utf-8") as f: return json.loads(f.read())
+        return json.loads(Path(p).read_text(encoding="utf-8"))
     def write_json(self, p: str, obj: Any) -> None:
         body = json.dumps(obj, indent=2, default=str)
         if self.is_uri:
             try: self.fs.makedirs("/".join(p.split("/")[:-1]), exist_ok=True)
             except Exception: pass
-            with self.fs.open(p, "w") as f: f.write(body)
+            with self.fs.open(p, "w", encoding="utf-8") as f: f.write(body)
         else:
             Path(p).parent.mkdir(parents=True, exist_ok=True)
-            Path(p).write_text(body)
+            Path(p).write_text(body, encoding="utf-8")
     def glob(self, pattern: str) -> List[str]:
         if self.is_uri:
             proto = self.fs.protocol if isinstance(self.fs.protocol, str) else self.fs.protocol[0]

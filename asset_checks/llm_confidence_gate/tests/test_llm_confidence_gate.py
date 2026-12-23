@@ -220,7 +220,7 @@ def scorer_module(tmp_path, monkeypatch):
         "def always_point_eight(value):\n"
         "    return 0.8\n\n"
         "def score_text_length(value):\n"
-        "    return min(1.0, len(str(value)) / 100.0)\n"
+        "    return min(1.0, len(str(value)) / 100.0)\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     import sys

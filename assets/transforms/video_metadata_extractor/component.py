@@ -65,7 +65,7 @@ def _probe(path: str, ffprobe_binary: str) -> Dict[str, Any]:
         "-of", "json",
         path,
     ]
-    result = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60, encoding="utf-8")
     data = json.loads(result.stdout)
     fmt = data.get("format") or {}
     streams = data.get("streams") or []

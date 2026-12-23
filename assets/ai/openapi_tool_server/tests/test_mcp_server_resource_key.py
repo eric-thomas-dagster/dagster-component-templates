@@ -94,7 +94,7 @@ def test_live_env_passthrough_reaches_a_spawned_process_with_no_inherited_env(mo
     spec = component._dispatch_build_defs(SAMPLE_SPEC).resources["x"].model_dump()
     result = subprocess.run(
         [sys.executable, "-c", "import os, sys; sys.stdout.write(os.environ.get('TEST_PASSTHROUGH_VAR', ''))"],
-        env=spec["env"], capture_output=True, text=True, timeout=10,
+        env=spec["env"], capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace",
     )
     assert result.stdout == "reached-child"
 

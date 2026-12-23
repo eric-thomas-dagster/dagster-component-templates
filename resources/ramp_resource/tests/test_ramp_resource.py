@@ -324,7 +324,7 @@ def test_update_physical_card_has_no_spend_limit_field():
     checks the actual request-body construction, not the docstring.)"""
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     update_fn_start = source.index("def update_physical_card")
     update_fn_body = source[update_fn_start:update_fn_start + 1200]
     assert 'body["spend_limit"' not in update_fn_body

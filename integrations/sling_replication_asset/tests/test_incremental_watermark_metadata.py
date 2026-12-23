@@ -58,7 +58,7 @@ def _replication_yaml(tmp_path, mode="incremental"):
             primary_key: [id]
             update_key: updated_at
     """
-    cfg.write_text(textwrap.dedent(body))
+    cfg.write_text(textwrap.dedent(body), encoding="utf-8")
     return cfg
 
 

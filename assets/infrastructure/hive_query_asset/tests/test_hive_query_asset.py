@@ -93,7 +93,7 @@ def test_fetch_results_returns_dataframe(mod):
 
 def test_hql_file_and_impyla_kerberos(mod, tmp_path):
     f = tmp_path / "q.hql"
-    f.write_text("SELECT 1;\nSELECT ${hiveconf:x};")
+    f.write_text("SELECT 1;\nSELECT ${hiveconf:x};", encoding="utf-8")
     comp = mod.HiveQueryAssetComponent(asset_name="h", host="hs2", hql_file=str(f), driver="impyla", auth="KERBEROS", use_ssl=True, hiveconf={"x": 5})
     materialize(comp)
     conn = FakeConn.last

@@ -345,7 +345,7 @@ def _read_mcp_state_token_blob(state_key: str) -> Dict[str, Any]:
     with _tempfile.TemporaryDirectory() as tmp_dir:
         path = _Path(tmp_dir) / "blob.json"
         storage.download_state_to_path(state_key, version, path)
-        return _json.loads(path.read_text())
+        return _json.loads(path.read_text(encoding="utf-8"))
 
 
 def _write_mcp_state_token_blob(state_key: str, blob: Dict[str, Any]) -> None:
@@ -369,7 +369,7 @@ def _write_mcp_state_token_blob(state_key: str, blob: Dict[str, Any]) -> None:
 
     with _tempfile.TemporaryDirectory() as tmp_dir:
         path = _Path(tmp_dir) / "blob.json"
-        path.write_text(_json.dumps(blob))
+        path.write_text(_json.dumps(blob), encoding="utf-8")
         storage.upload_state_from_path(state_key, version=str(_uuid.uuid4()), path=path)
 # END mcp state token store
 

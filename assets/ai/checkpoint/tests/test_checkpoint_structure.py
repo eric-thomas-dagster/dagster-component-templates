@@ -25,7 +25,7 @@ def _write_shim(tmp_path: Path) -> None:
         f"spec = importlib.util.spec_from_file_location('{_SHIM_NAME}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "CheckpointComponent = mod.CheckpointComponent\n"
+        "CheckpointComponent = mod.CheckpointComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
 
@@ -50,7 +50,7 @@ def test_submitted_artifact_is_picked_up_materializes_and_accepted_follows(tmp_p
                 "  upstream_asset_key: corpus\n"
                 "  gated_asset_key: agent_asset\n"
                 "  gated_tool_patterns: [run_query]\n"
-                f"  ledger: {ledger_dir.as_posix()}\n"
+                f"  ledger: {ledger_dir.as_posix()}\n", encoding="utf-8"
             )
             with sb.build_all_defs() as defs:
                 instance = dg.DagsterInstance.ephemeral()
@@ -136,7 +136,7 @@ def test_a_rejected_artifact_blocks_the_accepted_asset(tmp_path):
                 "  upstream_asset_key: corpus\n"
                 "  gated_asset_key: agent_asset\n"
                 "  gated_tool_patterns: [run_query]\n"
-                f"  ledger: {ledger_dir.as_posix()}\n"
+                f"  ledger: {ledger_dir.as_posix()}\n", encoding="utf-8"
             )
             with sb.build_all_defs() as defs:
                 instance = dg.DagsterInstance.ephemeral()

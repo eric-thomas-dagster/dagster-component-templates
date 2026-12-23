@@ -94,7 +94,7 @@ def test_per_server_instructions_combine_into_system_instruction(tmp_path, monke
         'server = Server("mini", instructions="(from server) read-only, do not write.")',
     )
     p = tmp_path / "mini_mcp_server_instructions.py"
-    p.write_text(server_src)
+    p.write_text(server_src, encoding="utf-8")
     cfg = {
         "name": "mini", "type": "stdio", "command": [sys.executable, str(p), "stdio"], "env": _child_env(),
         "instructions": "Saved note: always cite the ticket number.",
@@ -113,7 +113,7 @@ def test_per_server_instructions_combine_into_system_instruction(tmp_path, monke
 def test_no_instructions_means_no_combined_block_or_system_instruction(tmp_path, monkeypatch):
     mod = load_component_module()
     p = tmp_path / "mini_mcp_server_plain.py"
-    p.write_text(SERVER_SRC)
+    p.write_text(SERVER_SRC, encoding="utf-8")
     cfg = {"name": "mini", "type": "stdio", "command": [sys.executable, str(p), "stdio"], "env": _child_env()}
 
     res, config = _drive(mod, cfg, monkeypatch)
@@ -125,7 +125,7 @@ def test_no_instructions_means_no_combined_block_or_system_instruction(tmp_path,
 def test_saved_instructions_surface_in_run_metadata(tmp_path, monkeypatch):
     mod = load_component_module()
     p = tmp_path / "mini_mcp_server_plain2.py"
-    p.write_text(SERVER_SRC)
+    p.write_text(SERVER_SRC, encoding="utf-8")
     cfg = {
         "name": "mini", "type": "stdio", "command": [sys.executable, str(p), "stdio"], "env": _child_env(),
         "instructions": "Always show amounts in cents.",

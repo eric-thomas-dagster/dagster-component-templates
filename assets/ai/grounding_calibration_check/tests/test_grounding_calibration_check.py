@@ -25,7 +25,7 @@ class _Logger:
 
 
 def _write_jsonl(path, records):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r) + "\n")
 
@@ -82,7 +82,7 @@ def test_cant_tell_excluded_from_precision_recall_f1(mod, tmp_path):
 
 def test_malformed_json_line_skipped_without_raising(mod, tmp_path):
     path = tmp_path / "review.jsonl"
-    path.write_text('{"grounding_score": 0.9, "grounded": true, "label": "grounded"}\nnot valid json\n')
+    path.write_text('{"grounding_score": 0.9, "grounded": true, "label": "grounded"}\nnot valid json\n', encoding="utf-8")
     records = mod._load_labeled_review_records(str(path), _Logger())
     assert len(records) == 1
 

@@ -199,7 +199,7 @@ def test_expired_token_refreshes_and_rotates(mod, tmp_path, monkeypatch):
     monkeypatch.setattr("requests.post", fake_post)
     token = mod._hmo_get_access_token(oauth_dir, "https://auth.example.com/token")
     assert token == "new"
-    assert json.loads(open(tokens_path).read())["refresh_token"] == "r2"
+    assert json.loads(open(tokens_path, encoding="utf-8").read())["refresh_token"] == "r2"
 
 
 def test_missing_tokens_raises_auth_error(mod, tmp_path):
@@ -353,7 +353,7 @@ def test_sign_in_uses_dcr_when_no_client_id_and_no_existing_client_info(mod, mon
     info = mod.sign_in("https://mcp.example.com/mcp", oauth_dir, open_browser=_fake_open_browser(mod))
     assert register_calls == [1]
     assert "signed in as" in info["whoami"]
-    client_info = json.loads(open(mod._hmo_client_info_path(oauth_dir)).read())
+    client_info = json.loads(open(mod._hmo_client_info_path(oauth_dir), encoding="utf-8").read())
     assert client_info["client_id"] == "dcr-client"
 
 
@@ -388,7 +388,7 @@ def test_sign_in_with_explicit_client_id_skips_dcr_and_persists_it(mod, monkeypa
 
     mod.sign_in("https://mcp.example.com/mcp", oauth_dir, client_id="explicit-cid", client_secret="sshh", open_browser=_fake_open_browser(mod))
     assert register_calls == []
-    client_info = json.loads(open(mod._hmo_client_info_path(oauth_dir)).read())
+    client_info = json.loads(open(mod._hmo_client_info_path(oauth_dir), encoding="utf-8").read())
     assert client_info["client_id"] == "explicit-cid"
     assert client_info["client_secret"] == "sshh"
 
@@ -411,7 +411,7 @@ def test_sign_in_with_state_key_writes_to_state_not_a_folder(mod, monkeypatch, t
 
         def upload_state_from_path(self, key, version, path):
             import json
-            self.uploaded = (key, json.loads(path.read_text()))
+            self.uploaded = (key, json.loads(path.read_text(encoding="utf-8")))
 
     fake_storage = _FakeStorage()
     monkeypatch.setattr(defs_state_base.DefsStateStorage, "get", classmethod(lambda cls: fake_storage))

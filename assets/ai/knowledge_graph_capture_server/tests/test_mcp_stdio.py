@@ -27,7 +27,7 @@ def graph_path(tmp_path):
                chunk_ids=["c1"], source_ids=["d1"], content_hashes=["h1"], evidences=["ev1"],
                conflict_group_id="g1", conflict_status="sole", competing_objects=[])
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
     return path
 
@@ -66,7 +66,7 @@ def test_stdio_server_lists_and_serves_capture_triple(graph_path):
     assert result["competing_objects"] == [{"object": "Seattle", "mention_count": 1, "status": "majority"}]
 
     # confirm it was actually persisted to disk, not just returned
-    with open(graph_path) as f:
+    with open(graph_path, encoding="utf-8") as f:
         data = json.load(f)
     g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
     assert g.has_edge("Acme Corp", "Austin")
@@ -88,7 +88,7 @@ def test_stdio_server_validates_entity_schema_fields_via_env_var(graph_path):
         "KNOWLEDGE_GRAPH_CAPTURE_ENTITY_SCHEMA": json.dumps(entity_schema),
     })
     assert result["written"] is True
-    with open(graph_path) as f:
+    with open(graph_path, encoding="utf-8") as f:
         data = json.load(f)
     g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
     assert g.nodes["Hyp1"]["fields"] == {"domain": "biology"}  # "unused" silently dropped
@@ -139,7 +139,7 @@ def test_stdio_server_capture_triple_with_valid_at(graph_path):
     result = _run(body, {"KNOWLEDGE_GRAPH_CAPTURE_PROVIDER": "networkx", "KNOWLEDGE_GRAPH_CAPTURE_PATH": graph_path})
     assert result["written"] is True
     assert result["timestamp_basis"] == "mention_count"  # Seattle has no timestamps -> not all-present
-    with open(graph_path) as f:
+    with open(graph_path, encoding="utf-8") as f:
         data = json.load(f)
     g = nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
     assert g.get_edge_data("Acme Corp", "Austin")[0]["timestamps"] == ["2024-06-01T00:00:00+00:00"]

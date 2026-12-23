@@ -47,7 +47,7 @@ def _component(**overrides):
 
 def _write_state(tmp_path, packages):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps({"server_host": "sql-01", "packages": packages}))
+    p.write_text(json.dumps({"server_host": "sql-01", "packages": packages}), encoding="utf-8")
     return p
 
 

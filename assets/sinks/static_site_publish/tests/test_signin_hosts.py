@@ -130,7 +130,7 @@ def test_signin_needs_config_and_a_signin_host(mod, fsite):  # noqa: F811
                                        function_env={"SIGNIN_SESSION_SECRET": "X"},
                                        protection={"mode": "signin", "signin": {"allowed_email_domains": ["example.com"]}})
     (fsite / "api" / "auth").mkdir()
-    (fsite / "api" / "auth" / "login.js").write_text("module.exports = () => {};")
+    (fsite / "api" / "auth" / "login.js").write_text("module.exports = () => {};", encoding="utf-8")
     with pytest.raises(ValueError, match="already has api/auth/login.js"):
         mod.host_layout(str(fsite), _files(fsite), "aws_lambda", protection="signin", signin={"emails": [], "domains": ["x.com"], "public": []})
 

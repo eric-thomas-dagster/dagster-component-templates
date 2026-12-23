@@ -199,9 +199,9 @@ def test_ensure_venv_reuses_when_requirements_hash_matches(mod, tmp_path, monkey
     python_bin = mod._venv_python_path(str(venv_path))
     import os
     os.makedirs(os.path.dirname(python_bin), exist_ok=True)
-    open(python_bin, "w").close()
+    open(python_bin, "w", encoding="utf-8").close()
     req_hash = mod.hashlib.sha256("\n".join(sorted(["requests"])).encode("utf-8")).hexdigest()
-    with open(venv_path / ".requirements_hash", "w") as f:
+    with open(venv_path / ".requirements_hash", "w", encoding="utf-8") as f:
         f.write(req_hash)
 
     rebuilt = []
@@ -219,8 +219,8 @@ def test_ensure_venv_rebuilds_when_requirements_hash_changes(mod, tmp_path, monk
     python_bin = mod._venv_python_path(str(venv_path))
     import os
     os.makedirs(os.path.dirname(python_bin), exist_ok=True)
-    open(python_bin, "w").close()
-    with open(venv_path / ".requirements_hash", "w") as f:
+    open(python_bin, "w", encoding="utf-8").close()
+    with open(venv_path / ".requirements_hash", "w", encoding="utf-8") as f:
         f.write("stale-hash-from-different-requirements")
 
     rebuilt = []
@@ -237,9 +237,9 @@ def test_ensure_venv_always_rebuilds_when_reuse_is_false(mod, tmp_path, monkeypa
     python_bin = mod._venv_python_path(str(venv_path))
     import os
     os.makedirs(os.path.dirname(python_bin), exist_ok=True)
-    open(python_bin, "w").close()
+    open(python_bin, "w", encoding="utf-8").close()
     req_hash = mod.hashlib.sha256("\n".join(sorted(["requests"])).encode("utf-8")).hexdigest()
-    with open(venv_path / ".requirements_hash", "w") as f:
+    with open(venv_path / ".requirements_hash", "w", encoding="utf-8") as f:
         f.write(req_hash)
 
     rebuilt = []

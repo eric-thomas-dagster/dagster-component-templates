@@ -696,7 +696,7 @@ group_name=group_name,
                 raise ValueError("One of geojson_path or geojson_url must be provided")
 
             if geojson_path:
-                with open(os.path.expandvars(geojson_path)) as f:
+                with open(os.path.expandvars(geojson_path), encoding="utf-8") as f:
                     geojson = json.load(f)
                 context.log.info(f"Loaded GeoJSON from file: {geojson_path}")
             else:

@@ -38,7 +38,7 @@ with open_dagster_pipes() as pipes:
 @pytest.fixture()
 def fake_task(tmp_path):
     script = tmp_path / "fake_task.py"
-    script.write_text(FAKE_TASK.format(python=sys.executable))
+    script.write_text(FAKE_TASK.format(python=sys.executable), encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "task.log"
     os.environ["FAKE_TASK_LOG"] = str(log)
@@ -66,7 +66,7 @@ def test_demo_mode_materializes_via_real_pipes_protocol(fake_task, tmp_path):
     _state_path, defs = _state_and_defs(comp, tmp_path)
     result = dg.materialize(list(defs.assets), raise_on_error=True)
     assert result.success
-    assert log.read_text().splitlines() == ["<none>"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["<none>"]
 
 
 def test_demo_mode_passes_partition_key(fake_task, tmp_path):
@@ -75,7 +75,7 @@ def test_demo_mode_passes_partition_key(fake_task, tmp_path):
     _state_path, defs = _state_and_defs(comp, tmp_path)
     result = dg.materialize(list(defs.assets), partition_key="2024-01-03", raise_on_error=True)
     assert result.success
-    assert log.read_text().splitlines() == ["2024-01-03"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["2024-01-03"]
 
 
 def test_single_run_backfill_submits_once_per_partition(fake_task, tmp_path):
@@ -90,7 +90,7 @@ def test_single_run_backfill_submits_once_per_partition(fake_task, tmp_path):
         tags={"dagster/asset_partition_range_start": "2024-01-02", "dagster/asset_partition_range_end": "2024-01-04"},
     )
     assert result.success
-    assert log.read_text().splitlines() == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["2024-01-02", "2024-01-03", "2024-01-04"]
 
 
 def test_demo_mode_requires_local_script_path():
@@ -104,7 +104,7 @@ def test_write_state_to_path_demo_mode_synthesizes_one_job_definition(tmp_path):
     comp = _component(local_script_path="x.py")
     state_path = tmp_path / "state.json"
     comp.write_state_to_path(state_path)
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert len(state["job_definitions"]) == 1
     assert state["job_definitions"][0]["name"] == "x"
 

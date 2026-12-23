@@ -47,7 +47,7 @@ def _build_defs_asset_decorators(tree):
 def test_components_that_declare_retry_settings_apply_them_to_every_asset():
     unapplied = []
     for p in _component_files():
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         # a declared field, not a mention (ingestion_monitor_site embeds the name in its form-builder JS)
         if not re.search(r"^\s+retry_policy_max_retries\s*:", text, re.M):
             continue
@@ -99,7 +99,7 @@ def _unreachable_policy_variables(text):
 def test_policy_variables_passed_to_assets_are_assigned_in_a_scope_that_reaches_them():
     bad = {}
     for p in _component_files():
-        problems = _unreachable_policy_variables(p.read_text())
+        problems = _unreachable_policy_variables(p.read_text(encoding="utf-8"))
         if problems:
             bad[str(p.relative_to(ROOT))] = problems
     assert not bad, bad
@@ -126,7 +126,7 @@ def test_scope_check_catches_a_policy_built_in_the_other_branch():
 def test_router_applies_freshness_retry_and_partitions_in_both_modes(exclusive):
     import dagster as dg
     folder = ROOT / "transforms/router"
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     spec = importlib.util.spec_from_file_location("router_for_settings", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -341,7 +341,7 @@ class FreshnessCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                     cmd += ["--target", target]
                 if profile:
                     cmd += ["--profile", profile]
-                proc = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir)
+                proc = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir, encoding="utf-8")
                 tail = ((proc.stdout or "") + (proc.stderr or ""))[-2000:]
                 result = None
                 if os.path.exists(out):

@@ -263,7 +263,7 @@ class SnowflakeSqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             cursor.execute(stmt, component.parameters) if component.parameters else cursor.execute(stmt)
                             results.append({"statement": stmt, "rowcount": cursor.rowcount})
                     else:
-                        sql_text = component.sql if component.sql else open(component.sql_file).read()
+                        sql_text = component.sql if component.sql else open(component.sql_file, encoding="utf-8").read()
                         context.log.info(sql_text)
                         # num_statements=0: let the Snowflake connector itself detect and run every
                         # ;-separated statement in sql_text -- the real, documented Snowflake

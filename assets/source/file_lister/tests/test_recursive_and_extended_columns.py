@@ -22,10 +22,10 @@ def _list(**kwargs):
 
 def _tree(tmp_path):
     (tmp_path / "sub" / "deep").mkdir(parents=True)
-    (tmp_path / "a.csv").write_text("x")
-    (tmp_path / "b.txt").write_text("x")
-    (tmp_path / "sub" / "c.csv").write_text("xyz")
-    (tmp_path / "sub" / "deep" / "d.csv").write_text("x")
+    (tmp_path / "a.csv").write_text("x", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "sub" / "c.csv").write_text("xyz", encoding="utf-8")
+    (tmp_path / "sub" / "deep" / "d.csv").write_text("x", encoding="utf-8")
 
 
 def test_recursive_glob_and_directory(tmp_path):

@@ -76,7 +76,7 @@ def test_demo_mode_discovers_synthetic_tasks_from_assets_by_name(tmp_path):
     )
     state_path = tmp_path / "state.json"
     asyncio.run(comp.write_state_to_path(state_path))
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     names = {t["NAME"] for t in state["tasks"]}
     assert names == {"REFRESH_METRICS", "LOAD_ORDERS"}
     # Discovery rows carry DATABASE_NAME/SCHEMA_NAME -- the import loop reads
@@ -115,7 +115,7 @@ def test_demo_mode_discovers_synthetic_dynamic_tables_from_assets_by_name(tmp_pa
     )
     state_path = tmp_path / "state.json"
     asyncio.run(comp.write_state_to_path(state_path))
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     names = {d["NAME"] for d in state["dynamic_tables"]}
     assert names == {"CUSTOMER_360_DT"}
     for d in state["dynamic_tables"]:
@@ -184,7 +184,7 @@ def test_demo_mode_combines_procedures_tasks_and_dynamic_tables_with_no_guard_er
     )
     state_path = tmp_path / "state.json"
     asyncio.run(comp.write_state_to_path(state_path))
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert {p["NAME"] for p in state["stored_procedures"]} == {
         "LOAD_CUSTOMER_METRICS", "REFRESH_METRICS_TASK", "CUSTOMER_360_DT",
     }

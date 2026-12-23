@@ -141,7 +141,7 @@ def test_csv_source_passes_storage_options(mod, monkeypatch, tmp_path):
         seen.update(kwargs)
         return real_read_csv(tmp_path / "x.csv")
 
-    (tmp_path / "x.csv").write_text("id,name\n1,a\n")
+    (tmp_path / "x.csv").write_text("id,name\n1,a\n", encoding="utf-8")
     monkeypatch.setattr(pd, "read_csv", fake_read_csv)
     monkeypatch.setenv("DYN_KEY", "k")
     comp = mod.DynamicsCrmRecordUpsertComponent(

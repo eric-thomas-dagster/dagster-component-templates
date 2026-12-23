@@ -45,7 +45,7 @@ def _sensor(mod, watch_dir, state_path, **attrs):
 
 def _touch(watch_dir, name, mtime):
     p = watch_dir / name
-    p.write_text("x")
+    p.write_text("x", encoding="utf-8")
     os.utime(p, (mtime, mtime))
     return p
 
@@ -69,14 +69,14 @@ def test_new_partition_keys_are_recorded_in_state(mod, tmp_path, watch_dir, inst
     state_path = str(tmp_path / "state.json")
     _touch(watch_dir, "a.pdf", time.time() - 100)
     _tick(_sensor(mod, watch_dir, state_path, dynamic_partition_keep_days=7), instance)
-    state = json.loads(open(state_path).read())
+    state = json.loads(open(state_path, encoding="utf-8").read())
     assert "a" in state  # file_stem default partition_key_template
 
 
 def test_partitions_older_than_keep_days_are_pruned(mod, tmp_path, watch_dir, instance):
     state_path = str(tmp_path / "state.json")
     old_seen = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"stale_key": old_seen}, f)
 
     result = _tick(_sensor(mod, watch_dir, state_path, dynamic_partition_keep_days=7), instance)
@@ -84,20 +84,20 @@ def test_partitions_older_than_keep_days_are_pruned(mod, tmp_path, watch_dir, in
     delete_reqs = _delete_requests(result)
     assert len(delete_reqs) == 1
     assert delete_reqs[0].partition_keys == ["stale_key"]
-    remaining = json.loads(open(state_path).read())
+    remaining = json.loads(open(state_path, encoding="utf-8").read())
     assert "stale_key" not in remaining
 
 
 def test_partitions_within_keep_days_are_not_pruned(mod, tmp_path, watch_dir, instance):
     state_path = str(tmp_path / "state.json")
     recent_seen = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"fresh_key": recent_seen}, f)
 
     result = _tick(_sensor(mod, watch_dir, state_path, dynamic_partition_keep_days=7), instance)
 
     assert _delete_requests(result) == []
-    remaining = json.loads(open(state_path).read())
+    remaining = json.loads(open(state_path, encoding="utf-8").read())
     assert "fresh_key" in remaining
 
 
@@ -105,7 +105,7 @@ def test_pruning_runs_even_on_a_quiet_tick_with_no_new_files(mod, tmp_path, watc
     """A tick that finds no new files must still prune -- stale partitions age out regardless."""
     state_path = str(tmp_path / "state.json")
     old_seen = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"stale_key": old_seen}, f)
 
     result = _tick(_sensor(mod, watch_dir, state_path, dynamic_partition_keep_days=7), instance)

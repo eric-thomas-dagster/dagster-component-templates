@@ -166,10 +166,10 @@ def _expand_env(value):
 def _build(rel, extra, monkeypatch, tmp_path=None):
     if tmp_path is not None:  # GCP-backed components insist on credentials when they are built
         creds = tmp_path / "creds.json"
-        creds.write_text("{}")
+        creds.write_text("{}", encoding="utf-8")
         monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(creds))
     folder = ROOT / rel
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     sys.path.insert(0, str(folder))
     try:
         spec = importlib.util.spec_from_file_location("fr_" + folder.name, folder / "component.py")
@@ -230,10 +230,10 @@ def test_every_ported_component_carries_the_columns_in_component_and_schema():
     import json
 
     for rel in PORTED:
-        s = (ROOT / rel / "component.py").read_text()
+        s = (ROOT / rel / "component.py").read_text(encoding="utf-8")
         for field in ("partition_date_column", "partition_static_column", "partition_static_dim"):
             assert f"    {field}:" in s, (rel, field)
-        schema = json.loads((ROOT / rel / "schema.json").read_text())
+        schema = json.loads((ROOT / rel / "schema.json").read_text(encoding="utf-8"))
         schema = schema.get("attributes") or schema.get("properties")
         assert {"partition_date_column", "partition_static_column", "partition_static_dim"} <= set(schema), rel
 
@@ -243,7 +243,7 @@ def test_scaffolded_components_share_one_partitions_def_builder():
 
     blocks = set()
     for rel in PORTED:
-        t = (ROOT / rel / "component.py").read_text()
+        t = (ROOT / rel / "component.py").read_text(encoding="utf-8")
         m = re.search(r"# BEGIN scaffold partitions-def builder.*?# END scaffold partitions-def builder", t, re.S)
         if m:
             blocks.add(m.group(0))

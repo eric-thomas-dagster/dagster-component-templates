@@ -305,7 +305,7 @@ def test_jsonl_corrupt_and_half_written_lines_are_bad_rows_not_a_crash(mod, stor
     p = tmp_path / "fb.jsonl"
     r = store.rids
     p.write_text("\n".join([json.dumps(rec(r[1], 1)), "{not json", json.dumps([1, 2]), json.dumps(rec(r[2], 2))])
-                 + '\n{"rid": "' + r[3] + '", "s": "go')                          # writer died mid-line
+                 + '\n{"rid": "' + r[3] + '", "s": "go', encoding="utf-8")                          # writer died mid-line
     c = comp(mod, {"kind": "file", "path": str(p)}, MAP)
     m = md(run(c, store)[0])
     assert m["outcomes_recorded"] == 2 and m["bad_rows"] == 3 and m["rows_read"] == 2
@@ -339,7 +339,7 @@ def test_file_changing_mid_read_is_retried_then_read_consistently(mod, store, tm
 
 def test_corrupt_json_file_is_a_clear_error(mod, store, tmp_path):
     p = tmp_path / "fb.json"
-    p.write_text('{"rows": [')
+    p.write_text('{"rows": [', encoding="utf-8")
     result, _ = run(comp(mod, {"kind": "file", "path": str(p)}, MAP), store)
     assert not result.success and "invalid JSON" in failure_text(result)
 

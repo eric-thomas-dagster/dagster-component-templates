@@ -45,7 +45,7 @@ def test_demo_mode_writes_local_json_file(tmp_path):
     df = pd.DataFrame({"embedding": [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], "text": ["a", "b"]})
     result = _materialize(comp, df, raise_on_error=True)
     assert result.success
-    data = json.loads(demo_path.read_text())
+    data = json.loads(demo_path.read_text(encoding="utf-8"))
     assert data["indexes"]["idx"]["dimension"] == 3
     assert data["indexes"]["idx"]["distanceMetric"] == "cosine"
     assert set(data["indexes"]["idx"]["vectors"].keys()) == {"doc_0", "doc_1"}
@@ -58,7 +58,7 @@ def test_metadata_columns_included(tmp_path):
     comp = _component(connection_string=path, metadata_columns=["species"])
     df = pd.DataFrame({"embedding": [[1.0, 0.0]], "text": ["dog"], "species": ["canine"]})
     _materialize(comp, df, raise_on_error=True)
-    data = json.loads(open(path).read())
+    data = json.loads(open(path, encoding="utf-8").read())
     assert data["indexes"]["idx"]["vectors"]["doc_0"]["metadata"] == {"text": "dog", "species": "canine"}
 
 

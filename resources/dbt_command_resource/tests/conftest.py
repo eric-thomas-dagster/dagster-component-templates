@@ -49,7 +49,7 @@ dbt_command_asset_fixture:
       type: duckdb
       path: {db_path!r}
       threads: 1
-""")
+""", encoding="utf-8")
     return {
         "project_dir": project_dir.as_posix(),
         "profiles_dir": profiles_dir.as_posix(),

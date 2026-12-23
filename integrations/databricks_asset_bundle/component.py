@@ -153,7 +153,7 @@ class DatabricksAssetBundleComponent(Component, Model, Resolvable):
                 ["databricks", "bundle", "show", "config", "-c", str(config_path)],
                 capture_output=True,
                 text=True,
-                check=True,
+                check=True, encoding="utf-8",
             )
             config = json.loads(result.stdout)
             return config
@@ -164,7 +164,7 @@ class DatabricksAssetBundleComponent(Component, Model, Resolvable):
             # Fallback: try to read the YAML directly without resolution
             import yaml
 
-            with open(config_path) as f:
+            with open(config_path, encoding="utf-8") as f:
                 return yaml.safe_load(f)
         except FileNotFoundError:
             context.log.warning(
@@ -173,7 +173,7 @@ class DatabricksAssetBundleComponent(Component, Model, Resolvable):
             # Fallback: read YAML directly
             import yaml
 
-            with open(config_path) as f:
+            with open(config_path, encoding="utf-8") as f:
                 return yaml.safe_load(f)
 
     def _get_tasks_from_config(self, config: Dict[str, Any]) -> List[Dict[str, Any]]:

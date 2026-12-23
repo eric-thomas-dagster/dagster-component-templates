@@ -166,7 +166,7 @@ def _load_state(state_path: str) -> Optional[Dict[str, Any]]:
     if it doesn't exist yet (first run)."""
     import fsspec
     try:
-        with fsspec.open(state_path, "r") as f:
+        with fsspec.open(state_path, "r", encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return None
@@ -174,7 +174,7 @@ def _load_state(state_path: str) -> Optional[Dict[str, Any]]:
 
 def _save_state(state_path: str, state: Dict[str, Any]) -> None:
     import fsspec
-    with fsspec.open(state_path, "w") as f:
+    with fsspec.open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
 
 

@@ -231,7 +231,7 @@ def _fetch_jobs_cli(job_filter: str, autosys_instance: Optional[str]) -> list[di
 
     result = subprocess.run(
         ["autorep", "-J", job_filter, "-q"],
-        capture_output=True, text=True, env=env, timeout=120,
+        capture_output=True, text=True, env=env, timeout=120, encoding="utf-8", errors="replace",
     )
     if result.returncode not in (0, 1):  # autorep returns 1 for "no jobs found"
         raise RuntimeError(
@@ -249,7 +249,7 @@ def _fetch_box_children_cli(
         env["AUTOSERV"] = autosys_instance
     result = subprocess.run(
         ["autorep", "-J", box_name, "-q"],
-        capture_output=True, text=True, env=env, timeout=60,
+        capture_output=True, text=True, env=env, timeout=60, encoding="utf-8", errors="replace",
     )
     jobs = _parse_jil_output(result.stdout)
     return [j["name"] for j in jobs if j.get("box_name") == box_name]
@@ -337,7 +337,7 @@ def _trigger_job_cli(
     event = "FORCE_STARTJOB" if force_start else "STARTJOB"
     result = subprocess.run(
         ["sendevent", "-E", event, "-J", job_name],
-        capture_output=True, text=True, env=env, timeout=30,
+        capture_output=True, text=True, env=env, timeout=30, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0:
         raise RuntimeError(
@@ -353,7 +353,7 @@ def _get_status_cli(
         env["AUTOSERV"] = autosys_instance
     result = subprocess.run(
         ["autorep", "-J", job_name, "-s"],
-        capture_output=True, text=True, env=env, timeout=30,
+        capture_output=True, text=True, env=env, timeout=30, encoding="utf-8", errors="replace",
     )
     # autorep -s output: columns Job Name | Last Start | Last End | Status/Exit Code
     for line in result.stdout.splitlines():
@@ -1024,7 +1024,7 @@ if _HAS_STATE_BACKED:
                 "jobs": filtered,
                 "api_mode": api_mode,
                 "discovery_filter": self.job_filter,
-            }, indent=2))
+            }, indent=2), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -1038,7 +1038,7 @@ if _HAS_STATE_BACKED:
                     )
                 return dg.Definitions()
 
-            payload = json.loads(state_path.read_text())
+            payload = json.loads(state_path.read_text(encoding="utf-8"))
             jobs: list[dict] = payload.get("jobs", payload) if isinstance(payload, dict) else payload
             api_mode: str = payload.get("api_mode", "rest") if isinstance(payload, dict) else "rest"
 
@@ -1122,7 +1122,7 @@ else:
                 machine_filter=self.machine_filter,
             )
             shim.discover(tmp)
-            payload = json.loads(tmp.read_text())
+            payload = json.loads(tmp.read_text(encoding="utf-8"))
             jobs = payload.get("jobs", [])
             api_mode = payload.get("api_mode", "cli")
             tmp.unlink(missing_ok=True)
@@ -1226,4 +1226,4 @@ class _AutoSysDiscoveryShim:
             "jobs": filtered,
             "api_mode": api_mode,
             "discovery_filter": self.job_filter,
-        }, indent=2))
+        }, indent=2), encoding="utf-8")

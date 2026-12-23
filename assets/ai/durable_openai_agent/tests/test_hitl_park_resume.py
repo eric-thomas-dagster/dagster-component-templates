@@ -30,7 +30,7 @@ def _install_fixture_tool(tmp_path: Path, monkeypatch) -> str:
         "CALLS = []\n"
         "def lookup_account(account_id: str) -> dict:\n"
         "    CALLS.append(account_id)\n"
-        "    return {'id': account_id, 'status': 'active'}\n"
+        "    return {'id': account_id, 'status': 'active'}\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     return f"{modname}:lookup_account", modname
@@ -119,7 +119,7 @@ def test_park_writes_pending_record_and_checkpoint(monkeypatch, mod, tmp_path):
     pending_path = approval_dir / "pending" / f"{key}.json"
     assert pending_path.exists()
     import json
-    pending = json.loads(pending_path.read_text())
+    pending = json.loads(pending_path.read_text(encoding="utf-8"))
     assert pending["component"] == "durable_openai_agent"
     assert pending["asset_name"] == "support_agent"
     assert pending["fingerprint"]
@@ -160,13 +160,13 @@ def test_resume_approved_invokes_tool_and_completes(monkeypatch, mod, tmp_path):
     # Simulate a human (or an unmodified slack_approval_gate/teams_approval_gate
     # `target: agentic_pipeline` instance) writing the decision token.
     import json
-    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text())
+    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text(encoding="utf-8"))
     token = {
         **pending["approve_by_writing"]["json"],
         "approved": True, "approver": "a_human", "reason": "looks fine",
         "fingerprint": pending["fingerprint"],
     }
-    (approval_dir / f"{key}.json").write_text(json.dumps(token))
+    (approval_dir / f"{key}.json").write_text(json.dumps(token), encoding="utf-8")
 
     # The resume sensor should now fire a RunRequest.
     defs = component.build_defs(context=None)
@@ -222,7 +222,7 @@ def test_resume_rejected_does_not_invoke_tool(monkeypatch, mod, tmp_path):
     asset_def = list(defs.assets)[0]
 
     import json
-    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text())
+    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text(encoding="utf-8"))
     tags = {
         "durable_openai_agent/resume_checkpoint": pending["checkpoint_path"],
         "durable_openai_agent/decision": "rejected",
@@ -270,7 +270,7 @@ def test_max_resumes_exceeded_raises_failure_instead_of_parking_forever(monkeypa
     key = event.materialization.metadata["pending_approval_key"].value
 
     import json
-    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text())
+    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text(encoding="utf-8"))
     assert pending["resume_count"] == 0
 
     # Resume (attempt_count=1 -- this is the resume the tag says is attempt #1): the fake model

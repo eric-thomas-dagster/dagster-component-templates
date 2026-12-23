@@ -96,7 +96,7 @@ def _child_env():
 def server_py(tmp_path_factory):
     d = tmp_path_factory.mktemp("mini_mcp")
     p = d / "mini_mcp_server.py"
-    p.write_text(SERVER_SRC)
+    p.write_text(SERVER_SRC, encoding="utf-8")
     return str(p)
 
 
@@ -324,7 +324,7 @@ def test_per_server_instructions_saved_and_server_provided_combine_into_system_p
         'server = Server("mini", instructions="(from server) read-only, do not write.")',
     )
     p = tmp_path / "mini_mcp_server_instructions.py"
-    p.write_text(server_src)
+    p.write_text(server_src, encoding="utf-8")
     cfg = {
         "name": "mini", "type": "stdio", "command": [sys.executable, str(p), "stdio"], "env": _child_env(),
         "instructions": "Saved note: always cite the ticket number.",

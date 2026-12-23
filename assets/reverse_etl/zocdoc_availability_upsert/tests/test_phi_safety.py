@@ -168,7 +168,7 @@ def test_put_timeslots_function_never_includes_body_in_error():
     raised exception."""
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     start = source.index("def _zocdoc_put_timeslots")
     end = source.index("\n_REQUIRED_TARGETS", start + 1)
     func_src = source[start:end]

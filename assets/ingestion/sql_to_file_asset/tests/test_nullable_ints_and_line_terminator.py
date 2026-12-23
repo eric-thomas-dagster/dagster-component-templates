@@ -56,10 +56,10 @@ def test_nullable_integers_json_and_parquet(mod, tmp_path, db_url):
     import pandas as pd
     out = tmp_path / "o.json"
     _run(_comp(mod, db_url, out, nullable_integers=True, sink_format="json"))
-    assert json.loads(out.read_text()) == [
+    assert json.loads(out.read_text(encoding="utf-8")) == [
         {"id": 1, "qty": 5, "price": 1.5}, {"id": 2, "qty": None, "price": None}, {"id": 3, "qty": 7, "price": 2.0},
     ]
-    assert '"qty":5,' in out.read_text()
+    assert '"qty":5,' in out.read_text(encoding="utf-8")
     pytest.importorskip("pyarrow")
     pq = tmp_path / "o.parquet"
     _run(_comp(mod, db_url, pq, nullable_integers=True, sink_format="parquet"))

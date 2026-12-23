@@ -120,7 +120,7 @@ def test_an_actually_referenced_component_still_resolves_and_validates_for_real(
     with create_defs_folder_sandbox() as sb:
         d = sb.defs_folder_path / "f"
         d.mkdir()
-        (d / "defs.yaml").write_text(yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": attrs}))
+        (d / "defs.yaml").write_text(yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": attrs}), encoding="utf-8")
         with sb.load_component_and_build_defs(defs_path=d) as (component, defs):
             assert component.asset_name == "out"
             assert component.separator == "@"
@@ -137,7 +137,7 @@ def test_an_actually_referenced_component_still_resolves_and_validates_for_real(
         with create_defs_folder_sandbox() as sb:
             d = sb.defs_folder_path / "f"
             d.mkdir()
-            (d / "defs.yaml").write_text(yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": bad_attrs}))
+            (d / "defs.yaml").write_text(yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": bad_attrs}), encoding="utf-8")
             with sb.load_component_and_build_defs(defs_path=d):
                 pass
 

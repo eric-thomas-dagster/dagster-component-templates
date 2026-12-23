@@ -20,9 +20,9 @@ def mod():
 
 @pytest.fixture()
 def docs_dir(tmp_path):
-    (tmp_path / "a.md").write_text("markdown doc")
-    (tmp_path / "b.txt").write_text("text doc")
-    (tmp_path / "c.html").write_text("<p>html doc</p>")
+    (tmp_path / "a.md").write_text("markdown doc", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("text doc", encoding="utf-8")
+    (tmp_path / "c.html").write_text("<p>html doc</p>", encoding="utf-8")
     return tmp_path
 
 
@@ -123,7 +123,7 @@ def test_include_preview_metadata_false_suppresses_preview(mod, docs_dir):
 
 def test_preview_respects_preview_rows_and_truncates_long_content(mod, tmp_path):
     for i in range(5):
-        (tmp_path / f"doc{i}.txt").write_text("x" * 5000)
+        (tmp_path / f"doc{i}.txt").write_text("x" * 5000, encoding="utf-8")
     component = _make_component(mod, tmp_path, include_preview_metadata=True, preview_rows=2)
     asset_def = component.build_defs(context=None).assets[0]
     result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})

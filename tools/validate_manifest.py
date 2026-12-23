@@ -327,7 +327,7 @@ def _validate_one(entry: dict) -> dict:
         if not example_yaml.exists():
             raise FileNotFoundError(f"example.yaml missing at {example_yaml}")
 
-        with example_yaml.open() as f:
+        with example_yaml.open(encoding="utf-8") as f:
             docs = list(yaml.safe_load_all(f))
         primary = _pick_primary_yaml_doc(docs)
         if primary is None:
@@ -515,7 +515,7 @@ def main() -> int:
     parser.add_argument("--fail-on-warn", action="store_true", help="Exit nonzero if any WARN")
     args = parser.parse_args()
 
-    m = json.loads(MANIFEST.read_text())
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     items = m["components"]
 
     if args.ids:
@@ -577,7 +577,7 @@ def main() -> int:
         print()
 
     Path(args.report).write_text(
-        json.dumps({"summary": dict(counts), "results": results}, indent=2, default=str)
+        json.dumps({"summary": dict(counts), "results": results}, indent=2, default=str), encoding="utf-8"
     )
     print(f"Report written to: {args.report}")
 

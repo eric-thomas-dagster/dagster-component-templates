@@ -423,7 +423,7 @@ class VectorIndexSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
             except OSError as e:
                 # Windows / restricted FS: leave a marker file with the snapshot id instead.
                 context.log.warning(f"Could not create 'latest' symlink ({e}); writing latest.txt marker instead.")
-                (snapshot_root / "latest.txt").write_text(snapshot_id)
+                (snapshot_root / "latest.txt").write_text(snapshot_id, encoding="utf-8")
 
             # Register this snapshot_id as a new dynamic-partition key. Downstream
             # `rag_eval` / `rag_query` assets partitioned by the same dynamic name

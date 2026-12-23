@@ -129,7 +129,7 @@ def _fetch_spec(spec_url: Optional[str], spec_path: Optional[str]) -> dict:
         resp.raise_for_status()
         content = resp.text
     elif spec_path:
-        content = Path(spec_path).read_text()
+        content = Path(spec_path).read_text(encoding="utf-8")
     else:
         raise ValueError("Must set spec_url or spec_path")
 
@@ -1071,7 +1071,7 @@ class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
             spec = _fetch_spec(self.spec_url, self.spec_path)
         except Exception:  # noqa: BLE001
             spec = None
-        state_path.write_text(json.dumps(spec))
+        state_path.write_text(json.dumps(spec), encoding="utf-8")
 
     def build_defs_from_state(
         self, context: ComponentLoadContext, state_path: Optional[Path]
@@ -1081,7 +1081,7 @@ class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
 
         if state_path is None or not state_path.exists():
             return Definitions()
-        spec = json.loads(state_path.read_text())
+        spec = json.loads(state_path.read_text(encoding="utf-8"))
         if spec is None:
             if hasattr(context, "log"):
                 context.log.warning(

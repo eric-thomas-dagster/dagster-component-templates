@@ -108,7 +108,7 @@ class _RateLimiterFS:
             fd = os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             return False
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(body)
         return True
 
@@ -119,7 +119,7 @@ class _RateLimiterFS:
         return [p.name for p in d.iterdir() if p.is_file()]
 
     def read_json(self, *parts: str) -> Any:
-        return json.loads(self._p(*parts).read_text())
+        return json.loads(self._p(*parts).read_text(encoding="utf-8"))
 
     def remove(self, *parts: str) -> None:
         try:

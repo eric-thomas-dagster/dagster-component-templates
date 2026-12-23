@@ -262,7 +262,7 @@ class SyntheticVideoGeneratorComponent(Component, Model, Resolvable):
                     path,
                 ]
                 try:
-                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120)
+                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120, encoding="utf-8")
                     size = os.path.getsize(path)
                     rows.append({
                         "clip_id":          cid,

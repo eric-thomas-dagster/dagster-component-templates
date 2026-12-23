@@ -25,11 +25,11 @@ class _FakeStorage:
 
     def download_state_to_path(self, key, version, path):
         import json
-        path.write_text(json.dumps(self._blob))
+        path.write_text(json.dumps(self._blob), encoding="utf-8")
 
     def upload_state_from_path(self, key, version, path):
         import json
-        self.uploaded = (key, json.loads(path.read_text()))
+        self.uploaded = (key, json.loads(path.read_text(encoding="utf-8")))
 
 
 class _FakeResp:

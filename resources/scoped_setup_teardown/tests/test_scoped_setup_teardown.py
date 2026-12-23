@@ -80,7 +80,7 @@ def test_shell_setup_and_teardown_real_subprocess(mod, tmp_path):
     )
     result = _materialize_with_resource(mod, component, None)
     assert result.success
-    assert marker.read_text().splitlines() == ["setup", "teardown"]
+    assert marker.read_text(encoding="utf-8").splitlines() == ["setup", "teardown"]
 
 
 def test_shell_env_vars_and_cwd(mod, tmp_path):
@@ -92,7 +92,7 @@ def test_shell_env_vars_and_cwd(mod, tmp_path):
     )
     result = _materialize_with_resource(mod, component, None)
     assert result.success
-    assert out_file.read_text().strip() == "hello-from-env"
+    assert out_file.read_text(encoding="utf-8").strip() == "hello-from-env"
 
 
 def test_shell_teardown_failure_fails_but_does_not_crash_the_process(mod, tmp_path):

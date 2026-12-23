@@ -157,7 +157,7 @@ class EnrichedDatabricksWorkspaceComponent(DatabricksWorkspaceComponent):
         if not state_path or not state_path.exists():
             return dg.Definitions()
 
-        workspace_data = deserialize_value(state_path.read_text(), DatabricksWorkspaceData)
+        workspace_data = deserialize_value(state_path.read_text(encoding="utf-8"), DatabricksWorkspaceData)
         jobs_state = workspace_data.jobs
 
         assets: List[Any] = []

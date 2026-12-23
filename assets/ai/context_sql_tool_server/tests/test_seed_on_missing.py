@@ -89,7 +89,7 @@ def test_resource_init_self_heals_missing_file_then_tool_works(mod, tmp_path):
     root = tmp_path / "context"
     (root / "tables").mkdir(parents=True)
     (root / "metrics").mkdir(parents=True)
-    (root / "tables" / "orders.yaml").write_text("table: orders\ndescription: Orders.\n")
+    (root / "tables" / "orders.yaml").write_text("table: orders\ndescription: Orders.\n", encoding="utf-8")
 
     component = mod.ContextSqlToolServerComponent(
         context_local_dir=str(root), duckdb_path=path,
@@ -116,7 +116,7 @@ def test_resource_init_does_not_seed_when_file_already_exists(mod, tmp_path):
     root = tmp_path / "context"
     (root / "tables").mkdir(parents=True)
     (root / "metrics").mkdir(parents=True)
-    (root / "tables" / "orders.yaml").write_text("table: orders\ndescription: Orders.\n")
+    (root / "tables" / "orders.yaml").write_text("table: orders\ndescription: Orders.\n", encoding="utf-8")
 
     component = mod.ContextSqlToolServerComponent(
         context_local_dir=str(root), duckdb_path=path,
@@ -137,7 +137,7 @@ def test_mcp_env_carries_seed_on_missing_as_json(mod, tmp_path):
     root = tmp_path / "context"
     (root / "tables").mkdir(parents=True)
     (root / "metrics").mkdir(parents=True)
-    (root / "tables" / "orders.yaml").write_text("table: orders\n")
+    (root / "tables" / "orders.yaml").write_text("table: orders\n", encoding="utf-8")
 
     seed = {"orders": [{"id": 1}]}
     component = mod.ContextSqlToolServerComponent(
@@ -155,7 +155,7 @@ def test_mcp_env_omits_seed_on_missing_when_unset(mod, tmp_path):
     root = tmp_path / "context"
     (root / "tables").mkdir(parents=True)
     (root / "metrics").mkdir(parents=True)
-    (root / "tables" / "orders.yaml").write_text("table: orders\n")
+    (root / "tables" / "orders.yaml").write_text("table: orders\n", encoding="utf-8")
 
     component = mod.ContextSqlToolServerComponent(
         context_local_dir=str(root), duckdb_path=path, mcp_server_resource_key="context_sql_mcp",

@@ -41,14 +41,14 @@ HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.S)
 
 
 def registry(root: Path) -> dict[str, str]:
-    src = (root / "dagster_community_components" / "__init__.py").read_text()
+    src = (root / "dagster_community_components" / "__init__.py").read_text(encoding="utf-8")
     m = re.search(r"_CLASS_PATHS[^=]*=\s*(\{.*?\n\})", src, re.S)
     return ast.literal_eval(m.group(1)) if m else {}
 
 
 def extract(path: Path):
     """Yield (doc_index, parsed_doc) for every component-shaped YAML document in `path`."""
-    text = path.read_text(errors="replace")
+    text = path.read_text(errors="replace", encoding="utf-8")
     if path.suffix.lower() in (".md", ".markdown"):
         blocks = FENCE.findall(text)
     elif path.suffix.lower() == ".sh":
@@ -156,8 +156,8 @@ def run(sources, root, jobs):
 
 
 def compare(base_path, head_path):
-    base = {r["key"]: r for r in json.load(open(base_path))["results"]}
-    head = {r["key"]: r for r in json.load(open(head_path))["results"]}
+    base = {r["key"]: r for r in json.load(open(base_path, encoding="utf-8"))["results"]}
+    head = {r["key"]: r for r in json.load(open(head_path, encoding="utf-8"))["results"]}
     regress = [(base[k], head[k]) for k in head if k in base and base[k]["status"] == "PASS" and head[k]["status"] == "FAIL"]
     fixed = [k for k in head if k in base and base[k]["status"] == "FAIL" and head[k]["status"] == "PASS"]
     both = [head[k] for k in head if k in base and base[k]["status"] == "FAIL" and head[k]["status"] == "FAIL"]
@@ -181,7 +181,7 @@ def main() -> int:
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    Path(a.report).write_text(json.dumps({"summary": counts, "results": results}, indent=1))
+    Path(a.report).write_text(json.dumps({"summary": counts, "results": results}, indent=1), encoding="utf-8")
     print(json.dumps(counts))
     for r in results:
         if r["status"] == "FAIL":

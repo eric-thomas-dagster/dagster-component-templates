@@ -369,7 +369,7 @@ def _build_specs_from_suite(
             return []
 
     try:
-        suite_data = json.loads(suite_path.read_text())
+        suite_data = json.loads(suite_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return []
 

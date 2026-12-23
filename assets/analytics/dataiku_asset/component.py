@@ -510,7 +510,7 @@ if _HAS_STATE_BACKED:
                 )
             except Exception:  # noqa: BLE001
                 scenarios_by_project = {}
-            state_path.write_text(json.dumps(scenarios_by_project, indent=2))
+            state_path.write_text(json.dumps(scenarios_by_project, indent=2), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -524,7 +524,7 @@ if _HAS_STATE_BACKED:
                     )
                 return dg.Definitions()
 
-            scenarios_by_project: dict[str, list[dict]] = json.loads(state_path.read_text())
+            scenarios_by_project: dict[str, list[dict]] = json.loads(state_path.read_text(encoding="utf-8"))
             return _build_dataiku_defs(
                 scenarios_by_project=scenarios_by_project,
                 host_env_var=self.host_env_var,

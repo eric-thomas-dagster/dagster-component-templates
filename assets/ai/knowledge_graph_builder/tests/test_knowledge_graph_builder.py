@@ -863,7 +863,7 @@ def test_resolve_review_margin_logs_in_band_pairs_only_merged_and_rejected(mod, 
     }, _Logger())
 
     assert os.path.exists(path)
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         records = [json.loads(line) for line in f if line.strip()]
     assert len(records) == 2  # only the two in-band pairs, never the out-of-band one
 
@@ -898,7 +898,7 @@ def test_resolve_review_log_appends_across_multiple_runs(mod, monkeypatch, tmp_p
     mod._do_resolve(_review_df(), step, _Logger())
     mod._do_resolve(_review_df(), step, _Logger())
 
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         records = [json.loads(line) for line in f if line.strip()]
     assert len(records) == 4  # 2 in-band pairs x 2 runs -- appended, not overwritten
 

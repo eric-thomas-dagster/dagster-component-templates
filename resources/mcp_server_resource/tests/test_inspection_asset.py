@@ -37,7 +37,7 @@ if __name__ == "__main__":
 @pytest.fixture
 def server_py(tmp_path):
     p = tmp_path / "mini_mcp_server.py"
-    p.write_text(SERVER_SRC)
+    p.write_text(SERVER_SRC, encoding="utf-8")
     return str(p)
 
 

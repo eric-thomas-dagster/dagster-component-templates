@@ -340,7 +340,7 @@ def test_partitioned_example_yaml_builds_and_its_sql_parses(mod):
     from pathlib import Path
     import sqlglot
     import yaml
-    attrs = yaml.safe_load((Path(mod.__file__).parent / "example_bigquery_sql_partitioned.yaml").read_text())["attributes"]
+    attrs = yaml.safe_load((Path(mod.__file__).parent / "example_bigquery_sql_partitioned.yaml").read_text(encoding="utf-8"))["attributes"]
     asset_def = list(mod.ContextEngineeringPipelineComponent(**attrs).build_defs(None).assets)[0]
     assert asset_def.backfill_policy.max_partitions_per_run == 4 and type(asset_def.partitions_def).__name__ == "MultiPartitionsDefinition"
     bound = mod._bind_partition_placeholders(attrs["source"]["sql"], _ctx(

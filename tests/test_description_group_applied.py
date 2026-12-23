@@ -19,7 +19,7 @@ SAMPLE = [
 
 def _build(rel, **extra):
     folder = ROOT / rel
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     sys.path.insert(0, str(folder))
     try:
         spec = importlib.util.spec_from_file_location("dg_" + folder.name, folder / "component.py")

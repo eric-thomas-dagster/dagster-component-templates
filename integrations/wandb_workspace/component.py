@@ -173,7 +173,7 @@ if _HAS_STATE_BACKED:
             snapshot["entity"] = entity
             if self.project_selector is not None:
                 snapshot["projects"] = [p for p in snapshot["projects"] if self.project_selector.matches(p["name"])]
-            state_path.write_text(json.dumps(snapshot, indent=2))
+            state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
         @classmethod
         def get_form_config(cls):
@@ -185,7 +185,7 @@ if _HAS_STATE_BACKED:
         ) -> dg.Definitions:
             if state_path is None or not state_path.exists():
                 return dg.Definitions()
-            state = json.loads(state_path.read_text())
+            state = json.loads(state_path.read_text(encoding="utf-8"))
             entity = state.get("entity", "")
             assets = []
             for p in state.get("projects", []):

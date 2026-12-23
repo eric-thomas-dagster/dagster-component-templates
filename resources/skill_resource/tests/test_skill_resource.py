@@ -8,7 +8,7 @@ from .conftest import SAMPLE_SKILL_MD
 def _write_local_skill(tmp_path, content=SAMPLE_SKILL_MD, dirname="pdf-report"):
     skill_dir = tmp_path / dirname
     skill_dir.mkdir()
-    (skill_dir / "SKILL.md").write_text(content)
+    (skill_dir / "SKILL.md").write_text(content, encoding="utf-8")
     return str(skill_dir)
 
 
@@ -59,9 +59,9 @@ def test_explicit_name_and_description_override_front_matter(mod, tmp_path):
 
 def test_load_returns_full_text_and_bundled_file_list(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
-    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material")
+    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material", encoding="utf-8")
     (tmp_path / "pdf-report" / "scripts").mkdir()
-    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')")
+    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')", encoding="utf-8")
 
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     resource = component.build_defs(None).resources["pdf_skill"]
@@ -72,7 +72,7 @@ def test_load_returns_full_text_and_bundled_file_list(mod, tmp_path):
 
 def test_read_file_returns_bundled_file_content(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
-    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material")
+    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     resource = component.build_defs(None).resources["pdf_skill"]
     assert resource.read_file("reference.md") == "extra reference material"
@@ -80,7 +80,7 @@ def test_read_file_returns_bundled_file_content(mod, tmp_path):
 
 def test_read_file_rejects_path_escaping_the_folder(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
-    (tmp_path / "secret.txt").write_text("nope")
+    (tmp_path / "secret.txt").write_text("nope", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     resource = component.build_defs(None).resources["pdf_skill"]
     with pytest.raises(ValueError, match="escapes the skill folder"):
@@ -119,7 +119,7 @@ def test_git_clone_invoked_with_depth_1_and_ref(mod, monkeypatch):
         calls.append(cmd)
         dest = Path(cmd[-1])
         (dest / "skills" / "pdf-report").mkdir(parents=True)
-        (dest / "skills" / "pdf-report" / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "skills" / "pdf-report" / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)
@@ -147,7 +147,7 @@ def test_git_checkout_is_cached_across_components_for_same_url_and_ref(mod, monk
         calls.append(cmd)
         dest = Path(cmd[-1])
         (dest / "pdf-report").mkdir(parents=True)
-        (dest / "pdf-report" / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "pdf-report" / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)
@@ -172,7 +172,7 @@ def test_git_token_env_var_sent_as_auth_header(mod, monkeypatch):
         calls.append(cmd)
         dest = Path(cmd[-1])
         dest.mkdir(parents=True)
-        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)
@@ -205,7 +205,7 @@ def test_unreachable_git_source_fails_clearly(mod, monkeypatch):
 def test_describe_flags_a_bundled_script_as_needing_code_execution(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
     (tmp_path / "pdf-report" / "scripts").mkdir()
-    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')")
+    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     result = component.build_defs(None).resources["pdf_skill"].describe()
     assert result["runnable_here"] is False
@@ -215,7 +215,7 @@ def test_describe_flags_a_bundled_script_as_needing_code_execution(mod, tmp_path
 
 def test_describe_flags_a_top_level_py_file_even_outside_scripts_dir(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
-    (tmp_path / "pdf-report" / "helper.py").write_text("print('hi')")
+    (tmp_path / "pdf-report" / "helper.py").write_text("print('hi')", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     result = component.build_defs(None).resources["pdf_skill"].describe()
     assert result["needs_code_execution"] is True
@@ -224,7 +224,7 @@ def test_describe_flags_a_top_level_py_file_even_outside_scripts_dir(mod, tmp_pa
 
 def test_describe_is_runnable_here_with_only_markdown_bundled_files(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
-    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material")
+    (tmp_path / "pdf-report" / "reference.md").write_text("extra reference material", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     result = component.build_defs(None).resources["pdf_skill"].describe()
     assert result == {
@@ -250,7 +250,7 @@ def test_describe_flags_skill_md_text_that_tells_the_model_to_run_a_script(mod, 
 def test_skill_kind_markdown_overrides_a_heuristic_that_would_say_code_execution(mod, tmp_path):
     local_path = _write_local_skill(tmp_path)
     (tmp_path / "pdf-report" / "scripts").mkdir()
-    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')")
+    (tmp_path / "pdf-report" / "scripts" / "render.py").write_text("print('hi')", encoding="utf-8")
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path, skill_kind="markdown")
     result = component.build_defs(None).resources["pdf_skill"].describe()
     assert result["runnable_here"] is True
@@ -370,7 +370,7 @@ def test_publish_as_custom_skill_uploads_a_new_version_when_content_changes(mod,
     assert calls == ["https://api.anthropic.com/v1/skills"]
 
     (tmp_path / "pdf-report" / "SKILL.md").write_text(
-        "---\nname: pdf-report\ndescription: Generate a formatted PDF report from a DataFrame.\n---\n\nv2\n",
+        "---\nname: pdf-report\ndescription: Generate a formatted PDF report from a DataFrame.\n---\n\nv2\n", encoding="utf-8",
     )
     mod.SkillResourceComponent(resource_key="b", local_path=local_path, publish_as_custom_skill=True).build_defs(None)
     assert calls == ["https://api.anthropic.com/v1/skills", "https://api.anthropic.com/v1/skills/skill_abc123/versions"]
@@ -439,7 +439,7 @@ def test_explicit_name_and_description_resource_still_fetches_lazily_on_first_re
         calls.append(cmd)
         dest = Path(cmd[-1])
         dest.mkdir(parents=True)
-        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)
@@ -500,7 +500,7 @@ def test_git_cache_missing_completion_marker_is_wiped_and_refetched(mod, monkeyp
         calls.append(cmd)
         dest = Path(cmd[-1])
         dest.mkdir(parents=True)
-        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)
@@ -508,7 +508,7 @@ def test_git_cache_missing_completion_marker_is_wiped_and_refetched(mod, monkeyp
     url, ref = "https://example.com/stale-cache-unique.git", "main"
     stale_cache_dir = mod._git_checkout_cache_dir(url, ref)
     stale_cache_dir.mkdir(parents=True)
-    (stale_cache_dir / "SKILL.md").write_text("stale content, no completion marker")
+    (stale_cache_dir / "SKILL.md").write_text("stale content, no completion marker", encoding="utf-8")
 
     component = mod.SkillResourceComponent(resource_key="pdf_skill", git_url=url, git_ref=ref)
     resource = component.build_defs(None).resources["pdf_skill"]
@@ -531,7 +531,7 @@ def test_git_cache_with_completion_marker_is_reused_without_recloning(mod, monke
     url, ref = "https://example.com/good-cache-unique.git", "main"
     cache_dir = mod._git_checkout_cache_dir(url, ref)
     cache_dir.mkdir(parents=True)
-    (cache_dir / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+    (cache_dir / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
     mod._mark_cache_complete(cache_dir)
 
     component = mod.SkillResourceComponent(resource_key="pdf_skill", git_url=url, git_ref=ref)
@@ -551,8 +551,8 @@ def test_completion_marker_file_is_never_listed_as_a_bundled_file(mod, monkeypat
     def fake_run(cmd, **kwargs):
         dest = Path(cmd[-1])
         dest.mkdir(parents=True)
-        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD)
-        (dest / "reference.md").write_text("extra material")
+        (dest / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
+        (dest / "reference.md").write_text("extra material", encoding="utf-8")
         return _FakeResult()
 
     monkeypatch.setattr(real_subprocess, "run", fake_run)

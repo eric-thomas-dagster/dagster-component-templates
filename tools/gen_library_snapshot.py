@@ -199,11 +199,11 @@ def main() -> None:
     fresh_text = json.dumps(fresh, indent=2, sort_keys=True) + "\n"
 
     if args.fix:
-        OUT_PATH.write_text(fresh_text)
+        OUT_PATH.write_text(fresh_text, encoding="utf-8")
         print(f"Wrote {OUT_PATH} ({len(fresh)} entries).")
         return
 
-    current_text = OUT_PATH.read_text() if OUT_PATH.exists() else ""
+    current_text = OUT_PATH.read_text(encoding="utf-8") if OUT_PATH.exists() else ""
     if current_text != fresh_text:
         print(
             f"{OUT_PATH} is stale vs. the live component registry -- run: "

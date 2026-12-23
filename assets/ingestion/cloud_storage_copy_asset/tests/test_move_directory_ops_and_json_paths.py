@@ -26,7 +26,7 @@ def test_copy_mode_move_single_file_and_wildcard(mod, tmp_path):
     src.mkdir()
     (src / "a.csv").write_bytes(b"id\n1\n")
     (src / "b.csv").write_bytes(b"id\n2\n")
-    (src / "keep.txt").write_text("x")
+    (src / "keep.txt").write_text("x", encoding="utf-8")
     comp = mod.CloudStorageCopyAssetComponent(
         asset_key="mv", source_path=str(src), wildcard="*.csv", sink_path=str(tmp_path / "archive"), copy_mode="move",
     )
@@ -55,13 +55,13 @@ def test_create_and_delete_directory(mod, tmp_path):
         comp = mod.CloudStorageCopyAssetComponent(asset_key="mk", source_path=str(d), file_operation="create_directory", fail_if_directory_exists=True)
         dg.materialize([comp.build_defs(None).assets[0]])
 
-    (d / "f.txt").write_text("1")
+    (d / "f.txt").write_text("1", encoding="utf-8")
     (d / "sub").mkdir()
-    (d / "sub" / "g.txt").write_text("2")
+    (d / "sub" / "g.txt").write_text("2", encoding="utf-8")
     md = _materialize(mod.CloudStorageCopyAssetComponent(asset_key="rmc", source_path=str(d), file_operation="delete_directory_contents"))
     assert md["entries_deleted"].value == 2 and d.is_dir() and list(d.iterdir()) == []
 
-    (d / "f.txt").write_text("1")
+    (d / "f.txt").write_text("1", encoding="utf-8")
     md = _materialize(mod.CloudStorageCopyAssetComponent(asset_key="rm", source_path=str(tmp_path / "work"), file_operation="delete_directory"))
     assert not (tmp_path / "work").exists()
 
@@ -97,7 +97,7 @@ DOC = {
 
 def test_json_path_mappings_with_collection_reference(mod, tmp_path):
     src = tmp_path / "doc.json"
-    src.write_text(json.dumps([DOC, {**DOC, "customer": {"id": "C-002"}, "orders": [{"sku": "C3", "qty": 1}]}]))
+    src.write_text(json.dumps([DOC, {**DOC, "customer": {"id": "C-002"}, "orders": [{"sku": "C3", "qty": 1}]}]), encoding="utf-8")
     out = tmp_path / "out.parquet"
     _materialize(mod.CloudStorageCopyAssetComponent(
         asset_key="j", source_path=str(src), sink_path=str(out), copy_mode="dataframe", sink_format="parquet",
@@ -119,13 +119,13 @@ def test_json_path_mappings_with_collection_reference(mod, tmp_path):
 
 def test_json_path_mappings_on_json_lines_without_collection(mod, tmp_path):
     src = tmp_path / "doc.jsonl"
-    src.write_text('{"id": 1, "c": {"e": "x"}}\n{"id": 2, "c": {"e": "y"}}\n')
+    src.write_text('{"id": 1, "c": {"e": "x"}}\n{"id": 2, "c": {"e": "y"}}\n', encoding="utf-8")
     out = tmp_path / "out.csv"
     _materialize(mod.CloudStorageCopyAssetComponent(
         asset_key="j", source_path=str(src), sink_path=str(out), copy_mode="dataframe", sink_format="csv",
         json_path_mappings=[{"path": "$.id", "column": "id"}, {"path": "c.e", "column": "email"}],
     ))
-    assert out.read_text().splitlines() == ["id,email", "1,x", "2,y"]
+    assert out.read_text(encoding="utf-8").splitlines() == ["id,email", "1,x", "2,y"]
 
 
 def test_json_path_mappings_need_dataframe_mode(mod, tmp_path):
@@ -140,7 +140,7 @@ def test_json_paths_written_as_in_the_docs_survive_dagster_yaml_resolution(mod, 
     import yaml
 
     src = tmp_path / "doc.json"
-    src.write_text(json.dumps({"wrap": {"orders": DOC["orders"]}, "customer": DOC["customer"], "2024": "y"}))
+    src.write_text(json.dumps({"wrap": {"orders": DOC["orders"]}, "customer": DOC["customer"], "2024": "y"}), encoding="utf-8")
     out = tmp_path / "out.parquet"
     attrs = yaml.safe_load(f"""
 asset_key: j

@@ -21,7 +21,7 @@ class _LocalFS:
         p = self.root / path
         if "w" in mode:
             p.parent.mkdir(parents=True, exist_ok=True)
-        return open(p, mode)
+        return open(p, mode)  # utf8-ok: fake fsspec fs; the manager only opens parquet in "rb"/"wb"
 
 
 def load_component_module():

@@ -129,7 +129,7 @@ def test_a_real_parked_pipeline_is_approved_through_the_slack_gate_and_the_resum
     assert result.success
     pending_path = tmp_path / "approvals" / "pending" / "k1.json"
     assert pending_path.exists(), "expected a real pending record after the park"
-    pending = json.loads(pending_path.read_text())
+    pending = json.loads(pending_path.read_text(encoding="utf-8"))
     assert pending["summary"]  # this is what the Slack message should carry
 
     # 2. The slack gate, in agentic_pipeline mode, watching the same approval_dir.
@@ -159,7 +159,7 @@ def test_a_real_parked_pipeline_is_approved_through_the_slack_gate_and_the_resum
 
     token_path = tmp_path / "approvals" / "k1.json"
     assert token_path.exists()
-    token = json.loads(token_path.read_text())
+    token = json.loads(token_path.read_text(encoding="utf-8"))
     assert token["approved"] is True
     assert token["fingerprint"] == pending["fingerprint"], "the token must carry the pending record's own fingerprint, not a blank one"
 

@@ -62,7 +62,7 @@ def test_trino_substitutes_tokens_into_the_query(monkeypatch):
 def test_document_corpus_resolves_tokens_in_directory_and_glob(tmp_path):
     for day in ("2026-01-02", "2026-01-03"):
         (tmp_path / day).mkdir()
-        (tmp_path / day / "a.md").write_text(f"doc for {day}")
+        (tmp_path / day / "a.md").write_text(f"doc for {day}", encoding="utf-8")
     mod = _load("assets/ai/document_corpus")
     comp = mod.DocumentCorpusComponent(asset_name="corpus", source_dir=str(tmp_path / "{partition_date}"), **DAILY)
     r = _run(_asset(comp))
@@ -81,7 +81,7 @@ def test_jupyter_receives_partition_parameters(monkeypatch):
     mod = _load("assets/analytics/jupyter_notebook_asset")
     nb = ROOT / "assets/analytics/jupyter_notebook_asset" / "nb.ipynb"
     created = not nb.exists()
-    nb.write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}')
+    nb.write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}', encoding="utf-8")
     try:
         comp = mod.JupyterNotebookAssetComponent(asset_name="nbk", notebook_path=str(nb), parameters={"since": "{partition_date}", "n": 3}, **DAILY)
         r = _run(_asset(comp))

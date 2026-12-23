@@ -352,7 +352,7 @@ class SplunkComputeLogManager(TruncatingCloudStorageComputeLogManager, Configura
             "cached locally. View them in Splunk:\n\n"
             + (display + "\n" if display else "(splunk_web_url not configured)\n")
         )
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(msg)
 
     def get_log_keys_for_log_key_prefix(
@@ -429,7 +429,7 @@ def _split_log_key(log_key: Sequence[str]) -> tuple:
 
 def _iter_hec_events(path: str, *, index, sourcetype, source, host, fields):
     """Yield one HEC event per line of the captured file."""
-    with open(path, "r", errors="replace") as f:
+    with open(path, "r", errors="replace", encoding="utf-8") as f:
         for raw in f:
             line = raw.rstrip("\n")
             if not line:

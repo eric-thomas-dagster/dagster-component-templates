@@ -152,7 +152,7 @@ def test_upstream_asset_dataframe_source_is_serialized_to_json_records_not_str(m
 
 
 def test_file_source_gets_the_window_substituted(mod, fake_litellm, tmp_path):
-    (tmp_path / "2026-01-02T00:00:00+00:00.txt").write_text("window file")
+    (tmp_path / "2026-01-02T00:00:00+00:00.txt").write_text("window file", encoding="utf-8")
     mat(comp(mod, {"kind": "file", "path": str(tmp_path / "{partition_start}.txt")}), "2026-01-02")
     assert "window file" in prompt_of(fake_litellm)
 
@@ -226,7 +226,7 @@ def test_url_headers_env_unset_names_the_variable(mod, fake_litellm, echo_server
 
 def test_full_read_per_partition_silences_the_warning_and_is_rejected_elsewhere(mod, caplog, tmp_path):
     f = tmp_path / "latest.txt"
-    f.write_text("x")
+    f.write_text("x", encoding="utf-8")
     caplog.set_level(logging.WARNING)
     comp(mod, {"kind": "file", "path": str(f)}).build_defs(None)
     assert "SAME input" in caplog.text

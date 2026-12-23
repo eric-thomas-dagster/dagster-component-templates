@@ -543,7 +543,7 @@ def _run_google_cloud_speech_backend(
         cred_path = credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
         if cred_path:
             import json
-            with open(cred_path, "r") as fh:
+            with open(cred_path, "r", encoding="utf-8") as fh:
                 resolved_creds = json.load(fh)
     if resolved_creds is None:
         raise ValueError("Provide credentials, credentials_path, or set GOOGLE_APPLICATION_CREDENTIALS.")
@@ -723,7 +723,7 @@ def _run_pyannote_backend(
                     seg_path,
                 ]
                 try:
-                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60)
+                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
                 except subprocess.CalledProcessError as e:
                     context.log.warning(f"{audio_path} turn {turn_idx}: ffmpeg cut failed: {e}")
                     continue

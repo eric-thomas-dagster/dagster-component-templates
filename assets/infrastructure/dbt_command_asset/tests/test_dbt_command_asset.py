@@ -45,7 +45,7 @@ def fake_dbt(monkeypatch, tmp_path):
     FakePopen.output = ["Running with dbt=1.9.0", "Completed successfully"]
     FakePopen.run_results = None
     monkeypatch.setattr(subprocess, "Popen", FakePopen)
-    (tmp_path / "dbt_project.yml").write_text("name: demo\n")
+    (tmp_path / "dbt_project.yml").write_text("name: demo\n", encoding="utf-8")
     return tmp_path
 
 
@@ -98,7 +98,7 @@ def test_nonzero_exit_fails_and_names_failing_nodes(mod, fake_dbt):
 def test_stale_run_results_are_ignored(mod, fake_dbt):
     target = fake_dbt / "target"
     target.mkdir()
-    (target / "run_results.json").write_text(json.dumps(_results("success")))
+    (target / "run_results.json").write_text(json.dumps(_results("success")), encoding="utf-8")
     old = 1_000_000_000
     os.utime(target / "run_results.json", (old, old))
     md = metadata_of(materialize(mod.DbtCommandAssetComponent(asset_name="m", command="run", project_dir=str(fake_dbt))))

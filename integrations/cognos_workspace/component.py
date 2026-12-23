@@ -512,7 +512,7 @@ class CognosWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 r for r in snapshot["reports"]
                 if self.report_selector.matches(r["name"])
             ]
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -533,7 +533,7 @@ class CognosWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         assets = []
         assets_by_name: Dict[str, Any] = {}
         for r in state.get("reports", []):

@@ -168,7 +168,7 @@ def test_example_yaml_resolves_and_builds(mod):
 
     import yaml as pyyaml
 
-    text = (pathlib.Path(__file__).resolve().parent.parent / "example.yaml").read_text()
+    text = (pathlib.Path(__file__).resolve().parent.parent / "example.yaml").read_text(encoding="utf-8")
     attrs_yaml = pyyaml.safe_dump(pyyaml.safe_load(text)["attributes"])
     c = mod.DbtSemanticLayerQueryComponent.resolve_from_yaml(attrs_yaml)
     assert c.where[0] == "{{ TimeDimension('metric_time', 'day') }} = '{partition_date}'"

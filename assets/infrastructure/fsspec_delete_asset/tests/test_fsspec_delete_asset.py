@@ -62,8 +62,8 @@ def test_fail_if_missing(mod, mem):
 
 def test_modified_before_keeps_recent_files(mod, tmp_path):
     old, new = tmp_path / "old.log", tmp_path / "new.log"
-    old.write_text("o")
-    new.write_text("n")
+    old.write_text("o", encoding="utf-8")
+    new.write_text("n", encoding="utf-8")
     t = time.time() - 3 * 86400
     os.utime(old, (t, t))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 86400))

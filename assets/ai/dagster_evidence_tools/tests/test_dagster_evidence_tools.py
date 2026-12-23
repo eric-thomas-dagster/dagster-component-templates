@@ -481,7 +481,7 @@ def test_every_graphql_query_validates_against_the_dagster_plus_schema():
     # Dagster+ is stricter than OSS dagster_graphql: it rejected `... on PythonError` under assetChecksOrError with an
     # HTTP 400 on every project_overview call. Validate every query this component sends against the real Dagster+ schema.
     graphql = pytest.importorskip("graphql")
-    schema = graphql.build_schema(_SCHEMA_SUBSET.read_text())
+    schema = graphql.build_schema(_SCHEMA_SUBSET.read_text(encoding="utf-8"))
     queries = _component_queries()
     assert {"_ASSETS_QUERY", "_WORKSPACE_QUERY", "_RUNS_QUERY", "_ALERT_POLICIES_QUERY"} <= set(queries)
     for name, query in queries.items():
@@ -491,7 +491,7 @@ def test_every_graphql_query_validates_against_the_dagster_plus_schema():
 
 def test_the_schema_check_would_have_caught_the_pythonerror_fragment():
     graphql = pytest.importorskip("graphql")
-    schema = graphql.build_schema(_SCHEMA_SUBSET.read_text())
+    schema = graphql.build_schema(_SCHEMA_SUBSET.read_text(encoding="utf-8"))
     bad = mod._ASSETS_QUERY.replace(
         "executionForLatestMaterialization { status timestamp } } }",
         "executionForLatestMaterialization { status timestamp } } }\n      ... on PythonError { message }")
@@ -562,7 +562,7 @@ def test_check_dagster_api_is_a_verbatim_copy_of_dagster_api_check_tools():
     import pathlib
 
     def fn_source(path):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         node = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "_check_dagster_api")
         return ast.get_source_segment(text, node)
 

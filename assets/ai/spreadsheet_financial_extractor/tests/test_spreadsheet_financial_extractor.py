@@ -365,7 +365,7 @@ def test_cell_data_mode_external_writes_side_jsonl_file_over_threshold(mod, tmp_
     side_path = cell_data["path"]
     assert side_path.startswith(str(out_dir))
 
-    lines = open(side_path).read().strip().splitlines()
+    lines = open(side_path, encoding="utf-8").read().strip().splitlines()
     assert len(lines) == 9
     parsed = [json.loads(ln) for ln in lines]
     assert {p["value"] for p in parsed} == {11, 12, 13, 21, 22, 23, 31, 32, 33}

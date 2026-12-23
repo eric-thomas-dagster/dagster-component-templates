@@ -87,10 +87,10 @@ def test_dry_run_builds_every_payload(mod, tmp_path):
     msg = email.message_from_bytes(open(out["payload_files"]["email"], "rb").read(), policy=policy.default)
     assert msg["To"] == "a@example.com" and "Runs: 8" in msg.get_body(("plain",)).get_content()
     assert "https://ops.example.com/dashboard/?f.team=Data" in msg.get_body(("html",)).get_content()
-    slack = json.load(open(out["payload_files"]["slack"]))
+    slack = json.load(open(out["payload_files"]["slack"], encoding="utf-8"))
     assert slack["via"] == "webhook" and slack["env_var"] == "SLACK_WEBHOOK_URL"
     assert slack["payload"]["blocks"][2]["text"]["text"] == "Hello *team*."
-    teams = json.load(open(out["payload_files"]["teams"]))
+    teams = json.load(open(out["payload_files"]["teams"], encoding="utf-8"))
     assert teams["payload"]["attachments"][0]["content"]["actions"][0]["url"] == out["link"]
 
 
@@ -101,7 +101,7 @@ def test_resend_and_sendgrid_payloads_carry_the_snapshot(mod, tmp_path):
         c = _comp(mod, tmp_path, render="png", email={"to": ["a@example.com"], "from_addr": "Reports <r@example.com>", "provider": provider})
         files = {}
         c._send_email("S", [], "https://l", "sub", str(png), png.read_bytes(), str(tmp_path), files)
-        body = json.load(open(files["email"]))["body"]
+        body = json.load(open(files["email"], encoding="utf-8"))["body"]
         att = body["attachments"][0]
         assert att["content"] == base64.b64encode(b"\x89PNG fake").decode() and att["content_id"]
         assert ("cid:" + att["content_id"]) in json.dumps(body)

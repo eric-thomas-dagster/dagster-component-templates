@@ -53,13 +53,13 @@ def _run(mod, db_path, **kwargs):
 def test_default_converts_decimals_to_float(mod, db_path, tmp_path):
     out = tmp_path / "o.csv"
     _run(mod, db_path, sink_path=str(out), sink_format="csv")
-    assert "10.5," in out.read_text() and "10.50" not in out.read_text()
+    assert "10.5," in out.read_text(encoding="utf-8") and "10.50" not in out.read_text(encoding="utf-8")
 
 
 def test_preserve_decimals_csv(mod, db_path, tmp_path):
     out = tmp_path / "o.csv"
     _run(mod, db_path, sink_path=str(out), sink_format="csv", preserve_decimals=True)
-    lines = out.read_text().splitlines()
+    lines = out.read_text(encoding="utf-8").splitlines()
     assert lines[1].startswith("1,10.50,") and lines[3].startswith("3,0.100,")
 
 

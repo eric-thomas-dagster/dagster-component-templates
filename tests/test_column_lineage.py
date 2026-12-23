@@ -22,13 +22,13 @@ def _load(rel):
 
 
 def _users():
-    return [p for p in sorted(ROOT.glob("assets/*/*/component.py")) if BEGIN in p.read_text()]
+    return [p for p in sorted(ROOT.glob("assets/*/*/component.py")) if BEGIN in p.read_text(encoding="utf-8")]
 
 
 def test_helper_copies_are_identical_and_wired_into_the_asset():
     blocks = {}
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         blocks.setdefault(re.search(rf"{BEGIN}.*?{END}", s, re.S).group(0), []).append(p)
         assert "_column_lineage_md = _column_lineage_metadata(" in s, p
         assert re.search(r"if _column_lineage_md:\n\s+\w+\.add_output_metadata\(_column_lineage_md\)", s), p
@@ -37,8 +37,8 @@ def test_helper_copies_are_identical_and_wired_into_the_asset():
 
 def test_every_declaring_component_either_applies_or_never_declared_it():
     unwired = [str(p.parent) for p in ROOT.glob("assets/*/*/component.py")
-               if re.search(r"^\s+column_lineage\s*:", p.read_text(), re.M)
-               and not re.search(r"TableColumnLineage|column_lineage\(", p.read_text())]
+               if re.search(r"^\s+column_lineage\s*:", p.read_text(encoding="utf-8"), re.M)
+               and not re.search(r"TableColumnLineage|column_lineage\(", p.read_text(encoding="utf-8"))]
     assert unwired == [], unwired
 
 
@@ -95,7 +95,7 @@ def test_source_to_target_lineage_survives_the_event_log(tmp_path):
     from dagster._serdes import deserialize_value, serialize_value
 
     csv = tmp_path / "customers.csv"
-    csv.write_text("id,full_name,spend\n1,Ann,10\n2,Bo,20\n")
+    csv.write_text("id,full_name,spend\n1,Ann,10\n2,Bo,20\n", encoding="utf-8")
     mod = _load("assets/ingestion/file_ingestion")
     comp = mod.FileIngestionComponent(
         asset_name="customers", format="csv", file_path=str(csv), deps=["raw/customers_export"],

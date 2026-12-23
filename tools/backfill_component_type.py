@@ -50,7 +50,7 @@ def main() -> int:
     parser.add_argument("--override", action="store_true", help="overwrite existing component_type values too")
     args = parser.parse_args()
 
-    manifest = json.loads(MANIFEST.read_text())
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
 
     to_set: dict[str, str] = {}
     no_schema = 0
@@ -68,7 +68,7 @@ def main() -> int:
             no_schema += 1
             continue
         try:
-            schema = json.loads(schema_path.read_text())
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             no_schema += 1
             continue
@@ -97,7 +97,7 @@ def main() -> int:
     # everything else gets a fresh line inserted right after its "id" line.
     had_component_type_already = {c.get("id", ""): bool(c.get("component_type")) for c in manifest["components"]}
 
-    lines = MANIFEST.read_text().splitlines(keepends=True)
+    lines = MANIFEST.read_text(encoding="utf-8").splitlines(keepends=True)
     out_lines: list[str] = []
     current_cid: str | None = None
     replaced = 0
@@ -122,7 +122,7 @@ def main() -> int:
 
         out_lines.append(line)
 
-    MANIFEST.write_text("".join(out_lines))
+    MANIFEST.write_text("".join(out_lines), encoding="utf-8")
     print(f"\nWrote {MANIFEST} ({inserted} inserted, {replaced} replaced in place)")
     return 0
 

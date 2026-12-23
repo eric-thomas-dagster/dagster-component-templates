@@ -130,7 +130,7 @@ def test_subclass_load_does_not_crash(dcc):
                 yaml.safe_dump({
                     "type": "dagster_community_components.ShellCommandAssetComponent",
                     "attributes": {"asset_name": "x", "command": "echo hi"},
-                })
+                }), encoding="utf-8"
             )
             with sb.load_component_and_build_defs(defs_path=d):
                 pass

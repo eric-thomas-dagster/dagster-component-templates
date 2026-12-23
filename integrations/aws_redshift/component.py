@@ -525,7 +525,7 @@ class AWSRedshiftComponent(StateBackedComponent, dg.Model, dg.Resolvable):
                 state["scheduled_queries"] = self._list_scheduled_queries(session)
         except Exception:  # noqa: BLE001
             state = {"procedures": [], "matviews": [], "scheduled_queries": []}
-        state_path.write_text(json.dumps(state))
+        state_path.write_text(json.dumps(state), encoding="utf-8")
 
     # ─── Asset specs + executables ──────────────────────────────────────────
 
@@ -671,7 +671,7 @@ class AWSRedshiftComponent(StateBackedComponent, dg.Model, dg.Resolvable):
     def build_defs_from_state(self, context: dg.ComponentLoadContext, state_path: Optional[Path]) -> dg.Definitions:
         if state_path is None or not state_path.exists():
             return dg.Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
 
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,

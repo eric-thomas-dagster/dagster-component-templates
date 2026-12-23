@@ -109,7 +109,7 @@ def _load_rubric(rubric: Dict[str, Any]) -> str:
     if kind == "literal":
         return str(rubric["text"])
     if kind == "file":
-        with open(rubric["path"]) as fh:
+        with open(rubric["path"], encoding="utf-8") as fh:
             return fh.read()
     if kind == "url":
         import requests

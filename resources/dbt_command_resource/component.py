@@ -222,7 +222,7 @@ def _parse_run_results(
     try:
         if min_mtime is not None and os.path.getmtime(candidate) < (min_mtime - 1.0):
             return None
-        with open(candidate) as f:
+        with open(candidate, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return None
@@ -378,7 +378,7 @@ class DbtCommandResource(dg.ConfigurableResource):
         proc = subprocess.Popen(
             cmd, cwd=resolved_cwd, env=merged_env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1,
+            text=True, bufsize=1, encoding="utf-8",
         )
 
         timed_out = {"flag": False}

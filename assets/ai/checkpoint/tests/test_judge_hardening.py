@@ -333,7 +333,7 @@ def test_rubric_tells_the_judge_column_names_are_not_required_phrasing():
 def test_fetch_metric_definition_content_from_local_dir(tmp_path):
     metrics_dir = tmp_path / "metrics"
     metrics_dir.mkdir()
-    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select 1\"\n")
+    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select 1\"\n", encoding="utf-8")
     content = mod._fetch_metric_definition_content(
         "weekly_active_users", "metrics/wau.yaml", {"context_local_dir": str(tmp_path)},
     )
@@ -358,7 +358,7 @@ def test_verify_all_wires_metric_and_definition_content_into_the_judge_prompt(tm
     not just reproduction columns."""
     metrics_dir = tmp_path / "metrics"
     metrics_dir.mkdir()
-    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select count(*) as value\"\n")
+    (metrics_dir / "wau.yaml").write_text("name: weekly_active_users\nsql: \"select count(*) as value\"\n", encoding="utf-8")
 
     captured_prompts = []
 

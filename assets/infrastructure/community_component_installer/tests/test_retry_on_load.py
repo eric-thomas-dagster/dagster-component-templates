@@ -27,7 +27,7 @@ def test_manifest_appearing_mid_load_is_picked_up(tmp_path):
     def appear_later():
         time.sleep(0.3)
         state.mkdir()
-        (state / "install_manifest.json").write_text(json.dumps(MANIFEST))
+        (state / "install_manifest.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
 
     t = threading.Thread(target=appear_later)
     t.start()
@@ -41,7 +41,7 @@ def test_manifest_appearing_mid_load_is_picked_up(tmp_path):
 def test_present_state_does_not_wait(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
-    (state / "install_manifest.json").write_text(json.dumps(MANIFEST))
+    (state / "install_manifest.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
     started = time.time()
     defs = _component().build_defs_from_state(None, state)
     assert time.time() - started < 0.5

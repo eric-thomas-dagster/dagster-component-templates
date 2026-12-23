@@ -109,7 +109,7 @@ def _detect_scenes(
         "-frames:v", str(max_scenes),
         output_pattern,
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, encoding="utf-8")
     if result.returncode != 0:
         stderr = result.stderr or ""
         # Checked live: when `select` matches ZERO frames (a genuinely
@@ -131,7 +131,7 @@ def _extract_first_frame(ffmpeg_binary: str, video_path: str, output_path: str, 
     the first frame so a real video never produces zero rows silently."""
     qscale = max(2, min(31, int(31 - (image_quality / 100.0) * 29)))
     cmd = [ffmpeg_binary, "-y", "-i", video_path, "-frames:v", "1", "-qscale:v", str(qscale), output_path]
-    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120)
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120, encoding="utf-8")
 
 
 def _summarize_frame(frame_path: str, model: str, api_key_env_var: str, prompt: str, max_retries: int) -> str:

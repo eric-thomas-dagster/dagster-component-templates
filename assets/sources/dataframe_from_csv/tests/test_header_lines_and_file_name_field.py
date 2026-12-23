@@ -16,7 +16,7 @@ def _read(**kwargs):
 
 def test_no_header_names_fields(tmp_path):
     f = tmp_path / "a.csv"
-    f.write_text("1,x\n2,y\n")
+    f.write_text("1,x\n2,y\n", encoding="utf-8")
     df = _read(file_path=str(f), delimiter=",", has_header=False, dtype={"Field_1": "str"})
     assert list(df.columns) == ["Field_1", "Field_2"]
     assert df["Field_1"].tolist() == ["1", "2"] and len(df) == 2
@@ -36,7 +36,7 @@ def test_lines_mode_keeps_lines_as_is(tmp_path):
 
 def test_file_name_field_formats(tmp_path):
     f = tmp_path / "sales.csv"
-    f.write_text("a\n1\n")
+    f.write_text("a\n1\n", encoding="utf-8")
     assert _read(file_path=str(f), file_name_field="F")["F"].iloc[0] == "sales.csv"
     assert _read(file_path=str(f), file_name_field="F", file_name_format="stem")["F"].iloc[0] == "sales"
     assert _read(file_path=str(f), file_name_field="F", file_name_format="full_path")["F"].iloc[0] == os.path.abspath(str(f))

@@ -40,7 +40,7 @@ def module_bound(t):
     for n in t.body: visit(n)
     return b
 def scan(p):
-    src = open(p).read()
+    src = open(p, encoding="utf-8").read()
     t = ast.parse(src)
     mb = module_bound(t)
     top = symtable.symtable(src, p, "exec")

@@ -264,6 +264,6 @@ def test_description_is_read_from_the_real_item_during_discovery(tmp_path, monke
     asyncio.run(comp.write_state_to_path(state_path))
 
     import json
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     names = {row["displayName"] for row in state["pipelines"]}
     assert names == {"a"}

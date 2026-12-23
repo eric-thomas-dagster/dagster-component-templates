@@ -120,21 +120,21 @@ class Env:
 
     # -- files --
     def evidence(self, run_id):
-        return json.loads((self.dirs["evidence"] / f"{run_id}.json").read_text())
+        return json.loads((self.dirs["evidence"] / f"{run_id}.json").read_text(encoding="utf-8"))
 
     def results(self, run_id):
-        return json.loads((self.dirs["results"] / f"{run_id}.json").read_text())
+        return json.loads((self.dirs["results"] / f"{run_id}.json").read_text(encoding="utf-8"))
 
     def write_proposal(self, run_id, actions, **kw):
         d = self.dirs["proposals"]
         d.mkdir(parents=True, exist_ok=True)
         p = {"run_id": run_id, "summary": "transient upstream outage", "root_cause": "db connection reset", "confidence": 0.9,
              "actions": actions, **kw}
-        (d / f"{run_id}.json").write_text(json.dumps(p))
+        (d / f"{run_id}.json").write_text(json.dumps(p), encoding="utf-8")
         return p
 
     def pending(self, run_id):
-        return json.loads((self.dirs["approvals"] / "pending" / f"{run_id}.json").read_text())
+        return json.loads((self.dirs["approvals"] / "pending" / f"{run_id}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -171,7 +171,7 @@ def test_failure_writes_redacted_evidence_and_requests_triage_in_one_tick(env, i
     assert up["upstream"]["downstream_failed_asset"] == "flaky" and up["upstream"]["last_materialization"]["run_id"] == run.run_id
     assert ev["recent_runs"] == [] and ev["recent_outcomes"] == []
     assert ev["remediation_contract"]["allowed_actions"] == ["retry_run", "rerun_partition", "open_ticket"]
-    text = (env.dirs["evidence"] / f"{run.run_id}.json").read_text()
+    text = (env.dirs["evidence"] / f"{run.run_id}.json").read_text(encoding="utf-8")
     for secret in ("abc123secret", "hunter2", "sk-live-ABCDEFGHIJKLMNOP123456", "s3cr3tpw", "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg5"):
         assert secret not in text
     assert "[REDACTED]" in text
@@ -351,7 +351,7 @@ def test_approved_retry_really_reexecutes_and_outcome_is_fixed(env, agentic):
     env.write_proposal(run.run_id, [{"kind": "retry_run", "params": {}, "reason": "transient"}])
     env.tick_approval()
     approve(agentic, env, run.run_id)
-    env.flag.write_text("fixed")                                   # the outage is over
+    env.flag.write_text("fixed", encoding="utf-8")                                   # the outage is over
     res = env.tick_approval()
     assert len(res.run_requests) == 1
     rr = res.run_requests[0]
@@ -361,14 +361,14 @@ def test_approved_retry_really_reexecutes_and_outcome_is_fixed(env, agentic):
     rec = env.results(run.run_id)
     assert rec["status"] == "requested" and rec["approver"] == "alice" and rec["actions"][0]["status"] == "requested"
     assert not (env.dirs["approvals"] / "pending" / f"{run.run_id}.json").exists()     # decided: left the review queue
-    token = json.loads((env.dirs["approvals"] / f"{run.run_id}.json").read_text())
+    token = json.loads((env.dirs["approvals"] / f"{run.run_id}.json").read_text(encoding="utf-8"))
     assert token["consumed_at"]                                                       # spent: cannot be replayed
     new = env.launch(rr)
     assert new.success
     # outcome window not reached: nothing recorded yet
     assert env.results(run.run_id)["outcome"] is None
     rec["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec))
+    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
     env.tick_approval()
     done = env.results(run.run_id)
     assert done["outcome"] == "fixed" and done["status"] == "completed" and done["new_run_ids"] == [new.run_id]
@@ -383,7 +383,7 @@ def test_retry_that_fails_again_is_not_fixed_and_feeds_the_next_triage(env, agen
     assert not env.launch(rr).success                             # still broken
     rec = env.results(run.run_id)
     rec["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec))
+    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
     env.tick_approval()
     assert env.results(run.run_id)["outcome"] == "not_fixed"
     nxt = env.fail_nightly()
@@ -403,7 +403,7 @@ def test_outcome_not_fixed_when_run_never_started_and_requests_are_reyielded(env
     assert [r.run_key for r in again] == [r.run_key for r in first]
     rec = env.results(run.run_id)
     rec["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec))
+    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
     env.tick_approval()
     r = env.results(run.run_id)
     assert r["outcome"] == "not_fixed" and "never started" in r["outcome_detail"]
@@ -428,7 +428,7 @@ def test_rerun_partition_requests_the_failed_partition(env, agentic):
     env.write_proposal(run.run_id, [{"kind": "rerun_partition", "params": {}, "reason": "partition p2 had a bad read"}])
     env.tick_approval()
     approve(agentic, env, run.run_id)
-    env.flag.write_text("x")
+    env.flag.write_text("x", encoding="utf-8")
     reqs = env.tick_approval().run_requests
     assert sorted((r.partition_key, tuple(k.to_user_string() for k in r.asset_selection)) for r in reqs if r.partition_key) == [("p2", ("pflaky",))]
     reqs = [r for r in reqs if r.partition_key]
@@ -445,7 +445,7 @@ def test_retry_run_with_partitioned_failure_and_mixed_partitioning(env, agentic)
     env.write_proposal(run.run_id, [{"kind": "retry_run", "params": {}, "reason": "x"}])
     env.tick_approval()
     approve(agentic, env, run.run_id)
-    env.flag.write_text("x")
+    env.flag.write_text("x", encoding="utf-8")
     reqs = env.tick_approval().run_requests
     assert [r.partition_key for r in reqs] == ["p1"] and [k.to_user_string() for k in reqs[0].asset_selection] == ["pflaky"]
     assert env.launch(reqs[0]).success
@@ -515,10 +515,10 @@ def test_partially_valid_proposal_executes_only_valid_actions_after_approval(env
 def test_invalid_proposals_are_recorded(env):
     run = failed_and_triaged(env)
     (env.dirs["proposals"]).mkdir(parents=True, exist_ok=True)
-    (env.dirs["proposals"] / f"{run.run_id}.json").write_text(json.dumps({"run_id": "other-run", "actions": []}))
+    (env.dirs["proposals"] / f"{run.run_id}.json").write_text(json.dumps({"run_id": "other-run", "actions": []}), encoding="utf-8")
     env.tick_approval()
     assert env.results(run.run_id)["status"] == "invalid" and "does not match" in env.results(run.run_id)["reason"]
-    (env.dirs["proposals"] / "junk.json").write_text("not json at all")
+    (env.dirs["proposals"] / "junk.json").write_text("not json at all", encoding="utf-8")
     env.tick_approval()
     assert env.results("junk")["status"] == "invalid"
 
@@ -528,13 +528,13 @@ def test_accepts_agentic_pipeline_step_shapes(env, agentic):
     body = {"op": "extract", "text": "{}", "extracted": {"summary": "s", "root_cause": "r", "confidence": 0.7,
                                                            "actions": [{"kind": "retry_run", "params": {}, "reason": "x"}]}}
     env.dirs["proposals"].mkdir(parents=True, exist_ok=True)
-    (env.dirs["proposals"] / f"{run.run_id}.json").write_text(json.dumps(body))
+    (env.dirs["proposals"] / f"{run.run_id}.json").write_text(json.dumps(body), encoding="utf-8")
     env.tick_approval()
     assert env.pending(run.run_id)["state"] == "new"
     run2 = env.fail_nightly()
     env.tick_failure()
     fenced = "```json\n" + json.dumps({"summary": "s", "actions": [{"kind": "open_ticket", "params": {"title": "t"}}]}) + "\n```"
-    (env.dirs["proposals"] / f"{run2.run_id}.json").write_text(json.dumps({"op": "llm_call", "text": fenced}))
+    (env.dirs["proposals"] / f"{run2.run_id}.json").write_text(json.dumps({"op": "llm_call", "text": fenced}), encoding="utf-8")
     env.tick_approval()
     assert env.pending(run2.run_id)["state"] == "new"
 
@@ -557,13 +557,13 @@ def test_fingerprint_mismatch_is_not_honoured_and_marks_pending_stale(env, agent
     env.write_proposal(run.run_id, [{"kind": "retry_run", "params": {}, "reason": "transient"}])
     env.tick_approval()
     tok = {"approved": True, "approver": "mallory", "fingerprint": "0" * 32, "approved_at": "2026-01-01T00:00:00+00:00"}
-    (env.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps(tok))
+    (env.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps(tok), encoding="utf-8")
     res = env.tick_approval()
     assert res.run_requests == [] and not (env.dirs["results"] / f"{run.run_id}.json").exists()
     p = env.pending(run.run_id)
     assert p["state"] == "stale" and "input changed" in p["reason"]
     # a token with no fingerprint is not bound to anything either
-    (env.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps({"approved": True}))
+    (env.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps({"approved": True}), encoding="utf-8")
     assert env.tick_approval().run_requests == []
     assert "no fingerprint" in env.pending(run.run_id)["reason"]
 
@@ -587,7 +587,7 @@ def test_expired_and_consumed_tokens(mod, tmp_path, inst, agentic):
     e.tick_approval()
     tok = approve(agentic, e, run.run_id)
     tok["approved_at"] = "2020-01-01T00:00:00+00:00"
-    (e.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps(tok))
+    (e.dirs["approvals"] / f"{run.run_id}.json").write_text(json.dumps(tok), encoding="utf-8")
     assert e.tick_approval().run_requests == []
     assert "expired" in e.pending(run.run_id)["reason"]
 
@@ -674,10 +674,10 @@ def test_open_ticket_and_notify_never_leak_the_webhook_url_or_secrets(mod, tmp_p
     e.tick_approval()
     r = e.results(run.run_id)
     assert [a["status"] for a in r["actions"]] == ["done", "done"] and r["outcome"] == "not_applicable"
-    ticket = json.loads((tmp_path / "results" / "tickets" / f"{run.run_id}-0.json").read_text())
+    ticket = json.loads((tmp_path / "results" / "tickets" / f"{run.run_id}-0.json").read_text(encoding="utf-8"))
     assert ticket["title"] == "ETL down" and ticket["severity"] == "high" and "hunter2" not in json.dumps(ticket)
     assert len(hook.bodies) == 2 and "hunter2" not in json.dumps(hook.bodies) and "abcdefghijklmnop" not in json.dumps(hook.bodies)
-    blob = "".join(p.read_text() for p in (tmp_path).rglob("*.json"))
+    blob = "".join(p.read_text(encoding="utf-8") for p in (tmp_path).rglob("*.json"))
     assert "secret-path-token" not in blob and "127.0.0.1" not in blob
 
 
@@ -704,7 +704,7 @@ def test_results_and_pending_never_contain_secrets(env, agentic):
     approve(agentic, env, run.run_id)
     env.tick_approval()
     # everything WE write (evidence, pending records, tokens, results, tickets); the proposal file is the triage pipeline's own output
-    blob = "".join(p.read_text() for d in ("evidence", "approvals", "results") for p in (env.tmp / d).rglob("*.json"))
+    blob = "".join(p.read_text(encoding="utf-8") for d in ("evidence", "approvals", "results") for p in (env.tmp / d).rglob("*.json"))
     for secret in ("abc123secret", "hunter2", "abcdefghijklmnopqrst", "sk-live-ABCDEFGHIJKLMNOP123456", "s3cr3tpw"):
         assert secret not in blob
     assert "password=[REDACTED]" in env.results(run.run_id)["summary"]
@@ -727,11 +727,11 @@ def test_receipt_store_outcome_is_optional_and_duck_typed(mod, tmp_path, inst, a
     approve(agentic, e, run.run_id)
     store = FakeStore()
     rr = e.tick_approval(resources={"receipts": store}).run_requests[0]
-    e.flag.write_text("x")
+    e.flag.write_text("x", encoding="utf-8")
     e.launch(rr)
     rec = e.results(run.run_id)
     rec["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (e.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec))
+    (e.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
     e.tick_approval(resources={"receipts": store})
     assert store.calls == [("rcpt-1", {"signal": "remediation_fixed", "value": 1.0, "source": "run_failure_remediation",
                                        "outcome_ref": run.run_id})]
@@ -745,7 +745,7 @@ def test_receipt_store_outcome_is_optional_and_duck_typed(mod, tmp_path, inst, a
     e.tick_approval(resources={"receipts": SimpleNamespace()})
     rec2 = e.results(r2.run_id)
     rec2["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (e.dirs["results"] / f"{r2.run_id}.json").write_text(json.dumps(rec2))
+    (e.dirs["results"] / f"{r2.run_id}.json").write_text(json.dumps(rec2), encoding="utf-8")
     e.tick_approval(resources={"receipts": SimpleNamespace()})
     assert e.results(r2.run_id)["outcome"] == "not_fixed" and len(store.calls) == 1
 
@@ -777,8 +777,8 @@ def test_token_written_by_agentic_approve_pending_is_honoured_and_review_queue_l
     # (it also removes the pending record, exactly as it does for its own gates; the queue is empty afterwards)
     # and the real approve op, pointed at the same dir/key/summary/text, agrees with our fingerprint
     from types import SimpleNamespace as NS
-    p = json.loads((env.dirs["approvals"] / f"{run.run_id}.json").read_text())
-    prop, _ = env.mod.normalize_proposal(json.loads((env.dirs["proposals"] / f"{run.run_id}.json").read_text()), run.run_id,
+    p = json.loads((env.dirs["approvals"] / f"{run.run_id}.json").read_text(encoding="utf-8"))
+    prop, _ = env.mod.normalize_proposal(json.loads((env.dirs["proposals"] / f"{run.run_id}.json").read_text(encoding="utf-8")), run.run_id,
                                          env.mod.redact_text)
     assert p["fingerprint"] == agentic._approval_fingerprint("remediation", env.mod.proposal_text(prop), env.mod.proposal_summary(prop))
     state = {"source": {"text": env.mod.proposal_text(prop)}, "__ctx__": {"partition_key": None, "partition_fields": None}}
@@ -816,7 +816,7 @@ def test_assumption_run_failure_sensor_only_accepts_the_declared_target(env):
 def test_shipped_example_yaml_validates(mod):
     import pathlib
     import yaml
-    cfg = yaml.safe_load((pathlib.Path(__file__).resolve().parent.parent / "example.yaml").read_text())
+    cfg = yaml.safe_load((pathlib.Path(__file__).resolve().parent.parent / "example.yaml").read_text(encoding="utf-8"))
     assert cfg["type"].endswith("RunFailureRemediationComponent")
     comp = mod.RunFailureRemediationComponent(**cfg["attributes"])
     defs = comp.build_defs(None)

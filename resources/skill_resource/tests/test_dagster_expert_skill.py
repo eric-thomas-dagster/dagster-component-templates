@@ -32,4 +32,4 @@ def test_read_file_returns_a_real_reference_doc(mod):
     resource = component.build_defs(None).resources["dagster_expert_skill"]
     content = resource.read_file("references/env-vars.md")
     assert len(content) > 0
-    assert content == (FIXTURE_DIR / "references" / "env-vars.md").read_text()
+    assert content == (FIXTURE_DIR / "references" / "env-vars.md").read_text(encoding="utf-8")

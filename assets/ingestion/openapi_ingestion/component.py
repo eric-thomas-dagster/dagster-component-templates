@@ -49,7 +49,7 @@ def _fetch_spec(spec_url: Optional[str], spec_path: Optional[str]) -> dict:
         resp.raise_for_status()
         content = resp.text
     elif spec_path:
-        content = Path(spec_path).read_text()
+        content = Path(spec_path).read_text(encoding="utf-8")
     else:
         raise ValueError("Must set spec_url or spec_path")
 
@@ -448,7 +448,7 @@ if _HAS_STATE_BACKED:
                 "version": spec.get("info", {}).get("version", ""),
                 "grouped": grouped,
             }
-            state_path.write_text(json.dumps(state))
+            state_path.write_text(json.dumps(state), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -457,7 +457,7 @@ if _HAS_STATE_BACKED:
             if state_path is None or not state_path.exists():
                 return dg.Definitions()
 
-            state = json.loads(state_path.read_text())
+            state = json.loads(state_path.read_text(encoding="utf-8"))
             grouped = state["grouped"]
             return _build_openapi_defs(
                 grouped=grouped,

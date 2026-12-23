@@ -54,8 +54,8 @@ def skill_resource(tmp_path):
     local skill folder (SKILL.md + one bundled file) -- not a hand-rolled fake."""
     skill_dir = tmp_path / "pdf_report_skill"
     skill_dir.mkdir()
-    (skill_dir / "SKILL.md").write_text(SAMPLE_SKILL_MD)
-    (skill_dir / "template.html").write_text("<html>report template</html>")
+    (skill_dir / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
+    (skill_dir / "template.html").write_text("<html>report template</html>", encoding="utf-8")
 
     skill_resource_mod = _load_skill_resource_module()
     component = skill_resource_mod.SkillResourceComponent(
@@ -290,10 +290,10 @@ def code_skill_resource(tmp_path):
     skill_dir.mkdir()
     (skill_dir / "SKILL.md").write_text(
         "---\nname: chart-skill\ndescription: Makes charts via a bundled script.\n---\n\n"
-        "## Instructions\n\nRun the script.\n"
+        "## Instructions\n\nRun the script.\n", encoding="utf-8"
     )
     (skill_dir / "scripts").mkdir()
-    (skill_dir / "scripts" / "make_chart.py").write_text("print('hi')")
+    (skill_dir / "scripts" / "make_chart.py").write_text("print('hi')", encoding="utf-8")
     skill_resource_mod = _load_skill_resource_module()
     component = skill_resource_mod.SkillResourceComponent(resource_key="chart_skill", local_path=str(skill_dir))
     return component.build_defs(None).resources["chart_skill"]

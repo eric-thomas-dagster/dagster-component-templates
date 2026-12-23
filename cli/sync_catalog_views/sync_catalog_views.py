@@ -148,7 +148,7 @@ def load_manifest(path: str) -> List[Dict[str, Any]]:
         import yaml
     except ImportError:
         sys.exit("ERROR: PyYAML not installed. Install with: pip install pyyaml")
-    with open(path, "r") as f:
+    with open(path, "r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     if not isinstance(doc, dict) or "catalog_views" not in doc:
         sys.exit(f"ERROR: manifest {path!r} must be a mapping with a top-level `catalog_views:` list")

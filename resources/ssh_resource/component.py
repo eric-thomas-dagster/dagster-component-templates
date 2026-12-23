@@ -85,7 +85,7 @@ class SSHResource(dg.ConfigurableResource):
             pkey = _load_private_key_with_fallback(lambda key_cls: key_cls.from_private_key_file(self.private_key_path))
         elif self.private_key:
             pkey = _load_private_key_with_fallback(lambda key_cls: key_cls.from_private_key(io.StringIO(self.private_key)))
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".pem", delete=False) as kf:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".pem", delete=False, encoding="utf-8") as kf:
                 kf.write(self.private_key)
                 tmp_key_file = kf.name
             os.chmod(tmp_key_file, 0o600)

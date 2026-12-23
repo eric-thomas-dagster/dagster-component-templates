@@ -281,7 +281,7 @@ def test_source_inline_mode(mod):
 
 def test_source_csv_mode(mod, tmp_path):
     csv_path = tmp_path / "accounts.csv"
-    csv_path.write_text("account_id,name\next-1,Acme\next-2,Globex\n")
+    csv_path.write_text("account_id,name\next-1,Acme\next-2,Globex\n", encoding="utf-8")
     resource = FakeDynamicsCrmResource()
     component = mod.DynamicsCrmRecordUpsertComponent(
         asset_name="out",

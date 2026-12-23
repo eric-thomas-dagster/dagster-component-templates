@@ -11,7 +11,7 @@ COMPONENTS = ["github_pr_tools", "linear_ticket_tools", "openai_agent", "anthrop
 
 
 def _load(rel):
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     wanted = {"_answer_decisions", "_answer_summary", "summarize_outcome_ledger"}
     body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in wanted]
     ns: Dict[str, Any] = {"Any": Any, "List": List, "Dict": Dict}

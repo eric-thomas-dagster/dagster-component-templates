@@ -213,7 +213,7 @@ def test_discover_partitions_no_items_skips(mod, instance, tmp_path):
 def test_discover_partitions_prunes_stale_entries(mod, instance, tmp_path):
     state_path = str(tmp_path / "state.json")
     old_seen = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"stale_key": old_seen}, f)
 
     _set_items([])
@@ -235,4 +235,4 @@ def test_discover_partitions_without_keep_days_still_persists_dedup_state(mod, i
         dynamic_partitions_name="items", dynamic_partition_state_path=state_path,
     ))
     _tick(sensor, instance)
-    assert "a" in json.loads(open(state_path).read())
+    assert "a" in json.loads(open(state_path, encoding="utf-8").read())

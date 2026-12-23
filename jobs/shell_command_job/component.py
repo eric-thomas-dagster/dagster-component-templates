@@ -139,7 +139,7 @@ class ShellCommandJobComponent(dg.Component, dg.Model, dg.Resolvable):
             env = {**os.environ, **(self.env_vars or {})}
             context.log.info(f"running: {self.command}")
             r = subprocess.run(["bash", "-c", self.command], cwd=self.working_dir, env=env,
-                               capture_output=True, text=True, timeout=self.timeout_seconds)
+                               capture_output=True, text=True, timeout=self.timeout_seconds, encoding="utf-8", errors="replace")
             if r.stdout: context.log.info(r.stdout)
             if r.stderr: context.log.warning(r.stderr)
             if self.fail_on_nonzero and r.returncode != 0:

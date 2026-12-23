@@ -99,5 +99,5 @@ def test_outcome_asset_reads_this_runs_ledger_entries(mod, tmp_path, monkeypatch
     assert outcome["text"] == "filed the pr, one needs a human"
 
     [ledger_file] = list(ledger_dir.glob("*.jsonl"))
-    lines = [json.loads(line) for line in ledger_file.read_text().splitlines()]
+    lines = [json.loads(line) for line in ledger_file.read_text(encoding="utf-8").splitlines()]
     assert {e["bucket"] for e in lines} == {"decision_needed", "filed"}

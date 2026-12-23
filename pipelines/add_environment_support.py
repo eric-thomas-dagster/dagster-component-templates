@@ -8,7 +8,7 @@ import json
 
 def add_environment_params():
     """Add environment parameter and environment-aware configuration to all pipelines"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     for pipeline in manifest['pipelines']:
@@ -99,7 +99,7 @@ def add_environment_params():
         print(f"✓ {pipeline['id']}: Added environment support")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Environment support added to all pipelines:")

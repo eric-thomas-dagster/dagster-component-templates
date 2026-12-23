@@ -29,7 +29,7 @@ def _block(text: str) -> str:
 def test_inlined_blocks_are_identical():
     blocks = {}
     for p in _component_files():
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if _BEGIN in text:
             blocks.setdefault(_block(text), []).append(str(p.relative_to(ROOT)))
     assert len(blocks) == 1, {k[:60]: v for k, v in blocks.items()}

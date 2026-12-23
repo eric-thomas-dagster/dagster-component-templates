@@ -27,7 +27,7 @@ def _declares_fields(p: Path) -> bool:
     several components merely mention `upstream_asset_key:` in prompts and docs)."""
     return any(
         isinstance(s, ast.AnnAssign) and getattr(s.target, "id", None) in FIELDS
-        for n in ast.parse(p.read_text()).body if isinstance(n, ast.ClassDef)
+        for n in ast.parse(p.read_text(encoding="utf-8")).body if isinstance(n, ast.ClassDef)
         for s in n.body
     )
 
@@ -60,7 +60,7 @@ def _target_classes(mod):
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
@@ -113,7 +113,7 @@ def test_inlined_blocks_are_identical():
 def test_every_declared_field_is_union_typed_with_validator():
     bad = []
     for p in FILES:
-        for cls in (n for n in ast.parse(p.read_text()).body if isinstance(n, ast.ClassDef)):
+        for cls in (n for n in ast.parse(p.read_text(encoding="utf-8")).body if isinstance(n, ast.ClassDef)):
             fields = [
                 s for s in cls.body
                 if isinstance(s, ast.AnnAssign) and getattr(s.target, "id", None) in FIELDS
@@ -219,7 +219,7 @@ def test_defs_yaml_with_list_in_singular_field_loads(tmp_path, monkeypatch):
 
     _filter()  # registers sys.modules["_uk_filter"]
     (tmp_path / "uk_shim.py").write_text(
-        "import sys\nFilterComponent = sys.modules['_uk_filter'].FilterComponent\n"
+        "import sys\nFilterComponent = sys.modules['_uk_filter'].FilterComponent\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
 
@@ -227,7 +227,7 @@ def test_defs_yaml_with_list_in_singular_field_loads(tmp_path, monkeypatch):
         (d / "defs.yaml").write_text(yaml.safe_dump({
             "type": "uk_shim.FilterComponent",
             "attributes": {"asset_name": "out", "condition": "a > 1", "upstream_asset_key": value},
-        }))
+        }), encoding="utf-8")
 
     with create_defs_folder_sandbox() as sb:
         d = sb.defs_folder_path / "f"

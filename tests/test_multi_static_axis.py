@@ -15,7 +15,7 @@ def test_old_lookup_is_gone_everywhere():
     bad = [
         str(p.relative_to(ROOT)) for p in ROOT.glob("**/component.py")
         if ".venv" not in p.parts and "site-packages" not in p.parts and p.relative_to(ROOT).parts[0] != "dist"
-        and OLD in p.read_text()
+        and OLD in p.read_text(encoding="utf-8")
     ]
     assert not bad, "static-axis lookup regressed in:\n  " + "\n  ".join(bad)
 

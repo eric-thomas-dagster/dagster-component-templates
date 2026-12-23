@@ -72,7 +72,7 @@ def test_real_docx_extraction_not_a_placeholder(mod, tmp_path):
 
 
 def test_html_extraction_strips_tags(mod, tmp_path):
-    (tmp_path / "doc.html").write_text("<html><body><h1>Title</h1><p>Body text.</p></body></html>")
+    (tmp_path / "doc.html").write_text("<html><body><h1>Title</h1><p>Body text.</p></body></html>", encoding="utf-8")
     component = _make_component(mod, tmp_path)
     result = _materialize(component, raise_on_error=True)
     df = result.output_for_node("docs")
@@ -84,7 +84,7 @@ def test_html_extraction_strips_tags(mod, tmp_path):
 
 def test_legacy_doc_is_skipped_not_crashed_and_counted(mod, tmp_path):
     (tmp_path / "legacy.doc").write_bytes(b"\xd0\xcf\x11\xe0 not real doc content")
-    (tmp_path / "a.md").write_text("a real markdown doc")
+    (tmp_path / "a.md").write_text("a real markdown doc", encoding="utf-8")
     component = _make_component(mod, tmp_path)
     result = _materialize(component, raise_on_error=True)
     df = result.output_for_node("docs")
@@ -95,7 +95,7 @@ def test_legacy_doc_is_skipped_not_crashed_and_counted(mod, tmp_path):
 
 
 def test_document_source_contract_columns_present(mod, tmp_path):
-    (tmp_path / "a.md").write_text("hello")
+    (tmp_path / "a.md").write_text("hello", encoding="utf-8")
     component = _make_component(mod, tmp_path)
     result = _materialize(component, raise_on_error=True)
     df = result.output_for_node("docs")
@@ -106,7 +106,7 @@ def test_document_source_contract_columns_present(mod, tmp_path):
 
 
 def test_kinds_defaults_to_rag_and_documents(mod, tmp_path):
-    (tmp_path / "a.md").write_text("hello")
+    (tmp_path / "a.md").write_text("hello", encoding="utf-8")
     component = _make_component(mod, tmp_path)
     asset_def = component.build_defs(context=None).assets[0]
     key = next(iter(asset_def.keys))

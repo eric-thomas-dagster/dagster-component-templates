@@ -47,7 +47,7 @@ def read_requirements(component_dir: Path) -> list[str]:
     if not reqs_file.exists():
         return []
     out = []
-    for line in reqs_file.read_text().splitlines():
+    for line in reqs_file.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             out.append(line)
@@ -88,7 +88,7 @@ def main():
                     help="Show N sample rows before writing (0 = just apply).")
     args = ap.parse_args()
 
-    m = json.loads(MANIFEST.read_text())
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     comps = m["components"]
 
     unhinted = [c for c in comps if not c.get("agent_hints")]
@@ -117,7 +117,7 @@ def main():
         print("(dry-run — manifest not written)")
         return
 
-    MANIFEST.write_text(json.dumps(m, indent=2))
+    MANIFEST.write_text(json.dumps(m, indent=2), encoding="utf-8")
     remaining = sum(1 for c in comps if not c.get("agent_hints"))
     print(f"unhinted after write: {remaining}")
 

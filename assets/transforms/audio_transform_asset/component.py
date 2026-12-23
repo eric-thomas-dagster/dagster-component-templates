@@ -462,7 +462,7 @@ class AudioTransformAssetComponent(Component, Model, Resolvable):
 
                 try:
                     result = subprocess.run(
-                        cmd, check=True, capture_output=True, text=True, timeout=300,
+                        cmd, check=True, capture_output=True, text=True, timeout=300, encoding="utf-8",
                     )
                     out_paths.append(out_path); errors.append(None)
                 except subprocess.CalledProcessError as e:

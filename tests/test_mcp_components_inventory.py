@@ -124,6 +124,6 @@ def test_inventory_entries_still_exist_and_use_mcp():
 
 
 def test_inventory_components_have_tests_in_canary_workflow():
-    wf = (ROOT / ".github" / "workflows" / "mcp-canary.yml").read_text()
+    wf = (ROOT / ".github" / "workflows" / "mcp-canary.yml").read_text(encoding="utf-8")
     missing = [d for d in MCP_COMPONENTS if d not in wf]
     assert not missing, f"mcp-canary.yml does not run the tests of: {missing}"

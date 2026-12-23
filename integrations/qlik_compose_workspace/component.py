@@ -553,7 +553,7 @@ class QlikComposeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                         if self.data_mart_selector.matches(m["name"])
                     ]
 
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -574,7 +574,7 @@ class QlikComposeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
 
         assets = []
         for proj in state.get("projects", []):

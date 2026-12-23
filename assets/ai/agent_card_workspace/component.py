@@ -48,7 +48,7 @@ def _load_agent_manifest(
         return []
     try:
         if manifest_path:
-            with open(manifest_path) as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 data = json.load(f)
         else:
             from urllib.request import urlopen

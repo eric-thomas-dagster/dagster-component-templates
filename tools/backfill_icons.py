@@ -618,7 +618,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.fix_broken:
-        text = MANIFEST.read_text()
+        text = MANIFEST.read_text(encoding="utf-8")
         had_trailing_nl = text.endswith("\n")
         manifest = json.loads(text)
 
@@ -659,7 +659,7 @@ def main() -> int:
         out = json.dumps(manifest, indent=2, ensure_ascii=False)
         if had_trailing_nl and not out.endswith("\n"):
             out += "\n"
-        MANIFEST.write_text(out)
+        MANIFEST.write_text(out, encoding="utf-8")
         print(f"\nWrote {MANIFEST}")
         return 0
 
@@ -689,7 +689,7 @@ def main() -> int:
         print("\nAll slugs resolve. Nothing to fix.")
         return 0
 
-    text = MANIFEST.read_text()
+    text = MANIFEST.read_text(encoding="utf-8")
     had_trailing_nl = text.endswith("\n")
     manifest = json.loads(text)
 
@@ -743,7 +743,7 @@ def main() -> int:
     out = json.dumps(manifest, indent=2, ensure_ascii=False)
     if had_trailing_nl and not out.endswith("\n"):
         out += "\n"
-    MANIFEST.write_text(out)
+    MANIFEST.write_text(out, encoding="utf-8")
     print(f"\nWrote {MANIFEST}")
     return 0
 

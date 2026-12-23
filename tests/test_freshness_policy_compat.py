@@ -32,7 +32,7 @@ def _block(text: str) -> str:
 def test_inlined_blocks_are_identical():
     blocks = {}
     for p in _component_files():
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if _BEGIN in text:
             blocks.setdefault(_block(text), []).append(str(p.relative_to(ROOT)))
     assert len(blocks) == 1, {k[:60]: len(v) for k, v in blocks.items()}
@@ -40,13 +40,13 @@ def test_inlined_blocks_are_identical():
 
 
 def test_no_component_calls_the_removed_constructor():
-    bad = [str(p.relative_to(ROOT)) for p in _component_files() if OLD_CALL.search(p.read_text())]
+    bad = [str(p.relative_to(ROOT)) for p in _component_files() if OLD_CALL.search(p.read_text(encoding="utf-8"))]
     assert not bad, bad[:10]
 
 
 def _helper():
     path = ROOT / "assets/analytics/crm_data_standardizer/component.py"
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     ns: dict = {}
     exec(compile(_block(text), str(path), "exec"), ns)
     return ns["_freshness_policy_compat"]
@@ -69,7 +69,7 @@ def test_a_converted_component_applies_the_policy_to_its_asset():
 
     import yaml
     folder = ROOT / "assets/analytics/crm_data_standardizer"
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     spec = importlib.util.spec_from_file_location("crm_for_freshness", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -100,7 +100,7 @@ def test_components_that_declare_the_freshness_field_apply_it_to_every_asset():
     unapplied = []
     for p in _component_files():
         rel = str(p.relative_to(ROOT))
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if "freshness_max_lag_minutes: Optional" not in text or rel == "assets/infrastructure/data_contract/component.py":
             continue
         for call in _asset_decorator_calls(ast.parse(text)):

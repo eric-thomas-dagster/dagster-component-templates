@@ -13,7 +13,7 @@ mod = load_component_module()
 def _write_metric(context_dir, filename, name, sql="select 1"):
     metrics_dir = context_dir / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
-    (metrics_dir / filename).write_text(f"name: {name}\nsql: \"{sql}\"\n")
+    (metrics_dir / filename).write_text(f"name: {name}\nsql: \"{sql}\"\n", encoding="utf-8")
 
 
 def test_fetch_from_local_dir_returns_name_to_source_path(tmp_path):
@@ -48,8 +48,8 @@ def test_malformed_metric_yaml_is_skipped_not_raised(tmp_path):
     context_dir = tmp_path / "context"
     metrics_dir = context_dir / "metrics"
     metrics_dir.mkdir(parents=True)
-    (metrics_dir / "bad.yaml").write_text("name: [unterminated\n")
-    (metrics_dir / "good.yaml").write_text("name: ok_metric\nsql: \"select 1\"\n")
+    (metrics_dir / "bad.yaml").write_text("name: [unterminated\n", encoding="utf-8")
+    (metrics_dir / "good.yaml").write_text("name: ok_metric\nsql: \"select 1\"\n", encoding="utf-8")
 
     out = mod._fetch_context_repo_metric_definitions({"context_local_dir": str(context_dir)})
     assert out == {"ok_metric": "metrics/good.yaml"}

@@ -35,7 +35,7 @@ def _run(coro_fn, env, timeout=60):
 def fixture_env(tmp_path):
     context_dir = tmp_path / "context"
     (context_dir / "tables").mkdir(parents=True)
-    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n")
+    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n", encoding="utf-8")
     db_path = tmp_path / "warehouse.duckdb"
     con = duckdb.connect(str(db_path))
     con.execute("CREATE TABLE orders (id INTEGER, status VARCHAR)")
@@ -78,12 +78,12 @@ def test_main_warehouse_env_var_validation(tmp_path):
     (context_dir / "tables").mkdir(parents=True)
     base_env = {**os.environ, "CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR": str(context_dir)}
 
-    neither = subprocess.run([sys.executable, SERVER], env=base_env, capture_output=True, text=True, timeout=15)
+    neither = subprocess.run([sys.executable, SERVER], env=base_env, capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace")
     assert neither.returncode != 0
     assert "exactly one" in neither.stderr
 
     both_env = {**base_env, "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": str(tmp_path / "x.db"),
                 "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON": '{"warehouse": "motherduck"}'}
-    both = subprocess.run([sys.executable, SERVER], env=both_env, capture_output=True, text=True, timeout=15)
+    both = subprocess.run([sys.executable, SERVER], env=both_env, capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace")
     assert both.returncode != 0
     assert "exactly one" in both.stderr

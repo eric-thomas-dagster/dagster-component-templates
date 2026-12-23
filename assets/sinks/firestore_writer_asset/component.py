@@ -328,7 +328,7 @@ class FirestoreWriterAssetComponent(Component, Model, Resolvable):
         if creds_dict is None and not self.resource_key:
             cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
             if cred_path:
-                with open(cred_path, "r") as fh:
+                with open(cred_path, "r", encoding="utf-8") as fh:
                     creds_dict = json.load(fh)
         if creds_dict is None and not self.resource_key:
             raise ValueError(

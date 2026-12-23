@@ -132,7 +132,7 @@ def test_corrupt_cache_entry_is_a_miss_not_a_failure(monkeypatch, tmp_path):
     fake, _ = _fake_litellm()
     _run(monkeypatch, fake, texts=("great",), cache_uri=str(cache_dir))
     (entry,) = list(cache_dir.glob("*.json"))
-    entry.write_text("{not json")
+    entry.write_text("{not json", encoding="utf-8")
     fake2, calls2 = _fake_litellm()
     out, md = _run(monkeypatch, fake2, texts=("great",), cache_uri=str(cache_dir))
     assert len(calls2) == 1 and md["llm/cache_hits"] == 0

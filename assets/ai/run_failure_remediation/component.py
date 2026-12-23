@@ -230,9 +230,9 @@ class _Store:
     def read_text(self, *parts: str) -> str:
         p = self.path(*parts)
         if self.is_uri:
-            with self.fs.open(p, "r") as f:
+            with self.fs.open(p, "r", encoding="utf-8") as f:
                 return f.read()
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             return f.read()
 
     def read_json(self, *parts: str) -> Optional[Any]:
@@ -246,12 +246,12 @@ class _Store:
         p = self.path(*parts)
         if self.is_uri:
             self.fs.makedirs(p.rsplit("/", 1)[0], exist_ok=True)
-            with self.fs.open(p, "w") as f:
+            with self.fs.open(p, "w", encoding="utf-8") as f:
                 f.write(text)
             return
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = f"{p}.{uuid.uuid4().hex[:8]}.tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, p)  # a reader never sees a half-written document
 
@@ -269,7 +269,7 @@ class _Store:
                 return False
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = f"{p}.{uuid.uuid4().hex[:8]}.tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         try:
             os.link(tmp, p)

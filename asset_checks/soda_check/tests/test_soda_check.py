@@ -74,13 +74,13 @@ def _write_config(tmp_path, db_filename="wh.duckdb", filename="configuration.yml
     (Soda resolves a relative `path:` against the process's own cwd, not the test's tmp_path)."""
     path = tmp_path / filename
     db_ref = db_filename if relative_path else str(tmp_path / db_filename)
-    path.write_text(f"data_source wh:\n  type: duckdb\n  path: {db_ref}\n")
+    path.write_text(f"data_source wh:\n  type: duckdb\n  path: {db_ref}\n", encoding="utf-8")
     return path
 
 
 def _write_checks(tmp_path, content, filename="checks.yml"):
     path = tmp_path / filename
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     return path
 
 
@@ -144,8 +144,8 @@ def test_checks_yaml_paths_directory_is_expanded(tmp_path):
     config = _write_config(tmp_path)
     checks_dir = tmp_path / "checks_dir"
     checks_dir.mkdir()
-    (checks_dir / "a.yml").write_text("checks for orders:\n  - row_count > 0\n")
-    (checks_dir / "b.yaml").write_text("checks for orders:\n  - min(amount) >= 0\n")
+    (checks_dir / "a.yml").write_text("checks for orders:\n  - row_count > 0\n", encoding="utf-8")
+    (checks_dir / "b.yaml").write_text("checks for orders:\n  - min(amount) >= 0\n", encoding="utf-8")
 
     comp = SodaCheckComponent(
         asset_key="warehouse/orders", data_source_name="wh",
@@ -401,7 +401,7 @@ def test_defs_yaml_bare_numeric_variable_loads_through_the_resolver(tmp_path):
         f"{str((Path(__file__).resolve().parent.parent / 'component.py'))!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "SodaCheckComponent = mod.SodaCheckComponent\n"
+        "SodaCheckComponent = mod.SodaCheckComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
     try:
@@ -416,7 +416,7 @@ def test_defs_yaml_bare_numeric_variable_loads_through_the_resolver(tmp_path):
             d = sb.defs_folder_path / "f"
             d.mkdir()
             (d / "defs.yaml").write_text(
-                yaml.safe_dump({"type": f"{shim_name}.SodaCheckComponent", "attributes": attrs})
+                yaml.safe_dump({"type": f"{shim_name}.SodaCheckComponent", "attributes": attrs}), encoding="utf-8"
             )
             with sb.load_component_and_build_defs(defs_path=d) as (comp, _defs):
                 # The real regression: confirm the component RESOLVED through Dagster's
@@ -685,8 +685,8 @@ def test_checks_yaml_paths_nested_subdirectory_is_expanded(tmp_path):
     checks_dir = tmp_path / "checks_dir"
     nested_dir = checks_dir / "nested" / "deeper"
     nested_dir.mkdir(parents=True)
-    (checks_dir / "a.yml").write_text("checks for orders:\n  - row_count > 0\n")
-    (nested_dir / "b.yaml").write_text("checks for orders:\n  - min(amount) >= 0\n")
+    (checks_dir / "a.yml").write_text("checks for orders:\n  - row_count > 0\n", encoding="utf-8")
+    (nested_dir / "b.yaml").write_text("checks for orders:\n  - min(amount) >= 0\n", encoding="utf-8")
 
     comp = SodaCheckComponent(
         asset_key="warehouse/orders", data_source_name="wh",

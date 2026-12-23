@@ -92,7 +92,7 @@ def test_next_url_path_with_jsonl_file_sink_holds_both_pages(mod, server, tmp_pa
     )
     df = res.output_for_node("items")
     assert list(df["id"]) == [1, 2, 3, 4, 5]
-    lines = out.read_text().splitlines()
+    lines = out.read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["id"] for line in lines] == [1, 2, 3, 4, 5]
     mat = res.asset_materializations_for_node("items")[0]
     assert mat.metadata["pages"].value == 2
@@ -154,7 +154,7 @@ def test_file_sink_append(mod, server, tmp_path):
     for _ in range(2):
         _run(mod, api_url=f"{server}/next", json_path="data",
              sinks=[{"kind": "file", "path": str(out), "if_exists": "append"}])
-    assert len(out.read_text().splitlines()) == 6
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 6
 
 
 def test_pagination_config_is_validated(mod):

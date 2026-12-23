@@ -144,7 +144,7 @@ def test_dry_run_returns_immediately_and_builds_no_client(mod, monkeypatch):
 
 def test_real_run_marks_dry_run_false(mod, tmp_path):
     f = tmp_path / "x.txt"
-    f.write_text("hello")
+    f.write_text("hello", encoding="utf-8")
     result = materialize(mod.WaitUntilAssetComponent(asset_name="t", condition="file_exists", file_pattern=str(f)))
     md = result.asset_materializations_for_node(result.all_node_events[0].node_name)[0].metadata
     assert md["dry_run"].value is False
@@ -152,12 +152,12 @@ def test_real_run_marks_dry_run_false(mod, tmp_path):
 
 def test_file_exists_minimum_size(mod, tmp_path):
     f = tmp_path / "x.txt"
-    f.write_text("12345")
+    f.write_text("12345", encoding="utf-8")
     small = mod.WaitUntilAssetComponent(
         asset_name="t", condition="file_exists", file_pattern=str(f), minimum_size=10, poll_seconds=0.01, timeout_seconds=0.2,
     )
     assert not materialize(small, raise_on_error=False).success
-    f.write_text("x" * 20)
+    f.write_text("x" * 20, encoding="utf-8")
     assert materialize(small).success
 
 

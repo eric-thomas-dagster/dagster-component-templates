@@ -308,7 +308,7 @@ def test_card_update_has_no_spend_limit_column_in_schema():
     """Structural guarantee matching the real Ramp API constraint."""
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     assert "spend_limit_column" not in source
 
 

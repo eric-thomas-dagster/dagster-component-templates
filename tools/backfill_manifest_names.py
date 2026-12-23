@@ -167,7 +167,7 @@ def main() -> None:
     # normalizing — escapes to literal em-dashes elsewhere in the file) and produce a diff
     # thousands of lines larger than the entries actually being changed. This repo's hard rule:
     # a manifest.json edit touches only the bytes it means to.
-    raw = MANIFEST.read_text()
+    raw = MANIFEST.read_text(encoding="utf-8")
     data = json.loads(raw)
     spans = _find_entry_spans(raw)
     if len(spans) != len(data["components"]):
@@ -208,7 +208,7 @@ def main() -> None:
     # are rewritten in place.
     for (s, e), _old_text, new_text in sorted(edits, key=lambda x: x[0][0], reverse=True):
         raw = raw[:s] + new_text + raw[e:]
-    MANIFEST.write_text(raw)
+    MANIFEST.write_text(raw, encoding="utf-8")
     # Verify the result is still valid JSON with the expected total before trusting it.
     reparsed = json.loads(raw)
     if len(reparsed["components"]) != len(data["components"]):

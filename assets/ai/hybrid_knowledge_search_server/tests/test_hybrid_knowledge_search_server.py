@@ -48,7 +48,7 @@ def _build_graph(path: str) -> None:
     g.add_edge("Bob", "Beta Inc", relation="founded", confidence=0.9, mention_count=1,
                chunk_ids=["c2"], source_ids=["d2"], content_hashes=["h2"], evidences=[CHUNK_C2])
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -178,7 +178,7 @@ def test_search_entities_matches_across_plural_and_singular(mod, tmp_path):
     g.add_node("Invoice", type="DOCUMENT", aliases=["Invoice"], mention_count=1)
     g.add_node("Invoices Dept", type="ORG", aliases=["Invoices Dept"], mention_count=1)
     graph_path = str(tmp_path / "kg.json")
-    with open(graph_path, "w") as f:
+    with open(graph_path, "w", encoding="utf-8") as f:
         json.dump(nx.node_link_data(g, edges="edges"), f)
 
     cls = getattr(mod, RESOURCE_CLS)

@@ -45,7 +45,7 @@ def setup(mod, tmp_path, monkeypatch):
         pytest.skip("uv not installed")
     skill = tmp_path / "skillrepo"
     (skill / "skills" / "demo").mkdir(parents=True)
-    (skill / "skills" / "demo" / "run.py").write_text(SCRIPT)
+    (skill / "skills" / "demo" / "run.py").write_text(SCRIPT, encoding="utf-8")
 
     def fake_fetch(self, repo, ref, dest, headers):
         shutil.copytree(skill, dest)
@@ -252,7 +252,7 @@ def _results(messages):
 
 @pytest.fixture()
 def skill_md(setup, tmp_path):
-    (tmp_path / "skillrepo" / "skills" / "demo" / "SKILL.md").write_text("# Demo skill\nWrite a report.\n")
+    (tmp_path / "skillrepo" / "skills" / "demo" / "SKILL.md").write_text("# Demo skill\nWrite a report.\n", encoding="utf-8")
     return setup
 
 

@@ -1150,7 +1150,7 @@ def _check_condition(component, reference_time: datetime):
         import subprocess
         proc = subprocess.run(
             component.command, shell=True, executable="/bin/bash",
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
         )
         if proc.returncode == 0:
             return True, None

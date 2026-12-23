@@ -34,10 +34,10 @@ def store(tmp_path):
 
 def mutated(tmp_path, old, new, name):
     """component.py with one guard removed, loaded as a separate module."""
-    src = pathlib.Path(load_component_module().__file__).read_text()
+    src = pathlib.Path(load_component_module().__file__).read_text(encoding="utf-8")
     assert src.count(old) == 1, old
     path = tmp_path / f"{name}.py"
-    path.write_text(src.replace(old, new))
+    path.write_text(src.replace(old, new), encoding="utf-8")
     spec = importlib.util.spec_from_file_location(name, path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

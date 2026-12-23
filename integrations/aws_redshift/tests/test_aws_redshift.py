@@ -51,7 +51,7 @@ def _component(**overrides):
 
 def _write_state(tmp_path, state: dict):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps(state))
+    p.write_text(json.dumps(state), encoding="utf-8")
     return p
 
 
@@ -238,7 +238,7 @@ def test_demo_mode_write_state_to_path_caches_a_synthetic_catalog(tmp_path):
     comp = _component()
     state_path = tmp_path / "state.json"
     comp.write_state_to_path(state_path)
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert state["procedures"] == ["load_silver_claims"]
     assert state["matviews"] == ["public.customer_summary"]
     assert state["scheduled_queries"] == []
@@ -253,7 +253,7 @@ def test_write_state_to_path_falls_back_to_empty_state_on_error(tmp_path, monkey
     monkeypatch.setattr(comp, "_get_boto3_session", boom)
     state_path = tmp_path / "state.json"
     comp.write_state_to_path(state_path)  # must not raise
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert state == {"procedures": [], "matviews": [], "scheduled_queries": []}
 
 

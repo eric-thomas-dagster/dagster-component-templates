@@ -70,7 +70,7 @@ def check_vendor_status(vendor: str) -> dict:
 @mcp.tool()
 def search_runbooks(query: str) -> dict:
     """Search internal runbooks/institutional knowledge for guidance matching an error description."""
-    with open(RUNBOOKS_PATH) as f:
+    with open(RUNBOOKS_PATH, encoding="utf-8") as f:
         runbooks = json.load(f)
     q_words = set(query.lower().split())
     scored = []
@@ -90,7 +90,7 @@ def get_recent_commits(n: int, repo_path: Optional[str] = None) -> dict:
     try:
         result = subprocess.run(
             ["git", "log", f"-{n}", "--oneline", "--no-decorate"],
-            cwd=path, capture_output=True, text=True, timeout=10, check=True,
+            cwd=path, capture_output=True, text=True, timeout=10, check=True, encoding="utf-8", errors="replace",
         )
         commits = [ln for ln in result.stdout.splitlines() if ln.strip()]
         return {"repo_path": path, "commits": commits}

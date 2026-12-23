@@ -47,7 +47,7 @@ def test_review_fields_both_unset_is_fine():
 # provider branch already produces before this shared post-processing step runs)
 
 def _read_jsonl(path):
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def test_logs_in_band_distance_candidates_both_kept_and_dropped(tmp_path):
@@ -151,7 +151,7 @@ def _write_demo_file(path, rows):
     data = {"indexes": {"idx": {"dimension": len(rows[0][1]), "distanceMetric": "cosine", "vectors": {}}}}
     for key, vector, metadata in rows:
         data["indexes"]["idx"]["vectors"][key] = {"data": {"float32": vector}, "metadata": metadata}
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def _materialize(comp, df, **kwargs):

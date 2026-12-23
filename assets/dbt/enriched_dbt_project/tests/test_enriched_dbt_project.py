@@ -419,7 +419,7 @@ def test_external_package_manifest_path_uses_real_manifest_for_key(mod, componen
         }
     }
     manifest_path = tmp_path / "silver_manifest.json"
-    manifest_path.write_text(json.dumps(real_silver_manifest))
+    manifest_path.write_text(json.dumps(real_silver_manifest), encoding="utf-8")
 
     component.external_packages = ["shared_core"]
     component.external_package_manifest_paths = {"shared_core": str(manifest_path)}
@@ -476,7 +476,7 @@ def test_external_package_manifest_path_is_cached_per_package(mod, component, tm
     """Reading + parsing the real manifest file happens at most once per
     package per component instance, not once per model."""
     manifest_path = tmp_path / "silver_manifest.json"
-    manifest_path.write_text(json.dumps({"nodes": {}}))
+    manifest_path.write_text(json.dumps({"nodes": {}}), encoding="utf-8")
 
     read_calls = []
     real_read_text = Path.read_text

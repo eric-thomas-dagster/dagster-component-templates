@@ -717,7 +717,7 @@ if _HAS_STATE_BACKED:
             except Exception:  # noqa: BLE001
                 nodes = []
 
-            state_path.write_text(json.dumps(nodes))
+            state_path.write_text(json.dumps(nodes), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -730,7 +730,7 @@ if _HAS_STATE_BACKED:
                 ) if hasattr(context, "log") else None
                 return dg.Definitions()
 
-            nodes = json.loads(state_path.read_text())
+            nodes = json.loads(state_path.read_text(encoding="utf-8"))
             return _build_coalesce_defs(
                 nodes=nodes,
                 environment_id=self.environment_id,

@@ -184,7 +184,7 @@ def test_bulk_export_to_dataframe_and_csv(mod, db, monkeypatch, tmp_path):
     assert db.connections[0].log[0][0] == "{fn teradata_try_fastexport}SELECT id, v FROM t"
     out = tmp_path / "t.csv"
     assert r.bulk_export("SELECT id, v FROM t", path=str(out)) == 2
-    assert out.read_text().splitlines() == ["id,v", "1,x", "2,y"]
+    assert out.read_text(encoding="utf-8").splitlines() == ["id,v", "1,x", "2,y"]
     assert r.bulk_export("SELECT 1", fastexport=False, as_dataframe=False) == [
         {"id": 1, "v": "x"}, {"id": 2, "v": "y"}
     ]

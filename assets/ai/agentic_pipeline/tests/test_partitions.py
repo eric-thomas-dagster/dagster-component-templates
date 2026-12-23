@@ -46,15 +46,15 @@ def test_two_partitions_share_no_state_approvals_or_sinks(mod, fake_litellm, tmp
     assert run(c, "a").success
     fake_litellm.reply("summary of b")
     assert not run(c, "b").success                                  # b still has no decision
-    assert (tmp_path / "out" / "a.txt").read_text() == "summary of a"
+    assert (tmp_path / "out" / "a.txt").read_text(encoding="utf-8") == "summary of a"
     assert not (tmp_path / "out" / "b.txt").exists()                # b's sink never ran, a's file untouched
     prompts = [c_["messages"][-1]["content"] for c_ in fake_litellm.calls]
     assert prompts == ["Summarize: doc for a", "Summarize: doc for b"] * 2   # each run saw only its own partition's text
     approve(mod, tmp_path, "b")                                     # approving b does not need (or disturb) a's token
     fake_litellm.reply("summary of b")
     assert run(c, "b").success
-    assert (tmp_path / "out" / "a.txt").read_text() == "summary of a"
-    assert (tmp_path / "out" / "b.txt").read_text() == "summary of b"
+    assert (tmp_path / "out" / "a.txt").read_text(encoding="utf-8") == "summary of a"
+    assert (tmp_path / "out" / "b.txt").read_text(encoding="utf-8") == "summary of b"
     assert sorted(p.name for p in (tmp_path / "approvals").glob("*.json")) == ["a.json", "b.json"]
 
 
@@ -73,7 +73,7 @@ def test_pending_review_records_are_per_partition(mod, fake_litellm, tmp_path):
     assert run(c, "a").success and run(c, "b").success
     pending = tmp_path / "approvals" / "pending"
     assert sorted(p.name for p in pending.glob("*.json")) == ["a.json", "b.json"]
-    assert json.loads((pending / "a.json").read_text())["key"] == "a"
+    assert json.loads((pending / "a.json").read_text(encoding="utf-8"))["key"] == "a"
     approve(mod, tmp_path, "a")                                      # approving a leaves b's queue entry alone
     assert run(c, "a").success
     assert (pending / "b.json").exists() and not (pending / "a.json").exists()

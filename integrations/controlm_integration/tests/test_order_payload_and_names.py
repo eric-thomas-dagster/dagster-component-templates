@@ -80,7 +80,7 @@ def test_per_job_ctm_server_and_legacy_host_fallback(fake_api):
 
 def test_odate_format_and_ca_bundle(fake_api, tmp_path):
     ca = tmp_path / "ca.pem"
-    ca.write_text("x")
+    ca.write_text("x", encoding="utf-8")
     defs = C(jobs=[JOB], odate_format="%Y-%m-%d", ca_bundle_path=str(ca)).build_defs(None)
     dg.materialize([_asset(defs)], partition_key="2026-03-01")
     _, _, payload, verify = _order(fake_api)

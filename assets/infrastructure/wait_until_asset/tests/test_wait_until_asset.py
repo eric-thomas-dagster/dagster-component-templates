@@ -136,7 +136,7 @@ def test_timeout_fail_still_materializes_nothing_and_raises(mod, fx):
 
 def test_file_exists_condition_met_immediately_when_file_already_there(mod, tmp_path):
     f = tmp_path / "ready.csv"
-    f.write_text("x")
+    f.write_text("x", encoding="utf-8")
     component = mod.WaitUntilAssetComponent(
         asset_name="t", condition="file_exists", file_pattern=str(tmp_path / "*.csv"),
         poll_seconds=0.01, timeout_seconds=5,
@@ -177,7 +177,7 @@ def test_shell_retry_exit_code_keeps_polling_not_failing(mod, tmp_path):
     import threading
     def _create_marker_soon():
         time.sleep(0.15)
-        marker.write_text("x")
+        marker.write_text("x", encoding="utf-8")
     threading.Thread(target=_create_marker_soon, daemon=True).start()
 
     result = materialize(component)

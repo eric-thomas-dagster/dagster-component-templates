@@ -52,7 +52,7 @@ var ALL = []; for (var q = 0; q < N; q++) ALL.push(q);
     script = tmp_path / "t.js"
     script.write_text(prelude + agg + where + series + "\nprocess.stdout.write(JSON.stringify((function () {" + body + "})()));\n",
                       encoding="utf-8")
-    return json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=True).stdout)
+    return json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=True, encoding="utf-8").stdout)
 
 
 _DATA = {"columns": ["t", "cat", "v"], "types": {"t": "time", "cat": "text", "v": "number"},

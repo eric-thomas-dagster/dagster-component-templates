@@ -335,7 +335,7 @@ class OtlpComputeLogManager(TruncatingCloudStorageComputeLogManager, Configurabl
             "cached locally.\n\n"
             + (f"View them at: {display}\n" if display else "(display_url_template not set)\n")
         )
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(msg)
 
     def get_log_keys_for_log_key_prefix(
@@ -427,7 +427,7 @@ def _split_log_key(log_key: Sequence[str]) -> tuple:
 
 
 def _iter_log_lines(path: str):
-    with open(path, "r", errors="replace") as f:
+    with open(path, "r", errors="replace", encoding="utf-8") as f:
         for raw in f:
             line = raw.rstrip("\n")
             if not line:

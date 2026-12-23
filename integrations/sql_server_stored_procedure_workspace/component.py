@@ -489,7 +489,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                 procedures = []
         import json
 
-        state_path.write_text(json.dumps({"server_host": self.connection.server or "", "procedures": procedures}))
+        state_path.write_text(json.dumps({"server_host": self.connection.server or "", "procedures": procedures}), encoding="utf-8")
 
     def _apply_asset_overrides(self, qualified_name: str, base_kwargs: dict) -> dict:
         """Merge per-procedure overrides from `assets_by_procedure`. Mirrors
@@ -651,7 +651,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             return dg.Definitions()
         import json
 
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         procedures = state.get("procedures", [])
         if not procedures:
             return dg.Definitions()

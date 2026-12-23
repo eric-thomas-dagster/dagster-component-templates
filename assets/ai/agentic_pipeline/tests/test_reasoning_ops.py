@@ -328,13 +328,13 @@ def state_with_draft(**kw):
 
 
 def test_approved_token_passes_the_text_through(mod, ctx, tmp_path):
-    (tmp_path / "t1.json").write_text(json.dumps({"approved": True, "approver": "eric", "reason": "ok", "fingerprint": fp(mod)}))
+    (tmp_path / "t1.json").write_text(json.dumps({"approved": True, "approver": "eric", "reason": "ok", "fingerprint": fp(mod)}), encoding="utf-8")
     out, _ = run(mod, ctx, approve_step(tmp_path), state_with_draft())
     assert out["approved"] is True and out["status"] == "approved" and out["approver"] == "eric" and out["text"] == "Refund $120 to customer 9"
 
 
 def test_rejected_stops_the_pipeline_or_continues_on_request(mod, ctx, tmp_path):
-    (tmp_path / "t1.json").write_text(json.dumps({"approved": False, "reason": "wrong customer", "fingerprint": fp(mod)}))
+    (tmp_path / "t1.json").write_text(json.dumps({"approved": False, "reason": "wrong customer", "fingerprint": fp(mod)}), encoding="utf-8")
     with pytest.raises(RuntimeError, match="wrong customer"):
         run(mod, ctx, approve_step(tmp_path), state_with_draft())
     out, _ = run(mod, ctx, approve_step(tmp_path, on_reject="continue"), state_with_draft())
@@ -344,7 +344,7 @@ def test_rejected_stops_the_pipeline_or_continues_on_request(mod, ctx, tmp_path)
 def test_no_token_defaults_to_reject_the_safe_default(mod, ctx, tmp_path):
     with pytest.raises(RuntimeError, match="timeout_default_reject"):
         run(mod, ctx, approve_step(tmp_path), state_with_draft())
-    assert json.loads((tmp_path / "pending" / "t1.json").read_text())["outcome"] == "timeout_default_reject"   # stays queued, marked
+    assert json.loads((tmp_path / "pending" / "t1.json").read_text(encoding="utf-8"))["outcome"] == "timeout_default_reject"   # stays queued, marked
 
 
 def test_timeout_policies(mod, ctx, tmp_path):
@@ -352,7 +352,7 @@ def test_timeout_policies(mod, ctx, tmp_path):
     assert out["approved"] is True and out["status"] == "timeout_default_approve"
     out, _ = run(mod, ctx, approve_step(tmp_path, on_timeout="pending"), state_with_draft())
     assert out["approved"] is None and out["status"] == "pending"
-    pending = json.loads((tmp_path / "pending" / "t1.json").read_text())      # the review queue entry
+    pending = json.loads((tmp_path / "pending" / "t1.json").read_text(encoding="utf-8"))      # the review queue entry
     assert pending["summary"].startswith("Refund $120") and pending["approve_by_writing"]["path"].endswith("t1.json")
 
 
@@ -360,7 +360,7 @@ def test_token_arriving_during_the_window_is_honoured(mod, ctx, tmp_path):
     def reviewer():
         time.sleep(0.4)
         assert (tmp_path / "pending" / "t1.json").exists()                  # the request was visible while waiting
-        (tmp_path / "t1.json").write_text(json.dumps({"approved": True, "approver": "slack:eric", "fingerprint": fp(mod)}))
+        (tmp_path / "t1.json").write_text(json.dumps({"approved": True, "approver": "slack:eric", "fingerprint": fp(mod)}), encoding="utf-8")
 
     t = threading.Thread(target=reviewer)
     t.start()
@@ -371,7 +371,7 @@ def test_token_arriving_during_the_window_is_honoured(mod, ctx, tmp_path):
 
 
 def test_half_written_token_is_not_treated_as_a_decision(mod, ctx, tmp_path):
-    (tmp_path / "t1.json").write_text('{"approved": tr')
+    (tmp_path / "t1.json").write_text('{"approved": tr', encoding="utf-8")
     with pytest.raises(RuntimeError, match="timeout_default_reject"):
         run(mod, ctx, approve_step(tmp_path), state_with_draft())
 

@@ -20,7 +20,7 @@ DAGSTER_WORKFLOW_TOOLS_PY = HERE.parent / "dagster_workflow_tools" / "component.
 
 
 def _segments(path, names):
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     out = {}
     for node in ast.parse(src).body:
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names:

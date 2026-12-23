@@ -410,7 +410,7 @@ def _seed_graph_for_discovery(mod, path, *, with_neighbor_overlap=False):
         g.add_edge("NewThing", "SharedNeighbor", relation="relates_to", mention_count=1)
         g.add_edge("CloseMatch", "SharedNeighbor", relation="relates_to", mention_count=1)
     data = __import__("networkx").node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -489,7 +489,7 @@ def test_auto_discover_cap_trims_excess_admits_by_worst_z_first(mod, tmp_path, m
         # Decreasing similarity so each candidate gets a distinct, ordered z-score.
         vectors[name] = [1.0 - (i + 1) * 0.05, (i + 1) * 0.05]
     data = __import__("networkx").node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
     monkeypatch.setattr(mod, "_embed_texts", lambda texts, provider, model, api_key_env_var: [vectors[t] for t in texts])
     res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=-10.0, auto_link_max_links=2, auto_link_min_similarity=0.0)
@@ -515,7 +515,7 @@ def test_auto_discover_with_real_embeddings_end_to_end(mod, tmp_path):
     g.add_node("Snowflake", type="ORG", aliases=["Snowflake"], mention_count=3, fields={})
     g.add_node("Pizza Recipe", type=None, aliases=["Pizza Recipe"], mention_count=1, fields={})
     data = __import__("networkx").node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
     res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path, auto_discover=True, auto_link_z_min=0.3, auto_link_min_similarity=0.1)
     out = res.capture_triple(subject="Databricks", relation="competes_with", object="Snowflake", subject_type="ORG")
@@ -540,7 +540,7 @@ def test_timestamps_accumulate_and_default_to_mention_count_without_valid_at(res
     assert out["conflict_status"] == "minority"
     assert out["timestamp_basis"] == "mention_count"
     mod_ = __import__("networkx")
-    g = mod_.node_link_graph(json.load(open(path)), directed=True, multigraph=True, edges="edges")
+    g = mod_.node_link_graph(json.load(open(path, encoding="utf-8")), directed=True, multigraph=True, edges="edges")
     seattle_edge = list(g.get_edge_data("Acme Corp", "Seattle").values())[0]
     austin_edge = list(g.get_edge_data("Acme Corp", "Austin").values())[0]
     assert len(seattle_edge["timestamps"]) == 2  # one per mention, even with no valid_at given
@@ -576,7 +576,7 @@ def test_old_edge_with_no_timestamps_key_does_not_crash(mod, tmp_path):
     g.add_edge("Acme Corp", "Seattle", relation="headquarters", confidence=None, mention_count=3,
                chunk_ids=[], source_ids=[], content_hashes=[], evidences=[],
                conflict_group_id=None, conflict_status=None, competing_objects=None)  # no "timestamps" key
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(nx.node_link_data(g, edges="edges"), f)
     res = mod.KnowledgeGraphCaptureResource(provider="networkx", path=path)
     out = res.capture_triple(subject="Acme Corp", relation="headquarters", object="Austin", valid_at="2024-01-01T00:00:00+00:00")

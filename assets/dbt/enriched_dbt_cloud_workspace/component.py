@@ -248,7 +248,7 @@ def _load_state_manifest(state_manifest_path: str) -> Optional[dict]:
     if p.is_dir():
         p = p / "manifest.json"
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except (FileNotFoundError, PermissionError, json.JSONDecodeError):
         return None
 
@@ -1683,7 +1683,7 @@ try:
             """
             if self.manifest_path:
                 try:
-                    return json.loads(Path(self.manifest_path).read_text())
+                    return json.loads(Path(self.manifest_path).read_text(encoding="utf-8"))
                 except (FileNotFoundError, PermissionError, json.JSONDecodeError):
                     pass
             for attr in ("get_manifest", "manifest_json", "_manifest"):

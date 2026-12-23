@@ -65,7 +65,7 @@ def test_partition_three_runs_the_third_rows_program_with_its_variant(mod, tmp_p
     assert result.success
     add = [kw for name, kw in _FAKE["conn"].calls if name == "BAPI_XBP_JOB_ADD_ABAP_STEP"][0]
     assert add["ABAP_PROGRAM_NAME"] == "ZREP_C" and add["ABAP_VARIANT_NAME"] == "V3" and add["JOBNAME"] == "LOOP_3"
-    assert out.read_text() == "3 V3"
+    assert out.read_text(encoding="utf-8") == "3 V3"
     tables = {r[0] for r in sqlite3.connect(db).execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert tables == {"t_c"}
 

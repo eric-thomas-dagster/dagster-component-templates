@@ -70,7 +70,7 @@ def test_signed_in_email_tags_the_run_and_owns_the_answer(mod, tmp_path):
     _, site = _site(mod, tmp_path)
     h = tmp_path / "h.js"
     h.write_text(HARNESS, encoding="utf-8")
-    r = subprocess.run([node, str(h), str(site / "api" / "ask.js")], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([node, str(h), str(site / "api" / "ask.js")], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["signedIn"]["chat/user"] == "ann@acme.com" and out["signedIn"]["team"] == "x"

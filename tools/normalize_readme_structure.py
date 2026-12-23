@@ -193,7 +193,7 @@ def main():
 
     if args.print_one:
         readme = (ROOT / args.print_one / "README.md") if (ROOT / args.print_one / "README.md").exists() else Path(args.print_one)
-        old = readme.read_text()
+        old = readme.read_text(encoding="utf-8")
         new, stats = normalize(old)
         print(f"# {readme.relative_to(ROOT)}")
         print(f"renames: {stats['renames']}, moved_fields: {stats['moved_fields']}")
@@ -208,7 +208,7 @@ def main():
     only_paths = [Path(p) for p in args.only]
     counts = {"changed": 0, "unchanged": 0, "renamed_only": 0, "moved_only": 0, "both": 0}
     for readme in iter_readmes(only_paths):
-        old = readme.read_text()
+        old = readme.read_text(encoding="utf-8")
         new, stats = normalize(old)
         if old == new:
             counts["unchanged"] += 1
@@ -221,7 +221,7 @@ def main():
         elif stats["moved_fields"]:
             counts["moved_only"] += 1
         if not args.dry_run:
-            readme.write_text(new)
+            readme.write_text(new, encoding="utf-8")
 
     for k, v in counts.items():
         print(f"{k:20} {v}")

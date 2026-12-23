@@ -28,7 +28,7 @@ def test_python_callable_action_is_called_with_the_token_context(tmp_path):
         tokens = {"event_type": "run_status", "run_id": "abc123", "job_name": "my_job", "status": "SUCCESS"}
         result = comp_mod._execute_action(action, tokens, MagicMock())
         assert result is None
-        lines = out.read_text().splitlines()
+        lines = out.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 1
         assert json.loads(lines[0]) == tokens
     finally:

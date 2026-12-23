@@ -561,7 +561,7 @@ if _HAS_STATE_BACKED:
                 )
             except Exception:  # noqa: BLE001
                 filtered = []
-            state_path.write_text(json.dumps(filtered))
+            state_path.write_text(json.dumps(filtered), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -575,7 +575,7 @@ if _HAS_STATE_BACKED:
                     )
                 return dg.Definitions()
 
-            workspaces = json.loads(state_path.read_text())
+            workspaces = json.loads(state_path.read_text(encoding="utf-8"))
             return _build_terraform_defs(
                 workspaces=workspaces,
                 api_token_env_var=self.api_token_env_var,

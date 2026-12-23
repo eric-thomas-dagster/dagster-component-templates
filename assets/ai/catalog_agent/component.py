@@ -295,7 +295,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             import importlib
             _dcc = importlib.import_module("dagster_community_components")
             if _self.manifest_path:
-                with open(_self.manifest_path, "r") as fh:
+                with open(_self.manifest_path, "r", encoding="utf-8") as fh:
                     manifest = json.load(fh)
             else:
                 if not _self.manifest_url:
@@ -906,7 +906,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                 for _asn, _yaml in codegen_docs:
                     _dir = os.path.join(_out_root, _asn)
                     os.makedirs(_dir, exist_ok=True)
-                    with open(os.path.join(_dir, "defs.yaml"), "w") as fh:
+                    with open(os.path.join(_dir, "defs.yaml"), "w", encoding="utf-8") as fh:
                         fh.write(_yaml)
                 context.log.info(
                     f"[codegen] wrote {len(codegen_docs)} defs.yaml files to {_out_root}"

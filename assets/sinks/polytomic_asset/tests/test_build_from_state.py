@@ -9,7 +9,7 @@ from .conftest import load_component_module
 
 def _state(tmp_path):
     p = tmp_path / "state"
-    p.write_text(json.dumps([{"id": "sync1", "name": "Orders to SF"}, {"id": "sync2", "name": "Users"}]))
+    p.write_text(json.dumps([{"id": "sync1", "name": "Orders to SF"}, {"id": "sync2", "name": "Users"}]), encoding="utf-8")
     return p
 
 

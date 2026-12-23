@@ -13,7 +13,7 @@ def test_relative_local_path_resolves_against_defs_folder(tmp_path, monkeypatch)
     defs = tmp_path / "defs" / "skills"
     skill = defs / "dagster-expert"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: dagster-expert\ndescription: Dagster help\n---\nBody\n")
+    (skill / "SKILL.md").write_text("---\nname: dagster-expert\ndescription: Dagster help\n---\nBody\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)  # cwd is NOT the defs folder
     comp = _mod.SkillResourceComponent(resource_key="dagster_expert", local_path="dagster-expert")
     defs_obj = comp.build_defs(types.SimpleNamespace(path=defs))

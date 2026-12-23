@@ -78,7 +78,7 @@ def _state_with_one_dt(name="ORDERS_DT"):
 
 def _write_state(tmp_path, state):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps(state))
+    p.write_text(json.dumps(state), encoding="utf-8")
     return p
 
 

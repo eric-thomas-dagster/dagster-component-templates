@@ -62,8 +62,8 @@ def skill_resource_mod():
 def skill_dir(tmp_path):
     d = tmp_path / "pdf-report-skill"
     d.mkdir()
-    (d / "SKILL.md").write_text(SKILL_MD)
-    (d / BUNDLED_FILE_NAME).write_text(BUNDLED_FILE_CONTENT)
+    (d / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    (d / BUNDLED_FILE_NAME).write_text(BUNDLED_FILE_CONTENT, encoding="utf-8")
     return d
 
 
@@ -360,10 +360,10 @@ def code_skill_resource(skill_resource_mod, tmp_path):
     d.mkdir()
     (d / "SKILL.md").write_text(
         "---\nname: chart-skill\ndescription: Makes charts via a bundled script.\n---\n\n"
-        "## Instructions\n\nRun the script.\n"
+        "## Instructions\n\nRun the script.\n", encoding="utf-8"
     )
     (d / "scripts").mkdir()
-    (d / "scripts" / "make_chart.py").write_text("print('hi')")
+    (d / "scripts" / "make_chart.py").write_text("print('hi')", encoding="utf-8")
     component = skill_resource_mod.SkillResourceComponent(resource_key="chart_skill", local_path=str(d))
     return component.build_defs(None).resources["chart_skill"]
 

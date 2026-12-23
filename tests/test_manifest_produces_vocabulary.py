@@ -16,7 +16,7 @@ from produces_vocabulary import (  # noqa: E402
     to_native_produces,
 )
 
-MANIFEST = json.loads((ROOT / "manifest.json").read_text())["components"]
+MANIFEST = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]
 
 
 def _kinds(entry):

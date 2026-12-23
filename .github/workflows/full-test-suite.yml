@@ -16,6 +16,8 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  # Belt and braces: Python 3.10-3.14 uses the locale encoding by default; force UTF-8 (the repo rule).
+  PYTHONUTF8: "1"
 
 jobs:
   full-tests:

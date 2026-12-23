@@ -146,7 +146,7 @@ def test_credentials_path_takes_precedence_over_env_var(mock_client_cls, mock_fr
     other_creds = dict(CREDS, project_id="other-proj")
     monkeypatch.setenv("MY_BQ_CREDS", json.dumps(other_creds))
     cred_file = tmp_path / "creds.json"
-    cred_file.write_text(json.dumps(CREDS))
+    cred_file.write_text(json.dumps(CREDS), encoding="utf-8")
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client
     created = MagicMock()

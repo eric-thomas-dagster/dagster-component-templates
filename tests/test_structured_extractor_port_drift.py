@@ -49,7 +49,7 @@ def doc_intel_mod():
 
 
 def _func_source(path: Path, name: str) -> str:
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     tree = ast.parse(src)
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
@@ -93,7 +93,7 @@ def fake_litellm(monkeypatch):
 
 def test_extract_file_content_behaves_identically_on_a_real_text_file(structured_mod, doc_intel_mod, tmp_path):
     doc = tmp_path / "a.txt"
-    doc.write_text("hello world, some real content")
+    doc.write_text("hello world, some real content", encoding="utf-8")
     assert structured_mod._extract_file_content(str(doc)) == doc_intel_mod._extract_file_content(str(doc))
 
 
@@ -120,7 +120,7 @@ def _shared_build_extraction_messages_kwargs(**overrides):
 
 def test_build_extraction_messages_identical_for_text_content(structured_mod, doc_intel_mod, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("Invoice #1, total due $42.00")
+    doc.write_text("Invoice #1, total due $42.00", encoding="utf-8")
     kwargs = _shared_build_extraction_messages_kwargs(additional_prompt="preserve signed amounts")
     a = structured_mod.build_extraction_messages(str(doc), **kwargs)
     b = doc_intel_mod.build_extraction_messages(str(doc), **kwargs)
@@ -140,7 +140,7 @@ def test_build_extraction_messages_identical_for_image_content_with_detect_selec
 
 def test_build_extraction_messages_identical_warn_behavior_for_text_plus_detect_selections(structured_mod, doc_intel_mod, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("just some text, no image here")
+    doc.write_text("just some text, no image here", encoding="utf-8")
     kwargs = _shared_build_extraction_messages_kwargs(detect_selections=True)
 
     warns_a, warns_b = [], []
@@ -155,7 +155,7 @@ def test_extract_one_identical_first_pass_result(structured_mod, doc_intel_mod, 
     calls, state = fake_litellm
     state["response_text"] = '{"invoice_number": "INV-1", "total_amount": 42.0}'
     doc = tmp_path / "doc.txt"
-    doc.write_text("Invoice #INV-1, total due $42.00")
+    doc.write_text("Invoice #INV-1, total due $42.00", encoding="utf-8")
 
     common = dict(
         input_type="file", output_fields=["invoice_number", "total_amount"], doc_label="invoice",
@@ -171,7 +171,7 @@ def test_extract_one_identical_first_pass_result(structured_mod, doc_intel_mod, 
 def test_extract_one_identical_refine_result(structured_mod, doc_intel_mod, fake_litellm, tmp_path):
     _, state = fake_litellm
     doc = tmp_path / "doc.txt"
-    doc.write_text("Invoice #INV-2, total due $99.00")
+    doc.write_text("Invoice #INV-2, total due $99.00", encoding="utf-8")
 
     common = dict(
         input_type="file", output_fields=["invoice_number", "total_amount"], doc_label="invoice",

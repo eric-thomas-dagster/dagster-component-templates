@@ -47,7 +47,7 @@ def test_missing_dependency_error_names_the_missing_package(monkeypatch):
                     "asset_name": "pages",
                     "sitemap_url": "https://example.com/sitemap.xml",
                 },
-            })
+            }), encoding="utf-8"
         )
         with pytest.raises(Exception) as exc_info:
             with sb.load_component_and_build_defs(defs_path=d):

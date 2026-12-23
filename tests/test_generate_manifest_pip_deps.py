@@ -26,14 +26,14 @@ def mod(monkeypatch, tmp_path):
     dir' for this test, without needing a real repo-rooted component."""
     m = _load_generate_manifest()
     monkeypatch.setattr(m, "REPO_ROOT", tmp_path)
-    (tmp_path / "schema.json").write_text('{"name": "x", "category": "other", "description": ""}')
+    (tmp_path / "schema.json").write_text('{"name": "x", "category": "other", "description": ""}', encoding="utf-8")
     return m
 
 
 def test_trailing_inline_comment_is_stripped_from_pip_dep(mod, tmp_path):
     (tmp_path / "requirements.txt").write_text(
         "litellm>=1.30.0\n"
-        "mcp>=1.30,<3   # verified with mcp 1.30.0 and 2.3.0 (client API differs between majors)\n"
+        "mcp>=1.30,<3   # verified with mcp 1.30.0 and 2.3.0 (client API differs between majors)\n", encoding="utf-8"
     )
     derived = mod.build_derivable_fields(tmp_path)
     assert derived["_pip_deps"] == ["litellm>=1.30.0", "mcp>=1.30,<3"]
@@ -42,7 +42,7 @@ def test_trailing_inline_comment_is_stripped_from_pip_dep(mod, tmp_path):
 def test_whole_line_comment_still_excluded(mod, tmp_path):
     (tmp_path / "requirements.txt").write_text(
         "# this whole line is a comment\n"
-        "requests>=2.28\n"
+        "requests>=2.28\n", encoding="utf-8"
     )
     derived = mod.build_derivable_fields(tmp_path)
     assert derived["_pip_deps"] == ["requests>=2.28"]
@@ -53,7 +53,7 @@ def test_blank_lines_and_comment_only_lines_produce_no_empty_entries(mod, tmp_pa
         "pandas>=1.5.0  # only needed when return_dataframe=true\n"
         "\n"
         "   # another full-line comment\n"
-        "boto3>=1.34\n"
+        "boto3>=1.34\n", encoding="utf-8"
     )
     derived = mod.build_derivable_fields(tmp_path)
     assert derived["_pip_deps"] == ["pandas>=1.5.0", "boto3>=1.34"]
@@ -72,13 +72,13 @@ def test_no_requirements_file_yields_empty_deps(mod, tmp_path):
 # that trivially equals its own import name, are ever checked.
 
 def test_unavailable_reason_is_none_when_every_hard_dep_is_installed(mod, tmp_path):
-    (tmp_path / "requirements.txt").write_text("pandas>=1.5.0\n")  # pandas is installed in this test env
+    (tmp_path / "requirements.txt").write_text("pandas>=1.5.0\n", encoding="utf-8")  # pandas is installed in this test env
     derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     assert derived.get("unavailable_reason") is None
 
 
 def test_unavailable_reason_flags_a_genuinely_missing_package(mod, tmp_path):
-    (tmp_path / "requirements.txt").write_text("this_package_definitely_does_not_exist_anywhere>=1.0\n")
+    (tmp_path / "requirements.txt").write_text("this_package_definitely_does_not_exist_anywhere>=1.0\n", encoding="utf-8")
     derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     assert "unavailable_reason" in derived
     assert "this_package_definitely_does_not_exist_anywhere" in derived["unavailable_reason"]
@@ -87,7 +87,7 @@ def test_unavailable_reason_flags_a_genuinely_missing_package(mod, tmp_path):
 def test_unavailable_reason_uses_the_explicit_import_name_override(mod, tmp_path):
     # beautifulsoup4's real import name is bs4, not beautifulsoup4 -- if bs4 isn't installed in
     # this test env, the reason must name the override's import, never a naive guess.
-    (tmp_path / "requirements.txt").write_text("beautifulsoup4>=4.12.0\n")
+    (tmp_path / "requirements.txt").write_text("beautifulsoup4>=4.12.0\n", encoding="utf-8")
     derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     if importlib_util_find_spec_missing("bs4"):
         assert "unavailable_reason" in derived
@@ -98,7 +98,7 @@ def test_unavailable_reason_uses_the_explicit_import_name_override(mod, tmp_path
 def test_unavailable_reason_never_guesses_an_unmapped_hyphenated_package(mod, tmp_path):
     # Not in PIP_TO_IMPORT_NAME, and hyphenated -- must never be guessed/flagged, regardless of
     # whether some made-up import name would or wouldn't resolve.
-    (tmp_path / "requirements.txt").write_text("some-made-up-package-not-in-the-override-table>=1.0\n")
+    (tmp_path / "requirements.txt").write_text("some-made-up-package-not-in-the-override-table>=1.0\n", encoding="utf-8")
     derived = mod.build_derivable_fields(tmp_path, check_availability=True)
     assert derived.get("unavailable_reason") is None
 

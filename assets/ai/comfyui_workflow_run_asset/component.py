@@ -448,7 +448,7 @@ class ComfyUIWorkflowRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import uuid
 
             if self.workflow_path:
-                with open(self.workflow_path) as f:
+                with open(self.workflow_path, encoding="utf-8") as f:
                     workflow = json.load(f)
             else:
                 workflow = self.workflow

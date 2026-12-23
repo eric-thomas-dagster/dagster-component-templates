@@ -79,7 +79,7 @@ def test_queue_shows_why_approval_was_requested_again(mod, agentic, tmp_path):
     ask(agentic, tmp_path, "CHG", "Pay $9,000?")                      # summary changed after approval -> stale
     ask(agentic, tmp_path, "OLD", "Pay?", max_age_hours=1)
     tok = agentic.approve_pending(str(tmp_path), "OLD")
-    (tmp_path / "OLD.json").write_text(json.dumps({**tok, "approved_at": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}))
+    (tmp_path / "OLD.json").write_text(json.dumps({**tok, "approved_at": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}), encoding="utf-8")
     ask(agentic, tmp_path, "OLD", "Pay?", max_age_hours=1)            # token older than max_age_hours -> expired
     ask(agentic, tmp_path, "ONCE", "Pay?", reuse="once")
     agentic.approve_pending(str(tmp_path), "ONCE")
@@ -98,7 +98,7 @@ def write_pending(tmp_path, key, requested_at, expires_at=None):
     (tmp_path / "pending").mkdir(exist_ok=True)
     (tmp_path / "pending" / f"{key}.json").write_text(json.dumps({
         "step": "gate", "key": key, "requested_at": requested_at.isoformat(),
-        "expires_at": expires_at.isoformat() if expires_at else None, "on_timeout": "reject", "summary": f"review {key}"}))
+        "expires_at": expires_at.isoformat() if expires_at else None, "on_timeout": "reject", "summary": f"review {key}"}), encoding="utf-8")
 
 
 def test_overdue_by_age_flags_the_check_as_a_warning(mod, tmp_path):
@@ -130,7 +130,7 @@ def test_overdue_by_expiry_even_when_young_and_error_severity(mod, tmp_path):
 
 def test_unreadable_record_is_surfaced_as_overdue_not_hidden(mod, tmp_path):
     (tmp_path / "pending").mkdir()
-    (tmp_path / "pending" / "broken.json").write_text("{not json")
+    (tmp_path / "pending" / "broken.json").write_text("{not json", encoding="utf-8")
     df = queue_df(materialize(component(mod, [tmp_path])))
     assert df.iloc[0]["key"] == "broken" and bool(df.iloc[0]["overdue"]) and "unreadable" in df.iloc[0]["summary"]
 

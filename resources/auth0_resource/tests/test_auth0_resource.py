@@ -200,7 +200,7 @@ def test_resource_has_no_delete_method():
 
     mod = load_component_module()
     assert not hasattr(mod.Auth0Resource, "delete_user")
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     assert ".delete(" not in source
     assert "def delete" not in source
 

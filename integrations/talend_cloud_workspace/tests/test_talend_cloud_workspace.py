@@ -186,7 +186,7 @@ def _write_state(tmp_path, artifacts):
         "workspace_id": "ws1",
         "artifacts": artifacts,
         "polled_at": 0,
-    }))
+    }), encoding="utf-8")
     return state_path
 
 

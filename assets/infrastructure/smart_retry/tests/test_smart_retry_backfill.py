@@ -23,7 +23,7 @@ def _run(c, partition_key=None, tags=None):
 def test_single_partition(tmp_path):
     c, log = _component(tmp_path)
     assert _run(c, partition_key="2024-01-03").success
-    assert log.read_text().split() == ["2024-01-03"]
+    assert log.read_text(encoding="utf-8").split() == ["2024-01-03"]
 
 
 def test_wiring(tmp_path):
@@ -38,4 +38,4 @@ def test_single_run_backfill_runs_command_per_partition(tmp_path):
     r = _run(c, tags={"dagster/asset_partition_range_start": "2024-01-02",
                       "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
-    assert log.read_text().split() == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert log.read_text(encoding="utf-8").split() == ["2024-01-02", "2024-01-03", "2024-01-04"]

@@ -908,7 +908,7 @@ group_name=group_name,
                         if cell_data_mode == "external" and cell_count > external_threshold_cells:
                             _fname = f"{asset_name}_{doc_index}_{sheet_index}_cells.jsonl"
                             _fpath = os.path.join(output_dir, _fname)
-                            with open(_fpath, "w") as _f:
+                            with open(_fpath, "w", encoding="utf-8") as _f:
                                 for r_i, row in enumerate(value_grid):
                                     for c_i, cell_value in enumerate(row):
                                         _f.write(json.dumps({"row": r_i, "col": c_i, "value": cell_value}) + "\n")

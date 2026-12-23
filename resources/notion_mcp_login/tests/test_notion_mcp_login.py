@@ -175,10 +175,10 @@ def test_sign_in_end_to_end_with_faked_browser_step(mod, monkeypatch, tmp_path):
     info = mod.sign_in(oauth_dir, open_browser=fake_open_browser)
     assert "Workspace X" in info["whoami"]
 
-    tokens = json.loads(open(mod._nmo_tokens_path(oauth_dir)).read())
+    tokens = json.loads(open(mod._nmo_tokens_path(oauth_dir), encoding="utf-8").read())
     assert tokens["access_token"] == "AT"
     assert tokens["refresh_token"] == "RT"
-    client_info = json.loads(open(mod._nmo_client_info_path(oauth_dir)).read())
+    client_info = json.loads(open(mod._nmo_client_info_path(oauth_dir), encoding="utf-8").read())
     assert client_info["client_id"] == "cid1"
 
 

@@ -1378,7 +1378,7 @@ def contract_from_json_schema(
     """
     if isinstance(schema, (str, Path)):
         p = Path(schema)
-        raw = json.loads(p.read_text())
+        raw = json.loads(p.read_text(encoding="utf-8"))
     elif isinstance(schema, dict):
         raw = schema
     else:

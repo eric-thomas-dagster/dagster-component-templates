@@ -18,11 +18,11 @@ def _write_demo_file(path, rows):
     data = {"indexes": {"idx": {"dimension": len(rows[0][1]), "distanceMetric": "cosine", "vectors": {}}}}
     for key, vector, metadata in rows:
         data["indexes"]["idx"]["vectors"][key] = {"data": {"float32": vector}, "metadata": metadata}
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def _read_demo_metadatas(path):
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     return {key: v["metadata"] for key, v in data["indexes"]["idx"]["vectors"].items()}
 
 

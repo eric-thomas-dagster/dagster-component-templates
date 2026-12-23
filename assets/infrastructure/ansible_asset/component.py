@@ -467,7 +467,7 @@ class AnsibleAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             "is not set or is empty."
                         )
                     with tempfile.NamedTemporaryFile(
-                        mode="w", suffix=".vault_pass", delete=False
+                        mode="w", suffix=".vault_pass", delete=False, encoding="utf-8"
                     ) as vf:
                         vf.write(vault_password)
                         vault_password_file = vf.name
@@ -486,7 +486,7 @@ class AnsibleAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             "is not set or is empty."
                         )
                     with tempfile.NamedTemporaryFile(
-                        mode="w", suffix=".pem", delete=False
+                        mode="w", suffix=".pem", delete=False, encoding="utf-8"
                     ) as kf:
                         kf.write(ssh_key)
                         ssh_key_file = kf.name
@@ -506,7 +506,7 @@ class AnsibleAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     stderr=subprocess.PIPE,
                     env=env,
                     cwd=component.working_dir,
-                    text=True,
+                    text=True, encoding="utf-8", errors="replace",
                 ) as proc:
                     assert proc.stdout is not None
                     for line in iter(proc.stdout.readline, ""):

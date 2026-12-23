@@ -40,7 +40,7 @@ def _resource(mod, **overrides):
 
 def _state_file(tmp_path: Path, rows) -> Path:
     p = tmp_path / "state.json"
-    p.write_text(json.dumps({"hub_name": "prod_hub", "rows": rows}))
+    p.write_text(json.dumps({"hub_name": "prod_hub", "rows": rows}), encoding="utf-8")
     return p
 
 

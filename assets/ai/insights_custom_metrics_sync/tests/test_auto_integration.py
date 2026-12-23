@@ -46,7 +46,7 @@ parts = [
 assets = [dg.AssetSpec("raw"), dg.AssetSpec("questions"), *[a for p in parts for a in p.build_defs(None).assets]]
 stub = dg.ResourceDefinition.hardcoded_resource(object())
 defs = dg.Definitions(assets=assets, resources={{"receipts": stub, "bigquery": stub, "context_receipts": stub}}, executor=dg.in_process_executor)
-''')
+''', encoding="utf-8")
     monkeypatch.setenv("DAGSTER_CLOUD_API_TOKEN", TOKEN)
     inst = dg.DagsterInstance.local_temp(tempfile.mkdtemp())
     job = ReconstructableRepository.for_file(str(loc), "defs", working_directory=str(tmp_path)).get_reconstructable_job("__ASSET_JOB")

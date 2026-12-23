@@ -125,7 +125,7 @@ def test_two_processes_never_exceed_the_capacity(tmp_path):
     procs = [subprocess.Popen([sys.executable, "-c", script, f"p{i}"]) for i in range(4)]
     assert all(p.wait(60) == 0 for p in procs)
     level = peak = 0
-    for line in log.read_text().splitlines():
+    for line in log.read_text(encoding="utf-8").splitlines():
         level += 1 if line.startswith("+") else -1
         peak = max(peak, level)
     assert peak == 2

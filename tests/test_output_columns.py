@@ -28,7 +28,7 @@ REF = ROOT / "assets/transforms/text_to_columns/component.py"
 def _declares_field(p: Path) -> bool:
     return any(
         isinstance(s, ast.AnnAssign) and getattr(s.target, "id", None) == "output_columns"
-        for n in ast.parse(p.read_text()).body if isinstance(n, ast.ClassDef)
+        for n in ast.parse(p.read_text(encoding="utf-8")).body if isinstance(n, ast.ClassDef)
         for s in n.body
     )
 
@@ -54,7 +54,7 @@ def _load(rel: str, name: str):
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
@@ -99,7 +99,7 @@ def test_defs_yaml_with_string_output_columns_loads(tmp_path, monkeypatch):
 
     _load("assets/transforms/text_to_columns/component.py", "_oc_text_to_columns")
     (tmp_path / "oc_shim.py").write_text(
-        "import sys\nTextToColumns = sys.modules['_oc_text_to_columns'].TextToColumns\n"
+        "import sys\nTextToColumns = sys.modules['_oc_text_to_columns'].TextToColumns\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     attrs = {
@@ -113,6 +113,6 @@ def test_defs_yaml_with_string_output_columns_loads(tmp_path, monkeypatch):
     with create_defs_folder_sandbox() as sb:
         d = sb.defs_folder_path / "f"
         d.mkdir()
-        (d / "defs.yaml").write_text(yaml.safe_dump({"type": "oc_shim.TextToColumns", "attributes": attrs}))
+        (d / "defs.yaml").write_text(yaml.safe_dump({"type": "oc_shim.TextToColumns", "attributes": attrs}), encoding="utf-8")
         with sb.load_component_and_build_defs(defs_path=d) as (c, _defs):
             assert c.output_columns == ["local_part", "domain"]

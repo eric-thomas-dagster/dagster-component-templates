@@ -508,7 +508,7 @@ def test_external_package_workspaces_accepts_env_var_templated_ids(monkeypatch):
         (d / "defs.yaml").write_text(yaml.safe_dump({
             "type": "assets.dbt.enriched_dbt_cloud_workspace.component.EnrichedDbtCloudWorkspaceComponent",
             "attributes": attrs,
-        }))
+        }), encoding="utf-8")
         with sb.build_component_tree() as tree:
             component = tree.load_component(d)
             ref = component.external_package_workspaces["shared_core"]

@@ -166,7 +166,7 @@ def _expand_env(value):
 
 def _build(rel, extra, monkeypatch, tmp_path):
     folder = ROOT / rel
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     sys.path.insert(0, str(folder))
     try:
         spec = importlib.util.spec_from_file_location("rt_" + folder.name, folder / "component.py")
@@ -232,11 +232,11 @@ def test_helpers_are_identical_and_schema_documents_the_fields():
 
     blocks = {}
     for rel in PORTED:
-        s = (ROOT / rel / "component.py").read_text()
+        s = (ROOT / rel / "component.py").read_text(encoding="utf-8")
         m = re.search(r"# BEGIN (reverse-etl partition helpers|partition row-filter helper).*?# END (reverse-etl partition helpers|partition row-filter helper)", s, re.S)
         assert m, rel
         blocks.setdefault(m.group(0), []).append(rel)
-        schema = json.loads((ROOT / rel / "schema.json").read_text())
+        schema = json.loads((ROOT / rel / "schema.json").read_text(encoding="utf-8"))
         schema = schema.get("attributes") or schema.get("properties")
         assert {"partition_date_column", "partition_static_column", "partition_type"} <= set(schema), rel
     assert len(blocks) == 2 and sorted(len(v) for v in blocks.values()) == [8, 70]

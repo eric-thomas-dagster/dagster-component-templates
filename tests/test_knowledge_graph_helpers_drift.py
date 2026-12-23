@@ -16,7 +16,7 @@ BLOCKS = {
 
 
 def _block(rel: str, begin: str, end: str) -> str:
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     assert begin in src and end in src, f"{rel}: {begin!r}/{end!r} block missing"
     return src[src.index(begin): src.index(end) + len(end)]
 

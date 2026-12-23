@@ -59,7 +59,7 @@ def _graph():
 def pair(mod, pg, tmp_path):
     g = _graph()
     path = str(tmp_path / "kg.json")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(nx.node_link_data(g, edges="edges"), f)
     with mod._pg_graph_session(pg, "support_kg") as pg_g:
         pg_g.update(g)

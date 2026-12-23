@@ -129,7 +129,7 @@ def test_watcher_discovers_via_history_scan_and_writes_token_on_quorum(mod, monk
     assert "wrote token (approved)" in out2.skip_reason.skip_message
     token_path = tmp_path / "default.json"
     assert token_path.exists()
-    token = json.loads(token_path.read_text())
+    token = json.loads(token_path.read_text(encoding="utf-8"))
     assert token["approved"] is True
     assert token["approver"] == "U1"
 

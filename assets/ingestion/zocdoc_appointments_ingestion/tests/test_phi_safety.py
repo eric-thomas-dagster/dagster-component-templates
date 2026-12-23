@@ -217,7 +217,7 @@ def test_list_appointments_function_source_never_reads_response_body_into_error(
     `resp.text`/`resp.json()`/the request body into a raised exception."""
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     # Isolate just the function body for a slightly more targeted check.
     start = source.index("def _zocdoc_list_appointments")
     end = source.index("\ndef ", start + 1)

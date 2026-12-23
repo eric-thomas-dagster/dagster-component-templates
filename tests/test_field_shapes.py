@@ -18,7 +18,7 @@ REF = ROOT / "assets/transforms/filter/component.py"
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
@@ -27,7 +27,7 @@ def _files():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] == "dist":
             continue
-        if _BEGIN in p.read_text():
+        if _BEGIN in p.read_text(encoding="utf-8"):
             yield p
 
 
@@ -62,7 +62,7 @@ def test_every_declared_field_has_a_validator_and_widened_type():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] == "dist":
             continue
-        for cls in (n for n in ast.parse(p.read_text()).body if isinstance(n, ast.ClassDef)):
+        for cls in (n for n in ast.parse(p.read_text(encoding="utf-8")).body if isinstance(n, ast.ClassDef)):
             if not any("Component" in ast.unparse(b) for b in cls.bases):
                 continue
             ann = {s.target.id: ast.unparse(s.annotation) for s in cls.body
@@ -145,7 +145,7 @@ def test_defs_yaml_with_loose_shapes_loads(tmp_path, monkeypatch):
     from dagster.components.testing import create_defs_folder_sandbox
 
     _load("assets/transforms/filter/component.py", "_fs_filter")
-    (tmp_path / "fs_shim.py").write_text("import sys\nFilterComponent = sys.modules['_fs_filter'].FilterComponent\n")
+    (tmp_path / "fs_shim.py").write_text("import sys\nFilterComponent = sys.modules['_fs_filter'].FilterComponent\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     attrs = {
         "asset_name": "out", "condition": "a > 1", "upstream_asset_key": "x",
@@ -156,7 +156,7 @@ def test_defs_yaml_with_loose_shapes_loads(tmp_path, monkeypatch):
     with create_defs_folder_sandbox() as sb:
         d = sb.defs_folder_path / "f"
         d.mkdir()
-        (d / "defs.yaml").write_text(yaml.safe_dump({"type": "fs_shim.FilterComponent", "attributes": attrs}))
+        (d / "defs.yaml").write_text(yaml.safe_dump({"type": "fs_shim.FilterComponent", "attributes": attrs}), encoding="utf-8")
         with sb.load_component_and_build_defs(defs_path=d) as (c, _defs):
             assert c.kinds == ["snowflake"] and c.owners == ["team:a"] and c.deps == ["other"]
             assert c.partition_values == "a,b"

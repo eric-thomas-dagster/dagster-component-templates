@@ -52,7 +52,7 @@ def _prune_keys_no_longer_derived(state_path, keep_days, now, derived_keys, exis
     state = {}
     if os.path.exists(state_path):
         try:
-            with open(state_path) as f:
+            with open(state_path, encoding="utf-8") as f:
                 state = json.load(f)
         except Exception:  # noqa: BLE001
             state = {}
@@ -74,7 +74,7 @@ def _prune_keys_no_longer_derived(state_path, keep_days, now, derived_keys, exis
 
 def _write_prune_state(state_path, state):
     try:
-        with open(state_path, "w") as f:
+        with open(state_path, "w", encoding="utf-8") as f:
             json.dump(state, f)
     except Exception:  # noqa: BLE001
         pass

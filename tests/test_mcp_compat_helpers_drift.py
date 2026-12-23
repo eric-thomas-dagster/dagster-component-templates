@@ -20,7 +20,7 @@ END = "# --- mcp-compat-helpers:end ---"
 
 
 def _block(rel):
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     assert BEGIN in src and END in src, f"{rel}: mcp-compat-helpers block missing"
     return src[src.index(BEGIN): src.index(END) + len(END)]
 
@@ -34,7 +34,7 @@ def test_mcp_compat_helper_copies_are_identical():
 
 @pytest.mark.parametrize("rel", COMPONENTS)
 def test_no_raw_mcp_1x_only_calls_left(rel):
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     outside = src[: src.index(BEGIN)]
     assert "inputSchema" not in outside.replace('_mcp_field(tool, "inputSchema", None)', "")
     assert 'getattr(call_result, "isError"' not in src

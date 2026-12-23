@@ -4868,7 +4868,7 @@ class _DemoS3VectorsClient:
 
         if not os.path.exists(self._path):
             return {"vectors": []}
-        with open(self._path) as f:
+        with open(self._path, encoding="utf-8") as f:
             data = json.load(f)
         index = (data.get("indexes") or {}).get(indexName, {"vectors": {}})
         query = queryVector["float32"]

@@ -66,7 +66,7 @@ def test_stdio_server_lists_and_serves_tools(paths):
 def test_stdio_server_requires_collection_name():
     import subprocess
     env = {k: v for k, v in os.environ.items() if k != "HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME"}
-    p = subprocess.run([sys.executable, SERVER], env=env, capture_output=True, text=True, timeout=60)
+    p = subprocess.run([sys.executable, SERVER], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
     assert p.returncode != 0 and "HYBRID_KG_SEARCH_VECTOR_COLLECTION_NAME" in p.stderr
 
 

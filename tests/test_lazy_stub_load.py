@@ -91,7 +91,7 @@ def test_stub_load_resolves_real_attributes_on_first_use(monkeypatch):
         d = sb.defs_folder_path / "f"
         d.mkdir()
         (d / "defs.yaml").write_text(
-            yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": attrs})
+            yaml.safe_dump({"type": f"dagster_community_components.{name}", "attributes": attrs}), encoding="utf-8"
         )
         with sb.load_component_and_build_defs(defs_path=d):
             pass

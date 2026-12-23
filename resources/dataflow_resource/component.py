@@ -52,7 +52,7 @@ def _resolve_dataflow_credentials(credentials, credentials_path, credentials_env
 
     creds_dict = credentials
     if creds_dict is None and credentials_path:
-        with open(credentials_path, "r") as fh:
+        with open(credentials_path, "r", encoding="utf-8") as fh:
             creds_dict = json.load(fh)
     if creds_dict is None and credentials_env_var:
         raw = os.environ.get(credentials_env_var)

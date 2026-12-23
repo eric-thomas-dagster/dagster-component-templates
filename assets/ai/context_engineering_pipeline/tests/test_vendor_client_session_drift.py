@@ -8,7 +8,7 @@ BEGIN, END = "# --- _vendor_client_session: begin", "# --- _vendor_client_sessio
 
 
 def _block(path):
-    s = path.read_text()
+    s = path.read_text(encoding="utf-8")
     assert s.count(BEGIN) == 1 and s.count(END) == 1, path
     return s[s.index(BEGIN):s.index(END) + len(END)]
 

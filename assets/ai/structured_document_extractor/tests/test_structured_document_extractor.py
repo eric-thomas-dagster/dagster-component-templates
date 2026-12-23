@@ -144,7 +144,7 @@ def test_scanned_pdf_with_no_text_fails_cleanly_not_silently(mod, fake_litellm, 
 def test_max_content_chars_truncates_oversized_text(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "big.txt"
-    txt_path.write_text("x" * 5000)
+    txt_path.write_text("x" * 5000, encoding="utf-8")
 
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted",
@@ -167,7 +167,7 @@ def test_non_dict_llm_response_rejected_not_crashed(mod, fake_litellm, tmp_path)
     _, state = fake_litellm
     state["response_text"] = "[1, 2, 3]"
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real document content")
+    txt_path.write_text("some real document content", encoding="utf-8")
 
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted",
@@ -189,7 +189,7 @@ def test_non_dict_llm_response_rejected_not_crashed(mod, fake_litellm, tmp_path)
 def test_llm_max_retries_forwarded_to_litellm(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real document content")
+    txt_path.write_text("some real document content", encoding="utf-8")
 
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted",
@@ -229,7 +229,7 @@ def test_extract_one_returns_fields_and_the_raw_reply(mod, fake_litellm, tmp_pat
     calls, state = fake_litellm
     state["response_text"] = '```json\n{"total": 12.5, "extra": "dropped"}\n```'
     doc = tmp_path / "a.txt"
-    doc.write_text("Total due: 12.50")
+    doc.write_text("Total due: 12.50", encoding="utf-8")
     fields, raw = mod.extract_one(str(doc), output_fields=["total", "vendor"], model="gpt-4o", api_key="k")
     assert fields == {"total": 12.5, "vendor": None}  # extras dropped, omitted fields None
     assert "```" in raw
@@ -241,7 +241,7 @@ def test_extract_one_raises_on_a_bad_reply_so_callers_can_show_it(mod, fake_lite
     _, state = fake_litellm
     state["response_text"] = "not json"
     doc = tmp_path / "a.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
     with pytest.raises(Exception):
         mod.extract_one(str(doc), output_fields=["a"], model="m")
 
@@ -249,7 +249,7 @@ def test_extract_one_raises_on_a_bad_reply_so_callers_can_show_it(mod, fake_lite
 def test_api_base_reaches_litellm_only_when_set(mod, fake_litellm, tmp_path, monkeypatch):
     calls, _ = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
     mod.extract_one(str(doc), output_fields=["field_a"], model="ollama/llava", api_base="http://localhost:11434")
     assert calls[0]["kwargs"]["api_base"] == "http://localhost:11434"
 
@@ -258,7 +258,7 @@ def test_component_resolves_api_base_from_the_named_env_var(mod, fake_litellm, t
     calls, _ = fake_litellm
     monkeypatch.setenv("MY_BASE", "http://localhost:1234/v1")
     doc = tmp_path / "a.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
         document_type="custom", output_fields=["field_a"], model="openai/local", api_base_env_var="MY_BASE",
@@ -270,7 +270,7 @@ def test_component_resolves_api_base_from_the_named_env_var(mod, fake_litellm, t
 def test_prompt_preview_matches_what_the_asset_sends(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     msgs = mod.build_extraction_messages(str(doc), input_type="file", output_fields=["field_a"], doc_label="invoice")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
@@ -319,7 +319,7 @@ def _run(mod, tmp_path, docs, validation, **extra):
     paths = []
     for name, text in docs.items():
         p = tmp_path / f"{name}.txt"
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
         paths.append(str(p))
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="invoices", upstream_asset_key="docs_in", input_column="local_path", document_type="custom",
@@ -381,8 +381,8 @@ def test_without_validation_nothing_changes(mod, docs_litellm, tmp_path):
 
 def test_validation_also_works_in_direct_path_mode(mod, docs_litellm, tmp_path):
     docs_litellm.update({"alpha": _good(1), "bravo": {**_good(2), "invoice_number": None}})
-    (tmp_path / "alpha.txt").write_text("alpha")
-    (tmp_path / "bravo.txt").write_text("bravo")
+    (tmp_path / "alpha.txt").write_text("alpha", encoding="utf-8")
+    (tmp_path / "bravo.txt").write_text("bravo", encoding="utf-8")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="invoices", path=str(tmp_path / "*.txt"), document_type="custom", output_fields=INVOICE_FIELDS,
         validation={"required_fields": ["invoice_number"]},
@@ -481,7 +481,7 @@ def test_additional_prompt_reaches_the_image_prompt(mod, fake_litellm, tmp_path)
 def test_additional_prompt_reaches_the_text_prompt(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("Invoice #1, total due $42.00")
+    doc.write_text("Invoice #1, total due $42.00", encoding="utf-8")
 
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
@@ -523,7 +523,7 @@ def test_detect_selections_with_image_input_parses_selection_marks(mod, fake_lit
 def test_detect_selections_with_text_input_warns_and_returns_none(mod, fake_litellm, tmp_path, capsys):
     calls, _ = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("just plain text, no image here")
+    doc.write_text("just plain text, no image here", encoding="utf-8")
 
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
@@ -541,7 +541,7 @@ def test_detect_selections_with_text_input_warns_and_returns_none(mod, fake_lite
 
 def test_detect_selections_false_never_touches_selection_marks(mod, fake_litellm, tmp_path):
     doc = tmp_path / "a.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
         document_type="custom", output_fields=["field_a"],
@@ -554,7 +554,7 @@ def test_detect_selections_false_never_touches_selection_marks(mod, fake_litellm
 def test_refine_true_makes_two_calls_and_returns_the_refined_result(mod, fake_litellm, tmp_path):
     calls, state = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("Invoice #INV-1, total due $42.00 (OCR garbled: $4Z.OO)")
+    doc.write_text("Invoice #INV-1, total due $42.00 (OCR garbled: $4Z.OO)", encoding="utf-8")
 
     responses = iter(['{"total": 420.0}', '{"total": 42.0}'])  # first pass wrong, refine corrects it
 
@@ -587,7 +587,7 @@ def test_refine_true_makes_two_calls_and_returns_the_refined_result(mod, fake_li
 def test_refine_false_makes_exactly_one_call(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
         document_type="custom", output_fields=["field_a"],
@@ -600,7 +600,7 @@ def test_refine_model_override_is_used_for_the_second_call_only(mod, fake_litell
     calls, state = fake_litellm
     state["response_text"] = '{"field_a": "x"}'
     doc = tmp_path / "a.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     component = mod.StructuredDocumentExtractorComponent(
         asset_name="extracted", upstream_asset_key="docs_in", input_column="local_path",
         document_type="custom", output_fields=["field_a"], model="gpt-4o", refine=True, refine_model="gpt-4o-mini",
@@ -613,7 +613,7 @@ def test_refine_model_override_is_used_for_the_second_call_only(mod, fake_litell
 def test_refine_with_a_malformed_reply_raises_clearly(mod, fake_litellm, tmp_path):
     calls, state = fake_litellm
     doc = tmp_path / "a.txt"
-    doc.write_text("Total due: 12.50")
+    doc.write_text("Total due: 12.50", encoding="utf-8")
 
     responses = iter(['{"total": 12.5}', "not json at all"])
 

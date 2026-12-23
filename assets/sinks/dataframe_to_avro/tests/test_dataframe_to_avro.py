@@ -49,7 +49,7 @@ def fake_fastavro(monkeypatch):
 
 
 def read(path):
-    return pd.DataFrame([json.loads(line) for line in path.read_text().splitlines()])
+    return pd.DataFrame([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()])
 
 
 def make_sink(mod, path, **kw):

@@ -47,7 +47,7 @@ def _component_files():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] in ("dist", "quickstarts"):
             continue
-        if "def _build_partitions_def(" in p.read_text():
+        if "def _build_partitions_def(" in p.read_text(encoding="utf-8"):
             yield p
 
 

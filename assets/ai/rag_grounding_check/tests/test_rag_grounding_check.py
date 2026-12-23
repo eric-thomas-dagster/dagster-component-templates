@@ -232,7 +232,7 @@ def test_log_uncertain_band_rows_logs_only_in_band(mod, tmp_path):
         "grounded": [False, True, False],
     })
     mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     assert len(lines) == 1  # only the 0.25 row falls in [0.2, 0.4]
     assert lines[0]["query"] == "q1"
@@ -251,7 +251,7 @@ def test_log_uncertain_band_rows_appends_across_calls(mod, tmp_path):
     })
     mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
     mod._log_uncertain_band_rows(df, "answer", "sources", "query", 0.3, 0.1, path, "overlap", _FakeContext())
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         lines = f.readlines()
     assert len(lines) == 2
 
@@ -269,7 +269,7 @@ def test_review_logging_wired_into_real_asset_execution(mod, tmp_path):
     defs = component.build_defs(context=None)
     result = execute_with_checks(defs, make_upstream_asset("rag_answers", df))
     assert result.success
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         lines = [json.loads(line) for line in f]
     # margin=1.0 around threshold=0.0 covers the whole [0.0, 1.0] range -- both rows logged.
     assert len(lines) == 2

@@ -512,7 +512,7 @@ def main() -> None:
     ap.add_argument("--only", help="Substring filter on component id")
     args = ap.parse_args()
 
-    manifest = json.loads(MANIFEST.read_text())
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     changed, unchanged, sample = backfill(manifest, args.only)
 
     print(f"changed:    {changed}")
@@ -527,7 +527,7 @@ def main() -> None:
         print("\n(dry run — manifest.json not written)")
         return
 
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"\nWrote {MANIFEST.relative_to(ROOT)}")
 
 

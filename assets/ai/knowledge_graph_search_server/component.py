@@ -82,7 +82,7 @@ def _build_networkx_graph(path: str):
     import networkx as nx
     if not os.path.exists(path):
         return nx.MultiDiGraph()
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     return nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
 

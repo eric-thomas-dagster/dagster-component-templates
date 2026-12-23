@@ -96,7 +96,7 @@ def send(obj):
 
 def main():
     if os.environ.get("RAW_PID_FILE"):  # lets tests prove the process was reaped after a crash / timeout
-        with open(os.environ["RAW_PID_FILE"], "a") as f:
+        with open(os.environ["RAW_PID_FILE"], "a", encoding="utf-8") as f:
             f.write(f"{os.getpid()}\n")
     if args.slow_start:
         time.sleep(args.slow_start)

@@ -115,7 +115,7 @@ class GcpDeploymentManagerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # describe to detect existence, then create OR update
             check = subprocess.run(["gcloud", "deployment-manager", "deployments", "describe",
                                     _self.deployment_name, f"--project={_self.project_id}"],
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
             exists = check.returncode == 0
             verb = "update" if exists else "create"
             cmd = ["gcloud", "deployment-manager", "deployments", verb, _self.deployment_name,
@@ -123,7 +123,7 @@ class GcpDeploymentManagerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if _self.preview:
                 cmd.append("--preview")
 
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if result.returncode != 0:
                 raise Exception(f"gcloud deployment-manager {verb} failed: {result.stderr}")
             context.log.info(result.stdout)

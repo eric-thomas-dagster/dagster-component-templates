@@ -247,6 +247,6 @@ def test_partitioning_without_a_column_to_slice_by_is_refused(provider, monkeypa
 
 
 def test_helper_blocks_are_identical_in_both_components():
-    blocks = {re.search(r"# BEGIN batch partition helpers.*?# END batch partition helpers", (ROOT / p / "component.py").read_text(), re.S).group(0)
+    blocks = {re.search(r"# BEGIN batch partition helpers.*?# END batch partition helpers", (ROOT / p / "component.py").read_text(encoding="utf-8"), re.S).group(0)
               for p in ("assets/ai/openai_llm_batch", "assets/ai/anthropic_llm_batch")}
     assert len(blocks) == 1

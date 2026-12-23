@@ -40,7 +40,7 @@ def _run(tmp_path, sf=None, **attrs):
 def test_writes_a_csv_with_dotted_relationship_columns(tmp_path):
     result, sf = _run(tmp_path, csv_line_terminator="lf")
     assert result.success
-    text = (tmp_path / "contacts.csv").read_text()
+    text = (tmp_path / "contacts.csv").read_text(encoding="utf-8")
     assert text == 'Id,Name,Account.Name,Amount\n003A,Ada,Acme,10.5\n003B,"Bo, Jr",,\n'
     assert sf.calls == [("soql", "SELECT Id, Name, Account.Name, Amount FROM Contact", False)]
 
@@ -70,7 +70,7 @@ def test_child_subquery_is_written_as_json_text(tmp_path):
 def test_column_mapping(tmp_path):
     result, _ = _run(tmp_path, column_mapping={"Account.Name": "AccountName"}, csv_line_terminator="lf")
     assert result.success
-    assert (tmp_path / "contacts.csv").read_text().splitlines()[0] == "Id,Name,AccountName,Amount"
+    assert (tmp_path / "contacts.csv").read_text(encoding="utf-8").splitlines()[0] == "Id,Name,AccountName,Amount"
 
 
 def test_dry_run_needs_no_resource(tmp_path):

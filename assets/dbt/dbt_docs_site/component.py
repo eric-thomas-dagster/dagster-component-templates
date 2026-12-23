@@ -209,7 +209,7 @@ class DbtDocsSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             env = {**os.environ, **(component.env or {})}
             try:
                 proc = subprocess.run(args, cwd=component.project_dir, env=env, capture_output=True, text=True,
-                                      timeout=component.timeout_seconds)
+                                      timeout=component.timeout_seconds, encoding="utf-8", errors="replace")
             except FileNotFoundError as e:
                 raise dg.Failure(f"dbt_docs_site: {component.dbt_executable!r} not found: install dbt-core and your "
                                  "adapter where this step runs (pip install dbt-core dbt-<adapter>).") from e

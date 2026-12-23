@@ -159,7 +159,7 @@ def _download_component(
         "registry_url": entry.get("component_url"),
         "installed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    (target_dir / ".dg-community.json").write_text(json.dumps(marker, indent=2) + "\n")
+    (target_dir / ".dg-community.json").write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
 
     return {"files_written": files_written, "bytes_total": bytes_total}
 
@@ -170,7 +170,7 @@ def _install_requirements(target_dir: Path, *, log) -> int:
     if not req.exists():
         return 0
     packages: list[str] = []
-    for line in req.read_text().splitlines():
+    for line in req.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             packages.append(line)
@@ -183,7 +183,7 @@ def _install_requirements(target_dir: Path, *, log) -> int:
         else [sys.executable, "-m", "pip", "install", *packages]
     )
     log.info(f"Installing {len(packages)} package(s): {' '.join(packages)}")
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         log.warning(f"pip install exited {proc.returncode}: {proc.stderr.strip()[-500:]}")
     return proc.returncode
@@ -398,7 +398,7 @@ if _HAS_STATE_BACKED:
                 log=log,
             )
             (state_path / "install_manifest.json").write_text(
-                json.dumps(manifest, indent=2)
+                json.dumps(manifest, indent=2), encoding="utf-8"
             )
 
         def build_defs_from_state(
@@ -418,7 +418,7 @@ if _HAS_STATE_BACKED:
             manifest = None
             for _attempt in range(40):
                 try:
-                    manifest = json.loads(manifest_file.read_text())
+                    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
                     break
                 except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError):
                     time.sleep(0.05)

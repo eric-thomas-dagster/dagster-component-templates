@@ -493,7 +493,7 @@ class JDEOrchestratorWorkspaceComponent(StateBackedComponent, Model, Resolvable)
                 o for o in snapshot["orchestrations"]
                 if self.orchestration_selector.matches(o["name"])
             ]
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -515,7 +515,7 @@ class JDEOrchestratorWorkspaceComponent(StateBackedComponent, Model, Resolvable)
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         assets = []
         for o in state.get("orchestrations", []):
             assets.append(self._build_orchestration_asset(o["name"]))

@@ -172,7 +172,7 @@ class CloudFormationAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _build_template_kwargs(self) -> dict:
         """Return the template body or URL kwarg for CF API calls."""
         if self.template_file:
-            with open(self.template_file, "r") as fh:
+            with open(self.template_file, "r", encoding="utf-8") as fh:
                 body = fh.read()
             return {"TemplateBody": body}
         if self.template_url:

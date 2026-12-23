@@ -32,7 +32,7 @@ def _send(partition_key=None, **attrs):
 
 def test_subject_and_body_get_ds_from_the_partitioned_run(tmp_path):
     report = tmp_path / "report_20260103.csv"
-    report.write_text("a,b\n")
+    report.write_text("a,b\n", encoding="utf-8")
     result, smtp = _send(
         "2026-01-03", template_vars=True, subject="Load {ds} done", body="Run {run_id}: {partition_key} ({ds_nodash})",
         attachment_paths=[str(tmp_path / "report_{ds_nodash}.csv")],

@@ -42,11 +42,11 @@ def _read_prune_state(state_path):
             fs, path = fsspec.core.url_to_fs(state_path)
             if not fs.exists(path):
                 return {}
-            with fs.open(path, "r") as f:
+            with fs.open(path, "r", encoding="utf-8") as f:
                 return json.load(f)
         if not os.path.exists(state_path):
             return {}
-        with open(state_path) as f:
+        with open(state_path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:  # noqa: BLE001
         return {}
@@ -75,10 +75,10 @@ def _write_prune_state(state_path, state):
         if "://" in str(state_path):
             import fsspec
 
-            with fsspec.open(state_path, "w") as f:
+            with fsspec.open(state_path, "w", encoding="utf-8") as f:
                 json.dump(state, f)
             return
-        with open(state_path, "w") as f:
+        with open(state_path, "w", encoding="utf-8") as f:
             json.dump(state, f)
     except Exception:  # noqa: BLE001
         pass

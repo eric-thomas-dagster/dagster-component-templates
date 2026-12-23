@@ -128,7 +128,7 @@ def _load_prompt(prompt: Dict[str, Any], partition_key: Optional[str] = None) ->
     if kind == "literal":
         return _sub(str(prompt["text"]))
     if kind == "file":
-        with open(_sub(prompt["path"])) as fh:
+        with open(_sub(prompt["path"]), encoding="utf-8") as fh:
             return fh.read()
     if kind == "url":
         import requests

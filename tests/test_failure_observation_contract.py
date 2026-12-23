@@ -20,13 +20,13 @@ PREFIX = {"agentic_pipeline": "agentic_failures", "context_engineering_pipeline"
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
 def _files():
     for p in sorted((ROOT / "assets").glob("**/component.py")):
-        if _BEGIN in p.read_text():
+        if _BEGIN in p.read_text(encoding="utf-8"):
             yield p
 
 
@@ -51,7 +51,7 @@ def test_copies_are_identical(path):
 
 @pytest.mark.parametrize("comp,key", sorted(PREFIX.items()))
 def test_each_component_has_its_numeric_counter(comp, key):
-    t = (ROOT / "assets/ai" / comp / "component.py").read_text()
+    t = (ROOT / "assets/ai" / comp / "component.py").read_text(encoding="utf-8")
     assert re.search(r'_FO_COUNTER = \{"%s": (dg\.)?MetadataValue\.int\(1\)\}' % key, t), f"{comp}: _FO_COUNTER must be literally {{'{key}': MetadataValue.int(1)}}"
 
 

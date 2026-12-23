@@ -527,7 +527,7 @@ def _run_compute(
                 env["DAGSTER_PARTITION_KEY"] = shell_pk
             result = subprocess.run(
                 args, env=env, capture_output=True, text=True,
-                timeout=int(compute.get("timeout_seconds") or 300),
+                timeout=int(compute.get("timeout_seconds") or 300), encoding="utf-8",
             )
             if result.stdout:
                 context.log.info(result.stdout.strip())

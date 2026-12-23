@@ -146,7 +146,7 @@ def test_scanned_pdf_with_no_text_fails_cleanly_not_silently(mod, fake_litellm, 
 def test_max_content_chars_truncates_oversized_text(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "big.txt"
-    txt_path.write_text("x" * 5000)
+    txt_path.write_text("x" * 5000, encoding="utf-8")
 
     component = _make_component(mod, max_content_chars=50)
     result = _materialize_one_row(component, str(txt_path))
@@ -161,7 +161,7 @@ def test_non_dict_llm_response_rejected_not_crashed(mod, fake_litellm, tmp_path)
     _, state = fake_litellm
     state["response_text"] = "[1, 2, 3]"
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real invoice content")
+    txt_path.write_text("some real invoice content", encoding="utf-8")
 
     component = _make_component(mod)
     result = _materialize_one_row(component, str(txt_path))
@@ -180,7 +180,7 @@ def test_markdown_fenced_response_is_stripped_and_parsed(mod, fake_litellm, tmp_
     _, state = fake_litellm
     state["response_text"] = '```json\n{"invoice_number": "INV-42"}\n```'
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real invoice content")
+    txt_path.write_text("some real invoice content", encoding="utf-8")
 
     component = _make_component(mod)
     result = _materialize_one_row(component, str(txt_path))
@@ -195,7 +195,7 @@ def test_markdown_fenced_response_is_stripped_and_parsed(mod, fake_litellm, tmp_
 def test_llm_max_retries_forwarded_as_num_retries(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real invoice content")
+    txt_path.write_text("some real invoice content", encoding="utf-8")
 
     component = _make_component(mod, llm_max_retries=5)
     result = _materialize_one_row(component, str(txt_path))

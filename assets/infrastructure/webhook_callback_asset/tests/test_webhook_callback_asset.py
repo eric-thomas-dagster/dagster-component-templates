@@ -42,7 +42,7 @@ class _Callee:
         time.sleep(self.delay)
         if self.inbox:  # what webhook_inbox_receiver would append
             path = "/" + url.split("/", 3)[3]
-            with open(self.inbox, "a") as fh:
+            with open(self.inbox, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"received_at": "now", "path": path, "body": self.callback_body}) + "\n")
             return
         req = urllib.request.Request(url, data=json.dumps(self.callback_body).encode(), method="POST",
@@ -144,7 +144,7 @@ def test_report_status_on_callback_passes_a_200_callback():
 
 def test_inbox_mode_waits_for_the_inbox_line(tmp_path):
     inbox = tmp_path / "inbox.jsonl"
-    inbox.write_text(json.dumps({"path": "/hooks/old-token", "body": {"StatusCode": 500}}) + "\n")
+    inbox.write_text(json.dumps({"path": "/hooks/old-token", "body": {"StatusCode": 500}}) + "\n", encoding="utf-8")
     callee = _Callee(callback_body={"Output": {"x": 1}}, inbox=str(inbox))
     try:
         result = _run(url=callee.url, timeout="5", callback_mode="inbox", inbox_path=str(inbox),

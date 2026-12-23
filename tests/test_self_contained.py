@@ -27,9 +27,9 @@ def _components():
 def test_no_component_imports_repo_code():
     bad = []
     for p in _components():
-        if str(p.relative_to(ROOT)) in ALLOWED:
+        if p.relative_to(ROOT).as_posix() in ALLOWED:
             continue
-        for n in ast.walk(ast.parse(p.read_text())):
+        for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if isinstance(n, ast.ImportFrom) and (n.level > 0 or (n.module or "").split(".")[0] in REPO_PKGS):
                 bad.append(f"{p.relative_to(ROOT)}:{n.lineno} from {'.' * n.level}{n.module or ''}")
             elif isinstance(n, ast.Import) and any(a.name.split(".")[0] in REPO_PKGS for a in n.names):

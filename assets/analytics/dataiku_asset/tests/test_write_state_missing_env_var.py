@@ -28,7 +28,7 @@ def test_missing_env_vars_writes_empty_state_instead_of_raising(mod, monkeypatch
 
     comp.write_state_to_path(state_path)  # must not raise
 
-    assert json.loads(state_path.read_text()) == {}
+    assert json.loads(state_path.read_text(encoding="utf-8")) == {}
 
 
 def test_unreachable_api_also_writes_empty_state_instead_of_raising(mod, monkeypatch, tmp_path):
@@ -44,4 +44,4 @@ def test_unreachable_api_also_writes_empty_state_instead_of_raising(mod, monkeyp
 
     comp.write_state_to_path(state_path)  # must not raise
 
-    assert json.loads(state_path.read_text()) == {}
+    assert json.loads(state_path.read_text(encoding="utf-8")) == {}

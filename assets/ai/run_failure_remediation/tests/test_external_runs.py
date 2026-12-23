@@ -96,15 +96,15 @@ class Env:
         return [r.run_key for r in res.run_requests]
 
     def evidence(self, run_id):
-        return json.loads((self.dirs["evidence"] / f"{run_id}.json").read_text())
+        return json.loads((self.dirs["evidence"] / f"{run_id}.json").read_text(encoding="utf-8"))
 
     def write_proposal(self, run_id, actions):
         self.dirs["proposals"].mkdir(parents=True, exist_ok=True)
         (self.dirs["proposals"] / f"{run_id}.json").write_text(json.dumps(
-            {"run_id": run_id, "summary": "airflow task failed", "root_cause": "upstream", "confidence": 0.9, "actions": actions}))
+            {"run_id": run_id, "summary": "airflow task failed", "root_cause": "upstream", "confidence": 0.9, "actions": actions}), encoding="utf-8")
 
     def results(self, run_id):
-        return json.loads((self.dirs["results"] / f"{run_id}.json").read_text())
+        return json.loads((self.dirs["results"] / f"{run_id}.json").read_text(encoding="utf-8"))
 
 
 # ═══ the observed Dagster behaviour (the question this feature answers) ═══

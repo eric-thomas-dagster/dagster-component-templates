@@ -28,14 +28,14 @@ class Dir:
 
     def read(self, *parts):
         rel = "/".join(parts)
-        return json.loads(self.fs.cat_file(f"{self.root}/{rel}") if self.kind == "memory" else (self.root / rel).read_text())
+        return json.loads(self.fs.cat_file(f"{self.root}/{rel}") if self.kind == "memory" else (self.root / rel).read_text(encoding="utf-8"))
 
     def write(self, name, obj):
         if self.kind == "memory":
             self.fs.pipe_file(f"{self.root}/{name}", json.dumps(obj).encode())
         else:
             self.root.mkdir(parents=True, exist_ok=True)
-            (self.root / name).write_text(json.dumps(obj))
+            (self.root / name).write_text(json.dumps(obj), encoding="utf-8")
 
     def exists(self, *parts):
         rel = "/".join(parts)
@@ -230,8 +230,8 @@ def test_two_partitions_consume_and_expire_independently(mod, fake_litellm, tmp_
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert results == {"a": True, "b": True}
-    assert json.loads((ap / "a.json").read_text())["consumed_at"] and json.loads((ap / "b.json").read_text())["consumed_at"]
+    assert json.loads((ap / "a.json").read_text(encoding="utf-8"))["consumed_at"] and json.loads((ap / "b.json").read_text(encoding="utf-8"))["consumed_at"]
     assert not go("a")                                            # a's approval is spent ...
     mod.approve_pending(str(ap), "a")
     assert go("a")                                                # ... and a fresh one for a does not matter to b
-    assert json.loads((ap / "a.json").read_text()).get("consumed_at") and not go("b")
+    assert json.loads((ap / "a.json").read_text(encoding="utf-8")).get("consumed_at") and not go("b")

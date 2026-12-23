@@ -261,7 +261,7 @@ DESTINATION_PARAMS = {
 
 def add_destination_params():
     """Add destination-specific parameters to all pipelines"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     for pipeline in manifest['pipelines']:
@@ -281,7 +281,7 @@ def add_destination_params():
         print(f"✓ {pipeline['id']}: {len(params)} total params")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Added conditional destination parameters:")

@@ -22,7 +22,7 @@ WRITE_FUNCS = SHARED_FUNCS + ("append_to_report_manifest", "sweep_old_report_run
 
 def _module_funcs(rel: str, names=WRITE_FUNCS) -> dict:
     path = ROOT / rel / "component.py"
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     tree = ast.parse(src)
     out = {}
     for node in tree.body:

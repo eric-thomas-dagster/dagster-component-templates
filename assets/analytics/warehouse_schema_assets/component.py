@@ -332,7 +332,7 @@ if _HAS_STATE_BACKED:
                 )
             except Exception:  # noqa: BLE001
                 tables = []
-            state_path.write_text(json.dumps(tables))
+            state_path.write_text(json.dumps(tables), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -341,7 +341,7 @@ if _HAS_STATE_BACKED:
             if state_path is None or not state_path.exists():
                 return dg.Definitions()
 
-            tables = json.loads(state_path.read_text())
+            tables = json.loads(state_path.read_text(encoding="utf-8"))
             defs = _build_schema_defs(
                 tables=tables,
                 key_prefix=self.key_prefix,

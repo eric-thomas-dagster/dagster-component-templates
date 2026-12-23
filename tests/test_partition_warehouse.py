@@ -163,5 +163,5 @@ def test_an_output_without_the_partition_column_is_refused_and_leaves_nothing_be
 
 
 def test_helper_copies_are_identical():
-    blocks = {re.search(rf"{BEGIN}.*?{END}", (ROOT / f"assets/transforms/warehouse_{n}/component.py").read_text(), re.S).group(0) for n in CASES}
+    blocks = {re.search(rf"{BEGIN}.*?{END}", (ROOT / f"assets/transforms/warehouse_{n}/component.py").read_text(encoding="utf-8"), re.S).group(0) for n in CASES}
     assert len(blocks) == 1

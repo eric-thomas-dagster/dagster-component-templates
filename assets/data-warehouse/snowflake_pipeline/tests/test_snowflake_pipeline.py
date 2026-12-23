@@ -106,6 +106,19 @@ def test_data_steps_chain_as_sql_and_row_count_branches(mod, fake):
     assert "WHERE AMOUNT > '0 OR 1=1'" in " ".join(fake.log)    # a quoted literal (Snowflake then rejects it), never SQL
 
 
+
+def test_a_backslash_cannot_end_a_snowflake_string(mod, fake):
+    """Snowflake reads a backslash as an escape inside '...': \\' must not close the literal. The value arrives as
+    '\\\\'' OR 1=1 --', which Snowflake reads back as exactly the value sent (procedure args are quoted the same way)."""
+    fake.procs["P"] = lambda args: args
+    hostile = "\\' OR 1=1 --"
+    c = _c(mod, parameters={"v": hostile}, steps=[
+        {"name": "q", "op": "sql", "statement": "SELECT @{pipeline().parameters.v} AS V"},
+        {"name": "c", "op": "call_procedure", "procedure": "P", "args": ["@pipeline().parameters.v"]}])
+    run(c, raise_on_error=False)
+    assert "SELECT '\\\\'' OR 1=1 --' AS V" in fake.log
+    assert "CALL P('\\\\'' OR 1=1 --')" in fake.log
+
 def test_object_names_and_stages_refuse_sql(mod, fake):
     c = _c(mod, parameters={"t": "X; DROP TABLE Y"}, steps=[{"name": "r", "op": "refresh_dynamic_table", "table": "@pipeline().parameters.t"}])
     result = run(c, raise_on_error=False)

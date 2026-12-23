@@ -378,6 +378,89 @@ dg launch --assets mldemo_predictions
 
 Under the hood: `MLPipelineComponent` builds a step-dep DAG at load time from each step's `source` / `input` / `model` references (plus the implicit `_last_frame_id` fallback for FRAME/APPLY ops without an explicit source). At runtime, `context.selected_output_names` triggers closure computation — only the needed subset runs; sinks whose upstream step was skipped are silently dropped from that run. Same dbt-style per-model resume without splitting the pipeline into N `@asset` decorators.
 
+## Pipeline mode: control flow and run-config parameters (optional)
+
+The same ML ops can run through the pipeline interpreter shared with `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline`, `snowpark_pipeline`, `snowflake_pipeline` and `databricks_pipeline`. That adds Azure Data Factory-style control flow around them:
+
+- parameters from run config
+- variables
+- `foreach` / `if` / `switch` / `until` / `execute_pipeline`
+- `depends_on` with `Succeeded` / `Failed` / `Completed` / `Skipped`
+- per-step `retry` and `timeout_seconds`
+- `lookup`, `write`, `call_python`, `invoke_component`
+
+The component switches to pipeline mode when you set `parameters`, `variables`, `pipelines`, `global_parameters` or `pipeline_outputs`, or use any of those steps or `depends_on` / `retry` / `timeout_seconds`. Without them, the classic step list above runs exactly as before.
+
+**Quality gate.** Publish predictions only if the held-out accuracy clears a bar chosen at launch:
+
+```yaml
+attributes:
+  asset_name_prefix: churn
+  source: {kind: file, path: data/customers.csv}
+  target_column: churned
+  feature_columns: [tenure, monthly_spend, support_tickets]
+  parameters:
+    min_accuracy: {type: float, default: 0.8}
+  variables:
+    verdict: ""
+  steps:
+    - {id: split, op: split, test_size: 0.2, random_state: 42}
+    - {id: model, op: train, model_type: random_forest, task_type: classification}
+    - {id: preds, op: predict, model: model, input: split}
+    - {id: test_rows, op: filter, source: preds, predicate: "split == 'test'"}
+    - {id: eval, op: evaluate, model: model, input: test_rows}
+    - name: gate
+      op: if
+      depends_on: eval
+      condition: "@greaterOrEquals(activity('eval').output.accuracy, pipeline().parameters.min_accuracy)"
+      if_true:
+        - {name: publish, op: write, from: preds, path: out/churn_scores.parquet, asset_key: churn_scores}
+      if_false:
+        - {name: hold, op: set_variable, variable: verdict, value: "held back"}
+  pipeline_outputs:
+    accuracy: "@activity('eval').output.accuracy"
+  outputs:
+    assets: [eval, model]
+```
+
+**One model per segment.** Inside a `foreach`, each iteration keeps its own DataFrames and its own trained model:
+
+```yaml
+  parameters:
+    regions: {type: array, default: [EU, US, APAC]}
+  steps:
+    - name: per_region
+      op: foreach
+      items: "@pipeline().parameters.regions"
+      batch_count: 3
+      steps:
+        - {id: rows, op: filter, source: source, predicate: "region == @{item()}"}
+        - {id: model, op: train, model_type: gradient_boosting, task_type: classification}
+        - {id: eval, op: evaluate, model: model, input: rows}
+        - {name: save, op: write, from: eval, path: "out/eval_@{item()}.csv", depends_on: eval}
+```
+
+How it works:
+
+- An ML step reads the DataFrame named by `source:` / `input:` (any earlier step id, or `source` for the component's own source). Without one, it reads the most recent DataFrame in its scope, as in the classic list. A model is named by `model:`.
+- A step's metrics are its output: `@activity('eval').output.accuracy` / `.f1` / `.r2`, `.metrics`, `@activity('cv').output.cv_mean_test_score`, `.best_cv_score` after a search, `.modelClass` after `train`. Every step's metrics are also in the `ml/step_metrics` metadata.
+- `@{...}` inside a pandas expression (`filter`'s `predicate`, `with_columns`' `columns`) becomes a Python literal, so a run-config value is always data, never code.
+- A step can set its own `target_column` / `feature_columns`.
+- Data steps (`{id, source: {...}}`) load more data with the same source kinds, plus `kind: ref`.
+- `filter` with `items:` is ADF's array filter; with `predicate:` it is the DataFrame filter.
+
+What it adds:
+
+- one asset, `<prefix>_pipeline`, carrying the step log, metrics, variables and outputs
+- `outputs.assets` (top-level step ids) as their own assets, holding DataFrames or models
+- `write` steps with `asset_key` as their own assets
+- `outputs.csv_sinks` / `parquet_sinks` still write
+
+The differences from the classic mode:
+
+- Table and encrypted-file sinks are `write` steps (`path`, or `table` with `resource_key`).
+- The asset is not subsettable, because control flow decides at run time which steps run.
+
 ## Walkthrough
 
 Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`, `@op`+`@graph_multi_asset`, component-per-stage, etc.):
@@ -394,11 +477,13 @@ Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`,
 | Field | Type | Description |
 |---|---|---|
 | `asset_name_prefix` | `str` | Prefix for emitted asset names. Each step listed in outputs.assets becomes '{prefix}_{step_id}'. |
-| `source` | `Dict[str, Any]` | Data source. Shapes: {kind: url, url: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} \| {kind: file, path: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} \| {kind: upstream_asset, upstream_a… _(full docs in schema.json + component README)_ |
-| `target_column` | `str` | Column to predict. |
-| `feature_columns` | `List[str]` | Feature columns for training + prediction. |
 | `steps` | `List[Dict[str, Any]]` | Ordered pipeline steps. Each step: {id, op, ...op-specific args}. Steps chain by id — a step with `source: <id>` uses that step's output; omit `source:` and it defaults to the most recent DataFrame in state. |
-| `outputs` | `Dict[str, Any]` | Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [{from: <step_id>, path: <path>}]}. `assets:` step outputs become first-class Dagster assets; `csv_sinks:` writes side-outputs to disk without creating assets. |
+
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `parameters` | `Dict[str, Any]` | — | Pipeline mode: pipeline parameters, {name: {type, default, description}} or {name: default}. They become the asset's run config; read them as @pipeline().parameters.<name> in any step field. Setting parameters, variables… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -423,10 +508,23 @@ Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`,
 | `partition_timezone` | `str` | — | Timezone for time-window partitions (daily/weekly/monthly/hourly/cron). |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-dimensional partitioning — a list of {name, type, start?, values?, cron_schedule?, dynamic_partition_name?, end_offset?, timezone?} dimension specs (same per-axis shape as partition_type/partition_start/etc. above… _(full docs in schema.json + component README)_ |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `target_column` | `str` | — | Column to predict. In pipeline mode a step can set its own target_column. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `source` | `Dict[str, Any]` | — | Data source. Shapes: {kind: url, url: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} \| {kind: file, path: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} \| {kind: upstream_asset, upstream_a… _(full docs in schema.json + component README)_ |
+| `feature_columns` | `List[str]` | — | Feature columns for training + prediction. In pipeline mode a step can set its own feature_columns. |
+| `outputs` | `Dict[str, Any]` | — | Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [{from: <step_id>, path: <path>}]}. `assets:` step outputs become first-class Dagster assets; `csv_sinks:` writes side-outputs to disk without creating assets. |
+| `variables` | `Dict[str, Any]` | — | Pipeline mode: variables, {name: {type, default}} or {name: default}; set_variable / append_variable change them, @variables('<name>') reads them. |
+| `pipelines` | `Dict[str, Dict[str, Any]]` | — | Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}. |
+| `global_parameters` | `Dict[str, Any]` | — | Pipeline mode: factory-wide values, read as @pipeline().globalParameters.<name>. |
+| `pipeline_outputs` | `Dict[str, Any]` | — | Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata. |
 | `experiment_tracking` | `Dict[str, Any]` | — | Experiment-tracker config. Auto-logged from train / evaluate / cross_validate / grid_search / random_search / bayesian_search steps. Two backends (either OR both): `mlflow:` — `{tracking_uri_env_var, experiment_name, run… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 

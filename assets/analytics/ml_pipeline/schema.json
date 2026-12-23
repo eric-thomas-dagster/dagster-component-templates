@@ -23,19 +23,19 @@
     },
     "source": {
       "type": "object",
-      "required": true,
+      "required": false,
       "label": "Source",
       "description": "Data source. kind = url | file | warehouse_query | upstream_asset. warehouse_query requires resource_key + sql; auto-detects the required_resource_keys."
     },
     "target_column": {
       "type": "string",
-      "required": true,
+      "required": false,
       "label": "Target Column",
       "description": "Column to predict / cluster on."
     },
     "feature_columns": {
       "type": "array",
-      "required": true,
+      "required": false,
       "label": "Feature Columns",
       "items": {
         "type": "string"
@@ -53,7 +53,7 @@
     },
     "outputs": {
       "type": "object",
-      "required": true,
+      "required": false,
       "label": "Outputs",
       "description": "Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [], parquet_sinks: [], table_sinks: []}. `assets:` step outputs become first-class Dagster assets; sinks are side effects. All sink paths are `{partition_key}`-aware; table_sinks accept a `partition_column:` for the analytics-friendly single-table pattern, plus `mode: upsert_on_match, match: [col, col]` for idempotent partition-rewrite (DELETE-then-INSERT keyed by match tuple, in a transaction — safe to re-run the same partition)."
     },
@@ -162,6 +162,36 @@
       "type": "string",
       "label": "Partition Timezone",
       "description": "Timezone for time-window partitions (daily/weekly/monthly/hourly/cron).",
+      "required": false
+    },
+    "parameters": {
+      "type": "object",
+      "label": "Parameters",
+      "description": "Pipeline mode: pipeline parameters, {name: {type, default, description}} or {name: default}. They become the asset's run config; read them as @pipeline().parameters.<name> in any step field. Setting parameters, variables, pipelines, global_parameters or pipeline_outputs, or using a control step (foreach, if, switch, until, set_variable, lookup, write, ...) or depends_on / retry / timeout_seconds, switches the component into pipeline mode.",
+      "required": false
+    },
+    "variables": {
+      "type": "object",
+      "label": "Variables",
+      "description": "Pipeline mode: variables, {name: {type, default}} or {name: default}; set_variable / append_variable change them, @variables('<name>') reads them.",
+      "required": false
+    },
+    "pipelines": {
+      "type": "object",
+      "label": "Pipelines",
+      "description": "Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}.",
+      "required": false
+    },
+    "global_parameters": {
+      "type": "object",
+      "label": "Global Parameters",
+      "description": "Pipeline mode: factory-wide values, read as @pipeline().globalParameters.<name>.",
+      "required": false
+    },
+    "pipeline_outputs": {
+      "type": "object",
+      "label": "Pipeline Outputs",
+      "description": "Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata.",
       "required": false
     }
   }

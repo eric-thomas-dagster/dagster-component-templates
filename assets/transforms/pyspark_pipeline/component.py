@@ -2971,7 +2971,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
             return _execute(context, spark_config, spark_app_name, _substitute_partition(steps, _tokens), _substitute_partition(sinks, _tokens),
                              upstream_arg_names, upstreams,
                              variables=_substitute_partition(variables, _tokens), checkpoint_dir=checkpoint_dir,
-                             asset_name=asset_name, spark=_get_spark(spark_app_name, spark_config, spark_remote, databricks_connect))
+                             asset_name=asset_name, spark_remote=spark_remote, databricks_connect=databricks_connect)
 
         return Definitions(assets=[_pyspark_pipeline_asset])
 
@@ -2980,11 +2980,11 @@ def _execute(context, spark_config, spark_app_name, steps, sinks,
               upstream_arg_names, upstreams,
               variables: Optional[Dict[str, Any]] = None,
               checkpoint_dir: Optional[str] = None,
-              asset_name: str = "", spark=None):
+              asset_name: str = "", spark_remote: Optional[str] = None,
+              databricks_connect: Optional[Dict[str, Any]] = None):
     from pathlib import Path
 
-    if spark is None:
-        spark = _get_spark(spark_app_name, spark_config)
+    spark = _get_spark(spark_app_name, spark_config, spark_remote, databricks_connect)
 
     step_outputs: Dict[str, Any] = {}
     # `meta` is a parallel map keyed by step id → _Info wrapper for

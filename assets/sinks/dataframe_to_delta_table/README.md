@@ -1,4 +1,4 @@
-# Dataframe → Delta Table Sink
+# Write to Delta Table (`dataframe_to_delta_table`)
 
 Write a pandas DataFrame to a Delta Lake table using `delta-rs` (no Spark / JVM) — into an existing table, or creating it on the first write. For Delta tables shared with other engines.
 

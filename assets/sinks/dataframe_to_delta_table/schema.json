@@ -290,5 +290,5 @@
     "unity-catalog",
     "external-table"
   ],
-  "name": "Dataframe → Delta Table"
+  "name": "Write to Delta Table"
 }

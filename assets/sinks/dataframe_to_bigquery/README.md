@@ -1,4 +1,4 @@
-# DataFrame to BigQuery
+# Write to BigQuery (`dataframe_to_bigquery`)
 
 Write a pandas DataFrame to a Google BigQuery table using the official BigQuery Python client.
 

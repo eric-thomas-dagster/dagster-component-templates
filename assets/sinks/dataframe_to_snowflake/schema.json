@@ -412,5 +412,5 @@
     "dataframe",
     "snowflake"
   ],
-  "name": "DataFrame to Snowflake"
+  "name": "Write to Snowflake"
 }

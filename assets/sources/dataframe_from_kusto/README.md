@@ -1,4 +1,4 @@
-# Azure Data Explorer Query
+# Kusto (Azure Data Explorer) Query (`dataframe_from_kusto`)
 
 Run a KQL query against an Azure Data Explorer (ADX) cluster and materialize the result as a DataFrame asset. Distinct from azure_log_analytics_query (different SDK + service).
 

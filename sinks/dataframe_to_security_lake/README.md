@@ -1,4 +1,4 @@
-# DataframeToSecurityLakeComponent
+# Write to Security Lake (`dataframe_to_security_lake`)
 
 Write an OCSF DataFrame to AWS Security Lake — Parquet with snappy compression and the canonical region/accountId/eventDay partition layout.
 

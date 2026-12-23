@@ -319,5 +319,5 @@
     "dataframe",
     "json"
   ],
-  "name": "DataFrame to JSON"
+  "name": "Write to JSON File"
 }

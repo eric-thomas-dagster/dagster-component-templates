@@ -1,4 +1,4 @@
-# dataframe_from_sql
+# SQL Query (`dataframe_from_sql`)
 
 ## Purpose
 

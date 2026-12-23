@@ -1,4 +1,4 @@
-# DataFrame to Snowflake (Bulk)
+# Write to Snowflake (Bulk) (`dataframe_to_snowflake_bulk`)
 
 Memory-efficient bulk load of a pandas DataFrame into a Snowflake table via chunked parquet → PUT to internal stage → `COPY INTO`. Designed for medium-large DataFrames (~1M–50M rows) where `pd.to_sql` is too slow and `write_pandas`'s internal `.copy()` would double peak memory.
 

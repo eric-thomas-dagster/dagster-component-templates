@@ -282,5 +282,5 @@
     "from",
     "sql"
   ],
-  "name": "DataFrame from SQL"
+  "name": "SQL Query"
 }

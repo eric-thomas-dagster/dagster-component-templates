@@ -1,4 +1,4 @@
-# dataframe_to_excel
+# Write to Excel File (`dataframe_to_excel`)
 
 ## Purpose
 

@@ -1,4 +1,4 @@
-# Dataframe Extract Field
+# Extract Field (`dataframe_extract_field`)
 
 Pull one field out of a column whose values are lists or dicts. Common pattern after API-driven assets (Vision, DLP, OCR, embeddings) that emit nested response shapes.
 

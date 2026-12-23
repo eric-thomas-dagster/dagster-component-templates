@@ -126,5 +126,5 @@
     "schema",
     "constraints"
   ],
-  "name": "PandasDataframeCheck"
+  "name": "Table Check (pandas)"
 }

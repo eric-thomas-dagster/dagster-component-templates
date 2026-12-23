@@ -1,4 +1,4 @@
-# Dataframe from Spatial File
+# Spatial File (GeoJSON, Shapefile) (`dataframe_from_spatial_file`)
 
 Read a **shapefile** or a **GeoJSON** file as a pandas DataFrame asset: the attributes become columns
 and the geometry becomes one text column (`geometry_format`: WKT (default) or GeoJSON). Covers what an

@@ -346,5 +346,5 @@
     "sink",
     "dataframe"
   ],
-  "name": "DataFrame to S3"
+  "name": "Write to S3"
 }

@@ -309,5 +309,5 @@
     "dataframe",
     "gcs"
   ],
-  "name": "DataFrame to GCS"
+  "name": "Write to GCS"
 }

@@ -1,4 +1,4 @@
-# DataFrame to Mssql
+# Write to SQL Server (`dataframe_to_mssql`)
 
 Write a DataFrame to a SQL Server / Azure SQL table via a registered `MssqlResourceComponent` (`resources/mssql_resource`)'s SQLAlchemy engine.
 

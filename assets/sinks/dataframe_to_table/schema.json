@@ -369,5 +369,5 @@
     "dataframe",
     "table"
   ],
-  "name": "DataFrame to Table"
+  "name": "Write to Database Table"
 }

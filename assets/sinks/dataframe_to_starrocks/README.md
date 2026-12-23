@@ -1,4 +1,4 @@
-# dataframe_to_starrocks
+# Write to StarRocks (`dataframe_to_starrocks`)
 
 ## Purpose
 

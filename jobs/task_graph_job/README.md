@@ -1,8 +1,9 @@
 # TaskGraphJobComponent
 
 A Dagster job of several dependent steps, declared in YAML: one op per step, `depends_on` for
-ordering and value passing, Airflow trigger rules, the exit-99 skip, retries, params and
-TaskGroups. It is for the Airflow DAG made of dependent tasks that saves nothing (no table or
+ordering and value passing, Airflow trigger rules, the exit-99 skip, retries, params,
+TaskGroups, branching, named inputs and multiple outputs, run-time Jinja templating and task / DAG
+callbacks. It is for the Airflow DAG made of dependent tasks that saves nothing (no table or
 file worth an asset), which otherwise becomes a hand-written job of ops. `shell_command_job` and
 `python_callable_job` are one-op jobs; `task_chain_asset` runs its steps inside a single asset.
 
@@ -44,6 +45,12 @@ attributes:
 | `params` / `dag_run.conf` | `params` defaults, overridden per run (below) |
 | `TaskGroup("group1")` | dotted ids: `group1.task1` |
 | exit code 99 / `AirflowSkipException` | `skip_exit_code` (default 99) / raise `SkipStep` |
+| `@task.branch` / `BranchPythonOperator` | `branch: true` on a python step |
+| TaskFlow argument passing (`process(data=extract())`) | `inputs: {data: extract}` |
+| `@task(multiple_outputs=True)`, `XComArg["key"]` | `multiple_outputs: true` / `outputs: [...]`, `inputs: {x: step.key}` |
+| Jinja in `bash_command` (`{{ ds }}`, `{{ params.x }}`, `{{ ti.xcom_pull(...) }}`) | `render_template: true` |
+| `AIRFLOW_CTX_*` env vars | `airflow_context_env: true` |
+| `on_execute_callback`, `on_success_callback`, `on_failure_callback`, `on_retry_callback` | same names on a step; `on_success_callback` / `on_failure_callback` on the job |
 
 ## Steps
 
@@ -54,16 +61,20 @@ attributes:
     JSON) and `PARAMS_JSON` with all of them;
   - `UPSTREAM_<STEP_ID>` for each upstream step's value (id upper-cased, non-alphanumerics to
     `_`: `group1.task1` -> `UPSTREAM_GROUP1_TASK1`); unset when that upstream produced no value;
+  - `UPSTREAM_<PARAM_NAME>` for each entry of `inputs` (below);
+  - `AIRFLOW_CTX_*` with `airflow_context_env: true` (below);
   - `env` on top.
 
   The YAML templating of component fields renders `{{ ... }}` when the component loads, so a
-  `command` can't keep literal braces (Jinja in a migrated BashOperator, Go templates, etc.). Put
-  that command in a script and use `command_file`: the file is read at run time, untouched.
+  `command` can't keep literal braces (Jinja in a migrated BashOperator, Go templates, etc.).
+  Wrap them in `{% raw %}...{% endraw %}` (Dagster's load-time Jinja turns that into the literal
+  text), or put the command in a script and use `command_file`: the file is read at run time,
+  untouched.
 - **python**: `callable_path: module:function`, called with `kwargs`, plus each upstream value as a
   keyword argument named by the upstream id (non-alphanumerics to `_`: `group1.task1` ->
   `group1_task1`) when the signature has that parameter or `**kwargs`, and `params` (a dict) when
   it declares `params` or `**kwargs`. The return value is the step's value (keep it picklable: the
-  IO manager stores it).
+  IO manager stores it). `callable_path` and callbacks also accept `module.function`.
 
 ## Skipping
 
@@ -99,6 +110,170 @@ A step that doesn't run that way does none of its work and records the state in
 `upstream_failed` -> `c` (all_done) still runs. Upstreams without a value pass `None` to a callable
 and leave the `UPSTREAM_*` env var unset. A failed step still fails the run.
 
+## Branching
+
+`branch: true` on a python step makes it Airflow's `@task.branch` / `BranchPythonOperator`: the
+callable returns the task id to follow, a list of them, or `None` (follow nothing). Ids are the full
+step id or, for a branch inside a task group, the bare id within that group (`g.br` returning `a`
+means `g.a`).
+
+```yaml
+steps:
+  - id: branch_1
+    callable_path: mypkg.flow:choose            # returns "true_1" or "false_1"
+    branch: true
+  - {id: true_1, command: echo t1, depends_on: [branch_1]}
+  - {id: false_1, command: echo f1, depends_on: [branch_1]}
+  - id: join_1
+    command: echo joined
+    depends_on: [true_1, false_1]
+    trigger_rule: none_failed_min_one_success   # runs when either path ran
+```
+
+- The branch op has one optional output per direct downstream step (`to_<step>`), yielded only for
+  the followed ones, so Dagster really skips the others (`STEP_SKIPPED`, they never start), and
+  the skip spreads downstream: an `all_success` step below a skipped one is skipped too.
+- Joins follow the trigger rules. In a trigger-rule job, a `none_failed_min_one_success` /
+  `one_success` step below a branch takes its upstreams as one fan-in input, which Dagster skips
+  only when every upstream is missing: it runs when at least one path ran and is skipped (truly)
+  when all its upstreams were skipped. `all_done` / `none_failed` steps also receive a marker
+  output (`skip_<step>`) from each branch above them, so they always run, as in Airflow.
+- Returning an id that isn't a direct downstream step fails the branch step, naming the valid ids.
+- The followed ids are the branch step's value and are recorded as `airflow/followed` metadata;
+  each followed step receives that list as its upstream value.
+- If the branch step itself skips (`SkipStep`) or, in a trigger-rule job, fails or doesn't run, its
+  downstream steps are handled as for any other step with that state.
+
+Under `require_upstream_step_success: false` (the trigger-rule executor setting) Dagster never
+starts a fan-in step whose sources are only partly there, so the component adjusts that readiness
+check for the steps it tags `task_graph_job/fan_in` (only those): a fan-in source also counts as
+ready once its step has finished without yielding it. This touches a private Dagster class
+(`ActiveExecution`); every other step, in this job and others, keeps Dagster's own rule.
+
+A fan-in input can only join steps of the same task group; a trigger-rule join whose upstreams
+sit in other groups makes the job flat (as for group cycles, below).
+
+## Named inputs
+
+By default every upstream value goes to a callable as a kwarg named after the upstream id. `inputs`
+maps parameter names to upstreams instead, so an existing function taking `data` or `value`
+receives the value unchanged, without an adapter:
+
+```yaml
+  - id: load
+    callable_path: mypkg.etl:load               # def load(data, table): ...
+    kwargs: {table: events}
+    inputs: {data: transform}                   # transform's value as `data`
+    depends_on: [check]                         # ordering only: not passed
+```
+
+- With `inputs`, only the mapped upstreams are passed as kwargs (always, whatever the signature);
+  the other `depends_on` steps are ordering only. `params` is still passed when declared.
+- An upstream named in `inputs` is a dependency even if `depends_on` doesn't list it.
+- A list keeps the default names: `inputs: [transform]` passes only `transform` (as `transform`).
+- `step_id.key` passes one key of a step with `outputs` / `multiple_outputs` (next section).
+- Command steps get `UPSTREAM_<PARAM_NAME>` for each entry (`inputs: {data: transform}` ->
+  `$UPSTREAM_DATA`), in addition to the usual `UPSTREAM_<STEP_ID>` variables.
+
+## Multiple outputs
+
+`outputs: [name, ...]` (or `multiple_outputs: true`, TaskFlow's) on a step that returns a dict: each
+listed key becomes its own Dagster output, and the whole dict stays the step's value (the `result`
+output, Airflow's `return_value` XCom). Downstream `inputs` pick one key with `step_id.key`:
+
+```yaml
+  - id: stats
+    callable_path: mypkg.etl:stats              # returns {"total": 10, "count": 4}
+    outputs: [total, count]
+  - id: ratio
+    callable_path: mypkg.etl:ratio              # def ratio(total, count)
+    inputs: {total: stats.total, count: stats.count}
+  - id: counts
+    command: echo '{"rows": 12, "files": 3}'    # a command: a JSON object on its last stdout line
+    outputs: [rows, files]
+```
+
+- With `multiple_outputs: true` the keys need not be listed: every `step_id.key` a downstream
+  `inputs` names becomes an output.
+- The value must be a dict (for a command, the last stdout line must parse as a JSON object) that
+  has every listed / referenced key; otherwise the step fails.
+- Key names must be identifiers, not `result`, `state` or `return_value`.
+
+## Run-time templating
+
+`render_template: true` renders a command step's `command` (or the `command_file` contents) with
+Jinja when the step runs, never at load. Because Dagster's own component templating renders `{{ }}`
+at load, write the template inside `{% raw %}...{% endraw %}`, or keep it in a `command_file`:
+
+```yaml
+  - id: export
+    render_template: true
+    command: "{% raw %}./export.sh --day {{ ds }} --region {{ params.region }} --since {{ macros.ds_add(ds, -7) }}{% endraw %}"
+  - id: report
+    render_template: true
+    command_file: scripts/report.sh             # may contain {{ ti.xcom_pull(task_ids='export') }}
+    depends_on: [export]
+```
+
+The template context:
+
+| name | value |
+|---|---|
+| `params` | the run's params |
+| `logical_date` (`execution_date`), `ds`, `ds_nodash`, `ts`, `ts_nodash` | the `logical_date` param if set (ISO date or datetime), else the run's start time, in UTC |
+| `run_id`, `dag_run` (`.run_id`, `.conf`) | the Dagster run id; `conf` is the params |
+| `dag` (`.dag_id`), `task` (`.task_id`) | the job name / the step id (both render as that text) |
+| `task_instance_key_str` | `<job>__<task>__<ds_nodash>` |
+| `macros.ds_add`, `macros.ds_format`, `macros.datetime`, `macros.timedelta` | as in Airflow |
+| `ti` / `task_instance` | `.xcom_pull(task_ids=..., key=...)` returns upstream values that are present (a list for a list of ids); also `.task_id`, `.dag_id`, `.run_id`, `.try_number` |
+| `var.value.<name>`, `var.json.<name>` | env var `AIRFLOW_VAR_<NAME>` (Airflow's env-var backend) |
+
+An undefined name fails the step. On a python step, `render_template: true` renders the string
+values in `kwargs` (nested in lists and dicts too) the same way.
+
+`airflow_context_env: true` on a command step exports `AIRFLOW_CTX_DAG_ID`, `AIRFLOW_CTX_TASK_ID`,
+`AIRFLOW_CTX_LOGICAL_DATE` (the `ts` above), `AIRFLOW_CTX_TRY_NUMBER` and `AIRFLOW_CTX_DAG_RUN_ID`.
+
+## Callbacks
+
+Steps take `on_execute_callback`, `on_success_callback`, `on_failure_callback` and
+`on_retry_callback`: a dotted callable path (`module.function` or `module:function`) or a list of
+them, called in order with an Airflow-like context dict:
+
+```yaml
+  - id: load
+    callable_path: mypkg.etl:load
+    retries: 2
+    on_failure_callback: mypkg.alerts:page_oncall
+    on_retry_callback: [mypkg.alerts:log_retry]
+```
+
+- The context: `ti` / `task_instance` (`task_id`, `dag_id`, `run_id`, `state`, `try_number`),
+  `params`, `exception` (failure and retry), plus the template names above (`ds`, `run_id`, ...).
+- `on_execute_callback` fires at the start of every attempt (state `running`); `on_retry_callback`
+  after a failed attempt that will be retried (`up_for_retry`); `on_failure_callback` once, after
+  the last attempt (`failed`); `on_success_callback` after success. A skipped step, or one a
+  trigger rule doesn't run, calls none of them.
+- A callback that raises is logged as a warning and doesn't change the step's result.
+
+The job takes `on_success_callback` / `on_failure_callback` too (DAG-level), with a context of
+`dag_id`, `run_id`, `dag_run` (`run_id`, `state`, `conf`), `params`, `reason`, `failed_tasks` and
+`exception`:
+
+```yaml
+attributes:
+  job_name: nightly
+  on_failure_callback: mypkg.alerts:dag_failed
+  steps: [...]
+```
+
+They run in the run process, once every step has finished: the component wraps the job's executor
+(multiprocess or in_process, keeping its settings) and calls them after its last event; the run
+counts as failed when any step failed, as Dagster decides. This was chosen over run-status sensors
+(which run later in the daemon and need it running) and over a final op (which can't observe steps
+that a branch or a failure kept from running). `execute_in_process` bypasses the job's executor, so
+it doesn't call job-level callbacks; real runs (`dg dev`, the daemon, `execute_job`) do.
+
 ## Params
 
 `params` sets defaults. Override them per run in the launchpad or run config; run values replace the
@@ -127,7 +302,9 @@ original ids in `airflow/task_id`.
 
 Unique ids, `depends_on` names existing steps, no cycles, a command step has exactly one of
 `command` / `command_file`, known `trigger_rule` / `retry_backoff` values, command-only fields not
-on python steps, and no id that is also another id's group.
+on python steps, no id that is also another id's group, `inputs` naming existing steps / declared
+keys, valid `outputs` names, `branch` only on python steps without outputs, and dotted callback
+paths.
 
 ## What it can't do
 
@@ -138,7 +315,10 @@ on python steps, and no id that is also another id's group.
 - `execution_timeout_seconds` only applies to command steps (a python step logs a warning).
 - `one_success` waits for every upstream to finish rather than firing on the first success.
 - Other trigger rules (`all_failed`, `one_failed`, `always`, `all_skipped`, ...), sensors,
-  branching, dynamic task mapping, pools and SLAs are out of scope.
+  dynamic task mapping, pools and SLAs are out of scope.
+- In a trigger-rule job, an `all_success` step with one upstream skipped by a branch and another
+  failed is skipped by Dagster (Airflow would say `upstream_failed`).
+- `on_skipped_callback` and `sla_miss_callback` aren't supported.
 - A step whose process dies outright (not an exception) reports no outcome, so its non-default
   downstream steps don't run.
 

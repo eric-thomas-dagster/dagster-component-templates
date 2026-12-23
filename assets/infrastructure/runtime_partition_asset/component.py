@@ -107,6 +107,106 @@ def _resolve_callable(callable_path: str):
     return getattr(mod, fn_name)
 
 
+# --- outlet_events (Airflow's `outlet_events[asset]`) ---------------------------------------------
+# This component reports ONE catalog-facing asset, so whichever Airflow Asset/Dataset (an object
+# with .uri/.name, or a plain string) the callable indexes `outlet_events` with, it addresses that
+# asset: `.extra` becomes metadata on every partition materialization reported this run, and
+# `.add_partitions(...)` / `.partition_keys` are the partition keys chosen at run time.
+
+def _asset_ref_name(asset: Any) -> str:
+    for attr in ("uri", "name", "key"):
+        val = getattr(asset, attr, None)
+        if val:
+            return str(val)
+    return str(asset)
+
+
+class _OutletEventAccessor:
+    """Airflow's `outlet_events[asset]`: `.extra` is a dict the task fills in (assign it whole or
+    set keys); `.add_partitions(key_or_keys)` records partition keys (Airflow 3's
+    `PartitionedAtRuntime`), readable/assignable as `.partition_keys`."""
+
+    def __init__(self, asset: Any):
+        self.asset = asset
+        self._extra: Dict[str, Any] = {}
+        self._partition_keys: List[Any] = []
+
+    @property
+    def extra(self) -> Dict[str, Any]:
+        return self._extra
+
+    @extra.setter
+    def extra(self, value: Dict[str, Any]) -> None:
+        if not isinstance(value, dict):
+            raise TypeError(f"outlet_events[...].extra must be a dict, got {type(value).__name__}")
+        self._extra = dict(value)
+
+    @property
+    def partition_keys(self) -> List[Any]:
+        return self._partition_keys
+
+    @partition_keys.setter
+    def partition_keys(self, value: Any) -> None:
+        self._partition_keys = []
+        self.add_partitions(value)
+
+    def add_partitions(self, *keys: Any) -> None:
+        """`add_partitions("k")`, `add_partitions(["a", "b"])` or `add_partitions("a", "b")`."""
+        for key in keys:
+            if isinstance(key, (list, tuple, set, frozenset)):
+                self._partition_keys.extend(key)
+            else:
+                self._partition_keys.append(key)
+
+
+class _OutletEventAccessors:
+    """Airflow's `outlet_events` mapping: `outlet_events[asset]`, created on first access."""
+
+    def __init__(self):
+        self._by_name: Dict[str, _OutletEventAccessor] = {}
+
+    def __getitem__(self, asset: Any) -> _OutletEventAccessor:
+        name = _asset_ref_name(asset)
+        if name not in self._by_name:
+            self._by_name[name] = _OutletEventAccessor(asset)
+        return self._by_name[name]
+
+    def __contains__(self, asset: Any) -> bool:
+        return _asset_ref_name(asset) in self._by_name
+
+    def extra(self) -> Dict[str, Any]:
+        merged: Dict[str, Any] = {}
+        for accessor in self._by_name.values():
+            merged.update(accessor.extra)
+        return merged
+
+    def partition_keys(self) -> List[Any]:
+        keys: List[Any] = []
+        for accessor in self._by_name.values():
+            keys.extend(accessor.partition_keys)
+        return keys
+
+
+def _plain_values_metadata(values: Dict[str, Any]) -> Dict[str, Any]:
+    """Plain values -> metadata: dicts/lists as JSON, None as null, other JSON scalars as-is,
+    anything else as its repr."""
+    import json
+    out: Dict[str, Any] = {}
+    for key, value in values.items():
+        try:
+            json.dumps(value)
+        except (TypeError, ValueError):
+            out[str(key)] = dg.MetadataValue.text(repr(value))
+            continue
+        if value is None:
+            out[str(key)] = dg.MetadataValue.null()
+        elif isinstance(value, (dict, list)):
+            out[str(key)] = dg.MetadataValue.json(value)
+        else:
+            out[str(key)] = value
+    return out
+
+
 def _keys_and_payloads(result, callable_path):
     """key_source='callable_return': normalize the callable's return value to [(key, payload), ...].
 
@@ -127,7 +227,8 @@ def _keys_and_payloads(result, callable_path):
     raise dg.Failure(
         description=(
             f"key_source='callable_return': callable {callable_path!r} must return a (key, payload) "
-            f"2-tuple, a list of keys, or a {{key: payload}} dict; got {type(result).__name__}."
+            f"2-tuple, a list of keys, or a {{key: payload}} dict, or call "
+            f"outlet_events[asset].add_partitions(...); got {type(result).__name__}."
         ),
     )
 
@@ -289,10 +390,19 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _runner(context: dg.AssetExecutionContext, **upstream_kwargs):
             fn = _resolve_callable(component.callable_path)
+            # Airflow's `outlet_events`, passed when the callable declares it (or takes **kwargs).
+            outlet_events = _OutletEventAccessors()
+            bind_kwargs = {**upstream_kwargs, "outlet_events": outlet_events}
 
             if component.key_source == "callable_return":
-                result = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, upstream_kwargs), component.timeout_seconds)
-                keyed = _keys_and_payloads(result, component.callable_path)
+                result = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, bind_kwargs), component.timeout_seconds)
+                outlet_keys = outlet_events.partition_keys()
+                if outlet_keys:
+                    # Airflow 3 `outlet_events[asset].add_partitions(...)`: those are the keys; the
+                    # return value (Airflow's XCom) is each one's payload.
+                    keyed = [(k, result) for k in outlet_keys]
+                else:
+                    keyed = _keys_and_payloads(result, component.callable_path)
             else:
                 if component.key_source == "run_tag":
                     chosen_key = (context.run.tags or {}).get(component.key_run_tag)
@@ -303,8 +413,9 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     source_desc = f"op config field {component.key_config_field!r}"
                 if not chosen_key:
                     raise dg.Failure(description=f"RuntimePartitionAssetComponent: {source_desc} is not set on this run; required for key_source={component.key_source!r}.")
-                payload = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, upstream_kwargs), component.timeout_seconds)
+                payload = _run_with_timeout(lambda: _bind_call(fn, component.args, component.kwargs, bind_kwargs), component.timeout_seconds)
                 chosen_keys = chosen_key if isinstance(chosen_key, (list, tuple)) else [chosen_key]
+                chosen_keys = list(chosen_keys) + outlet_events.partition_keys()
                 keyed = [(k, payload) for k in chosen_keys]
 
             # str() each key, drop empties, de-dupe (a later duplicate's payload wins), keep order.
@@ -321,8 +432,9 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.instance.add_dynamic_partitions(component.dynamic_partitions_name, new_keys)
                 context.log.info(f"Registered new dynamic partition(s) {new_keys!r} on {component.dynamic_partitions_name!r}.")
 
+            outlet_extra = _plain_values_metadata(outlet_events.extra())
             for chosen_key, payload in by_key.items():
-                report_metadata: Dict[str, Any] = {"runtime_partition_key": dg.MetadataValue.text(chosen_key)}
+                report_metadata: Dict[str, Any] = {**outlet_extra, "runtime_partition_key": dg.MetadataValue.text(chosen_key)}
                 if component.report_value_as_metadata and payload is not None:
                     try:
                         report_metadata["value"] = dg.MetadataValue.json(payload)
@@ -341,6 +453,8 @@ class RuntimePartitionAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             }
             if len(by_key) == 1:
                 result_metadata["chosen_partition_key"] = dg.MetadataValue.text(next(iter(by_key)))
+            if not by_key and outlet_extra:
+                result_metadata.update(outlet_extra)  # no partition reported: keep `.extra` visible here
             return dg.MaterializeResult(metadata=result_metadata)
 
         return dg.Definitions(assets=[_runner, target_spec])

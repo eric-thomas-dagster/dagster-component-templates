@@ -56,10 +56,37 @@ attributes:
 
 ```python
 # Airflow: ingest_regional_sales -- one composite region|timestamp partition per region
+# (or keep Airflow's own body: see `outlet_events` below)
 def ingest_sales():
     timestamp = "2026-06-14T03:00:00"
     return [f"{region}|{timestamp}" for region in ("us", "eu", "apac")]
 ```
+
+## `outlet_events` — Airflow task bodies unchanged
+
+A callable that declares an `outlet_events` parameter (or takes `**kwargs`) receives Airflow's
+`outlet_events` mapping, so a copied Airflow 3 task runs with no adapter:
+
+```python
+# Airflow's example_asset_partition `ingest_sales`, copied unchanged
+def ingest_sales(*, outlet_events=None):
+    timestamp = "2026-06-14T03:00:00"
+    for region in ("us", "eu", "apac"):
+        outlet_events[regional_sales].add_partitions(f"{region}|{timestamp}")
+```
+
+This component reports one asset, so `outlet_events[...]` indexed with any Airflow `Asset` /
+`Dataset` (or a plain string) addresses `asset_key`:
+
+- **`.add_partitions(key)`** (also a list of keys, or several arguments) records partition keys
+  chosen at run time; `.partition_keys` reads them back, and assigning a list to it replaces them.
+  With `key_source: callable_return`, keys added this way are the run's keys (in order, duplicates
+  collapsed) and the callable's return value -- Airflow's XCom, often `None` -- becomes each key's
+  payload; when none are added, the return value picks the keys as above. With `run_tag` /
+  `run_config`, added keys are recorded on top of the tag's / config's key(s).
+- **`.extra`** (assign a dict, or set keys) becomes metadata on every partition materialization
+  reported this run, next to `runtime_partition_key` and `value` -- Airflow's asset event `extra`.
+  If the run reports no partition, `.extra` lands on the runner's own materialization instead.
 
 ## Two assets, on purpose
 

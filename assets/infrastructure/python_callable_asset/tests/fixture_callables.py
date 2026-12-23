@@ -158,3 +158,38 @@ def state_store_watermark(asset_state_store=None):
     state.set("total_runs", state.get("total_runs", default=0) + 1)
     state.set("last_run_summary", {"rows_loaded": 5, "prev_watermark": watermark})
     return 5
+
+
+# --- cross-run xcom_pull (dag_id / list task_ids / include_prior_dates) ------------------------
+def zen_quotes(ti):
+    ti.xcom_push(key="count", value=2)
+    return [{"q": "Be here now", "a": "Ram Dass"}, {"q": "Less is more", "a": "Mies"}]
+
+
+def pulls_zen_like_airflow3(**context):
+    """Copied Airflow 3 consumer task body, unchanged."""
+    quotes = context["ti"].xcom_pull(
+        dag_id="raw_zen_quotes", task_ids="raw_zen_quotes", key="return_value", include_prior_dates=True,
+    )
+    CALLS["quotes"] = quotes
+    return len(quotes or [])
+
+
+def pulls_list_and_keys(ti):
+    CALLS["list"] = ti.xcom_pull(dag_id="raw_zen_quotes", task_ids=["raw_zen_quotes", "no_such_task"])
+    CALLS["count"] = ti.xcom_pull(dag_id="raw_zen_quotes", task_ids="raw_zen_quotes", key="count")
+    CALLS["missing"] = ti.xcom_pull(dag_id="nope", task_ids="nothing", include_prior_dates=True)
+    CALLS["missing_default"] = ti.xcom_pull(dag_id="nope", task_ids="nothing", default="dflt")
+
+
+def pulls_from_job_runs(ti):
+    CALLS["from_job"] = ti.xcom_pull(dag_id=CALLS["job_name"], task_ids="src_task", include_prior_dates=True)
+    CALLS["from_run"] = ti.xcom_pull(dag_id=CALLS["job_name"], task_ids="src_task", run_id=CALLS["run_id"])
+
+
+def returns_seven():
+    return 7
+
+
+def pulls_plain_asset(ti):
+    CALLS["plain"] = ti.xcom_pull(task_ids="plain_src", include_prior_dates=True)

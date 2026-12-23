@@ -24,7 +24,6 @@ Run:
     python3 tools/backfill_keywords.py --dry-run          # diff-only
     python3 tools/backfill_keywords.py --only postgres    # substring filter on id
 """
-from __future__ import annotations
 
 import argparse
 import json

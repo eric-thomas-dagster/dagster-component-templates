@@ -16,7 +16,6 @@ Usage:
     python3 tools/sync_schema_fields.py --fix      # apply
     python3 tools/sync_schema_fields.py --skip-names defs_state translation
 """
-from __future__ import annotations
 
 import argparse
 import ast

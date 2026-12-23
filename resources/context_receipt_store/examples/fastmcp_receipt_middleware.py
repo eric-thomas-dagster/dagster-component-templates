@@ -7,8 +7,6 @@ so the ID travels with the context to the agent. Tools that don't opt in are
 untouched. Unlike fastmcp_gateway.py the tools stay receipt-agnostic.
 """
 
-from __future__ import annotations
-
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 try:  # fastmcp >= 3
     from fastmcp.tools.base import ToolResult

@@ -48,7 +48,6 @@ since the default path above is now cheap on its own.
 
 Source: https://github.com/eric-thomas-dagster/dagster-component-templates
 """
-from __future__ import annotations
 
 import importlib.util
 import json

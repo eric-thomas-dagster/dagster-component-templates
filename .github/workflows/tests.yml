@@ -58,6 +58,12 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install pyyaml
+      - name: No `from __future__ import annotations` (Dagster resolves type hints at runtime)
+        run: |
+          if git ls-files '*.py' | xargs grep -nE '^[[:space:]]*from __future__ import annotations' | grep -v '^tests/test_no_future_annotations.py:'; then
+            echo "::error::remove 'from __future__ import annotations' from the files above (Dagster never allows postponed annotations)"
+            exit 1
+          fi
       - name: Registry covers every component class
         run: python tools/check_component_registry.py
       - name: manifest.json parses and ids are unique

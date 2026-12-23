@@ -18,7 +18,6 @@ into the existing alphabetically-sorted block. It never removes, reorders
 beyond re-sorting, or touches any other line in the file (decorator
 exports, bare aliases like `XmlParser`, constants, etc. are left alone).
 """
-from __future__ import annotations
 
 import argparse
 import re

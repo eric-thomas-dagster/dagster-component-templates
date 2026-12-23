@@ -26,7 +26,6 @@ The committed file must be generated with the `tests` workflow's exact packages
 from CI instead: commit the `library-snapshot` artifact a failed `tests` run uploads, or run the
 `regen library snapshot` workflow on your branch (.github/workflows/regen-library-snapshot.yml).
 """
-from __future__ import annotations
 
 import argparse
 import ast

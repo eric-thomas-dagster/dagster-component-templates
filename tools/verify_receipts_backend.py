@@ -27,7 +27,6 @@ against DuckDB/SQLite and parsed with sqlglot), so run this once against yours b
 Use --prefix to point at throw-away table names (created if missing, left in place; drop them afterwards if you like). The
 self-test only writes and deletes its own synthetic rows, but note it also recomputes item scores store-wide (see README).
 """
-from __future__ import annotations
 
 import argparse
 import importlib.util

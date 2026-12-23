@@ -11,7 +11,6 @@ Usage:
     python3 tools/gen_agentic_pipeline_ops_schema.py          # check only, exit 1 if the file is stale
     python3 tools/gen_agentic_pipeline_ops_schema.py --fix    # regenerate the file in place
 """
-from __future__ import annotations
 
 import argparse
 import importlib.util

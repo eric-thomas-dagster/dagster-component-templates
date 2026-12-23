@@ -30,7 +30,6 @@ Usage:
     python3 tools/backfill_schema_descriptions.py --fix         # apply
     python3 tools/backfill_schema_descriptions.py --fix --only PATH [PATH ...]
 """
-from __future__ import annotations
 
 import argparse
 import json

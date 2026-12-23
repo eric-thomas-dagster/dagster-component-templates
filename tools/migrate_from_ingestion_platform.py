@@ -36,7 +36,6 @@ Options:
                        (default: migration_audit/<platform>/)
     --dry-run          Print the report, don't write any files
 """
-from __future__ import annotations
 
 import argparse
 import json

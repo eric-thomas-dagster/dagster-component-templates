@@ -38,7 +38,6 @@ Usage:
 
 Exit code is 0 on no FAIL, 1 if any FAIL, 2 if --fail-on-warn and any WARN.
 """
-from __future__ import annotations
 
 import argparse
 import concurrent.futures

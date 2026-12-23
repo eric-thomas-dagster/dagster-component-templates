@@ -280,6 +280,8 @@ def _image_data_uri(path: Optional[str]) -> Optional[str]:
 def _records(df: Any) -> List[Dict[str, Any]]:
     if df is None:
         return []
+    if hasattr(df, "to_dicts"):  # polars: its to_dict() has no orient= and returns columns
+        return df.to_dicts()
     if hasattr(df, "to_dict"):
         return df.to_dict(orient="records")
     if isinstance(df, list):

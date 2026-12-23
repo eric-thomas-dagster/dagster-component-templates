@@ -171,3 +171,9 @@ def test_theme_auto_toggle_and_layouts(mod, tmp_path):
     assert ".grid .card-body{display:grid" in html2 and 'id="theme-btn"' not in html2 and "prefers-color-scheme" not in html2
     with pytest.raises(Exception, match="unknown colors"):
         mod.HtmlDashboardComponent(asset_name="d", output_dir="x", content_asset_key="a", alt_colors={"background": "#000"})
+
+
+def test_records_reads_polars_and_pandas_alike(mod):
+    pl = pytest.importorskip("polars")
+    data = {"region": ["North", "South"], "revenue": [10.5, 7.0]}
+    assert mod._records(pl.DataFrame(data)) == mod._records(pd.DataFrame(data))

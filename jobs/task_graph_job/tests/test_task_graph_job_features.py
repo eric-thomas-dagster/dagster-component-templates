@@ -49,6 +49,21 @@ def not_a_dict():
     return [1, 2]
 
 
+def pusher(ti):
+    # direct_deferrable: execute_complete returns "tomato" and pushes "apple" under its own key
+    ti.xcom_push(key="message_from_the_trigger", value="apple")
+    return "tomato"
+
+
+def push_and_dict(task_instance):
+    task_instance.xcom_push("pushed", 1)
+    return {"returned": 2, "pushed": 3}   # the returned dict's keys win, as in Airflow
+
+
+def pull_pushed(ti, **_inputs):
+    return ti.xcom_pull(task_ids="p", key="message_from_the_trigger")
+
+
 def boom():
     raise RuntimeError("boom")
 
@@ -204,7 +219,7 @@ def test_nested_branch_follow_true_1(executor):
     }
     assert not any(r.ran(k) for k in ("false_1", "branch_2", "true_2", "false_2", "join_2"))
     assert r.metadata[("branch_1", "result")]["airflow/followed"] == ["true_1"]
-    assert r.value("branch_1") == {"state": "success", "value": ["true_1"]}
+    assert r.value("branch_1") == {"state": "success", "value": "true_1"}   # what the callable returned, as Airflow's XCom
     assert r.airflow_state("join_1") == "success"
 
 
@@ -238,7 +253,8 @@ def test_branch_in_plain_job_bare_ids_lists_none_and_value():
 
     r = run(steps, params={"pick": ["g.a", "b"]})  # a list, full and bare ids
     assert r.status("g.a") == r.status("g.b") == r.status("after_b") == "STEP_SUCCESS"
-    assert r.value("g.b")["g_br"] == ["g.a", "g.b"]  # the branch's value is the followed ids
+    assert r.value("g.b")["g_br"] == ["g.a", "b"]  # the branch's value is what the callable returned
+    assert r.metadata[("g.br", "result")]["airflow/followed"] == ["g.a", "g.b"]
 
     r = run(steps, params={"pick": None})  # None: follow nothing
     assert r.success and r.status("g.a") == r.status("g.b") == "STEP_SKIPPED"
@@ -284,7 +300,7 @@ def test_branch_child_with_trigger_rule_and_another_upstream():
         py("join", "collect", ["br", "a"], **NFMOS),
     ], params={"pick": "join"})
     assert r.success and r.status("a") == "STEP_SKIPPED"
-    assert r.value("join")["value"] == {"a": None, "br": ["join"], "params": {"pick": "join"}}
+    assert r.value("join")["value"] == {"a": None, "br": "join", "params": {"pick": "join"}}
 
 
 def test_branch_across_task_groups_stays_nested():
@@ -488,6 +504,24 @@ def test_outputs_in_trigger_rule_job():
     ])
     assert r.value("s", "total") == {"state": "success", "value": 10}
     assert r.value("r") == {"state": "success", "value": 2.5}
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_ti_xcom_push_in_a_python_step_becomes_an_output(executor):
+    r = run([
+        py("p", "pusher", outputs=["message_from_the_trigger"]),
+        py("d", "collect", inputs={"msg": "p.message_from_the_trigger", "ret": "p"}),
+        py("pulled", "pull_pushed", inputs={"m": "p.message_from_the_trigger"}),   # xcom_pull reads a wired key
+        py("both", "push_and_dict", outputs=["returned", "pushed"]),
+        py("no_outputs", "pusher"),               # nothing declared: recorded as metadata only
+    ], executor=executor)
+    assert r.success
+    assert r.value("p") == "tomato" and r.value("p", "message_from_the_trigger") == "apple"
+    assert r.value("d") == {"msg": "apple", "ret": "tomato", "params": {}}
+    assert r.value("pulled") == "apple"
+    assert r.value("both", "returned") == 2 and r.value("both", "pushed") == 3
+    assert r.value("no_outputs") == "tomato"
+    assert r.metadata[("no_outputs", "result")]["airflow/xcom_pushed"] == {"message_from_the_trigger": "'apple'"}   # a preview, like `value`
 
 
 def test_outputs_need_a_dict():

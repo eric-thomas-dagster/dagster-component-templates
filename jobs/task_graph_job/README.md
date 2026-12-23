@@ -48,6 +48,7 @@ attributes:
 | `@task.branch` / `BranchPythonOperator` | `branch: true` on a python step |
 | TaskFlow argument passing (`process(data=extract())`) | `inputs: {data: extract}` |
 | `@task(multiple_outputs=True)`, `XComArg["key"]` | `multiple_outputs: true` / `outputs: [...]`, `inputs: {x: step.key}` |
+| `ti.xcom_push(key=..., value=...)` in a python callable | `outputs: [key]` on the step, `inputs: {x: step.key}` downstream |
 | `BashOperator(env={"NAME": XComArg})` | `inputs: {NAME: step.key}` (exported as `$NAME`) |
 | Jinja in `bash_command` (`{{ ds }}`, `{{ params.x }}`, `{{ ti.xcom_pull(...) }}`) | `render_template: true` |
 | `AIRFLOW_CTX_*` env vars | `airflow_context_env: true` |
@@ -148,8 +149,9 @@ steps:
   when all its upstreams were skipped. `all_done` / `none_failed` steps also receive a marker
   output (`skip_<step>`) from each branch above them, so they always run, as in Airflow.
 - Returning an id that isn't a direct downstream step fails the branch step, naming the valid ids.
-- The followed ids are the branch step's value and are recorded as `airflow/followed` metadata;
-  each followed step receives that list as its upstream value.
+- The branch step's value is what the callable returned (Airflow's `return_value` XCom: a task id,
+  a list of them, or None); the resolved ids it followed are recorded as `airflow/followed`
+  metadata. Each followed step receives that value as its upstream value.
 - If the branch step itself skips (`SkipStep`) or, in a trigger-rule job, fails or doesn't run, its
   downstream steps are handled as for any other step with that state.
 
@@ -204,7 +206,14 @@ receives the value unchanged, without an adapter:
 
 `outputs: [name, ...]` (or `multiple_outputs: true`, TaskFlow's) on a step that returns a dict: each
 listed key becomes its own Dagster output, and the whole dict stays the step's value (the `result`
-output, Airflow's `return_value` XCom). Downstream `inputs` pick one key with `step_id.key`:
+output, Airflow's `return_value` XCom). Downstream `inputs` pick one key with `step_id.key`.
+
+A python callable that takes `ti` (or `task_instance`) gets the task instance, and
+`ti.xcom_push(key, value)` fills the output `key` too, so a step can return one value and push
+others, as Airflow's keyed XComs: `return "tomato"` plus `ti.xcom_push("message", "apple")` with
+`outputs: [message]` gives `result` "tomato" and `message` "apple". A key in a returned dict wins
+over a pushed one (Airflow pushes the return value last). Pushed keys with no matching output are
+recorded as `airflow/xcom_pushed` metadata only.
 
 ```yaml
   - id: stats
@@ -250,7 +259,7 @@ The template context:
 | `dag` (`.dag_id`), `task` (`.task_id`) | the job name / the step id (both render as that text) |
 | `task_instance_key_str` | `<job>__<task>__<ds_nodash>` |
 | `macros.ds_add`, `macros.ds_format`, `macros.datetime`, `macros.timedelta` | as in Airflow |
-| `ti` / `task_instance` | `.xcom_pull(task_ids=..., key=...)` returns upstream values that are present (a list for a list of ids); also `.task_id`, `.dag_id`, `.run_id`, `.try_number` |
+| `ti` / `task_instance` | `.xcom_pull(task_ids=..., key=...)` returns upstream values that are present (a list for a list of ids); `.xcom_push(key, value)` (see Multiple outputs); also `.task_id`, `.dag_id`, `.run_id`, `.try_number` |
 | `var.value.<name>`, `var.json.<name>` | env var `AIRFLOW_VAR_<NAME>` (Airflow's env-var backend) |
 
 An undefined name fails the step. On a python step, `render_template: true` renders the string

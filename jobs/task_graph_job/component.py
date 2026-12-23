@@ -517,7 +517,7 @@ def _logical_date(context, params: dict) -> datetime.datetime:
 
 
 def _airflow_context(context, step: dict, job_name: str, params: dict,
-                     values: Dict[str, Any], keyvals: Dict[tuple, Any]) -> dict:
+                     values: Dict[str, Any], keyvals: Dict[tuple, Any], pushed: Optional[Dict[str, Any]] = None) -> dict:
     """The template / callback context: params, ds, ts, logical_date, run_id, dag, task, ti, macros, var."""
     dt = _logical_date(context, params)
     ds = dt.strftime("%Y-%m-%d")
@@ -543,9 +543,15 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
             return [one(t) for t in task_ids]
         return one(task_ids)
 
+    pushed = pushed if pushed is not None else {}
+
+    def xcom_push(key, value, **_ignored):
+        """Airflow's ti.xcom_push: the value becomes this step's output `key` (when it has one)."""
+        pushed[str(key)] = value
+
     try_number = int(getattr(context, "retry_number", 0) or 0) + 1
     ti = _Obj(f"TaskInstance {job_name}.{task_id}", task_id=task_id, dag_id=job_name, run_id=run_id,
-              try_number=try_number, state="running", xcom_pull=xcom_pull)
+              try_number=try_number, state="running", xcom_pull=xcom_pull, xcom_push=xcom_push)
     return {
         "params": dict(params),
         "logical_date": dt,
@@ -745,6 +751,9 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
                 call_kwargs[name] = value
     if var_kw or "params" in names:
         call_kwargs.setdefault("params", dict(params or {}))
+    for name in ("ti", "task_instance"):                  # Airflow passes the task instance to a callable that names it
+        if name in names and actx is not None:
+            call_kwargs.setdefault(name, actx()["ti"])
     if step.get("execution_timeout_seconds"):
         context.log.warning(
             f"[{step['id']}] execution_timeout_seconds is only enforced for command steps; not applied to a python step."
@@ -891,10 +900,11 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
     def _execute(context, values: Dict[str, Any], keyvals: Dict[tuple, Any]):
         params = getattr(context.resources, PARAMS_RESOURCE_KEY, None) or {}
         cache: Dict[str, dict] = {}
+        pushed: Dict[str, Any] = {}                       # ti.xcom_push(key, value) during this attempt
 
         def actx() -> dict:
             if "ctx" not in cache:
-                cache["ctx"] = _airflow_context(context, step, job_name, params, values, keyvals)
+                cache["ctx"] = _airflow_context(context, step, job_name, params, values, keyvals, pushed)
             return cache["ctx"]
 
         def callbacks(kind: str, state: str, exc: Optional[BaseException] = None):
@@ -935,13 +945,22 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 value = _run_command(step, base_dir, params, values, context, extra, actx)
             else:
                 value = _run_python(step, params, values, context, mapped, actx)
+            followed: List[str] = []
+            mapping: Dict[str, Any] = {}
             if is_branch:
-                value = _normalize_branch(step, value, children)
+                followed = _normalize_branch(step, value, children)   # the value stays what the callable returned
             elif keys or step.get("outputs") or step.get("multiple_outputs"):
-                value = _as_mapping(step, value)
-                missing = [k for k in keys if k not in value]
+                try:
+                    value = _as_mapping(step, value)
+                    returned = value
+                except dg.Failure:
+                    if not pushed:
+                        raise
+                    returned = {}                         # a plain return plus pushed keys: the keys come from xcom_push
+                mapping = {**pushed, **returned}          # Airflow pushes the returned dict's keys last
+                missing = [k for k in keys if k not in mapping]
                 if missing:
-                    raise dg.Failure(description=f"step {sid!r}: the returned dict has no key(s) {missing}")
+                    raise dg.Failure(description=f"step {sid!r}: the returned dict (or ti.xcom_push) has no key(s) {missing}")
         except _Skipped:
             raise
         except Exception as e:
@@ -951,7 +970,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 callbacks("on_failure_callback", "failed", e)
             raise
         callbacks("on_success_callback", "success")
-        return value
+        return value, followed, mapping, dict(pushed)
 
     def _envelope(state: str, value: Any = None, key: Optional[str] = None, **extra) -> dict:
         env = {"state": state, "value": value, **extra}
@@ -961,10 +980,12 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 env["key"] = key
         return env
 
-    def _success_metadata(value):
+    def _success_metadata(value, followed=None, pushed=None):
         md = {"airflow/state": "success", "value": _preview(value)}
         if is_branch:
-            md["airflow/followed"] = dg.MetadataValue.json(value)
+            md["airflow/followed"] = dg.MetadataValue.json(followed or [])
+        if pushed:
+            md["airflow/xcom_pushed"] = dg.MetadataValue.json({k: _preview(v) for k, v in pushed.items()})
         return md
 
     @dg.op(
@@ -987,17 +1008,17 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 else:
                     keyvals[(u, k)] = inputs[name]
             try:
-                value = _execute(context, values, keyvals)
+                value, followed, mapping, pushed = _execute(context, values, keyvals)
             except _Skipped as s:
                 context.log.info(f"[{sid}] skipped: {s}")
                 yield dg.Output(None, "state", metadata={"airflow/state": "skipped", "reason": str(s), **s.metadata})
                 return
             if is_branch:
-                for c in value:
+                for c in followed:
                     yield dg.Output(value, f"to_{_flat_name(c)}")
             for k in keys:
-                yield dg.Output(value[k], k)
-            yield dg.Output(value, "result", metadata=_success_metadata(value))
+                yield dg.Output(mapping[k], k)
+            yield dg.Output(value, "result", metadata=_success_metadata(value, followed, pushed))
             return
 
         envs: Dict[tuple, dict] = {}
@@ -1036,7 +1057,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             for (u, k), env in envs.items() if k is not None
         }
         try:
-            value = _execute(context, values, keyvals)
+            value, followed, mapping, pushed = _execute(context, values, keyvals)
         except _Skipped as s:
             context.log.info(f"[{sid}] skipped: {s}")
             yield from _all_outputs("skipped", {"airflow/state": "skipped", "reason": str(s), **s.metadata})
@@ -1049,13 +1070,13 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             raise
         if is_branch:
             for c in children:
-                if c in value:
+                if c in followed:
                     yield dg.Output(_envelope("success", value), f"to_{_flat_name(c)}")
                 else:
                     yield dg.Output({"state": "skipped", "value": None, "marker": True}, f"skip_{_flat_name(c)}")
         for k in keys:
-            yield dg.Output(_envelope("success", value[k], key=k), k)
-        yield dg.Output(_envelope("success", value), "result", metadata=_success_metadata(value))
+            yield dg.Output(_envelope("success", mapping[k], key=k), k)
+        yield dg.Output(_envelope("success", value), "result", metadata=_success_metadata(value, followed, pushed))
 
     return _step_op
 

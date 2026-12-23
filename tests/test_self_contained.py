@@ -9,7 +9,8 @@ REPO_PKGS = ("dagster_community_components",)
 # The one deliberate exception: invoke_component resolves YAML `type: dagster_community_components.X`
 # strings BY NAME at runtime, so the installed package is the thing being addressed, not a helper.
 ALLOWED = {"assets/ai/agentic_pipeline/component.py", "assets/transforms/pandas_pipeline/component.py",
-           "assets/transforms/polars_pipeline/component.py", "assets/transforms/warehouse_pipeline/component.py"}  # all have invoke_component
+           "assets/transforms/polars_pipeline/component.py", "assets/transforms/warehouse_pipeline/component.py",
+           "assets/transforms/pyspark_pipeline/component.py", "assets/transforms/snowpark_pipeline/component.py"}  # all have invoke_component
 
 
 def _components():

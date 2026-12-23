@@ -66678,7 +66678,7 @@
       "component_type": "dagster_community_components.PySparkPipelineComponent",
       "name": "PySpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps).",
+      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Spark.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pyspark_pipeline",
@@ -66715,7 +66715,11 @@
         "apache spark",
         "pyspark",
         "transform",
-        "reshape"
+        "reshape",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "si:apachespark",
@@ -79206,7 +79210,7 @@
       "component_type": "dagster_community_components.SnowparkPipelineComponent",
       "name": "Snowpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset).",
+      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Snowflake.",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/snowpark_pipeline",
@@ -79251,7 +79255,11 @@
         "regression",
         "snowflake-ml-python",
         "model-registry",
-        "mlops"
+        "mlops",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "si:snowflake",

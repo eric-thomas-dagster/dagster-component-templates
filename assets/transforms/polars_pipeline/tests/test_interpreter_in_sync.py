@@ -4,7 +4,7 @@ import pathlib
 
 TRANSFORMS = pathlib.Path(__file__).resolve().parents[2]
 BEGIN, END = "# BEGIN pipeline-engine interpreter", "# END pipeline-engine interpreter"
-CARRIERS = ("pandas_pipeline", "polars_pipeline", "warehouse_pipeline")
+CARRIERS = ("pandas_pipeline", "polars_pipeline", "warehouse_pipeline", "pyspark_pipeline", "snowpark_pipeline")
 
 
 def _block(name: str) -> str:

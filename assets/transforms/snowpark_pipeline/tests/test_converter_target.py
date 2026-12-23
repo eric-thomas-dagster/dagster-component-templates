@@ -156,7 +156,7 @@ def test_call_python_for_activities_without_a_step(mod, tmp_path, monkeypatch):
         "def web(url, context=None):\n"
         "    return {'statusCode': 200, 'url': url, 'pipeline': context['pipeline'], 'n': context['parameters']['n']}\n"
         "def frame(rows):\n"
-        "    return pd.DataFrame({'i': list(range(rows))})\n")
+        "    return pd.DataFrame({'i': list(range(rows))})\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     c = _c(mod, parameters={"n": 2}, variables={"code": 0}, sinks=[{"from": "f", "kind": "none"}], steps=[
         {"name": "Web1", "op": "call_python", "function": "adf_steps_demo:web", "kwargs": {"url": "https://x/@{pipeline().parameters.n}"},

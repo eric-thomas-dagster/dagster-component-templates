@@ -116,7 +116,7 @@ def test_a_python_frame_lands_in_the_warehouse_and_joins(mod, tmp_path, monkeypa
     (tmp_path / "wh_steps_demo.py").write_text(
         "import pandas as pd\n"
         "def targets():\n"
-        "    return pd.DataFrame({'region': ['EU', 'US'], 'target': [100.0, 400.0]})\n")
+        "    return pd.DataFrame({'region': ['EU', 'US'], 'target': [100.0, 400.0]})\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     c = _c(mod, return_dataframe=True, steps=[
         {"name": "targets", "op": "call_python", "function": "wh_steps_demo:targets"},

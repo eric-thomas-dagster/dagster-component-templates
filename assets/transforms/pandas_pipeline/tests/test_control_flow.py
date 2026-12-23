@@ -126,7 +126,7 @@ def test_step_retry(mod, tmp_path):
     result = run(c, raise_on_error=False)
     assert not result.success
     assert [r for r in failure_metadata(result)["step_log"].splitlines() if "| look |" in r][0].count("Failed") == 1
-    marker.write_text("a\n7\n")
+    marker.write_text("a\n7\n", encoding="utf-8")
     assert metadata(run(c))["variables"] == {"v": "7"}
 
 

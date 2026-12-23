@@ -139779,6 +139779,22 @@
           "default": null,
           "title": "Partition Values"
         },
+        "persist_variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Persist Variables"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -139978,6 +139994,7 @@
         "schema_name",
         "cluster_id",
         "statement_timeout_seconds",
+        "persist_variables",
         "group_name",
         "description",
         "owners",
@@ -482773,6 +482790,22 @@
           "default": null,
           "title": "Checkpoint Dir"
         },
+        "databricks_connect": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Databricks Connect"
+        },
         "deps": {
           "anyOf": [
             {
@@ -483039,6 +483072,22 @@
           "default": null,
           "title": "Partition Values"
         },
+        "persist_variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Persist Variables"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -483130,6 +483179,30 @@
           "default": null,
           "title": "Spark Config"
         },
+        "spark_remote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spark Remote"
+        },
+        "spark_remote_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spark Remote Env Var"
+        },
         "steps": {
           "anyOf": [
             {
@@ -483204,6 +483277,10 @@
         "outputs",
         "pipelines",
         "global_parameters",
+        "spark_remote",
+        "spark_remote_env_var",
+        "databricks_connect",
+        "persist_variables",
         "checkpoint_dir",
         "group_name",
         "partition_type",

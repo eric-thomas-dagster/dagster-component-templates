@@ -81,7 +81,7 @@ from pydantic import Field
 
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
               "explode", "to_datetime", "coalesce", "route",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
@@ -99,6 +99,7 @@ _OP_REQUIRED_FIELDS = {
     "group_by": [("group_by",), ("aggregations",)],
     "sort": [("by",)],
     "sample": [("n", "fraction")],
+    "text_case": [("columns",), ("case",)],
     "cast": [("mapping",)],
     "join": [("right",)],
     "lookup": [("right",)],
@@ -793,6 +794,19 @@ def _pl_agg(pl_module, src_col: str, out_col: str, func: str):
 
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
 def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
     """Row count and, for a random sample, the sorted row positions to keep (None = the first `count` rows).
 
@@ -1036,6 +1050,21 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return lf.head(op["n"])
     if kind == "tail":
         return lf.tail(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        exprs = []
+        for c in cols:
+            s = pl.col(c).cast(pl.String)
+            if case == "upper":
+                e = s.str.to_uppercase()
+            elif case == "lower":
+                e = s.str.to_lowercase()
+            elif case == "title":
+                e = s.str.to_titlecase()
+            else:
+                e = pl.concat_str([s.str.slice(0, 1).str.to_uppercase(), s.str.slice(1).str.to_lowercase()])
+            exprs.append(e.alias(c + suffix))
+        return lf.with_columns(exprs)
     if kind == "sample":
         if not op.get("random", True) and op.get("n") is not None:
             return lf.head(max(int(op["n"]), 0))
@@ -1626,7 +1655,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         value is the `primary_step`'s frame (default: last step).
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
-    sort, head/limit, tail, head_per_group, sample, unique, drop_nulls, fill_null,
+    sort, head/limit, tail, head_per_group, sample, text_case, unique, drop_nulls, fill_null,
     cast, join, union, sql, explode, to_datetime, coalesce, route, pivot,
     lookup, window_calculation.
 

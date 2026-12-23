@@ -118,7 +118,7 @@ attributes:
 
 ## Supported ops
 
-`filter` / `select` / `drop` / `rename` / `with_columns` (SQL expressions) / `group_by` / `sort` / `head` / `tail` / `head_per_group` / `limit` / `sample` / `distinct` / `unique` / `drop_nulls` / `fill_null` / `cast` / `join` / `union` / `sql` / `pivot` / `lookup` / `window_calculation` / `unpivot` / `rank`.
+`filter` / `select` / `drop` / `rename` / `with_columns` (SQL expressions) / `group_by` / `sort` / `head` / `tail` / `head_per_group` / `limit` / `sample` / `text_case` / `distinct` / `unique` / `drop_nulls` / `fill_null` / `cast` / `join` / `union` / `sql` / `pivot` / `lookup` / `window_calculation` / `unpivot` / `rank`.
 
 Same op-menu shape as the sibling `pandas_pipeline`/`polars_pipeline` components (field names match exactly, so YAML written for one transfers to another) — a few ops are necessarily Spark-native rather than exact ports, called out below.
 
@@ -131,6 +131,8 @@ Aggregations in `group_by`: `sum / mean / avg / min / max / count / countDistinc
 `sql` runs `spark.sql(...)`; the current chain is registered as the temp view `self`, and every earlier step's output is registered under its own step id — so a query can join `self` against any prior step by name.
 
 `head: {n}` / `tail: {n}` take the first/last N rows. `tail` has no cheap distributed implementation in Spark — `DataFrame.tail(n)` collects to the driver (same cost class as `.collect()`, just truncated), unlike every other op in this file, which stays a lazy Catalyst-planned transformation. Fine for small N; don't reach for it on a huge table.
+
+`text_case: {columns, case: upper|lower|title|sentence, suffix}` changes the case of text in place (or into `<col><suffix>`); title case is Spark's `initcap`.
 
 `sample: {n | fraction, random: true, seed}` keeps N rows or a fraction of rows (exact count, not Spark's approximate `df.sample`). Random by default (`seed` makes it repeatable); `random: false` takes the first rows. Same fields as `pandas_pipeline`/`polars_pipeline`, but Spark picks different rows for the same seed.
 

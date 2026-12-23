@@ -101,7 +101,7 @@ from pydantic import Field
 
 
 _VALID_OPS = {"filter", "select", "drop", "rename", "with_columns",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "distinct", "unique", "drop_nulls", "fill_null", "cast",
               "join", "union", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
@@ -255,6 +255,19 @@ def _save_checkpoint(path, state: Dict[str, Any]) -> None:
     p.write_text(json.dumps(state, indent=2, default=str))
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
 def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
     """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
     n, fraction = op.get("n"), op.get("fraction")
@@ -316,6 +329,20 @@ def _apply_op(spark, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return df.orderBy(*cols)
     if kind == "head" or kind == "limit":
         return df.limit(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        for c in cols:
+            col = F.col(c).cast("string")
+            if case == "upper":
+                e = F.upper(col)
+            elif case == "lower":
+                e = F.lower(col)
+            elif case == "title":
+                e = F.initcap(col)  # Spark's initcap lowercases the rest of each word
+            else:
+                e = F.concat(F.upper(F.substring(col, 1, 1)), F.lower(F.expr(f"substring(cast(`{c}` as string), 2)")))
+            df = df.withColumn(c + suffix, e)
+        return df
     if kind == "sample":
         # Exact counts (not Spark's approximate df.sample(fraction)): order by a seeded rand() and take the rows.
         n, fraction, rand = _sample_settings(op)
@@ -813,7 +840,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
       * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:` (list).
 
     Supported ops: filter, select, drop, rename, with_columns, group_by,
-    sort, head, tail, head_per_group, limit, sample, distinct, unique, drop_nulls,
+    sort, head, tail, head_per_group, limit, sample, text_case, distinct, unique, drop_nulls,
     fill_null, cast, join, union, sql, pivot, lookup, window_calculation,
     unpivot, rank.
 

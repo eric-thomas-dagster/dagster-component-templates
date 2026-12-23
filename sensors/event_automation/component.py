@@ -5,8 +5,6 @@ catalog, compound AND/OR semantics, and recipes are in the README:
 https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/event_automation/README.md
 """
 
-from __future__ import annotations
-
 import json
 import os
 import time

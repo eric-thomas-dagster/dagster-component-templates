@@ -88,7 +88,6 @@ Notes on Dagster+ Insights internals (verified 2026-09-10):
     …)` are the "no data in this window" signal; the script skips
     them without retrying so POSTGRES can pick up the slack.
 """
-from __future__ import annotations
 
 import argparse
 import csv

@@ -514,6 +514,7 @@ Any other relevant information.
 
 - Follow PEP 8 style guide
 - Type hints for all functions
+- Never use `from __future__ import annotations` (anywhere in the repo, tools and tests included): Dagster resolves type hints at runtime, and postponed annotations break ops, components and resolvable models. `tests/test_no_future_annotations.py` enforces this.
 - Clear, descriptive variable names
 - Comprehensive error handling
 - No hardcoded credentials

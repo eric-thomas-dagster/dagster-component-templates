@@ -38,7 +38,6 @@ Usage:
 The written file preserves em-dashes and other non-ASCII characters
 (ensure_ascii=False) so the diff stays minimal.
 """
-from __future__ import annotations
 
 import argparse
 import json

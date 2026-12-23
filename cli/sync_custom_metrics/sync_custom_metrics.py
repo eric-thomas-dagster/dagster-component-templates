@@ -32,7 +32,6 @@ per metric — that's a UI-side choice.
 
 Requires: Python 3.8+, PyYAML.
 """
-from __future__ import annotations
 
 import argparse
 import json

@@ -30,7 +30,6 @@ round-trip -- manifest.json's existing `\\uXXXX`-escaped non-ASCII text
 into diff noise unrelated to this backfill. Known hazard, same one the
 schema.json description backfill hit previously.
 """
-from __future__ import annotations
 
 import argparse
 import json

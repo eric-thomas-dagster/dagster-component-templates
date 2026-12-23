@@ -90,7 +90,6 @@ Manifest shape (YAML), for the batch form of `migrate`:
 
 Requires: Python 3.8+, PyYAML (only for the manifest form of `migrate`).
 """
-from __future__ import annotations
 
 import argparse
 import json

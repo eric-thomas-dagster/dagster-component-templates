@@ -13,7 +13,6 @@ Usage:
     python3 tools/validate_examples.py SRC [SRC ...] [--root REPO] [--report out.json] [--jobs 4]
     python3 tools/validate_examples.py --compare base.json head.json
 """
-from __future__ import annotations
 
 import argparse
 import ast

@@ -11,8 +11,6 @@ component's `context_policy`) and the gateway reads it back with
 your vector store / Dagster-materialized index.
 """
 
-from __future__ import annotations
-
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone

@@ -37,7 +37,6 @@ Usage:
     python3 generate_manifest.py           # sync + write manifest.json
     python3 generate_manifest.py --check   # report only, exit 1 if out of sync
 """
-from __future__ import annotations
 
 import argparse
 import importlib.util

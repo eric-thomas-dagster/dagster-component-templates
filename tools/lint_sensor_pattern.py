@@ -14,7 +14,6 @@ Usage:
     python tools/lint_sensor_pattern.py                   # scan whole repo
     python tools/lint_sensor_pattern.py integrations/     # scan a subtree
 """
-from __future__ import annotations
 
 import ast
 import pathlib

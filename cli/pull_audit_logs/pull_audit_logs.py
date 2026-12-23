@@ -74,7 +74,6 @@ Notes (verified 2026-09-10):
     ISO strings — the schema types them as Float. The CLI converts
     `--start` / `--end` YYYY-MM-DD dates for you.
 """
-from __future__ import annotations
 
 import argparse
 import csv

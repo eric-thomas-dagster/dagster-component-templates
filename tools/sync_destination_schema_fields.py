@@ -27,7 +27,6 @@ Usage:
     python3 tools/sync_destination_schema_fields.py            # report
     python3 tools/sync_destination_schema_fields.py --fix      # apply
 """
-from __future__ import annotations
 
 import argparse
 import json

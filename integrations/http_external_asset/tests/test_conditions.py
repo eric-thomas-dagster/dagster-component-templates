@@ -8,7 +8,6 @@ Run from this directory:
 
     pytest -q
 """
-from __future__ import annotations
 
 import pytest
 

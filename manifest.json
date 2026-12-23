@@ -78437,6 +78437,66 @@
       "summary": "Poll Snowflake Openflow telemetry for a named flow's activity and trigger a run."
     },
     {
+      "id": "snowflake_pipeline",
+      "name": "Snowflake Pipeline",
+      "category": "integration",
+      "description": "Chain Snowflake SQL, stored procedures, tasks (waiting for each run), dynamic-table refreshes and COPY INTO in one asset, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
+      "path": "assets/data-warehouse/snowflake_pipeline",
+      "tags": [
+        "snowflake",
+        "pipeline",
+        "orchestration",
+        "stored-procedure",
+        "task",
+        "dynamic-table",
+        "control-flow"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_pipeline/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_pipeline/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_pipeline/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_pipeline/example.yaml",
+      "summary": "Orchestrate Snowflake procedures, tasks, dynamic tables and SQL as one pipeline asset.",
+      "component_type": "dagster_community_components.SnowflakePipelineComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_pipeline/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "snowflake-connector-python[pandas]>=3.0.0"
+        ]
+      },
+      "first_added": "2026-12-23T00:44:17+00:00",
+      "icon": "si:snowflake",
+      "agent_hints": {
+        "inputs": "Existing Snowflake objects: tables, stages, stored procedures, tasks, dynamic tables. Pipeline parameters from run config.",
+        "outputs": "No DataFrame. Step log, variables, outputs and the statements run (with query ids) as metadata; write steps with asset_key materialize their own assets.",
+        "side_effects": "Runs SQL, CALLs procedures, EXECUTEs tasks (waiting on TASK_HISTORY), refreshes dynamic tables and runs COPY INTO in the connected Snowflake account.",
+        "anti_uses": "For modeling transformations as tested, documented SQL models use dbt (dagster-dbt). For a chain of DataFrame operations pushed down to Snowflake use snowpark_pipeline or warehouse_pipeline. For one task or one procedure use snowflake_task_execute_asset / snowflake_stored_procedure_call_asset.",
+        "requires_resources": [
+          "snowflake_resource"
+        ]
+      },
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/data-warehouse/snowflake_pipeline/tests (stand-in connection; not yet run against a live Snowflake account)"
+      },
+      "keywords": [
+        "snowflake",
+        "orchestration",
+        "stored procedure",
+        "task",
+        "dynamic table",
+        "copy into",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
+      ],
+      "produces": [
+        "asset"
+      ]
+    },
+    {
       "id": "snowflake_polars_io_manager",
       "component_type": "dagster_community_components.SnowflakePolarsIOManagerComponent",
       "name": "SnowflakePolarsIOManager",

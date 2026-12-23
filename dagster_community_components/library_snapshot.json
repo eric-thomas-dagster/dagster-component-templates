@@ -613026,7 +613026,7 @@
               "type": "string"
             }
           ],
-          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
+          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
           "title": "Steps"
         },
         "tags": {

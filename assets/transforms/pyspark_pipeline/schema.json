@@ -160,6 +160,30 @@
       "label": "Global Parameters",
       "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
       "required": false
+    },
+    "spark_remote": {
+      "type": "string",
+      "label": "Spark Remote",
+      "description": "Spark Connect URL (sc://host:port/;token=...) to run on a remote Spark cluster instead of a local session. Use spark_remote_env_var to keep it out of YAML.",
+      "required": false
+    },
+    "spark_remote_env_var": {
+      "type": "string",
+      "label": "Spark Remote Env Var",
+      "description": "Environment variable holding the Spark Connect URL.",
+      "required": false
+    },
+    "databricks_connect": {
+      "type": "object",
+      "label": "Databricks Connect",
+      "description": "Run on Databricks compute through Databricks Connect (pip install databricks-connect): {profile} for a .databrickscfg profile, or {host_env_var, token_env_var \\| client_id_env_var + client_secret_env_var, cluster_id_env_var}; add serverless: true for serverless compute instead of a cluster. Reads, ops, SQL, writes and table / delta sinks then run in the workspace (Unity Catalog tables by name).",
+      "required": false
+    },
+    "persist_variables": {
+      "type": "object",
+      "label": "Persist Variables",
+      "description": "Pipeline mode: keep variables between runs (a watermark, a last-processed id). {variables?: [names] (default all), path: <JSON file, local or fsspec URL> \\| table: <Spark table>, per_partition?: bool}. Values saved by the last successful run replace the variables' defaults at the start of the next.",
+      "required": false
     }
   }
 }

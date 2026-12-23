@@ -20,3 +20,18 @@ def test_every_copy_of_the_interpreter_is_identical():
     reference = blocks[CARRIERS[0]]
     drifted = [name for name, block in blocks.items() if block != reference]
     assert not drifted, f"interpreter block differs from {CARRIERS[0]} in: {drifted}"
+
+
+CHECKS_BEGIN = "# BEGIN pipeline-engine checks and persisted variables"
+CHECKS_END = "# END pipeline-engine checks and persisted variables"
+CHECKS_CARRIERS = ("pyspark_pipeline", "../data-warehouse/databricks_pipeline")
+
+
+def test_every_copy_of_the_checks_and_persisted_variables_block_is_identical():
+    blocks = {}
+    for name in CHECKS_CARRIERS:
+        text = (TRANSFORMS / name / "component.py").read_text(encoding="utf-8")
+        assert text.count(CHECKS_BEGIN) == 1 and text.count(CHECKS_END) == 1, f"{name}: checks block markers missing or repeated"
+        blocks[name] = text[text.index(CHECKS_BEGIN):text.index(CHECKS_END)]
+    drifted = [name for name, block in blocks.items() if block != blocks[CHECKS_CARRIERS[0]]]
+    assert not drifted, f"checks block differs from {CHECKS_CARRIERS[0]} in: {drifted}"

@@ -128,7 +128,7 @@ attributes:
 | `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true). Random rows via `ORDER BY RANDOM()` (`RAND()` on BigQuery/Databricks/MySQL, `NEWID()` with `TOP` on SQL Server); a fraction is an exact count. `seed` is ignored (no portable seeded random in SQL); MySQL and Redshift support `n` only. Same fields as `pandas_pipeline`/`polars_pipeline` |
 | `top_n` | Global top N: `sort_by`, `n`, `ascending` |
 | `top_n_per_group` | Top N per partition: `group_by`, `sort_by`, `n`, `ascending` |
-| `dedup` | `subset` + optional `order_by` + `descending` |
+| `dedup` | `subset` + optional `order_by` + `descending`: keeps the first row per subset. Redshift, MySQL and SQL Server keep a `_dedup_rn` helper column (always 1); the other dialects drop it |
 | `distinct` | `SELECT DISTINCT *` |
 | `union` | `other: <table_name>`, `distinct: bool`, optional `select_cols` |
 | `join` | `right: <table>`, `how:` (`inner`/`left`/`right`/`outer`/`cross`/`semi`/`anti`), `on_columns:` or `left_on`/`right_on`, optional `select_cols` |

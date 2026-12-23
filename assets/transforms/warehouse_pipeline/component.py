@@ -464,12 +464,19 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
             order_clause = ", ".join(
                 f"{_quote(c, dialect)} {'DESC' if descending else 'ASC'}" for c in order_by
             )
-            return (
-                f"SELECT * FROM "
+            if dialect in ("postgres", "postgresql"):
+                # DISTINCT ON keeps the first row per subset in ORDER BY order -- no helper column at all.
+                return f"SELECT DISTINCT ON ({partition_clause}) * FROM {prev} ORDER BY {partition_clause}, {order_clause}"
+            ranked = (
                 f"(SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition_clause} "
                 f"ORDER BY {order_clause}) AS \"_dedup_rn\" FROM {prev}) AS _t "
                 f"WHERE \"_dedup_rn\" = 1"
             )
+            # Drop the row-number helper where the dialect can exclude a column from `*`. Redshift, MySQL and SQL
+            # Server can't without knowing every column, so `_dedup_rn` (always 1) stays in their output.
+            if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+                return f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} (\"_dedup_rn\") FROM {ranked}"
+            return f"SELECT * FROM {ranked}"
         return f"SELECT DISTINCT * FROM {prev}"
     if kind == "distinct":
         return f"SELECT DISTINCT * FROM {prev}"
@@ -1542,7 +1549,14 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                     table_only = primary_sink_table
                     if "." in primary_sink_table:
                         schema_name, table_only = primary_sink_table.split(".", 1)
-                    cols = inspector.get_columns(table_only, schema=schema_name)
+                    try:
+                        cols = inspector.get_columns(table_only, schema=schema_name)
+                    except Exception:  # noqa: BLE001
+                        # Some dialects' reflection breaks on some SQLAlchemy versions (duckdb-engine's pg_catalog
+                        # query on SQLAlchemy 2.1). The column names still come from a zero-row SELECT.
+                        # On this run's own connection: the sink's table isn't committed yet.
+                        cols = [{"name": c, "type": "unknown"} for c in conn.exec_driver_sql(
+                            f"SELECT * FROM {_quote(primary_sink_table, dialect)} WHERE 1=0").keys()]
                     if cols:
                         col_schema_meta = MetadataValue.table_schema(TableSchema(columns=[
                             TableColumn(name=c["name"], type=str(c.get("type", "unknown")))
@@ -1776,7 +1790,12 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                         table_only = sink["table"]
                         if "." in table_only:
                             schema_name, table_only = table_only.split(".", 1)
-                        cols = inspector.get_columns(table_only, schema=schema_name)
+                        try:
+                            cols = inspector.get_columns(table_only, schema=schema_name)
+                        except Exception:  # noqa: BLE001
+                            # Reflection can break per dialect / SQLAlchemy version; names come from a zero-row SELECT.
+                            cols = [{"name": c, "type": "unknown"} for c in conn.exec_driver_sql(
+                                f"SELECT * FROM {_quote(sink['table'], _dialect)} WHERE 1=0").keys()]
                         if cols:
                             col_schema_meta = MetadataValue.table_schema(TableSchema(columns=[
                                 TableColumn(name=c["name"], type=str(c.get("type", "unknown")))

@@ -1,0 +1,152 @@
+# Databricks Pipeline
+
+Chain Databricks work in **one Dagster asset**: existing jobs, one-off notebook runs, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse. Azure Data Factory-style control flow goes around them. Pipeline parameters become the asset's run config, so one definition can be launched for any date, region or tenant from the Launchpad, a schedule, a sensor or the GraphQL API.
+
+It runs on the same pipeline interpreter as `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline`, `snowpark_pipeline` and `snowflake_pipeline`, so the control-flow steps and `@expressions` work the same way in all of them.
+
+## Steps
+
+**Databricks steps.** Each one waits for its run unless `wait: false`. A failed run fails the step, which a `depends_on: {step: Failed}` step can catch.
+
+| Step | Runs | Output (read as `@activity('<name>').output.…`) |
+|---|---|---|
+| `{op: run_job, job_id \| job_name, job_parameters, notebook_params, python_params, python_named_params, sql_params, only}` | `jobs.run_now`, then polls the run | `runId`, `runPageUrl`, `resultState`, `notebookOutput` (the `dbutils.notebook.exit` value, JSON-parsed), `taskOutputs` |
+| `{op: run_notebook, notebook_path, parameters, cluster_id, run_name}` | a one-off `jobs.submit` of the notebook, on `cluster_id` (or the component's), else on serverless jobs compute | as `run_job` |
+| `{op: run_pipeline, pipeline_id \| pipeline_name, full_refresh, refresh_selection, full_refresh_selection}` | `pipelines.start_update`, then polls the update | `pipelineId`, `updateId`, `state` |
+| `{op: sql, statement}` | one statement, or a list run in order, on the SQL warehouse | `statementIds`, `rowCount`, `firstRow` |
+
+Waiting steps also take `poll_interval_seconds` (default 10) and `max_wait_seconds` (default 3600).
+
+**Data steps.** `{id, source: {kind: table | sql | ref}}` names a SQL relation. Nothing runs on the warehouse until something reads it: a `write` step, a `lookup`, or a `rowCount`. In `source.sql`, `<<other_step_id>>` refers to an earlier relation. `write` takes `table` and `mode`:
+
+- `replace`: `CREATE OR REPLACE TABLE … AS`
+- `append`: `INSERT INTO`
+- `truncate_insert`: `INSERT OVERWRITE`
+- `view`: `CREATE OR REPLACE VIEW`
+
+Give a write an `asset_key` and the table becomes its own asset in the graph. `lookup` with `query:` or `source:` reads from the SQL warehouse.
+
+**Control flow.** These steps work as they do in the other `*_pipeline` components: `foreach` (with `batch_count`), `if`, `switch`, `until`, `set_variable`, `append_variable`, `filter`, `lookup`, `wait`, `fail`, `execute_pipeline` (with child `pipelines:`), `call_python`, `call_resource` and `invoke_component`. Any step can take:
+
+- `depends_on`, with `Succeeded`, `Failed`, `Completed` or `Skipped` conditions
+- `retry` and `retry_interval_seconds`
+- `timeout_seconds`
+- `state: inactive`
+
+## Example
+
+See [`example.yaml`](example.yaml). It runs an ingestion job, then updates a DLT pipeline. A scoring notebook runs only if the gold table has rows for the day. Then one revenue table per region is written in parallel, and an alert row is inserted if the job fails.
+
+## How values reach Databricks safely
+
+- `@{expression}` inside SQL text is sent as a **named statement parameter** (`:__p0`, …) through the Statement Execution API. The value is never part of the SQL text, so there is nothing to escape. Strings, numbers, booleans and NULL keep their types, and a list becomes a list of parameters for `IN (…)`.
+- The one exception is a `view` write, because Databricks does not accept parameters in a view definition. There the values are written as literals, with Databricks SQL's backslash escaping.
+- Table and view names must be plain Unity Catalog names (`name`, `schema.name` or `catalog.schema.name`; `backticked` parts are allowed). Anything else is refused before it is sent.
+- Job and notebook parameters are passed as API fields, never as SQL.
+
+## Databricks pipeline or a Databricks job?
+
+Databricks Jobs (Lakeflow Jobs) already chains tasks inside Databricks: notebooks, pipelines, SQL, run-job tasks, and if/else and for-each tasks. If everything lives in Databricks and the chain is happy there, a job is the natural home. You can still run it from Dagster with a single `run_job` step, or with `databricks_jobs_resource`.
+
+This component fits when **Dagster is the orchestrator**:
+
+- The chain sits in the same asset graph as non-Databricks work (ingestion, dbt, Snowflake, reverse ETL), with lineage, schedules, sensors and alerting in one place.
+- Steps branch on data, for example on a SQL warehouse query result, or on a notebook's exit value.
+- Each launch takes typed run-config parameters, with partitions and backfills.
+- The step log, each run's page URL and every statement id land in the asset's metadata.
+
+## Connection
+
+Set `resource_key` to a resource that gives a `WorkspaceClient`: dagster-databricks' `DatabricksClientResource`, or this registry's `databricks_jobs_resource`. Or use the auth fields, which are built the same way as `databricks_jobs_resource`: `workspace_host` with `workspace_token_env_var`, or `auth_profile`, or a service principal (`client_id_env_var` and `client_secret_env_var`). With none of them, databricks-sdk unified auth applies (`DATABRICKS_HOST`, `DATABRICKS_TOKEN`, a profile, …).
+
+SQL needs `warehouse_id` or `warehouse_id_env_var`. Pipelines without SQL steps don't. `catalog` and `schema` set the SQL defaults.
+
+The Statement Execution API keeps no session, so a parallel `foreach` runs its iterations' statements at the same time.
+
+## Limits
+
+- A DataFrame returned by `call_python`, `call_resource` or `invoke_component` is not uploaded. Write it to a table in that step, then read the table with a data step.
+- Data steps take a `source` only. For an operations list, use `pyspark_pipeline` (Spark) or `warehouse_pipeline` (SQL).
+
+## Status
+
+Tested against a stand-in `WorkspaceClient` that returns the databricks-sdk's own response objects. SQL runs on DuckDB with the parameters bound from the request; jobs and pipeline updates follow scripted states. **It has not yet been run against a live Databricks workspace.**
+
+[//]: # (FIELDS:START - auto-generated by tools/regen_readme_fields.py)
+
+## Fields
+
+### Required
+
+| Field | Type | Description |
+|---|---|---|
+| `asset_name` | `str` | Asset key of the pipeline asset (the step log, variables and outputs are its metadata). |
+| `steps` | `List[Dict[str, Any]]` | The pipeline, in order. Databricks steps: {name, op: run_job, job_id \| job_name, job_parameters, notebook_params, python_params, python_named_params, sql_params, only, wait, poll_interval_seconds, max_wait_seconds}, {na… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Key of a resource that gives a WorkspaceClient: dagster-databricks' DatabricksClientResource, or this registry's databricks_jobs_resource. When set, the workspace_* / auth fields are ignored. |
+| `client_id_env_var` | `str` | — | OAuth M2M (service principal): env var with the client id. |
+| `client_secret_env_var` | `str` | — | OAuth M2M (service principal): env var with the client secret. |
+| `catalog` | `str` | — | Default Unity Catalog catalog for SQL. |
+| `schema` | `str` | — | Default schema for SQL. |
+
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `parameters` | `Dict[str, Any]` | — | Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>. |
+
+### Catalog metadata
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `group_name` | `str` | — | — |
+| `description` | `str` | — | — |
+| `owners` | `List[str]` | — | — |
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | — |
+| `kinds` | `List[str]` | — | Asset kinds (default: databricks). |
+| `deps` | `List[str]` | — | Upstream asset keys (ordering only). |
+| `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. |
+
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', or None. The key is @pipeline().partitionKey and <<partition_key>> in any string. |
+| `partition_start` | `str` | — | Partition start date (ISO), for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static partitions. |
+| `partition_cron_schedule` | `str` | — | Cron expression for partition_type='cron'. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition_type='cron' keys. |
+| `partition_end_offset` | `int` | `0` | Include the current, in-progress window when 1. |
+| `partition_timezone` | `str` | — | IANA timezone for time partitions (default UTC). |
+
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Retries of the whole asset on failure (per-step retry is the step's own `retry:`). |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between asset retries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | Asset retry backoff: 'fixed', 'linear' or 'exponential'. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
+| `workspace_host` | `str` | — | Workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth (DATABRICKS_HOST, a profile, ...). |
+| `workspace_token_env_var` | `str` | — | Env var holding a personal access token. Unset: databricks-sdk unified auth resolves credentials. |
+| `auth_profile` | `str` | — | databricks-sdk config profile from ~/.databrickscfg. Ignored when workspace_token_env_var is set. |
+| `warehouse_id` | `str` | — | SQL warehouse id for sql steps, data steps, lookups and writes. |
+| `warehouse_id_env_var` | `str` | — | Env var holding the SQL warehouse id (instead of warehouse_id). |
+| `cluster_id` | `str` | — | Default existing cluster for run_notebook steps. Unset: the notebook runs on serverless jobs compute. |
+| `statement_timeout_seconds` | `int` | `3600` | Longest a SQL statement may run before it is cancelled. |
+| `dynamic_partition_name` | `str` | — | Name of the DynamicPartitionsDefinition (partition_type='dynamic'). |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run': maximum partitions per run. |
+
+[//]: # (FIELDS:END)

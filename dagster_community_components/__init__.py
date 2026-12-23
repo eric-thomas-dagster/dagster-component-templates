@@ -423,6 +423,7 @@ _CLASS_PATHS: dict[str, str] = {
     "DatabricksGenieQueryComponent": "assets/ai/databricks_genie_query/component.py",
     "DatabricksIOManagerComponent": "io_managers/databricks_io_manager/component.py",
     "DatabricksJobsResourceComponent": "resources/databricks_jobs_resource/component.py",
+    "DatabricksPipelineComponent": "assets/data-warehouse/databricks_pipeline/component.py",
     "DatabricksResourceComponent": "resources/databricks_resource/component.py",
     "DatabricksSqlResourceComponent": "resources/databricks_sql_resource/component.py",
     "DatabricksTableObservationSensorComponent": "observations/databricks_table_observation_sensor/component.py",

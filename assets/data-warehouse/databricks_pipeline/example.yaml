@@ -1,0 +1,59 @@
+type: dagster_community_components.DatabricksPipelineComponent
+attributes:
+  asset_name: nightly_sales
+  workspace_host: https://dbc-abc123.cloud.databricks.com
+  workspace_token_env_var: DATABRICKS_TOKEN        # or auth_profile / client_id_env_var + client_secret_env_var / resource_key
+  warehouse_id_env_var: DATABRICKS_WAREHOUSE_ID    # SQL warehouse for sql steps, data steps, lookups and writes
+  catalog: main
+  parameters:
+    run_date: {type: string, default: "2026-01-01"}
+    full_refresh: {type: bool, default: false}
+  steps:
+    # 1. Run the ingestion job (an existing Databricks job) and wait for it
+    - name: ingest
+      op: run_job
+      job_name: ingest_sales
+      job_parameters: {run_date: "@pipeline().parameters.run_date"}
+      retry: 1
+      retry_interval_seconds: 300
+    # 2. Update the Lakeflow Declarative Pipeline (DLT) that builds the silver / gold tables
+    - name: refresh
+      op: run_pipeline
+      pipeline_name: sales_dlt
+      full_refresh: "@pipeline().parameters.full_refresh"
+      depends_on: ingest
+    # 3. Only if the gold table has rows for the day: score them in a notebook (dbutils.notebook.exit returns JSON)
+    - id: todays_sales
+      depends_on: refresh
+      source:
+        kind: sql
+        sql: "SELECT * FROM main.gold.sales WHERE sale_date = @{pipeline().parameters.run_date}"
+    - name: anything_today
+      op: if
+      depends_on: todays_sales
+      condition: "@greater(activity('todays_sales').output.rowCount, 0)"
+      if_true:
+        - name: score
+          op: run_notebook
+          notebook_path: /Repos/ml/score_sales
+          parameters: {run_date: "@pipeline().parameters.run_date"}
+    # 4. One summary table per region, written in parallel; the tables show up as their own asset
+    - {name: regions, op: lookup, query: "SELECT DISTINCT region FROM main.gold.sales", first_row_only: false, depends_on: anything_today}
+    - name: per_region
+      op: foreach
+      depends_on: regions
+      items: "@activity('regions').output.value"
+      batch_count: 4
+      steps:
+        - id: region_sales
+          source:
+            kind: sql
+            sql: "SELECT sale_date, SUM(amount) AS revenue FROM main.gold.sales WHERE region = @{item().region} GROUP BY sale_date"
+        - {name: save, op: write, from: region_sales, table: "main.reporting.revenue_@{item().region}", depends_on: region_sales, asset_key: revenue_by_region}
+    # If the job fails: record it (the run then reports the failure path's outcome)
+    - name: alert
+      op: sql
+      depends_on: {ingest: Failed}
+      statement: "INSERT INTO main.ops.pipeline_alerts VALUES (@{pipeline().RunId}, @{activity('ingest').error.message})"
+  outputs:
+    ingest_run: "@activity('ingest').output.runPageUrl"

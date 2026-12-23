@@ -1,0 +1,35 @@
+# Control flow + data, all inside the warehouse: keep large orders, total them per region, and write the result as
+# its own table (and asset). `@{...}` inside a SQL predicate becomes a SQL literal, so a run-config value cannot
+# inject SQL. Launch with other values from the Launchpad: ops: {orders_by_region_pipeline: {config: {min_amount: 250}}}
+type: dagster_community_components.WarehousePipelineComponent
+attributes:
+  asset_name: orders_by_region_pipeline
+  dialect: duckdb
+  database_url_env_var: WAREHOUSE_URL
+  parameters:
+    source_table: {type: string, default: raw.orders}
+    min_amount: {type: float, default: 100}
+    output_table: {type: string, default: analytics.orders_by_region}
+  steps:
+    - id: by_region
+      source: {kind: table, table: "@pipeline().parameters.source_table"}
+      operations:
+        - op: filter
+          predicate: "amount >= @{pipeline().parameters.min_amount} AND status <> 'cancelled'"
+        - op: group_by
+          group_by: [region]
+          aggregations:
+            orders: {col: order_id, agg: count}
+            total_amount: {col: amount, agg: sum}
+        - op: sort
+          by: [total_amount]
+          descending: true
+    - name: save
+      op: write
+      depends_on: by_region
+      from: by_region
+      table: "@pipeline().parameters.output_table"
+      mode: replace
+      asset_key: orders_by_region
+  outputs:
+    regions: "@activity('by_region').output.rowCount"

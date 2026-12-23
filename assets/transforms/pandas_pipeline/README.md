@@ -25,6 +25,12 @@ Both components share the exact same YAML shape for everything except engine-int
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `parameters` | `Dict[str, Any]` | — | Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -58,9 +64,13 @@ Both components share the exact same YAML shape for everything except engine-int
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Top-level single-source shape: Dagster upstream asset key (pandas or polars DataFrame). Mutually exclusive with `source:`. |
 | `source` | `Dict[str, Any]` | — | File / URL / encrypted-file source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` or `{kind: url, url, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` (CSV… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
-| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref\|file\|url\|encrypted_file, ...}, operations: [...]}. |
+| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref\|file\|url\|encrypted_file, ...}, operations: [...]}. Pipeline mode (ADF-style control flow): a step may instead be {name, op} with op filter / foreach / if / switch /… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|ndjson\|table\|encrypted_file, path/table: '...'}. `kind: ndjson` additionally takes `mode: overwrite\|append` (append reads-concats-rewrites; sing… _(full docs in schema.json + component README)_ |
 | `primary_step` | `str` | — | Step id whose frame is returned as the asset's output (default: last step). |
+| `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `key_source` | `str` | `"raw_key"` | 'raw_key' (a user-supplied symmetric key via AWS ESDK's RawMasterKeyProvider) or 'kms' (an AWS KMS CMK via AWS ESDK's StrictAwsKmsMasterKeyProvider). Only used when a source or sink kind is 'encrypted_file'. |
 | `raw_key_env_var` | `str` | — | Env var holding a base64-encoded 256-bit (32-byte) symmetric key. Required when key_source='raw_key' and an encrypted_file source/sink is used. Generate one with: python3 -c "import os,base64; print(base64.b64encode(os.u… _(full docs in schema.json + component README)_ |
 | `kms_key_ids` | `Union[str, List[str]]` | — | KMS key ARN(s) for StrictAwsKmsMasterKeyProvider. Required when key_source='kms'. |
@@ -254,4 +264,115 @@ Identical to `polars_pipeline`: `partition_type` (`daily`/`weekly`/`monthly`/`ho
 
 ## Output
 
-Always returns a pandas DataFrame (there's no `output_type:` field — unlike `polars_pipeline`, which can return either polars or pandas, this component's whole point is staying in the pandas ecosystem).
+Returns a pandas DataFrame (there's no `output_type:` field — unlike `polars_pipeline`, which can return either polars or pandas, this component's whole point is staying in the pandas ecosystem). In pipeline mode (below) it returns the `primary_step`'s frame, or by default the last top-level data step that produced one, and `None` when no data step ran.
+
+## Pipeline mode: ADF-style control flow
+
+Set `parameters:`, `variables:`, `outputs:`, `pipelines:` or `global_parameters:`, or give any step an `op:`,
+`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through a pipeline interpreter with Azure
+Data Factory's semantics. The step list mixes two kinds of steps:
+
+- **Data steps** are this component's own `{id, source, operations}` steps, unchanged: same sources, same ops, same
+  DuckDB SQL. Each one's frame is a **dataset** named after its `id` (or its `as:`). Its output
+  (`activity('<id>').output`) is `{rowCount, columns}`.
+- **Control steps** are `{name, op, ...}`: `filter`, `foreach`, `if`, `switch`, `until`, `set_variable`,
+  `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `lookup`, `write`, `invoke_component`,
+  `call_resource` and `call_python`.
+
+A config that uses none of this runs exactly as before (the original runner, the same metadata).
+
+Microsoft's Filter + ForEach sample, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
+
+```yaml
+type: dagster_community_components.PandasPipelineComponent
+attributes:
+  asset_name: filter_foreach_sample
+  parameters:
+    inputs: {type: array, default: [1, 2, 3, 4, 5, 6]}
+  variables:
+    test: {type: string, default: "0"}
+  steps:
+    - {name: MyFilterActivity, op: filter, items: "@pipeline().parameters.inputs", condition: "@greater(item(), 3)"}
+    - name: MyForEach
+      op: foreach
+      depends_on: {MyFilterActivity: Succeeded}
+      items: "@activity('MyFilterActivity').output.value"
+      batch_count: 1
+      steps:
+        - {name: MySetVariable, op: set_variable, variable: test, value: "@string(item())"}
+  outputs:
+    kept: "@activity('MyFilterActivity').output.FilteredItemsCount"
+    last_value: "@variables('test')"
+```
+
+`parameters:` become the asset's **run config**: the Launchpad shows the defaults, and
+`ops: {filter_foreach_sample: {config: {inputs: [10, 2, 7]}}}` runs it on other inputs. A data example (CSV → filter →
+group_by → sort → Parquet written as its own asset) is in [example_orders_pipeline.yaml](example_orders_pipeline.yaml).
+
+### Fields every step takes
+
+| Field | Meaning |
+|---|---|
+| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
+| `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
+| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
+| `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
+
+Steps run in list order, and a step runs only if its `depends_on` conditions hold (otherwise it is **Skipped**). A
+step list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**: every leaf (a
+step nothing depends on) is judged, and a skipped leaf is judged by its parents. So a lone `{X: Failed}` handler is a
+try/catch, and the run succeeds.
+
+### Control steps
+
+| op | Fields | Output (`activity('x').output`) |
+|---|---|---|
+| `filter` | `items`, `condition` (`item()` is each element) | `{ItemsCount, FilteredItemsCount, Value}` |
+| `foreach` | `items`, `steps`, `sequential` (default false), `batch_count` (default 20, max 50 threads) | `{ItemsCount}` |
+| `if` | `condition`, `if_true`, `if_false` | `{branch}` |
+| `switch` | `expression` (ADF's `on`; an unquoted `on:` key, which YAML reads as `true`, is accepted), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
+| `until` | `condition` (checked after each pass), `steps`, `max_iterations` (1000), `timeout_seconds` (3600), `interval_seconds`, `fail_on_error` | `{Iterations}` |
+| `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
+| `fail` | `message`, `error_code` | |
+| `wait` | `seconds` | `{seconds}` |
+| `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}` (the child's `outputs`). A child failure fails the step; the child's steps are in the same step log as `Caller>step`. |
+| `lookup` | `input` (a dataset), or `source:` (a file/URL source, as on a data step), or `query` + `resource_key`; `first_row_only` (default true) | `{count, firstRow}` or `{count, value}`: the bridge from data to control flow (`foreach` over `@activity('L').output.value`) |
+| `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
+| `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
+| `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
+| `call_python` | `function` (`pkg.module:name`), `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+
+A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
+visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
+runs, then a failed iteration fails the foreach. A failed until pass is logged and the loop goes on, unless
+`fail_on_error: true`. Top-level `sinks:` run after the steps succeed and name top-level datasets.
+
+### Expressions
+
+Any field of a step can be an ADF expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
+inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
+`pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
+`.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
+`activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
+`?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
+string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
+`formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
+supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
+
+In SQL text (a `filter` predicate, `with_columns.expressions`, `op: sql`, a lookup `query`) each `@{...}` becomes a
+**SQL literal** (strings quoted, arrays as a comma list for `IN (...)`), so a run-config value cannot inject SQL.
+`python_expressions` are never resolved, since they are Python run by `eval`. Every expression is parsed when the
+definitions load, so a typo fails `dg check defs`, not a run.
+
+### What you see in Dagster
+
+One asset (plus one per `write` / `invoke_component` with an `asset_key`), with metadata `pandas/step_log` (every
+step and foreach iteration, with status, duration, rows and error), `pandas/steps_succeeded` / `_failed` /
+`_skipped`, `pandas/parameters` (as run), final `pandas/variables`, `pandas/outputs`, `pandas/writes` and
+`pandas/datasets`, plus the usual row count and schema of the returned frame. A failed run raises `dg.Failure` with
+the same metadata; write targets written before the failure still materialize. The steps are not separate Dagster
+assets or ops, so you cannot re-execute from a failed step.
+
+The interpreter is engine-neutral (between `BEGIN/END pipeline-engine interpreter` markers in `component.py`), so the
+other `*_pipeline` components can carry the same copy.

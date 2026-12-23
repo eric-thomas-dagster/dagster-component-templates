@@ -61529,7 +61529,7 @@
       "component_type": "dagster_community_components.PandasPipelineComponent",
       "name": "Pandas Pipeline",
       "category": "transformation",
-      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline.",
+      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pandas_pipeline",
@@ -61549,8 +61549,8 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pandas_pipeline/requirements.txt",
       "validation": {
         "level": "code",
-        "evidence": "assets/transforms/pandas_pipeline/tests/test_pandas_pipeline.py",
-        "last_validated": "2026-11-25"
+        "evidence": "assets/transforms/pandas_pipeline/tests/test_pandas_pipeline.py, assets/transforms/pandas_pipeline/tests/test_control_flow.py, assets/transforms/pandas_pipeline/tests/test_pipeline_data.py",
+        "last_validated": "2026-12-22"
       },
       "agent_hints": {
         "inputs": "DataFrame(s) \u2014 accepts pandas or polars (converted automatically).",
@@ -61561,7 +61561,11 @@
       "icon": "Shuffle",
       "keywords": [
         "transform",
-        "reshape"
+        "reshape",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "first_added": "2026-11-25T19:21:58+00:00",
       "summary": "Run a multi-step pandas transform pipeline in one Dagster asset."
@@ -64248,7 +64252,7 @@
       "component_type": "dagster_community_components.PolarsPipelineComponent",
       "name": "Polars Pipeline",
       "category": "transformation",
-      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps).",
+      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/polars_pipeline",
@@ -64289,7 +64293,11 @@
         "upsert",
         "idempotent write",
         "partition rewrite",
-        "backfill"
+        "backfill",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "Shuffle",
@@ -66670,7 +66678,7 @@
       "component_type": "dagster_community_components.PySparkPipelineComponent",
       "name": "PySpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps).",
+      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Spark.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pyspark_pipeline",
@@ -66707,7 +66715,11 @@
         "apache spark",
         "pyspark",
         "transform",
-        "reshape"
+        "reshape",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "si:apachespark",
@@ -79236,7 +79248,7 @@
       "component_type": "dagster_community_components.SnowparkPipelineComponent",
       "name": "Snowpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset).",
+      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Snowflake.",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/snowpark_pipeline",
@@ -79281,7 +79293,11 @@
         "regression",
         "snowflake-ml-python",
         "model-registry",
-        "mlops"
+        "mlops",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "featured": true,
       "icon": "si:snowflake",
@@ -90684,7 +90700,7 @@
       "component_type": "dagster_community_components.WarehousePipelineComponent",
       "name": "Warehouse Pipeline",
       "category": "transformation",
-      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape.",
+      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in the warehouse.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/warehouse_pipeline",
@@ -90722,7 +90738,11 @@
         "reshape",
         "upsert",
         "idempotent write",
-        "backfill"
+        "backfill",
+        "control flow",
+        "foreach",
+        "adf",
+        "parameters"
       ],
       "emitted_assets": {
         "pattern": "One Dagster asset per entry in `sinks[]`. Asset key = each sink's `asset_name`.",

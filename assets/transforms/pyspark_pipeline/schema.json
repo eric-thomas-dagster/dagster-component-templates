@@ -22,7 +22,7 @@
     "upstream_asset_key": {"label": "Upstream Asset Key", "type": "string", "description": "Flat shape: when source.kind='upstream'"},
 
     "steps":              {"label": "Steps", "type": "array", "items": {"type": "object"},
-                           "description": "Multi-step form. Each step: {id, source: {kind: parquet|table|jdbc|upstream|ref|..., ...}, operations: [...]}. 'op: sql' uses createOrReplaceTempView('self' + step ids) + spark.sql(...)."},
+                           "description": "Multi-step form. Each step: {id, source: {kind: parquet|table|jdbc|upstream|ref|..., ...}, operations: [...]}. 'op: sql' uses createOrReplaceTempView('self' + step ids) + spark.sql(...). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."},
     "sinks":              {"label": "Sinks", "type": "array", "items": {"type": "object"},
                            "description": "Multi-step form. Each sink: {from: <step_id>, kind: parquet|csv|json|delta|table|jdbc|none, path/table/url, mode}."},
 
@@ -136,6 +136,30 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "parameters": {
+      "type": "object",
+      "label": "Parameters",
+      "description": "Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>.",
+      "required": false
+    },
+    "outputs": {
+      "type": "object",
+      "label": "Outputs",
+      "description": "Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+      "required": false
+    },
+    "pipelines": {
+      "type": "object",
+      "label": "Pipelines",
+      "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
+      "required": false
+    },
+    "global_parameters": {
+      "type": "object",
+      "label": "Global Parameters",
+      "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
+      "required": false
     }
   }
 }

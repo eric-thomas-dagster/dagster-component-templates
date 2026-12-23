@@ -1,0 +1,32 @@
+# Control flow: Microsoft's Filter + ForEach sample ("Filter activity in Azure Data Factory") as one asset.
+# `parameters:` become run config, so you can launch it with other inputs from the Launchpad:
+#   ops: {filter_foreach_sample: {config: {inputs: [10, 2, 7]}}}
+type: dagster_community_components.PolarsPipelineComponent
+attributes:
+  asset_name: filter_foreach_sample
+  parameters:
+    inputs:
+      type: array
+      default: [1, 2, 3, 4, 5, 6]
+  variables:
+    test:
+      type: string
+      default: "0"
+  steps:
+    - name: MyFilterActivity
+      op: filter
+      items: "@pipeline().parameters.inputs"
+      condition: "@greater(item(), 3)"
+    - name: MyForEach
+      op: foreach
+      depends_on: {MyFilterActivity: Succeeded}
+      items: "@activity('MyFilterActivity').output.value"
+      batch_count: 1
+      steps:
+        - name: MySetVariable
+          op: set_variable
+          variable: test
+          value: "@string(item())"
+  outputs:
+    kept: "@activity('MyFilterActivity').output.FilteredItemsCount"
+    last_value: "@variables('test')"

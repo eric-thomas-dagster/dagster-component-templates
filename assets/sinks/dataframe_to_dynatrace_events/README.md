@@ -1,4 +1,4 @@
-# DataFrame → Dynatrace Events
+# Write to Dynatrace Events (`dataframe_to_dynatrace_events`)
 
 Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job markers (deployments, ETL completions, anomalies) that should annotate Dynatrace's timeline.
 

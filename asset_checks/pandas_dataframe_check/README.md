@@ -1,4 +1,4 @@
-# PandasDataframeCheck
+# Table Check (pandas) (`pandas_dataframe_check`)
 
 Wraps `dagster-pandas` constraints to validate column existence, dtypes, and value bounds against the upstream DataFrame asset. Lighter-weight than Pandera for simple shape checks.
 

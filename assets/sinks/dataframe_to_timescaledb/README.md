@@ -1,4 +1,4 @@
-# dataframe_to_timescaledb
+# Write to TimescaleDB (`dataframe_to_timescaledb`)
 
 ## Purpose
 

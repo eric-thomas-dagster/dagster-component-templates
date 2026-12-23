@@ -131,7 +131,11 @@ Anything else (e.g. `client_session_keep_alive`) passes through to Snowpark.
 
 ## Supported ops
 
-`filter` / `select` / `drop` / `rename` / `with_columns` (SQL expressions) / `group_by` / `sort` / `limit` / `distinct` / `drop_nulls` / `join` / `union` / `sql` / `ml`.
+`filter` / `select` / `drop` / `rename` / `with_columns` (SQL expressions) / `group_by` / `sort` / `limit` / `sample` / `text_case` / `distinct` / `drop_nulls` / `join` / `union` / `sql` / `ml`.
+
+`text_case: {columns, case: upper|lower|title|sentence, suffix}` changes the case of text in place (or into `<col><suffix>`); title case is Snowflake's `INITCAP`.
+
+`sample: {n | fraction, random: true}` keeps N rows or a fraction of rows. Random rows use Snowflake's `SAMPLE` (a fraction is approximate there, and `seed` is ignored because Snowflake can't seed row sampling); `random: false` takes the first rows. Same fields as `pandas_pipeline`/`polars_pipeline`.
 
 Aggregations: `sum / mean (avg) / min / max / count / count_distinct / stddev / variance`.
 

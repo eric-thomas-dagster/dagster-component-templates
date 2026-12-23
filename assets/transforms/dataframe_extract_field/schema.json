@@ -220,5 +220,5 @@
     "dataframe-extract-field",
     "transforms"
   ],
-  "name": "Dataframe Extract Field"
+  "name": "Extract Field"
 }

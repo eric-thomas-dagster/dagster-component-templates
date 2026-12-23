@@ -1,4 +1,4 @@
-# CDC Events to DataFrame
+# Change Events (CDC) to Table (`cdc_events_to_dataframe`)
 
 Turns the change batch a CDC monitor sensor hands its run into a DataFrame a CDC-apply sink can write: one row per change, holding the row image (`after`, or `before` for a delete), then `_cdc_op` (`insert` / `update` / `delete`), then any metadata columns you ask for.
 

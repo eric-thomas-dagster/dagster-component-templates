@@ -291,5 +291,5 @@
     "dataframe",
     "union"
   ],
-  "name": "DataFrame Union"
+  "name": "Stack Tables (Union)"
 }

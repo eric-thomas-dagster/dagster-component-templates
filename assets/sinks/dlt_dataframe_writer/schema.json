@@ -803,5 +803,5 @@
     "dataframe",
     "writer"
   ],
-  "name": "DLT DataFrame Writer"
+  "name": "DLT Table Writer"
 }

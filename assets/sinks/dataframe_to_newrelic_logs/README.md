@@ -1,4 +1,4 @@
-# DataFrame → New Relic Logs
+# Write to New Relic Logs (`dataframe_to_newrelic_logs`)
 
 Push DataFrame rows as log events to New Relic. Each row becomes one log entry; configurable timestamp + message fields, with logtype for downstream parsing.
 

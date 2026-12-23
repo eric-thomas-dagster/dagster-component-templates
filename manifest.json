@@ -1383,7 +1383,7 @@
     {
       "id": "agent_result_to_dataframe",
       "component_type": "dagster_community_components.AgentResultToDataFrameComponent",
-      "name": "Agent Result to DataFrame",
+      "name": "Agent Result to Table",
       "category": "transformation",
       "description": "Turn an agent/agentic_pipeline-step dict result into a DataFrame.",
       "path": "assets/transforms/agent_result_to_dataframe",
@@ -13032,7 +13032,7 @@
     {
       "id": "cdc_events_to_dataframe",
       "component_type": "dagster_community_components.CdcEventsToDataframeComponent",
-      "name": "CDC Events to DataFrame",
+      "name": "Change Events (CDC) to Table",
       "category": "ingestion",
       "description": "Turns the change batch a CDC monitor sensor (mysql_cdc_monitor, postgres_cdc_monitor, oracle_cdc_monitor, sqlserver_cdc_monitor) hands its run into a DataFrame: one row per change with the row image (after, or before for a delete), then _cdc_op (insert / update / delete), then optional table / database / log_file / log_pos / lsn / scn columns. Reads the inline run_config batch or mysql_cdc_monitor's typed parquet batch (batch_transport: parquet). Feed it to a CDC-apply sink such as dataframe_to_table with operation_column: _cdc_op.",
       "path": "assets/ingestion/cdc_events_to_dataframe",
@@ -21493,7 +21493,7 @@
     },
     {
       "id": "dataframe_describe",
-      "name": "DataFrame Describe",
+      "name": "Column Summary Statistics",
       "component_type": "dagster_community_components.DataframeDescribeComponent",
       "path": "assets/transforms/dataframe_describe",
       "category": "transformation",
@@ -21546,7 +21546,7 @@
     {
       "id": "dataframe_extract_field",
       "component_type": "dagster_community_components.DataframeExtractFieldComponent",
-      "name": "Dataframe Extract Field",
+      "name": "Extract Field",
       "category": "transformation",
       "description": "DataframeExtractFieldComponent \u2014 pull a field out of a column of dicts/lists.",
       "version": "1.0.0",
@@ -21593,7 +21593,7 @@
     {
       "id": "dataframe_flatten_nested_columns",
       "component_type": "dagster_community_components.DataframeFlattenNestedColumnsComponent",
-      "name": "Dataframe Flatten Nested Columns",
+      "name": "Flatten Nested Columns",
       "category": "transformation",
       "description": "DataframeFlattenNestedColumnsComponent \u2014 JSON-stringify dict/list columns.",
       "version": "1.0.0",
@@ -21744,7 +21744,7 @@
     {
       "id": "dataframe_from_file_list",
       "component_type": "dagster_community_components.DataframeFromFileListComponent",
-      "name": "Dataframe From File List",
+      "name": "Files From a List",
       "category": "source",
       "description": "Read every file listed in an upstream DataFrame's path column (CSV, TSV, Excel, Parquet, JSON, JSON Lines; by extension or set explicitly) and union them column-aligned, optionally adding each row's source file; or return one row per file with its raw bytes (read_mode: blob).",
       "path": "assets/sources/dataframe_from_file_list",
@@ -21782,7 +21782,7 @@
     },
     {
       "id": "dataframe_from_kusto",
-      "name": "DataFrame from Kusto",
+      "name": "Kusto (Azure Data Explorer) Query",
       "category": "source",
       "description": "Run a KQL query against an Azure Data Explorer (ADX) cluster and materialize the result as a DataFrame asset. Distinct from azure_log_analytics_query (different SDK + service).",
       "path": "assets/sources/dataframe_from_kusto",
@@ -21834,7 +21834,7 @@
     },
     {
       "id": "dataframe_from_prometheus",
-      "name": "DataFrame from Prometheus",
+      "name": "Prometheus Metrics",
       "category": "source",
       "description": "Run a PromQL query against any Prometheus-compatible server's HTTP API and return results as a DataFrame. Works against open-source Prometheus, Cortex, Thanos, Mimir, VictoriaMetrics, Azure Managed Prometheus, Grafana Cloud.",
       "path": "assets/sources/dataframe_from_prometheus",
@@ -21888,7 +21888,7 @@
     {
       "id": "dataframe_from_spatial_file",
       "component_type": "dagster_community_components.DataframeFromSpatialFileComponent",
-      "name": "DataframeFromSpatialFile",
+      "name": "Spatial File (GeoJSON, Shapefile)",
       "category": "source",
       "description": "Read a shapefile (pyshp; .shp or .zip) or GeoJSON file as a pandas DataFrame: attributes as columns plus a WKT or GeoJSON geometry column, reprojected to WGS84 (or target_crs) when the .prj says otherwise. No geopandas/GDAL needed.",
       "path": "assets/sources/dataframe_from_spatial_file",
@@ -21930,7 +21930,7 @@
     {
       "id": "dataframe_from_sql",
       "component_type": "dagster_community_components.DataframeFromSqlComponent",
-      "name": "DataFrame from SQL",
+      "name": "SQL Query",
       "category": "source",
       "description": "Run a SQL query and return results as a DataFrame.",
       "path": "assets/sources/dataframe_from_sql",
@@ -21984,7 +21984,7 @@
     {
       "id": "dataframe_from_table",
       "component_type": "dagster_community_components.DataframeFromTableComponent",
-      "name": "DataFrame from Table",
+      "name": "Database Table",
       "category": "source",
       "description": "Read a database table and output a DataFrame.",
       "path": "assets/sources/dataframe_from_table",
@@ -22086,7 +22086,7 @@
     {
       "id": "dataframe_join",
       "component_type": "dagster_community_components.DataframeJoin",
-      "name": "DataFrame Join",
+      "name": "Join Tables",
       "category": "transformation",
       "description": "Join two DataFrame assets on common or specified columns.",
       "path": "assets/transforms/dataframe_join",
@@ -22134,7 +22134,7 @@
     {
       "id": "dataframe_to_adls",
       "component_type": "dagster_community_components.DataframeToAdlsComponent",
-      "name": "DataFrame to ADLS",
+      "name": "Write to ADLS",
       "category": "sink",
       "description": "Write a DataFrame to Azure Data Lake Storage Gen2.",
       "path": "assets/sinks/dataframe_to_adls",
@@ -22198,7 +22198,7 @@
     {
       "id": "dataframe_to_avro",
       "component_type": "dagster_community_components.DataframeToAvroComponent",
-      "name": "Dataframe to Avro",
+      "name": "Write to Avro File",
       "category": "sink",
       "description": "Write a pandas DataFrame as Avro to a local path or fsspec URI. Schema is inferred from pandas dtypes by default; explicit schema can be supplied via avro_schema. Companion to dataframe_to_parquet \u2014 useful when downstream consumers expect Avro (Event Hubs Capture default, Kafka Schema Registry ecosystems, etc.).",
       "path": "assets/sinks/dataframe_to_avro",
@@ -22252,7 +22252,7 @@
     },
     {
       "id": "dataframe_to_azure_table",
-      "name": "DataFrame to Azure Table",
+      "name": "Write to Azure Table",
       "category": "sink",
       "description": "Write DataFrame rows as entities to Azure Table Storage. NoSQL key-value store, way cheaper than Cosmos for simple structured data ($0.045/GB/mo + $0.00036 per 10K transactions).",
       "path": "assets/sinks/dataframe_to_azure_table",
@@ -22305,7 +22305,7 @@
     {
       "id": "dataframe_to_bigquery",
       "component_type": "dagster_community_components.DataframeToBigqueryComponent",
-      "name": "DataFrame to BigQuery",
+      "name": "Write to BigQuery",
       "category": "sink",
       "description": "Write a DataFrame to a Google BigQuery table.",
       "path": "assets/sinks/dataframe_to_bigquery",
@@ -22366,7 +22366,7 @@
     {
       "id": "dataframe_to_clickhouse",
       "component_type": "dagster_community_components.DataframeToClickHouseComponent",
-      "name": "DataFrame to ClickHouse",
+      "name": "Write to ClickHouse",
       "category": "sink",
       "description": "Insert a Pandas DataFrame into a ClickHouse table.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToClickHouseComponent\n    attributes:\n      asset_name: clickhouse_events_load\n      upstream_asset_key: events_clean\n      table: events\n      database: analytics\n      host_env_var: CLICKHOUSE_HOST\n      port: 8443\n      secure: true\n      username_env_var: CLICKHOUSE_USER\n      password_env_var: CLICKHOUSE_PASSWORD\n    ```",
       "path": "assets/sinks/dataframe_to_clickhouse",
@@ -22420,7 +22420,7 @@
     {
       "id": "dataframe_to_csv",
       "component_type": "dagster_community_components.DataframeToCsvComponent",
-      "name": "DataFrame to CSV",
+      "name": "Write to CSV File",
       "category": "sink",
       "description": "Write a DataFrame to a CSV file. source_table queries a warehouse table directly instead of requiring an upstream DataFrame asset; exports: lets one instance produce N files instead of one.",
       "path": "assets/sinks/dataframe_to_csv",
@@ -22469,7 +22469,7 @@
     {
       "id": "dataframe_to_databricks",
       "component_type": "dagster_community_components.DataframeToDatabricksComponent",
-      "name": "DataFrame to Databricks",
+      "name": "Write to Databricks",
       "category": "sink",
       "description": "Write a DataFrame to a Databricks Delta Lake table.",
       "path": "assets/sinks/dataframe_to_databricks",
@@ -22533,7 +22533,7 @@
     {
       "id": "dataframe_to_delta_table",
       "component_type": "dagster_community_components.DataframeToDeltaTableComponent",
-      "name": "Dataframe \u2192 Delta Table",
+      "name": "Write to Delta Table",
       "category": "sink",
       "description": "Write a pandas DataFrame to a Delta Lake table (append / overwrite / merge / error / ignore), creating the table on the first write if it is missing. Uses delta-rs \u2014 no Spark / JVM. For cross-engine Delta scenarios on S3 / ADLS / GCS / Unity Catalog.",
       "path": "assets/sinks/dataframe_to_delta_table",
@@ -22598,7 +22598,7 @@
     {
       "id": "dataframe_to_doris",
       "component_type": "dagster_community_components.DataframeToDorisComponent",
-      "name": "DataFrame to Doris",
+      "name": "Write to Doris",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame into Apache Doris via Stream Load.\n\nExample:\n\n    ```yaml\n    type: dagster_community_components.DataframeToDorisComponent\n    attributes:\n      asset_name: doris_orders_load\n      upstream_asset_key: orders_clean\n      table: orders                          # Doris table (database from resource)\n      host_env_var: DORIS_FE_HOST            # OR use resource_key\n      http_port: 8030\n      username_env_var: DORIS_USER\n      password_env_var: DORIS_PASSWORD\n      database: analytics\n      mode: append                           # 'append' or 'replace' (DELETE+INSERT pattern)\n      format: csv\n    ```",
       "path": "assets/sinks/dataframe_to_doris",
@@ -22650,7 +22650,7 @@
     },
     {
       "id": "dataframe_to_dynatrace_events",
-      "name": "DataFrame to Dynatrace Events",
+      "name": "Write to Dynatrace Events",
       "category": "sink",
       "description": "Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job markers (deployments, ETL completions, anomalies) that should annotate Dynatrace's timeline.",
       "path": "assets/sinks/dataframe_to_dynatrace_events",
@@ -22704,7 +22704,7 @@
     {
       "id": "dataframe_to_eventhub",
       "component_type": "dagster_community_components.DataframeToEventHubComponent",
-      "name": "DataFrame to EventHub",
+      "name": "Write to Azure Event Hubs",
       "category": "sink",
       "description": "Send each DataFrame row to an Azure Event Hub as a JSON event. Composes with synthetic_data_generator to inject test events into a queue without writing custom asset code.",
       "path": "assets/sinks/dataframe_to_eventhub",
@@ -22756,7 +22756,7 @@
     {
       "id": "dataframe_to_excel",
       "component_type": "dagster_community_components.DataframeToExcelComponent",
-      "name": "DataFrame to Excel",
+      "name": "Write to Excel File",
       "category": "sink",
       "description": "Write a DataFrame to an Excel (.xlsx) file.",
       "path": "assets/sinks/dataframe_to_excel",
@@ -22805,7 +22805,7 @@
     },
     {
       "id": "dataframe_to_fabric_lakehouse",
-      "name": "DataFrame to Fabric Lakehouse",
+      "name": "Write to Fabric Lakehouse",
       "category": "sink",
       "description": "Write a DataFrame to a Microsoft Fabric Lakehouse table as Delta on OneLake. Auto-registers in the Fabric SQL endpoint for use from Fabric Data Warehouse / Power BI / Synapse Serverless.",
       "path": "assets/sinks/dataframe_to_fabric_lakehouse",
@@ -22861,7 +22861,7 @@
     {
       "id": "dataframe_to_gcs",
       "component_type": "dagster_community_components.DataframeToGcsComponent",
-      "name": "DataFrame to GCS",
+      "name": "Write to GCS",
       "category": "sink",
       "description": "Write a DataFrame to Google Cloud Storage as Parquet, CSV, or JSON.",
       "path": "assets/sinks/dataframe_to_gcs",
@@ -22923,7 +22923,7 @@
     {
       "id": "dataframe_to_http",
       "component_type": "dagster_community_components.DataframeToHttpComponent",
-      "name": "DataFrame to HTTP",
+      "name": "Write to HTTP",
       "category": "sink",
       "description": "Sink \u2014 write a pandas DataFrame to an HTTP/REST endpoint via POST / PUT, per-record or batched.",
       "path": "assets/sinks/dataframe_to_http",
@@ -22971,7 +22971,7 @@
     {
       "id": "dataframe_to_iceberg_table",
       "component_type": "dagster_community_components.DataframeToIcebergTableComponent",
-      "name": "Dataframe \u2192 Iceberg Table",
+      "name": "Write to Iceberg Table",
       "category": "sink",
       "description": "Write a pandas DataFrame to an EXISTING Iceberg table (append or overwrite). For Iceberg tables shared with other engines \u2014 Snowflake, Trino, Spark, Flink, Databricks.",
       "path": "assets/sinks/dataframe_to_iceberg_table",
@@ -23030,7 +23030,7 @@
     {
       "id": "dataframe_to_influxdb",
       "component_type": "dagster_community_components.DataframeToInfluxDBComponent",
-      "name": "DataFrame to InfluxDB",
+      "name": "Write to InfluxDB",
       "category": "sink",
       "description": "Bulk-write a Pandas DataFrame to InfluxDB as line-protocol points.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToInfluxDBComponent\n    attributes:\n      asset_name: influxdb_metrics_write\n      upstream_asset_key: service_throughput_per_region\n      measurement: service_throughput\n      bucket: metrics\n      url_env_var: INFLUXDB_URL\n      token_env_var: INFLUXDB_TOKEN\n      org_env_var: INFLUXDB_ORG\n      timestamp_column: ts\n      tag_columns: [region, service]\n      field_columns: [throughput, errors]\n    ```",
       "path": "assets/sinks/dataframe_to_influxdb",
@@ -23083,7 +23083,7 @@
     {
       "id": "dataframe_to_json",
       "component_type": "dagster_community_components.DataframeToJsonComponent",
-      "name": "DataFrame to JSON",
+      "name": "Write to JSON File",
       "category": "sink",
       "description": "Write a DataFrame to a JSON or JSON Lines file.",
       "path": "assets/sinks/dataframe_to_json",
@@ -23132,7 +23132,7 @@
     {
       "id": "dataframe_to_kafka",
       "component_type": "dagster_community_components.DataframeToKafkaComponent",
-      "name": "DataFrame to Kafka",
+      "name": "Write to Kafka",
       "category": "sink",
       "description": "Send each DataFrame row to a Kafka topic as a JSON message. Destination-side counterpart to kafka_monitor / kafka_to_database_asset, which only consume from Kafka.",
       "path": "assets/sinks/dataframe_to_kafka",
@@ -23187,7 +23187,7 @@
     },
     {
       "id": "dataframe_to_kusto",
-      "name": "DataFrame to Kusto",
+      "name": "Write to Kusto",
       "category": "sink",
       "description": "Push a DataFrame to a Kusto table on an ADX cluster. Queued ingestion (durable) by default; streaming ingestion (low latency) optional.",
       "path": "assets/sinks/dataframe_to_kusto",
@@ -23242,7 +23242,7 @@
     {
       "id": "dataframe_to_mssql",
       "component_type": "dagster_community_components.DataframeToMssqlComponent",
-      "name": "DataFrame to Mssql",
+      "name": "Write to SQL Server",
       "category": "sink",
       "description": "Write a DataFrame to a SQL Server / Azure SQL table via a registered MssqlResourceComponent.",
       "path": "assets/sinks/dataframe_to_mssql",
@@ -23292,7 +23292,7 @@
     },
     {
       "id": "dataframe_to_newrelic_logs",
-      "name": "DataFrame to Newrelic Logs",
+      "name": "Write to New Relic Logs",
       "category": "sink",
       "description": "Push DataFrame rows as log events to New Relic. Each row becomes one log entry; configurable timestamp + message fields, with logtype for downstream parsing.",
       "path": "assets/sinks/dataframe_to_newrelic_logs",
@@ -23346,7 +23346,7 @@
     {
       "id": "dataframe_to_odata",
       "component_type": "dagster_community_components.DataframeToODataComponent",
-      "name": "Dataframe \u2192 OData",
+      "name": "Write to OData",
       "category": "sink",
       "description": "Sink \u2014 write a pandas DataFrame to an OData v2/v4 entity set via POST / PATCH / DELETE.",
       "path": "assets/sinks/dataframe_to_odata",
@@ -23394,7 +23394,7 @@
     },
     {
       "id": "dataframe_to_otlp_logs",
-      "name": "DataFrame to OTLP Logs",
+      "name": "Write to OTLP Logs",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry log records via OTLP/HTTP. Same universal-backend story as the metrics sink.",
       "path": "assets/sinks/dataframe_to_otlp_logs",
@@ -23449,7 +23449,7 @@
     },
     {
       "id": "dataframe_to_otlp_metrics",
-      "name": "DataFrame to OTLP Metrics",
+      "name": "Write to OTLP Metrics",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry metrics via OTLP/HTTP. ONE sink, ANY backend (OTel collector, Honeycomb, Lightstep, Datadog, Splunk Observability, Grafana Cloud, etc.).",
       "path": "assets/sinks/dataframe_to_otlp_metrics",
@@ -23503,7 +23503,7 @@
     },
     {
       "id": "dataframe_to_otlp_traces",
-      "name": "DataFrame to OTLP Traces",
+      "name": "Write to OTLP Traces",
       "category": "sink",
       "description": "Push DataFrame rows as OpenTelemetry spans via OTLP/HTTP. Emit synthetic spans for batch jobs / ETL stages so they show up in tracing UIs alongside live application traces.",
       "path": "assets/sinks/dataframe_to_otlp_traces",
@@ -23558,7 +23558,7 @@
     {
       "id": "dataframe_to_parquet",
       "component_type": "dagster_community_components.DataframeToParquetComponent",
-      "name": "DataFrame to Parquet",
+      "name": "Write to Parquet File",
       "category": "sink",
       "description": "Write a DataFrame to a Parquet file (local, S3, or GCS).",
       "path": "assets/sinks/dataframe_to_parquet",
@@ -23612,7 +23612,7 @@
     },
     {
       "id": "dataframe_to_prometheus",
-      "name": "DataFrame to Prometheus",
+      "name": "Write to Prometheus",
       "category": "sink",
       "description": "Push DataFrame rows as Prometheus metrics via a pushgateway. Each row becomes a metric sample with labels from configured columns. Useful for batch-job metrics that surface in operational dashboards.",
       "path": "assets/sinks/dataframe_to_prometheus",
@@ -23668,7 +23668,7 @@
     {
       "id": "dataframe_to_redshift",
       "component_type": "dagster_community_components.DataframeToRedshiftComponent",
-      "name": "DataFrame to Redshift",
+      "name": "Write to Redshift",
       "category": "sink",
       "description": "Write a DataFrame to an Amazon Redshift table.",
       "path": "assets/sinks/dataframe_to_redshift",
@@ -23727,7 +23727,7 @@
     {
       "id": "dataframe_to_s3",
       "component_type": "dagster_community_components.DataframeToS3Component",
-      "name": "DataFrame to S3",
+      "name": "Write to S3",
       "category": "sink",
       "description": "Write a DataFrame to Amazon S3 as Parquet, CSV, or JSON.",
       "path": "assets/sinks/dataframe_to_s3",
@@ -23789,7 +23789,7 @@
     {
       "id": "dataframe_to_security_lake",
       "component_type": "dagster_community_components.DataframeToSecurityLakeComponent",
-      "name": "DataFrame to Security Lake",
+      "name": "Write to Security Lake",
       "category": "security",
       "description": "Write an OCSF DataFrame to AWS Security Lake \u2014 Parquet with snappy compression and the canonical region/accountId/eventDay partition layout.",
       "version": "1.0.0",
@@ -23835,7 +23835,7 @@
       "summary": "Write OCSF-formatted security events to AWS Security Lake as partitioned Parquet."
     },
     {
-      "name": "DataFrame to Sentry",
+      "name": "Write to Sentry",
       "category": "sink",
       "description": "Send each row of an upstream DataFrame to Sentry as an event via the official sentry-sdk. Supports level, tags, extras, and grouping fingerprints per row. Common use: pipe Dagster+ run-failure events into Sentry so on-call sees data-pipeline health alongside application errors.",
       "path": "assets/sinks/dataframe_to_sentry",
@@ -23893,7 +23893,7 @@
     },
     {
       "id": "dataframe_to_servicebus",
-      "name": "DataFrame to Servicebus",
+      "name": "Write to Azure Service Bus",
       "category": "sink",
       "description": "Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message. Mirrors dataframe_to_eventhub for SB workloads \u2014 completes the registry's existing servicebus_monitor + servicebus_to_database_asset (consumer) pair.",
       "path": "assets/sinks/dataframe_to_servicebus",
@@ -23947,7 +23947,7 @@
     {
       "id": "dataframe_to_snowflake",
       "component_type": "dagster_community_components.DataframeToSnowflakeComponent",
-      "name": "DataFrame to Snowflake",
+      "name": "Write to Snowflake",
       "category": "sink",
       "description": "Write a pandas DataFrame to a Snowflake table using the native Snowflake Connector for Python, auto-creating the table if needed.",
       "path": "assets/sinks/dataframe_to_snowflake",
@@ -24004,7 +24004,7 @@
     },
     {
       "id": "dataframe_to_snowflake_bulk",
-      "name": "DataFrame to Snowflake (Bulk)",
+      "name": "Write to Snowflake (Bulk)",
       "component_type": "dagster_community_components.DataframeToSnowflakeBulkComponent",
       "path": "assets/sinks/dataframe_to_snowflake_bulk",
       "category": "sink",
@@ -24066,7 +24066,7 @@
     {
       "id": "dataframe_to_starrocks",
       "component_type": "dagster_community_components.DataframeToStarRocksComponent",
-      "name": "DataFrame to StarRocks",
+      "name": "Write to StarRocks",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame into StarRocks via Stream Load.\n\nMirrors ``dataframe_to_doris`` \u2014 same wire protocol, same response\nshape. Use this when your tables live on StarRocks instead of Doris.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToStarRocksComponent\n    attributes:\n      asset_name: starrocks_orders_load\n      upstream_asset_key: orders_clean\n      table: orders\n      database: analytics\n      host_env_var: STARROCKS_FE_HOST\n      username_env_var: STARROCKS_USER\n      password_env_var: STARROCKS_PASSWORD\n    ```",
       "path": "assets/sinks/dataframe_to_starrocks",
@@ -24119,7 +24119,7 @@
     {
       "id": "dataframe_to_table",
       "component_type": "dagster_community_components.DataframeToTableComponent",
-      "name": "DataFrame to Table",
+      "name": "Write to Database Table",
       "category": "sink",
       "description": "Write a DataFrame to a database table (terminal sink).",
       "path": "assets/sinks/dataframe_to_table",
@@ -24172,7 +24172,7 @@
     {
       "id": "dataframe_to_timescaledb",
       "component_type": "dagster_community_components.DataframeToTimescaleDBComponent",
-      "name": "DataFrame to TimescaleDB",
+      "name": "Write to TimescaleDB",
       "category": "sink",
       "description": "Write a Pandas DataFrame into a TimescaleDB table, auto-converting it to a hypertable.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToTimescaleDBComponent\n    attributes:\n      asset_name: timescaledb_events_load\n      upstream_asset_key: events_clean\n      resource_key: timescaledb_resource\n      table: events\n      time_column: ts\n    ```",
       "path": "assets/sinks/dataframe_to_timescaledb",
@@ -24232,7 +24232,7 @@
     {
       "id": "dataframe_to_victoriametrics",
       "component_type": "dagster_community_components.DataframeToVictoriaMetricsComponent",
-      "name": "DataFrame to VictoriaMetrics",
+      "name": "Write to VictoriaMetrics",
       "category": "sink",
       "description": "Bulk-ingest a Pandas DataFrame as VictoriaMetrics time-series.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DataframeToVictoriaMetricsComponent\n    attributes:\n      asset_name: vm_orders_throughput\n      upstream_asset_key: orders_throughput_per_region\n      metric_name: orders_throughput\n      base_url_env_var: VM_BASE_URL\n      timestamp_column: ts\n      value_column: throughput\n      # All other columns become labels:\n      # (region, source) on every emitted series\n    ```",
       "path": "assets/sinks/dataframe_to_victoriametrics",
@@ -24285,7 +24285,7 @@
     {
       "id": "dataframe_transform_chain",
       "component_type": "dagster_community_components.DataframeTransformChainComponent",
-      "name": "DataFrame Transform Chain",
+      "name": "Transform Chain",
       "category": "transformation",
       "description": "Run an ordered list of transform steps (derived column, filter, conditional split, multicast, convert, row count, sort, lookup, union, aggregate, select) on one upstream DataFrame inside one asset; split and multicast outputs can be emitted as extra assets.",
       "path": "assets/transforms/dataframe_transform_chain",
@@ -24345,7 +24345,7 @@
     {
       "id": "dataframe_transformer",
       "component_type": "dagster_community_components.DataFrameTransformerComponent",
-      "name": "DataFrame Transformer",
+      "name": "Transform Table",
       "category": "transformation",
       "description": "Transform a DataFrame passed in automatically from an upstream asset via Dagster's IO manager pattern, with no extra dependency wiring needed.",
       "version": "1.0.1",
@@ -24396,7 +24396,7 @@
     {
       "id": "dataframe_union",
       "component_type": "dagster_community_components.DataframeUnion",
-      "name": "DataFrame Union",
+      "name": "Stack Tables (Union)",
       "category": "transformation",
       "description": "Stack multiple DataFrame assets vertically (like SQL UNION ALL).",
       "path": "assets/transforms/dataframe_union",
@@ -26245,7 +26245,7 @@
     {
       "id": "dlt_dataframe_writer",
       "component_type": "dagster_community_components.DLTDataFrameWriterComponent",
-      "name": "DLT DataFrame Writer",
+      "name": "DLT Table Writer",
       "category": "sink",
       "description": "Write a pandas DataFrame to any dlt-supported destination database, with automatic schema evolution and credential management.",
       "version": "1.0.0",
@@ -44876,7 +44876,7 @@
     },
     {
       "id": "inline_dataframe",
-      "name": "Inline DataFrame",
+      "name": "Inline Table",
       "category": "source",
       "description": "Materialize a small literal DataFrame from inline YAML rows + optional per-column dtypes. For reference tables, fixtures, or Alteryx Text Input ports \u2014 where bundling a CSV is overkill.",
       "path": "assets/sources/inline_dataframe",
@@ -61536,7 +61536,7 @@
     {
       "id": "pandas_dataframe_check",
       "component_type": "dagster_community_components.PandasDataframeCheckComponent",
-      "name": "PandasDataframeCheck",
+      "name": "Table Check (pandas)",
       "category": "check",
       "description": "Validate a DataFrame asset's column constraints via dagster-pandas.",
       "version": "1.0.0",

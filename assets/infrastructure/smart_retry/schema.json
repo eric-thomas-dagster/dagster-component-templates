@@ -71,7 +71,7 @@
       "label": "LLM Fallback",
       "required": false,
       "default": null,
-      "description": "OPTIONAL. LLM classifies unrule-matched errors as transient/permanent. Shape: {model=gpt-4o-mini, api_key_env_var=OPENAI_API_KEY, timeout_seconds=10}."
+      "description": "OPTIONAL. LLM classifies unrule-matched errors as transient/permanent. Shape: {model=<any LiteLLM model, e.g. anthropic/claude-haiku-5-5> (required), api_key_env_var=null (defaults to the provider's standard env var), api_base=null, timeout_seconds=10}."
     },
     "rate_limit": {
       "type": "object",

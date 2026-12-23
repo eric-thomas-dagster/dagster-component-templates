@@ -1,4 +1,4 @@
-# DataFrame → OTLP Logs
+# Write to OTLP Logs (`dataframe_to_otlp_logs`)
 
 Push DataFrame rows as OpenTelemetry log records via OTLP/HTTP. Same universal-backend story as the metrics sink.
 

@@ -2,6 +2,30 @@
 
 Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equivalent.
 
+## Params (Airflow `params` / `dag_run.conf`)
+
+`params` sets defaults; each run can override them in the launchpad or run config. The callable gets the merged dict as the keyword argument `params` (next to `kwargs`), provided its signature declares `params` or `**kwargs`; a callable without either fails the run with a clear message when params are set. With no `params` field and no run params, nothing extra is passed, as before.
+
+```yaml
+attributes:
+  job_name: refresh_orders
+  callable_path: mypkg.orders:refresh
+  kwargs: {table: orders}
+  params: {env: dev, limit: 1000}
+```
+
+```yaml
+# run config: run values replace the same keys; `limit` keeps its default
+ops:
+  refresh_orders_op:          # or your op_name
+    config:
+      params: {env: prod}
+```
+
+## Retries
+
+`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op -- Airflow's `retries`, `retry_delay` and `retry_exponential_backoff`. Same field names as the asset components.
+
 ## Dependencies
 (none)
 
@@ -16,11 +40,26 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 | `job_name` | `str` | Dagster job name |
 | `callable_path` | `str` | 'module.path:function_name' (e.g. 'mypkg.cleanup:run') |
 
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `params` | `Dict[str, Any]` | — | Default params for the callable -- Airflow's DAG `params` / `dag_run.conf`. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Overri… _(full docs in schema.json + component README)_ |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | Dagster job tags |
+
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Max retries when the callable raises (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries. |
+| `retry_policy_delay_seconds` | `float` | — | Seconds before each retry (Airflow `retry_delay`; default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry, Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). Any other value is rejected. |
+| `retry_policy_jitter` | `str` | — | Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). Unset: no jitter. |
 
 ### Sensor configuration
 
@@ -34,6 +73,7 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `kwargs` | `dict` | — | Keyword arguments passed to the callable |
+| `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id 'extract_orders'). Unset (default): '<job_name>_op', as before. |
 
 [//]: # (FIELDS:END)
 
@@ -41,6 +81,11 @@ Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equ
 A **Dagster job** (no asset materialized) — the component installs a `dg.job`
 plus an optional schedule. Lineage graph stays clean; the work happens
 behind the scenes.
+
+The job has a single op, named `<job_name>_op` unless you set `op_name` -- e.g. to keep
+the Airflow task id when migrating a `PythonOperator` (`op_name: extract_orders`). It must
+be a valid Dagster name (letters, digits, underscores); a `-` or `.` in a task id is rejected
+with a clear error.
 
 ## See also
 - [Schema](schema.json) · [Example config](example.yaml)

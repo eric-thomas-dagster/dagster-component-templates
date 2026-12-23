@@ -75,7 +75,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` (CSV only: has_heade… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
 | `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until… _(full docs in schema.json + component README)_ |
-| `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
+| `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id> (leave out with top-level `operations:`), kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
 | `primary_step` | `str` | — | Step id whose frame is returned as the asset's output (default: last step). |
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
@@ -131,6 +131,8 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first) | Sort. `nulls_last` controls null ordering per-column (list) or overall (bool), passed straight through to polars' own `LazyFrame.sort(nulls_last=...)`. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
+| `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
+| `text_case` | `columns: [cols]`, `case: upper \| lower \| title \| sentence`, `suffix` (optional) | Change the case of text: `title` = "Sam Moore", `sentence` = "Sam moore". Replaces the columns in place, or writes `<col><suffix>` next to them when `suffix` is set. Same fields in every pipeline component |
 | `unique` | `subset: [cols]`, `keep: first/last/none` | Dedup |
 | `drop_nulls` | `subset: [cols]` (optional) | Drop rows with null in subset |
 | `fill_null` | `value: <any>` | Fill nulls |

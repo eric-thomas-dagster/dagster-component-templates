@@ -1,4 +1,4 @@
-# DataFrame → Kafka
+# Write to Kafka (`dataframe_to_kafka`)
 
 Send each row of an upstream DataFrame to a Kafka topic as a JSON message.
 Destination-side counterpart to `kafka_monitor` (sensor) and

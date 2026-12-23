@@ -1,4 +1,4 @@
-# dataframe_to_json
+# Write to JSON File (`dataframe_to_json`)
 
 ## Purpose
 

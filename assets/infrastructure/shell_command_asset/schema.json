@@ -65,7 +65,18 @@
     "skip_on_exit_code": {
       "type": "integer",
       "label": "Skip On Exit Code",
-      "description": "Exit code treated as a no-op success instead of a failure (Airflow's BashOperator default is 99 -- not defaulted here since this component predates this field and existing YAML may rely on every nonzero exit code failing the run; set explicitly to opt in, e.g. 99 for Airflow parity). The asset still materializes successfully; metadata records `skipped: true` and the exit code.",
+      "description": "Exit code treated as a no-op success instead of a failure (Airflow's BashOperator default is 99 -- not defaulted here since this component predates this field and existing YAML may rely on every nonzero exit code failing the run; set explicitly to opt in, e.g. 99 for Airflow parity). The asset still materializes successfully; metadata records `skipped: true` and the exit code. See on_skip_exit_code to skip the downstream assets instead, like Airflow does.",
+      "required": false
+    },
+    "on_skip_exit_code": {
+      "type": "string",
+      "default": "continue",
+      "enum": [
+        "continue",
+        "skip_downstream"
+      ],
+      "label": "On Skip Exit Code",
+      "description": "What the skip_on_exit_code exit code does to the assets after this one. 'continue' (default, unchanged behaviour): the asset materializes (metadata `skipped: true`), so downstream assets run. 'skip_downstream': Airflow parity (the task is marked skipped and so is everything after it) -- the asset is not materialized (an asset observation records `skipped: true` and the exit code), so Dagster skips every asset that depends on it in the same run.",
       "required": false
     },
     "timeout_seconds": {

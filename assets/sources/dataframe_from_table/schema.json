@@ -282,5 +282,5 @@
     "from",
     "table"
   ],
-  "name": "DataFrame from Table"
+  "name": "Database Table"
 }

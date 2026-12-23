@@ -1,4 +1,4 @@
-# DataFrame to GCS
+# Write to GCS (`dataframe_to_gcs`)
 
 Write a pandas DataFrame to Google Cloud Storage as Parquet, CSV, or JSON using gcsfs.
 

@@ -1,4 +1,4 @@
-# DataFrame to ADLS
+# Write to ADLS (`dataframe_to_adls`)
 
 Write a pandas DataFrame to Azure Data Lake Storage Gen2 as Parquet, CSV, or JSON using adlfs.
 

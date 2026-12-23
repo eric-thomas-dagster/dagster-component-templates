@@ -322,8 +322,10 @@ def test_none_failed_all_succeed_one_skipped_one_failed():
     assert r.state("n") == "success"
     r = run([cmd("a", "echo a"), cmd("b", "exit 99"), cmd("n", 'echo "a=$UPSTREAM_A b=${UPSTREAM_B-unset}"', ["a", "b"], **rule)])
     assert r.success and r.outputs["n"] == {"state": "success", "value": "a=a b=unset"}
+    # upstream_failed: no step needs to run after a failure, so the job keeps Dagster's default
+    # executor rule and n is never started (as for all_success), and the run fails
     r = run([cmd("a", "echo a"), cmd("b", "exit 1"), cmd("n", "echo n", ["a", "b"], **rule)])
-    assert r.state("n") == "upstream_failed" and r.status("n") == "STEP_SUCCESS"
+    assert not r.success and not r.ran("n") and r.state("n") is None
 
 
 def test_none_failed_min_one_success():
@@ -333,7 +335,7 @@ def test_none_failed_min_one_success():
     r = run([cmd("a", "exit 99"), cmd("b", "exit 99"), cmd("n", "echo n", ["a", "b"], **rule)])
     assert r.state("n") == "skipped"
     r = run([cmd("a", "echo a"), cmd("b", "exit 1"), cmd("n", "echo n", ["a", "b"], **rule)])
-    assert r.state("n") == "upstream_failed"
+    assert not r.success and not r.ran("n")  # upstream_failed: never started (Dagster's default rule)
 
 
 def test_one_success():

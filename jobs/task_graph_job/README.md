@@ -90,12 +90,9 @@ With every step on `all_success` (the default), the job is plain Dagster: each o
 upstream step, so a skipped upstream makes Dagster skip the step and a failed one keeps it from
 running.
 
-When any step uses another rule, the job's executor gets
-`step_dependency_config: {require_upstream_step_success: false}` (forced for the multiprocess and
-in_process executors; other executor settings still apply), and every op passes an outcome
-`{state, value}` downstream as its last act, also when it fails on its final attempt (earlier
-attempts that will be retried report nothing). Each step evaluates its rule from its upstreams'
-states:
+When any step uses another rule, every op passes an outcome `{state, value}` downstream as its
+last act, also when it fails on its final attempt (earlier attempts that will be retried report
+nothing). Each step evaluates its rule from its upstreams' states:
 
 | rule | runs when | otherwise |
 |---|---|---|
@@ -106,9 +103,20 @@ states:
 | `one_success` | at least one upstream succeeded (after all have finished) | `upstream_failed` / `skipped` |
 
 A step that doesn't run that way does none of its work and records the state in
-`airflow/state` metadata; states keep flowing, so `a` fails -> `b` (all_success) is
-`upstream_failed` -> `c` (all_done) still runs. Upstreams without a value pass `None` to a callable
-and leave the `UPSTREAM_*` env var unset. A failed step still fails the run.
+`airflow/state` metadata. Upstreams without a value pass `None` to a callable and leave the
+`UPSTREAM_*` env var unset. A failed step still fails the run.
+
+Only some rules ever run a step after an upstream **failed**: `all_done`, and `one_success` with
+more than one upstream. Only a job with such a step gets
+`step_dependency_config: {require_upstream_step_success: false}` on its executor (forced for the
+multiprocess and in_process executors; other executor settings still apply), so steps start once
+their upstreams' outcomes exist; states then keep flowing, so `a` fails -> `b` (all_success) records
+`upstream_failed` -> `c` (all_done) still runs.
+
+Every other job keeps Dagster's default executor rule: a step with a failed upstream is never
+started, which is Airflow's `upstream_failed` for `all_success`, `none_failed` and
+`none_failed_min_one_success` (and for `one_success` with a single upstream). Such a step shows as
+not executed in Dagster rather than recording `airflow/state: upstream_failed`.
 
 ## Branching
 
@@ -144,11 +152,22 @@ steps:
 - If the branch step itself skips (`SkipStep`) or, in a trigger-rule job, fails or doesn't run, its
   downstream steps are handled as for any other step with that state.
 
-Under `require_upstream_step_success: false` (the trigger-rule executor setting) Dagster never
-starts a fan-in step whose sources are only partly there, so the component adjusts that readiness
-check for the steps it tags `task_graph_job/fan_in` (only those): a fan-in source also counts as
-ready once its step has finished without yielding it. This touches a private Dagster class
-(`ActiveExecution`); every other step, in this job and others, keeps Dagster's own rule.
+With Dagster's default executor rule a fan-in join needs nothing extra: it runs when at least one
+source produced, is skipped when none did, and is never started when an upstream failed. That is
+exactly `none_failed_min_one_success` below a branch, so a branching job whose joins use
+`none_failed_min_one_success` / `none_failed` uses only public Dagster.
+
+**When a private Dagster hook is used.** One combination needs more: a job that has a join below a branch (a fan-in
+input) **and** a step that must run after a failure (`all_done`, or `one_success` with several
+upstreams), because that job runs under `require_upstream_step_success: false`. In that mode
+Dagster never starts a fan-in step whose sources are only partly there (the run would wait
+forever). For such a job only, while it is built, the component adjusts that readiness check in
+the private Dagster class `ActiveExecution`, and only for the steps it tags
+`task_graph_job/fan_in`: a fan-in source also counts as ready once its step has finished without
+yielding it. Every other step, in this job and others, keeps Dagster's own rule, and nothing is
+changed at import time or for any other job. If the installed Dagster doesn't have that class
+and method in the expected shape, that job fails to build with an error naming the combination
+and the Dagster version, instead of hanging or misbehaving at run time.
 
 A fan-in input can only join steps of the same task group; a trigger-rule join whose upstreams
 sit in other groups makes the job flat (as for group cycles, below).

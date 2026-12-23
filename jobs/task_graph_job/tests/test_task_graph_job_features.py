@@ -5,6 +5,7 @@ the trigger-rule executor setting (and the job-level callback executor) are in e
 """
 import json
 import pathlib
+import subprocess
 import sys
 
 import dagster as dg
@@ -302,6 +303,111 @@ def test_fan_in_across_groups_falls_back_to_flat():
     assert not component(steps).task_groups_nested()
     r = run(steps, params={"pick": "g.b"})
     assert r.status("g__a") == "STEP_SKIPPED" and r.value("join")["value"]["g_b"] == "b"
+
+
+# ---- the private readiness hook: only for branch fan-in + a failure-tolerant step ----------------
+
+
+def _all_done_below_branch_steps():
+    """A fan-in join below a branch AND a step that must run after a failure (all_done)."""
+    return [
+        py("br", "pick", branch=True),
+        py("a", "give", ["br"], kwargs={"value": "a"}),
+        py("b", "give", ["br"], kwargs={"value": "b"}),
+        py("join", "collect", ["a", "b"], **NFMOS),
+        py("cleanup", "collect", ["join"], trigger_rule="all_done"),
+    ]
+
+
+def test_failure_tolerant_steps():
+    steps = [py("a", "give", kwargs={"value": 1}), py("b", "give", kwargs={"value": 2}),
+             py("one_up", "collect", ["a"], trigger_rule="one_success"),
+             py("two_up", "collect", ["a", "b"], trigger_rule="one_success"),
+             py("nf", "collect", ["a", "b"], trigger_rule="none_failed"),
+             py("nfmos", "collect", ["a", "b"], **NFMOS),
+             py("done", "collect", ["a"], trigger_rule="all_done")]
+    assert component(steps).failure_tolerant_steps() == ["two_up", "done"]
+    assert component(nested_branch_steps()).failure_tolerant_steps() == []
+
+
+def test_branch_job_with_only_none_failed_min_one_success_joins_uses_public_dagster_only():
+    """example_nested_branch_dag: default executor rule, no fan-in tag, and (in a fresh process, after
+    building and running every branch choice) ActiveExecution is untouched."""
+    script = f"""
+import sys
+sys.path.insert(0, {str(TESTS_DIR)!r})
+import dagster as dg
+from dagster._core.execution.plan.active import ActiveExecution
+import test_task_graph_job_features as f
+
+original = ActiveExecution._all_upstream_outputs_produced
+job = f.component(f.nested_branch_steps()).build_job()
+assert job.executor_def is dg.multi_or_in_process_executor, job.executor_def
+assert f.mod.FAN_IN_TAG not in job.graph.node_named("join_1").definition.tags
+expected = {{
+    ("true_1", "true_2"): ("success", "skipped"),
+    ("false_1", "true_2"): ("success", "success"),
+    ("false_1", "false_2"): ("success", "success"),
+}}
+for (p1, p2), (j1, j2) in expected.items():
+    r = f.run(f.nested_branch_steps(), params={{"pick1": p1, "pick2": p2}})
+    assert r.success, (p1, p2)
+    assert (r.airflow_state("join_1"), r.airflow_state("join_2")) == (j1, j2), (p1, p2)
+assert ActiveExecution._all_upstream_outputs_produced is original
+assert not f.mod._fan_in_hook_installed()
+print("PUBLIC_ONLY_OK")
+"""
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, encoding="utf-8",
+                          cwd=str(TESTS_DIR), timeout=600)
+    assert proc.returncode == 0 and "PUBLIC_ONLY_OK" in proc.stdout, proc.stdout[-3000:] + proc.stderr[-3000:]
+
+
+def test_branch_join_after_a_failure_with_none_failed_min_one_success_is_upstream_failed():
+    """Under the default executor rule a fan-in join with a failed upstream is never started."""
+    steps = [
+        py("br", "pick", branch=True),
+        py("a", "boom", ["br"]),
+        py("b", "give", ["br"], kwargs={"value": "b"}),
+        py("join", "collect", ["a", "b"], **NFMOS),
+    ]
+    r = run(steps, params={"pick": ["a", "b"]})
+    assert not r.success and r.status("a") == "STEP_FAILURE" and not r.ran("join")
+    r = run(steps, params={"pick": "b"})  # the failing path not followed: join runs
+    assert r.success and r.status("a") == "STEP_SKIPPED" and r.value("join")["value"]["b"] == "b"
+
+
+def test_branch_fan_in_plus_all_done_installs_the_hook_and_runs():
+    job = component(_all_done_below_branch_steps()).build_job()
+    assert mod._fan_in_hook_installed()
+    # join and cleanup (all_done below the branch) take fan-in inputs; the others aren't tagged
+    assert job.graph.node_named("join").definition.tags[mod.FAN_IN_TAG] == "true"
+    assert job.graph.node_named("cleanup").definition.tags[mod.FAN_IN_TAG] == "true"
+    assert mod.FAN_IN_TAG not in job.graph.node_named("a").definition.tags
+    r = run(_all_done_below_branch_steps(), params={"pick": "b"})
+    assert r.success and r.status("a") == "STEP_SKIPPED"
+    assert r.value("join")["value"]["b"] == "b" and r.airflow_state("cleanup") == "success"
+
+
+@pytest.mark.parametrize("breakage", ["signature", "missing"])
+def test_hook_guard_fails_only_that_job_with_a_clear_error(monkeypatch, breakage):
+    from dagster._core.execution.plan.active import ActiveExecution
+
+    if breakage == "signature":
+        monkeypatch.setattr(ActiveExecution, "_all_upstream_outputs_produced",
+                            lambda self, step_key, extra: True)
+        match = "has parameters"
+    else:
+        monkeypatch.delattr(ActiveExecution, "_all_upstream_outputs_produced")
+        match = "is missing"
+    with pytest.raises(RuntimeError, match=match) as err:
+        component(_all_done_below_branch_steps()).build_job()
+    msg = str(err.value)
+    assert "'tg'" in msg and "fan-in step(s) ['join', 'cleanup']" in msg and "(['cleanup']: all_done" in msg
+    assert f"Dagster {dg.__version__}" in msg
+    assert not mod._fan_in_hook_installed()
+    # jobs without that combination don't need the hook and still build
+    component(nested_branch_steps()).build_job()
+    component([py("bad", "boom"), py("after", "collect", ["bad"], trigger_rule="all_done")]).build_job()
 
 
 # ---- inputs -------------------------------------------------------------------------------------

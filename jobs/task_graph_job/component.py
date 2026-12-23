@@ -838,9 +838,11 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
 
     default mode (every rule all_success): inputs are the upstream values themselves, so a
     skipped upstream (no value) makes Dagster skip this step, a failed one keeps it from running.
-    mixed mode (some non-default rule; the executor runs a step once its inputs exist, see
-    `_mixed_executor`): every op yields an outcome envelope {state, value} as its last act, also
-    when it fails (on its final attempt), and evaluates its own trigger rule from its upstreams'.
+    mixed mode (some non-default rule): every op yields an outcome envelope {state, value} as its
+    last act, also when it fails (on its final attempt), and evaluates its own trigger rule from its
+    upstreams'. Only when some step must run after a failure does the executor also run a step once
+    its inputs exist (see `_mixed_executor`); otherwise Dagster's default keeps every step with a
+    failed upstream from starting, which is `upstream_failed` for the remaining rules.
     """
     sid = step["id"]
     wiring = plan["wiring"][sid]
@@ -877,8 +879,8 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
     tags = {"airflow/task_id": sid, "airflow/trigger_rule": step["trigger_rule"], **(step.get("op_tags") or {})}
     if is_branch:
         tags["airflow/branch"] = "true"
-    if any(fan for _n, _s, fan in wiring):
-        tags[FAN_IN_TAG] = "true"
+    if plan.get("fan_in_hook") and any(fan for _n, _s, fan in wiring):
+        tags[FAN_IN_TAG] = "true"  # only in jobs that use the readiness hook (see _ensure_fan_in_readiness)
 
     def _execute(context, values: Dict[str, Any], keyvals: Dict[tuple, Any]):
         params = getattr(context.resources, PARAMS_RESOURCE_KEY, None) or {}
@@ -1054,20 +1056,73 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
 FAN_IN_TAG = "task_graph_job/fan_in"
 
 
-def _ensure_fan_in_readiness() -> None:
+def _fan_in_hook_problem() -> Optional[str]:
+    """Why the private readiness hook can't be installed on this Dagster version (None: it can)."""
+    try:
+        from dagster._core.execution.plan.active import ActiveExecution
+        from dagster._core.execution.plan.inputs import FromMultipleSources  # noqa: F401
+    except ImportError as e:
+        return f"cannot import ActiveExecution / FromMultipleSources ({e})"
+    for name in ("_all_upstream_outputs_produced", "_has_produced_output", "get_step_by_key"):
+        if not callable(getattr(ActiveExecution, name, None)):
+            return f"ActiveExecution.{name} is missing"
+    current = ActiveExecution._all_upstream_outputs_produced
+    if getattr(current, "_task_graph_job_fan_in", False):
+        return None
+    try:
+        params = list(inspect.signature(current).parameters)
+    except (TypeError, ValueError):
+        params = None
+    if params != ["self", "step_key"]:
+        return f"ActiveExecution._all_upstream_outputs_produced has parameters {params}, expected ['self', 'step_key']"
+    try:
+        init_src = inspect.getsource(ActiveExecution.__init__)
+    except (OSError, TypeError):
+        init_src = None
+    if init_src is not None and not all(a in init_src for a in ("self._success", "self._skipped")):
+        return "ActiveExecution no longer tracks finished steps in _success / _skipped"
+    return None
+
+
+def _fan_in_hook_installed() -> bool:
+    try:
+        from dagster._core.execution.plan.active import ActiveExecution
+    except ImportError:
+        return False
+    current = getattr(ActiveExecution, "_all_upstream_outputs_produced", None)
+    return bool(getattr(current, "_task_graph_job_fan_in", False))
+
+
+def _ensure_fan_in_readiness(job_name: str, fan_in_steps: List[str], tolerant_steps: List[str]) -> None:
     """Let a partial fan-in run under require_upstream_step_success=false.
 
-    In that mode Dagster starts a step only when every upstream output exists, and skips a fan-in
-    step only when every source is missing -- a fan-in with some sources skipped is never started
-    (the run waits forever). For steps tagged FAN_IN_TAG only (a trigger-rule join below a branch),
-    a fan-in source also counts as ready once its step has finished (succeeded without yielding
-    it, or was skipped). Every other step keeps Dagster's own rule.
+    Only called (lazily, while building the job) for a job that needs that executor setting (some
+    step must run after an upstream failure: all_done, or one_success with several upstreams) AND
+    has a trigger-rule join below a branch (a fan-in input). In that mode Dagster starts a step only
+    when every upstream output exists, and skips a fan-in step only when every source is missing --
+    a fan-in with some sources skipped is never started (the run waits forever). For steps tagged
+    FAN_IN_TAG only, a fan-in source also counts as ready once its step has finished (succeeded
+    without yielding it, or was skipped). Every other step keeps Dagster's own rule, and Dagster
+    only consults this check under require_upstream_step_success=false.
+
+    This touches private Dagster (`ActiveExecution`); if it isn't shaped as expected, the job fails
+    to build with a clear error instead of hanging or misbehaving at run time.
     """
+    if _fan_in_hook_installed():
+        return
+    problem = _fan_in_hook_problem()
+    if problem is not None:
+        raise RuntimeError(
+            f"task_graph_job {job_name!r}: this job has a trigger-rule join below a branch "
+            f"(fan-in step(s) {fan_in_steps}) AND step(s) that must run after an upstream failure "
+            f"({tolerant_steps}: all_done, or one_success with several upstreams). That combination "
+            f"relies on a private Dagster hook that Dagster {dg.__version__} doesn't provide as "
+            f"expected: {problem}. Use none_failed_min_one_success / none_failed for those steps, "
+            f"or a Dagster version this component supports."
+        )
     from dagster._core.execution.plan.active import ActiveExecution
     from dagster._core.execution.plan.inputs import FromMultipleSources
 
-    if getattr(ActiveExecution, "_task_graph_job_fan_in", False):
-        return
     original = ActiveExecution._all_upstream_outputs_produced
 
     def _all_upstream_outputs_produced(self, step_key):
@@ -1085,15 +1140,17 @@ def _ensure_fan_in_readiness() -> None:
                 return False
         return True
 
+    _all_upstream_outputs_produced._task_graph_job_fan_in = True
+    _all_upstream_outputs_produced._task_graph_job_original = original
     ActiveExecution._all_upstream_outputs_produced = _all_upstream_outputs_produced
-    ActiveExecution._task_graph_job_fan_in = True
 
 
 def _mixed_executor(base=None):
     """The default executor (multiprocess, or in_process when selected) with
     step_dependency_config.require_upstream_step_success = false: a step runs once its inputs
-    exist even if the upstream step failed afterwards -- which is how all_done / none_failed
-    steps run after a failure (the failing op yields its outcome before it raises)."""
+    exist even if the upstream step failed afterwards -- which is how all_done / one_success
+    steps run after a failure (the failing op yields its outcome before it raises). Used only for
+    jobs with such a step (`TaskGraphJobComponent.failure_tolerant_steps`)."""
     base = base or dg.multi_or_in_process_executor
 
     def _force(cfg):
@@ -1336,6 +1393,20 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def uses_non_default_rules(self) -> bool:
         return any(s["trigger_rule"] != "all_success" for s in self.steps)
 
+    def failure_tolerant_steps(self) -> List[str]:
+        """Steps that must be able to run after an upstream failed: `all_done`, and `one_success`
+        with several upstreams (one failed, another succeeded). Only these need the executor's
+        require_upstream_step_success=false. Every other rule doesn't run after a failure
+        (`upstream_failed`), which is exactly what Dagster's default does: a step with a failed
+        upstream is never started, also a fan-in step (which Dagster otherwise runs when at least
+        one source produced, and skips when none did)."""
+        out = []
+        for s in self.steps:
+            rule = s["trigger_rule"]
+            if rule == "all_done" or (rule == "one_success" and len(set(s["depends_on"])) > 1):
+                out.append(s["id"])
+        return out
+
     def task_groups_nested(self) -> bool:
         """True when the task groups can be nested graphs: no cycle between sibling nodes at any
         level (Airflow allows g1.a >> g2.b >> g1.c; Dagster graphs can't express g1 <-> g2), and
@@ -1385,8 +1456,13 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         steps = {s["id"]: s for s in self.steps}
         plan = _plan(self.steps, mixed)
         wiring = plan["wiring"]
-        if any(fan for w in wiring.values() for _n, _s, fan in w):
-            _ensure_fan_in_readiness()
+        # require_upstream_step_success=false only where some step must run after a failure; then
+        # (and only then) a fan-in join needs the private readiness hook.
+        tolerant_steps = self.failure_tolerant_steps()
+        fan_in_steps = [s for s, w in wiring.items() if any(fan for _n, _s, fan in w)]
+        plan["fan_in_hook"] = bool(tolerant_steps and fan_in_steps)
+        if plan["fan_in_hook"]:
+            _ensure_fan_in_readiness(self.job_name, fan_in_steps, tolerant_steps)
 
         def path_of(i: str):
             return tuple(i.split(".")) if nested else (_flat_name(i),)
@@ -1514,7 +1590,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 dg.multi_or_in_process_executor, self.job_name,
                 self.on_success_callback, self.on_failure_callback, defaults,
             )
-        if mixed:
+        if tolerant_steps:
             executor = _mixed_executor(executor)
         if executor is not None:
             job_kwargs["executor_def"] = executor

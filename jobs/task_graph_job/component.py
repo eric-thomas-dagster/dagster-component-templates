@@ -10,6 +10,7 @@ run-time Jinja templating and callbacks are supported. Optionally a schedule.
 import datetime
 import importlib
 import inspect
+import itertools
 import json
 import os
 import re
@@ -199,6 +200,35 @@ class _StepSpec(BaseModel):
     on_success_callback: Optional[List[str]] = None
     on_failure_callback: Optional[List[str]] = None
     on_retry_callback: Optional[List[str]] = None
+    # assets / mapping / teardown
+    inlets: Optional[Dict[str, str]] = None
+    outlets: Optional[Dict[str, str]] = None
+    expand: Optional[Dict[str, Any]] = None
+    teardown: bool = False
+
+    @field_validator("inlets", "outlets", mode="before")
+    @classmethod
+    def _coerce_assets(cls, v, info):
+        return _asset_map(v, info.field_name)
+
+    @field_validator("expand", mode="before")
+    @classmethod
+    def _coerce_expand(cls, v):
+        """{parameter: a list to map over | 'step_id' / 'step_id.key' whose value is that list}."""
+        if v is None:
+            return None
+        if not isinstance(v, dict) or not v:
+            raise ValueError("expand must be a non-empty mapping of parameter name -> list (or upstream step id)")
+        out = {}
+        for k, val in v.items():
+            k = str(k).strip()
+            if isinstance(val, (list, tuple)):
+                out[k] = list(val)
+            elif isinstance(val, str) and val.strip():
+                out[k] = val.strip()
+            else:
+                raise ValueError(f"expand: {k!r} must be a list or an upstream step id ('step_id' / 'step_id.key')")
+        return out
 
     @field_validator("id", mode="before")
     @classmethod
@@ -319,6 +349,21 @@ class _StepSpec(BaseModel):
                 )
         if self.branch and (self.outputs or self.multiple_outputs):
             raise ValueError(f"step {self.id!r}: a branch step can't have `outputs` / `multiple_outputs`")
+        if self.expand:
+            if self.branch or self.outputs or self.multiple_outputs:
+                raise ValueError(f"step {self.id!r}: a mapped step (`expand`) can't be a branch or have `outputs` / `multiple_outputs`")
+            for k, val in self.expand.items():
+                if kind == "command":
+                    if k not in ("command", "env") and not _ENV_NAME.match(k):
+                        raise ValueError(f"step {self.id!r}: expand {k!r}: a command step maps `command`, `env` or an env var name")
+                    if k == "command" and self.command_file is not None:
+                        raise ValueError(f"step {self.id!r}: expand `command` needs `command`, not `command_file`")
+                elif not _IDENT.match(k):
+                    raise ValueError(f"step {self.id!r}: expand {k!r} is not a valid parameter name")
+                if isinstance(val, list) and k == "env" and not all(isinstance(x, dict) for x in val):
+                    raise ValueError(f"step {self.id!r}: expand `env` must be a list of mappings")
+        if self.teardown and "trigger_rule" not in self.model_fields_set:
+            self.trigger_rule = "all_done"                 # Airflow runs a teardown whatever happened upstream
         if self.id in self.depends_on:
             raise ValueError(f"step {self.id!r} depends on itself")
         return self
@@ -387,6 +432,24 @@ def _plan(steps: List[dict], mixed: bool) -> dict:
             r[param] = (u, k)
         refs[i] = r
 
+    expand_refs: Dict[str, Dict[str, Tuple[str, Optional[str]]]] = {}
+    for i, s in by_id.items():
+        for param, ref in (s.get("expand") or {}).items():
+            if not isinstance(ref, str):
+                continue
+            u, k = _resolve_ref(ref, by_id)
+            if u == i:
+                raise ValueError(f"step {i!r}: expand refers to the step itself")
+            if k is not None:
+                us = by_id[u]
+                if u in branches or (not us.get("outputs") and not us.get("multiple_outputs")):
+                    raise ValueError(f"step {i!r}: expand {ref!r}: step {u!r} declares no `outputs` (or `multiple_outputs: true`)")
+                if us.get("outputs") and not us.get("multiple_outputs") and k not in us["outputs"]:
+                    raise ValueError(f"step {i!r}: expand {ref!r}: {k!r} is not in step {u!r}'s outputs {us['outputs']}")
+                if k not in keys[u]:
+                    keys[u].append(k)
+            expand_refs.setdefault(i, {})[param] = (u, k)
+
     # descendants, for the branch markers
     desc: Dict[str, set] = {}
 
@@ -410,7 +473,9 @@ def _plan(steps: List[dict], mixed: bool) -> dict:
     for s, ups in deps.items():
         rule = by_id[s]["trigger_rule"]
         plain_ups = [u for u in ups if u not in branches]
-        key_refs = list(dict.fromkeys((u, k) for u, k in (refs.get(s) or {}).values() if k is not None))
+        key_refs = list(dict.fromkeys(
+            (u, k) for u, k in [*(refs.get(s) or {}).values(), *(expand_refs.get(s) or {}).values()] if k is not None
+        ))
         fan_in = mixed and rule != "all_success" and any(markers[u] for u in plain_ups)
         w = []
         for u in ups:
@@ -437,6 +502,7 @@ def _plan(steps: List[dict], mixed: bool) -> dict:
         "branches": branches,
         "keys": keys,
         "refs": refs,
+        "expand_refs": expand_refs,
         "wiring": wiring,
         "fan_in_sources": fan_in_sources,
     }
@@ -517,17 +583,29 @@ def _logical_date(context, params: dict) -> datetime.datetime:
 
 
 def _airflow_context(context, step: dict, job_name: str, params: dict,
-                     values: Dict[str, Any], keyvals: Dict[tuple, Any], pushed: Optional[Dict[str, Any]] = None) -> dict:
-    """The template / callback context: params, ds, ts, logical_date, run_id, dag, task, ti, macros, var."""
+                     values: Dict[str, Any], keyvals: Dict[tuple, Any], pushed: Optional[Dict[str, Any]] = None,
+                     outlet_events: Optional["_OutletEvents"] = None) -> dict:
+    """The template / callback context: params, ds, ts, logical_date, run_id, dag, task, ti, macros, var, and the asset
+    accessors inlet_events / outlet_events / triggering_asset_events (`triggering_dataset_events`)."""
     dt = _logical_date(context, params)
     ds = dt.strftime("%Y-%m-%d")
     run_id = context.run_id
     task_id = step["id"]
     group = task_id.rpartition(".")[0]
 
-    def xcom_pull(task_ids=None, key="return_value", **_ignored):
+    def xcom_pull(task_ids=None, key="return_value", dag_id=None, run_id=None, include_prior_dates=False, **_ignored):
+        other_run = dag_id not in (None, job_name) or run_id not in (None, context.run_id)
+
         def one(tid):
             tid = str(tid)
+            if other_run:
+                return _xcom_from_runs(context, dag_id or job_name, tid, key or "return_value", run_id)
+            local = _local(tid)
+            if local is None and include_prior_dates:
+                return _xcom_from_runs(context, job_name, tid, key or "return_value")
+            return local
+
+        def _local(tid):
             if tid not in values and group and f"{group}.{tid}" in values:
                 tid = f"{group}.{tid}"
             if key in (None, "return_value"):
@@ -551,7 +629,11 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
 
     try_number = int(getattr(context, "retry_number", 0) or 0) + 1
     ti = _Obj(f"TaskInstance {job_name}.{task_id}", task_id=task_id, dag_id=job_name, run_id=run_id,
-              try_number=try_number, state="running", xcom_pull=xcom_pull, xcom_push=xcom_push)
+              try_number=try_number, map_index=-1, state="running", xcom_pull=xcom_pull, xcom_push=xcom_push)
+    inlets = step.get("inlets") or {}
+    outlets = step.get("outlets") or {}
+    outlet_events = outlet_events if outlet_events is not None else _OutletEvents(outlets)
+    triggering = _triggering_events(context)
     return {
         "params": dict(params),
         "logical_date": dt,
@@ -571,7 +653,236 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
         "var": types.SimpleNamespace(value=_VarAccessor(False), json=_VarAccessor(True)),
         "ti": ti,
         "task_instance": ti,
+        "inlets": [_asset_obj(n, dg.AssetKey.from_user_string(k)) for n, k in inlets.items()],
+        "outlets": [_asset_obj(n, dg.AssetKey.from_user_string(k)) for n, k in outlets.items()],
+        "inlet_events": _InletEvents(context, inlets),
+        "outlet_events": outlet_events,
+        "triggering_asset_events": triggering,
+        "triggering_dataset_events": triggering,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# assets: outlets, inlet / triggering events, XComs of other runs
+# ---------------------------------------------------------------------------------------------
+
+TRIGGER_EVENTS_TAG = "airflow/triggering_asset_events"   # {asset key: [storage ids]}, set by asset_to_job_trigger_sensor
+INLET_EVENTS_LIMIT = 100                                 # newest materializations `inlet_events[asset]` returns
+XCOM_RUNS_LIMIT = 50                                     # runs a cross-run xcom_pull looks back through
+XCOM_METADATA_LIMIT = 65536                              # bytes of JSON kept as a step's `airflow/xcom` metadata
+
+
+def _asset_map(v, what: str) -> Optional[Dict[str, str]]:
+    """`inlets` / `outlets`: a list of asset keys ('a/b'), or {Airflow asset name or uri: asset key}."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        v = v.split(",")
+    if isinstance(v, (list, tuple)):
+        v = {str(x).strip(): str(x).strip() for x in v if str(x).strip()}
+    if not isinstance(v, dict):
+        raise ValueError(f"{what} must be a list of asset keys, or a mapping of Airflow asset name / uri -> asset key")
+    out = {}
+    for name, key in v.items():
+        key = str(name if key is None else key).strip()
+        if not key:
+            raise ValueError(f"{what}: {name!r} needs an asset key")
+        out[str(name).strip()] = key
+    return out
+
+
+def _ref_names(ref) -> List[str]:
+    """What an Airflow asset reference is looked up by: a string itself, an AssetKey its key, an Asset / Dataset its uri and name."""
+    if isinstance(ref, str):
+        return [ref.strip()]
+    if isinstance(ref, dg.AssetKey):
+        return [ref.to_user_string()]
+    names = [str(getattr(ref, a)) for a in ("uri", "name") if getattr(ref, a, None)]
+    return names or [str(ref)]
+
+
+def _resolve_asset(ref, declared: Dict[str, str], what: str, strict: bool):
+    """-> (Airflow name, AssetKey) of a declared inlet / outlet, matched by Airflow name / uri or by asset key.
+    Not strict: a string or AssetKey that is not declared is taken as an asset key itself."""
+    names = _ref_names(ref)
+    for n in names:
+        if n in declared:
+            return n, dg.AssetKey.from_user_string(declared[n])
+        for airflow_name, key in declared.items():
+            if key == n:
+                return airflow_name, dg.AssetKey.from_user_string(key)
+    if strict or not isinstance(ref, (str, dg.AssetKey)):
+        raise KeyError(f"{names[0]!r} is not one of this step's {what} {sorted(declared)}")
+    return names[0], dg.AssetKey.from_user_string(names[0])
+
+
+def _md_python(md) -> dict:
+    """Dagster metadata -> plain values (a MetadataValue's `.value`)."""
+    return {k: getattr(v, "value", v) for k, v in (md or {}).items()}
+
+
+def _jsonable(v):
+    return json.loads(json.dumps(v, default=str))
+
+
+def _md_value(v):
+    """An Airflow `extra` value -> Dagster metadata."""
+    if v is None:
+        return dg.MetadataValue.null()
+    if isinstance(v, (str, int, float, bool)):
+        return v
+    if isinstance(v, (dict, list, tuple)):
+        return dg.MetadataValue.json(_jsonable(v))
+    return str(v)
+
+
+def _asset_obj(name: str, key) -> "_Obj":
+    return _Obj(f"Asset(uri={name!r})", uri=name, name=name, key=key, asset_key=key.to_user_string())
+
+
+def _event_obj(instance, record, asset, runs: Dict[str, Optional[str]]) -> "_Obj":
+    """An asset materialization as Airflow's AssetEvent / DatasetEvent: `.extra` (its metadata), `.timestamp`,
+    `.source_run_id`, `.source_dag_id` (the run's job), `.source_task_id`, `.partition_key`."""
+    entry = record.event_log_entry
+    mat = entry.asset_materialization
+    md = _md_python(mat.metadata if mat else {})
+    rid = entry.run_id
+    if rid not in runs:
+        try:
+            run = instance.get_run_by_id(rid)
+        except Exception:
+            run = None
+        runs[rid] = run.job_name if run is not None else None
+    return _Obj(
+        f"AssetEvent({asset.uri!r}, run {rid})",
+        extra={k: v for k, v in md.items() if not k.startswith(("airflow/", "dagster/"))},
+        timestamp=datetime.datetime.fromtimestamp(entry.timestamp, tz=datetime.timezone.utc),
+        source_run_id=rid, source_dag_id=runs[rid], source_task_id=md.get("airflow/task_id") or entry.step_key,
+        source_map_index=-1, partition_key=getattr(mat, "partition", None), storage_id=record.storage_id,
+        asset=asset, dataset=asset, uri=asset.uri,
+    )
+
+
+class _AssetEvents(dict):
+    """{asset: [events]}, also looked up by an Asset / Dataset, its uri or name, or an asset key."""
+
+    def __getitem__(self, ref):
+        if dict.__contains__(self, ref):
+            return dict.__getitem__(self, ref)
+        names = set(_ref_names(ref))
+        for asset, events in self.items():
+            if names & {asset.uri, asset.asset_key}:
+                return events
+        raise KeyError(ref)
+
+    def __contains__(self, ref):
+        try:
+            self[ref]
+            return True
+        except KeyError:
+            return False
+
+
+class _InletEvents:
+    """Airflow's `inlet_events[asset]`: the asset's materializations, oldest first (the newest `INLET_EVENTS_LIMIT`)."""
+
+    def __init__(self, context, declared: Dict[str, str]):
+        self._context, self._declared, self._cache, self._runs = context, declared, {}, {}
+
+    def __getitem__(self, ref):
+        name, key = _resolve_asset(ref, self._declared, "inlets", strict=False)
+        ks = key.to_user_string()
+        if ks not in self._cache:
+            inst = self._context.instance
+            records = inst.fetch_materializations(key, limit=INLET_EVENTS_LIMIT).records   # newest first
+            asset = _asset_obj(name, key)
+            self._cache[ks] = [_event_obj(inst, r, asset, self._runs) for r in reversed(records)]
+        return self._cache[ks]
+
+
+class _OutletEvents:
+    """Airflow's `outlet_events[asset]`: `.extra` (a dict) becomes the metadata of that outlet's materialization."""
+
+    def __init__(self, declared: Dict[str, str]):
+        self._declared, self.events = declared, {}
+
+    def __getitem__(self, ref):
+        if not self._declared:
+            raise KeyError("this step declares no `outlets`")
+        name, key = _resolve_asset(ref, self._declared, "outlets", strict=True)
+        ks = key.to_user_string()
+        if ks not in self.events:
+            self.events[ks] = _Obj(f"OutletEventAccessor({name!r})", extra={}, key=key, asset=_asset_obj(name, key))
+        return self.events[ks]
+
+
+def _triggering_events(context) -> "_AssetEvents":
+    """The materializations that triggered this run (`asset_to_job_trigger_sensor` names them in a run tag); empty
+    for a run started any other way (as Airflow's is for a manual run)."""
+    out = _AssetEvents()
+    try:
+        raw = (context.run.tags or {}).get(TRIGGER_EVENTS_TAG)
+        ids = json.loads(raw) if raw else {}
+    except Exception:
+        return out
+    inst, runs = context.instance, {}
+    for ks, storage_ids in (ids or {}).items():
+        key = dg.AssetKey.from_user_string(ks)
+        sids = [int(x) for x in storage_ids]
+        records = inst.fetch_materializations(dg.AssetRecordsFilter(asset_key=key, storage_ids=sids), limit=len(sids)).records
+        asset = _asset_obj(ks, key)
+        out[asset] = [_event_obj(inst, r, asset, runs) for r in sorted(records, key=lambda r: r.storage_id)]
+    return out
+
+
+def _outlet_materializations(step: dict, outlet_events: "_OutletEvents") -> List["dg.AssetMaterialization"]:
+    """One materialization per outlet when the step succeeds, with what the callable put in `outlet_events[...].extra`."""
+    out, seen = [], set()
+    for name, ks in (step.get("outlets") or {}).items():
+        key = dg.AssetKey.from_user_string(ks)
+        if key in seen:
+            continue
+        seen.add(key)
+        ev = outlet_events.events.get(key.to_user_string())
+        md = {str(k): _md_value(v) for k, v in dict(getattr(ev, "extra", None) or {}).items()}
+        md["airflow/task_id"] = step["id"]
+        if name != ks:
+            md["airflow/uri"] = name
+        out.append(dg.AssetMaterialization(asset_key=key, metadata=md))
+    return out
+
+
+def _xcom_record(value, pushed: Optional[dict], mapping: Optional[dict]) -> Optional[dict]:
+    """The step's XComs as JSON for its `airflow/xcom` metadata ({key: value}, `return_value` included), so a later run
+    (`xcom_pull(dag_id=..., include_prior_dates=True)`) can read them. Values that aren't JSON are left out."""
+    data = {}
+    for k, v in [*(pushed or {}).items(), *(mapping or {}).items(), ("return_value", value)]:
+        try:
+            data[str(k)] = json.loads(json.dumps(v))
+        except (TypeError, ValueError):
+            continue
+    text = json.dumps(data)
+    return data if len(text.encode("utf-8")) <= XCOM_METADATA_LIMIT else None
+
+
+def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Optional[str] = None) -> Any:
+    """An XCom of another run: `run_id`'s, else the newest earlier run of job `dag_id` where task `task_id` recorded
+    `key` (a task_graph_job step records its XComs as `airflow/xcom` metadata). None when there is none."""
+    inst = context.instance
+    if run_id:
+        run_ids = [str(run_id)]
+    else:
+        runs = inst.get_runs(dg.RunsFilter(job_name=dag_id), limit=XCOM_RUNS_LIMIT)
+        run_ids = [r.run_id for r in runs if r.run_id != context.run_id]
+    for rid in run_ids:
+        for rec in inst.get_records_for_run(rid, of_type=dg.DagsterEventType.STEP_OUTPUT).records:
+            md = _md_python(getattr(rec.event_log_entry.dagster_event.event_specific_data, "metadata", None))
+            if md.get("airflow/task_id") != task_id:
+                continue
+            data = md.get("airflow/xcom")
+            if isinstance(data, dict) and key in data:
+                return data[key]
+    return None
 
 
 def _render(text: str, ctx: dict, step_id: str) -> str:
@@ -751,9 +1062,10 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
                 call_kwargs[name] = value
     if var_kw or "params" in names:
         call_kwargs.setdefault("params", dict(params or {}))
-    for name in ("ti", "task_instance"):                  # Airflow passes the task instance to a callable that names it
-        if name in names and actx is not None:
-            call_kwargs.setdefault(name, actx()["ti"])
+    if actx is not None and (var_kw or names & AIRFLOW_CONTEXT_KEYS):
+        for name, v in actx().items():                    # like Airflow: context keys the callable names, all for **kwargs
+            if var_kw or name in names:
+                call_kwargs.setdefault(name, v)
     if step.get("execution_timeout_seconds"):
         context.log.warning(
             f"[{step['id']}] execution_timeout_seconds is only enforced for command steps; not applied to a python step."
@@ -765,6 +1077,30 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
         if type(e).__name__ in _SKIP_EXCEPTION_NAMES:
             raise _Skipped(str(e) or type(e).__name__) from e
         raise
+
+
+AIRFLOW_CONTEXT_KEYS = frozenset({
+    "params", "logical_date", "execution_date", "ds", "ds_nodash", "ts", "ts_nodash", "run_id", "dag", "task", "dag_run",
+    "task_instance_key_str", "macros", "var", "ti", "task_instance", "inlets", "outlets", "inlet_events", "outlet_events",
+    "triggering_asset_events", "triggering_dataset_events",
+})
+
+
+def _run_mapped(step: dict, lists: Dict[str, list], run_one, context) -> list:
+    """`expand`: one call per combination of the mapped lists (Airflow's cross product), in order; the step's value is
+    the list of their values. An instance that skips is left out; when every one skips (or a list is empty) the step skips."""
+    combos = [dict(zip(lists, c)) for c in itertools.product(*lists.values())]
+    if not combos:
+        raise _Skipped("expand: nothing to map over (an empty list)")
+    results = []
+    for i, combo in enumerate(combos):
+        try:
+            results.append(run_one(i, combo))
+        except _Skipped as s:
+            context.log.info(f"[{step['id']}] mapped instance {i} skipped: {s}")
+    if not results:
+        raise _Skipped(f"every one of the {len(combos)} mapped instance(s) skipped")
+    return results
 
 
 def _normalize_branch(step: dict, ret: Any, children: List[str]) -> List[str]:
@@ -866,6 +1202,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
     is_branch = sid in plan["branches"]
     children = plan["consumers"][sid] if is_branch else []
     refs = plan["refs"].get(sid)
+    expand_refs = plan.get("expand_refs", {}).get(sid) or {}
     tag_envelopes = any(src[0] == sid for src in plan["fan_in_sources"])  # feeds a fan-in: say who we are
 
     ins = {name: dg.In(dg.Any) for name, _srcs, _fan in wiring}
@@ -901,10 +1238,11 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         params = getattr(context.resources, PARAMS_RESOURCE_KEY, None) or {}
         cache: Dict[str, dict] = {}
         pushed: Dict[str, Any] = {}                       # ti.xcom_push(key, value) during this attempt
+        outlet_events = _OutletEvents(step.get("outlets") or {})
 
         def actx() -> dict:
             if "ctx" not in cache:
-                cache["ctx"] = _airflow_context(context, step, job_name, params, values, keyvals, pushed)
+                cache["ctx"] = _airflow_context(context, step, job_name, params, values, keyvals, pushed, outlet_events)
             return cache["ctx"]
 
         def callbacks(kind: str, state: str, exc: Optional[BaseException] = None):
@@ -942,7 +1280,27 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                         "AIRFLOW_CTX_TRY_NUMBER": str(c["ti"].try_number),
                         "AIRFLOW_CTX_DAG_RUN_ID": str(context.run_id),
                     })
-                value = _run_command(step, base_dir, params, values, context, extra, actx)
+                if step.get("expand"):
+                    def run_one(i, combo):
+                        actx()["ti"].map_index = i
+                        s2, env2 = dict(step), dict(extra)
+                        for k_, v_ in combo.items():
+                            if k_ == "command":
+                                s2["command"] = str(v_)
+                            elif k_ == "env":
+                                env2.update({str(a): _env_value(b) for a, b in (v_ or {}).items()})
+                            else:
+                                env2[k_] = _env_value(v_)
+                        return _run_command(s2, base_dir, params, values, context, env2, actx)
+                    value = _run_mapped(step, _expand_lists(values, keyvals), run_one, context)
+                else:
+                    value = _run_command(step, base_dir, params, values, context, extra, actx)
+            elif step.get("expand"):
+                def run_one(i, combo):
+                    actx()["ti"].map_index = i
+                    s2 = dict(step, kwargs={**(step.get("kwargs") or {}), **combo})
+                    return _run_python(s2, params, values, context, mapped, actx)
+                value = _run_mapped(step, _expand_lists(values, keyvals), run_one, context)
             else:
                 value = _run_python(step, params, values, context, mapped, actx)
             followed: List[str] = []
@@ -970,7 +1328,25 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 callbacks("on_failure_callback", "failed", e)
             raise
         callbacks("on_success_callback", "success")
-        return value, followed, mapping, dict(pushed)
+        return value, followed, mapping, dict(pushed), _outlet_materializations(step, outlet_events)
+
+    def _expand_lists(values: Dict[str, Any], keyvals: Dict[tuple, Any]) -> Dict[str, list]:
+        lists = {}
+        for p_, v_ in step["expand"].items():
+            if isinstance(v_, str):                       # an upstream's value
+                u, k = expand_refs[p_]
+                v_ = keyvals.get((u, k)) if k else values.get(u)
+                if v_ is None:
+                    raise _Skipped(f"expand {p_!r}: upstream {u!r} produced no value")
+                if isinstance(v_, str):                   # a command's last stdout line: a JSON list
+                    try:
+                        v_ = json.loads(v_)
+                    except ValueError:
+                        pass
+                if not isinstance(v_, (list, tuple)):
+                    raise dg.Failure(description=f"step {sid!r}: expand {p_!r} needs a list from {u!r}; got {type(v_).__name__}")
+            lists[p_] = list(v_)
+        return lists
 
     def _envelope(state: str, value: Any = None, key: Optional[str] = None, **extra) -> dict:
         env = {"state": state, "value": value, **extra}
@@ -980,8 +1356,11 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 env["key"] = key
         return env
 
-    def _success_metadata(value, followed=None, pushed=None):
-        md = {"airflow/state": "success", "value": _preview(value)}
+    def _success_metadata(value, followed=None, pushed=None, mapping=None):
+        md = {"airflow/state": "success", "value": _preview(value), "airflow/task_id": sid}
+        xcom = _xcom_record(value, pushed, mapping)
+        if xcom is not None:
+            md["airflow/xcom"] = dg.MetadataValue.json(xcom)
         if is_branch:
             md["airflow/followed"] = dg.MetadataValue.json(followed or [])
         if pushed:
@@ -1008,17 +1387,24 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 else:
                     keyvals[(u, k)] = inputs[name]
             try:
-                value, followed, mapping, pushed = _execute(context, values, keyvals)
+                value, followed, mapping, pushed, mats = _execute(context, values, keyvals)
             except _Skipped as s:
                 context.log.info(f"[{sid}] skipped: {s}")
                 yield dg.Output(None, "state", metadata={"airflow/state": "skipped", "reason": str(s), **s.metadata})
                 return
+            except Exception as e:
+                if not (step.get("teardown") and context.retry_number >= step["retries"]):
+                    raise
+                context.log.error(f"[{sid}] teardown failed (the run doesn't fail for it, as in Airflow): {type(e).__name__}: {e}")
+                yield dg.Output(None, "state", metadata={"airflow/state": "failed", "error": str(e)[:2000]})
+                return
+            yield from mats
             if is_branch:
                 for c in followed:
                     yield dg.Output(value, f"to_{_flat_name(c)}")
             for k in keys:
                 yield dg.Output(mapping[k], k)
-            yield dg.Output(value, "result", metadata=_success_metadata(value, followed, pushed))
+            yield dg.Output(value, "result", metadata=_success_metadata(value, followed, pushed, mapping))
             return
 
         envs: Dict[tuple, dict] = {}
@@ -1057,7 +1443,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             for (u, k), env in envs.items() if k is not None
         }
         try:
-            value, followed, mapping, pushed = _execute(context, values, keyvals)
+            value, followed, mapping, pushed, mats = _execute(context, values, keyvals)
         except _Skipped as s:
             context.log.info(f"[{sid}] skipped: {s}")
             yield from _all_outputs("skipped", {"airflow/state": "skipped", "reason": str(s), **s.metadata})
@@ -1067,7 +1453,11 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             if context.retry_number >= step["retries"]:
                 err = str(e)[:2000]
                 yield from _all_outputs("failed", {"airflow/state": "failed", "error": err}, error=err)
+                if step.get("teardown"):              # Airflow doesn't fail the run for a teardown
+                    context.log.error(f"[{sid}] teardown failed (the run doesn't fail for it, as in Airflow): {type(e).__name__}: {e}")
+                    return
             raise
+        yield from mats
         if is_branch:
             for c in children:
                 if c in followed:
@@ -1076,7 +1466,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                     yield dg.Output({"state": "skipped", "value": None, "marker": True}, f"skip_{_flat_name(c)}")
         for k in keys:
             yield dg.Output(_envelope("success", mapping[k], key=k), k)
-        yield dg.Output(_envelope("success", value), "result", metadata=_success_metadata(value, followed, pushed))
+        yield dg.Output(_envelope("success", value), "result", metadata=_success_metadata(value, followed, pushed, mapping))
 
     return _step_op
 
@@ -1404,6 +1794,15 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     u, _k = _resolve_ref(ref, seen)
                 except ValueError as e:
                     raise ValueError(f"step {s['id']!r}: inputs: {e}") from None
+                if u != s["id"] and u not in s["depends_on"]:
+                    s["depends_on"].append(u)
+            for param, ref in (s.get("expand") or {}).items():
+                if not isinstance(ref, str):
+                    continue
+                try:
+                    u, _k = _resolve_ref(ref, seen)
+                except ValueError as e:
+                    raise ValueError(f"step {s['id']!r}: expand {param!r}: {e}") from None
                 if u != s["id"] and u not in s["depends_on"]:
                     s["depends_on"].append(u)
         # cycles (Kahn)

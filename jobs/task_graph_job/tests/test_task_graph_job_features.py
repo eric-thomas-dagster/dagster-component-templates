@@ -34,7 +34,9 @@ def pick(params, which="pick"):
 
 
 def collect(**kwargs):
-    return {k: kwargs[k] for k in sorted(kwargs)}
+    # **kwargs also gets the Airflow context (as in Airflow); keep params and the step's own arguments
+    ctx = set(mod.AIRFLOW_CONTEXT_KEYS) - {"params"}
+    return {k: kwargs[k] for k in sorted(kwargs) if k not in ctx}
 
 
 def stats():
@@ -63,6 +65,70 @@ def push_and_dict(task_instance):
 def pull_pushed(ti, **_inputs):
     return ti.xcom_pull(task_ids="p", key="message_from_the_trigger")
 
+
+
+def produce_with_extra(outlet_events):
+    outlet_events["s3://bucket/data.csv"].extra = {"myNum": 23, "rows": [1, 2]}
+    return "made"
+
+
+def read_inlet(inlet_events):
+    events = inlet_events["s3://bucket/data.csv"]
+    last = events[-1]
+    return {"n": len(events), "myNum": last.extra["myNum"], "task": last.source_task_id, "dag": last.source_dag_id}
+
+
+def read_inlet_by_key(**context):
+    events = context["inlet_events"]["never/made"]
+    return len(events)
+
+
+def read_triggering(**context):
+    trig = context["triggering_dataset_events"]
+    return {str(a.uri): [e.extra.get("myNum") for e in evs] for a, evs in trig.items()}
+
+
+def push_count(ti):
+    ti.xcom_push(key="number_of_people", value=7)
+    return {"names": ["a", "b"]}
+
+
+def pull_other_dag(ti):
+    return {
+        "pushed": ti.xcom_pull(dag_id="producer", task_ids="get_astronauts", key="number_of_people", include_prior_dates=True),
+        "ret": ti.xcom_pull(dag_id="producer", task_ids="get_astronauts"),
+        "missing": ti.xcom_pull(dag_id="producer", task_ids="nope", include_prior_dates=True),
+    }
+
+
+def pull_prior_same_dag(ti):
+    return ti.xcom_pull(task_ids="get_astronauts", key="number_of_people", include_prior_dates=True)
+
+
+def context_keys(**context):
+    return sorted(k for k in ("ti", "ds", "dag_run", "inlet_events", "outlet_events", "triggering_asset_events", "params") if k in context)
+
+
+def named_context(ds, ti, params):
+    return [type(ds).__name__, ti.task_id, params]
+
+
+def double(x, add=0):
+    return x * 2 + add
+
+
+def tag_pair(letter, number):
+    return f"{letter}{number}"
+
+
+def skip_odd(x):
+    if x % 2:
+        raise base.SkipStep("odd")
+    return x
+
+
+def make_list():
+    return [1, 2, 3]
 
 def boom():
     raise RuntimeError("boom")
@@ -148,7 +214,10 @@ class Run:
         return md.get("airflow/state")
 
 
-def run(steps, executor="in_process", run_config=None, **attrs):
+def run(steps, executor="in_process", run_config=None, instance=None, tags=None, **attrs):
+    if instance is None:
+        with dg.instance_for_test() as inst:
+            return run(steps, executor, run_config, inst, tags, **attrs)
     attrs = {"job_name": "tg", "steps": steps, **attrs}
     recon = dg.build_reconstructable_job(
         base.MODULE, "build_job_from_json",
@@ -156,18 +225,17 @@ def run(steps, executor="in_process", run_config=None, **attrs):
         reconstructor_working_directory=str(TESTS_DIR),
     )
     rc = {"execution": {"config": {executor: {}}}, **(run_config or {})}
-    with dg.instance_for_test() as instance:
-        with dg.execute_job(recon, instance=instance, run_config=rc) as result:
-            events, outputs, metadata = {}, {}, {}
-            for e in result.all_events:
-                if e.step_key:
-                    events.setdefault(e.step_key, []).append(e.event_type_value)
-                if e.event_type_value == "STEP_OUTPUT":
-                    name = e.event_specific_data.step_output_handle.output_name
-                    metadata[(e.step_key, name)] = {k: v.value for k, v in e.event_specific_data.metadata.items()}
-                    if name != "state":
-                        outputs[(e.step_key, name)] = result.output_for_node(e.step_key, name)
-            return Run(result.success, events, outputs, metadata)
+    with dg.execute_job(recon, instance=instance, run_config=rc, tags=tags) as result:
+        events, outputs, metadata = {}, {}, {}
+        for e in result.all_events:
+            if e.step_key:
+                events.setdefault(e.step_key, []).append(e.event_type_value)
+            if e.event_type_value == "STEP_OUTPUT":
+                name = e.event_specific_data.step_output_handle.output_name
+                metadata[(e.step_key, name)] = {k: v.value for k, v in e.event_specific_data.metadata.items()}
+                if name != "state":
+                    outputs[(e.step_key, name)] = result.output_for_node(e.step_key, name)
+        return Run(result.success, events, outputs, metadata)
 
 
 def py(id, fn, depends_on=None, **extra):
@@ -708,3 +776,169 @@ def test_job_level_callbacks_with_trigger_rules_keep_the_forced_setting(tmp_path
 def test_tags_accept_loose_shapes():
     assert component([cmd("a", "true")], tags=["team=data", "tier: gold"]).tags == {"team": "data", "tier": "gold"}
     assert component([cmd("a", "true")], tags={"n": 1, "ok": True}).tags == {"n": "1", "ok": "true"}
+
+
+# ---- assets: outlets, inlet / triggering events ------------------------------------------------
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_outlets_record_materializations_with_outlet_events_extra(executor):
+    with dg.instance_for_test() as instance:
+        r = run([
+            py("produce", "produce_with_extra", outlets={"s3://bucket/data.csv": "bucket/data_csv"}),
+            py("read", "read_inlet", ["produce"], inlets={"s3://bucket/data.csv": "bucket/data_csv"}),
+        ], executor, instance=instance)
+        assert r.success
+        ev = instance.get_latest_materialization_event(dg.AssetKey(["bucket", "data_csv"]))
+        md = {k: v.value for k, v in ev.asset_materialization.metadata.items()}
+        assert md["myNum"] == 23 and md["rows"] == [1, 2]
+        assert md["airflow/task_id"] == "produce" and md["airflow/uri"] == "s3://bucket/data.csv"
+        assert r.value("read") == {"n": 1, "myNum": 23, "task": "produce", "dag": "tg"}
+
+
+def test_outlets_as_a_list_of_keys_and_mixed_mode():
+    with dg.instance_for_test() as instance:
+        r = run([
+            py("a", "give", kwargs={"value": 1}, outlets=["x/one", "x/two"]),
+            py("b", "boom", ["a"]),
+            py("c", "give", ["b"], kwargs={"value": 2}, trigger_rule="all_done", outlets="x/three"),
+        ], instance=instance)
+        for k in (["x", "one"], ["x", "two"], ["x", "three"]):
+            assert instance.get_latest_materialization_event(dg.AssetKey(k)) is not None, k
+        assert r.airflow_state("b") == "failed"
+
+
+def test_a_failed_step_records_no_outlet():
+    with dg.instance_for_test() as instance:
+        run([py("a", "boom", outlets=["x/never"])], instance=instance)
+        assert instance.get_latest_materialization_event(dg.AssetKey(["x", "never"])) is None
+
+
+def test_outlet_events_for_an_undeclared_asset_fails_clearly():
+    r = run([py("produce", "produce_with_extra", outlets=["other"])])
+    assert not r.success
+
+
+def test_inlet_events_of_an_asset_never_materialized_is_empty():
+    r = run([py("a", "read_inlet_by_key", inlets=["never/made"])])
+    assert r.value("a") == 0
+
+
+def test_triggering_dataset_events_come_from_the_run_tag():
+    with dg.instance_for_test() as instance:
+        @dg.asset(key=["up", "ds"])
+        def up_ds():
+            return dg.MaterializeResult(metadata={"myNum": 5})
+
+        dg.materialize([up_ds], instance=instance)
+        sid = instance.fetch_materializations(dg.AssetKey(["up", "ds"]), limit=1).records[0].storage_id
+        tags = {mod.TRIGGER_EVENTS_TAG: json.dumps({"up/ds": [sid]})}
+        r = run([py("a", "read_triggering")], instance=instance, tags=tags)
+        assert r.value("a") == {"up/ds": [5]}
+        r2 = run([py("a", "read_triggering")], instance=instance)           # a manual run: no triggering events
+        assert r2.value("a") == {}
+
+
+# ---- xcom_pull from other runs -----------------------------------------------------------------
+
+
+def test_xcom_pull_from_another_jobs_latest_run():
+    with dg.instance_for_test() as instance:
+        p = run([py("get_astronauts", "push_count", outputs=["number_of_people"])], instance=instance, job_name="producer")
+        assert p.success
+        r = run([py("print_people", "pull_other_dag")], instance=instance, job_name="consumer")
+        assert r.value("print_people") == {"pushed": 7, "ret": {"names": ["a", "b"]}, "missing": None}
+
+
+def test_xcom_pull_include_prior_dates_reads_an_earlier_run_of_the_same_job():
+    with dg.instance_for_test() as instance:
+        run([py("get_astronauts", "push_count", outputs=["number_of_people"])], instance=instance, job_name="same")
+        r = run([py("get_astronauts", "push_count", outputs=["number_of_people"]), py("later", "pull_prior_same_dag")],
+                instance=instance, job_name="same")
+        assert r.value("later") == 7
+
+
+def test_steps_record_their_xcoms_as_metadata():
+    r = run([py("get_astronauts", "push_count", outputs=["number_of_people"])])
+    md = r.metadata[("get_astronauts", "result")]
+    assert md["airflow/task_id"] == "get_astronauts"
+    assert md["airflow/xcom"] == {"number_of_people": 7, "names": ["a", "b"], "return_value": {"names": ["a", "b"]}}
+
+
+# ---- Airflow context to the callable -----------------------------------------------------------
+
+
+def test_kwargs_get_the_airflow_context_and_named_context_parameters_too():
+    r = run([py("a", "context_keys"), py("b", "named_context")],
+            params={"p": 1})
+    assert r.value("a") == ["dag_run", "ds", "inlet_events", "outlet_events", "params", "ti", "triggering_asset_events"]
+    assert r.value("b") == ["str", "b", {"p": 1}]
+
+
+# ---- expand (dynamic task mapping) -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_expand_over_a_literal_list_and_an_upstream(executor):
+    r = run([
+        py("lit", "double", expand={"x": [1, 2, 3]}, kwargs={"add": 1}),
+        py("src", "make_list"),
+        py("up", "double", expand={"x": "src"}),
+        py("cross", "tag_pair", expand={"letter": ["a", "b"], "number": [1, 2]}),
+        py("after", "collect", inputs={"vals": "up"}),
+    ], executor)
+    assert r.value("lit") == [3, 5, 7]
+    assert r.value("up") == [2, 4, 6]
+    assert r.value("cross") == ["a1", "a2", "b1", "b2"]
+    assert r.value("after") == {"vals": [2, 4, 6], "params": {}}
+
+
+def test_expand_over_a_keyed_output_and_a_command_steps_command_and_env():
+    r = run([
+        py("src", "give", kwargs={"value": {"xs": [4, 5]}}, outputs=["xs"]),
+        py("m", "double", expand={"x": "src.xs"}),
+        cmd("c", "echo unused", expand={"command": ["echo one", "echo two"]}),
+        cmd("e", "echo $LETTER", expand={"LETTER": ["p", "q"]}),
+    ])
+    assert r.value("m") == [8, 10]
+    assert r.value("c") == ["one", "two"]
+    assert r.value("e") == ["p", "q"]
+
+
+def test_expand_skips_instances_and_an_empty_list_skips_the_step():
+    r = run([
+        py("some", "skip_odd", expand={"x": [1, 2, 3, 4]}),
+        py("none", "double", expand={"x": []}),
+        py("all_odd", "skip_odd", expand={"x": [1, 3]}),
+    ])
+    assert r.value("some") == [2, 4]
+    assert r.airflow_state("none") == "skipped" and r.airflow_state("all_odd") == "skipped"
+
+
+def test_expand_rejected_with_branch_or_outputs():
+    with pytest.raises(ValidationError, match="mapped step"):
+        component([py("a", "double", expand={"x": [1]}, outputs=["y"])])
+    with pytest.raises(ValidationError, match="command step maps"):
+        component([cmd("a", "echo", expand={"bad-name": [1]})])
+
+
+# ---- teardown ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_a_failing_teardown_does_not_fail_the_run(executor):
+    r = run([
+        py("setup", "give", kwargs={"value": 1}),
+        py("work", "give", ["setup"], kwargs={"value": 2}),
+        py("cleanup", "boom", ["work"], teardown=True),
+    ], executor)
+    assert r.success
+    assert r.airflow_state("cleanup") == "failed"
+
+
+def test_teardown_defaults_to_all_done_and_runs_after_a_failure():
+    c = component([py("work", "boom"), py("cleanup", "give", ["work"], kwargs={"value": 3}, teardown=True)])
+    assert c.steps[1]["trigger_rule"] == "all_done"
+    r = run([py("work", "boom"), py("cleanup", "give", ["work"], kwargs={"value": 3}, teardown=True)])
+    assert not r.success                                   # the work failed; the teardown ran anyway
+    assert r.airflow_state("cleanup") == "success"

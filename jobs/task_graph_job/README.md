@@ -53,6 +53,12 @@ attributes:
 | Jinja in `bash_command` (`{{ ds }}`, `{{ params.x }}`, `{{ ti.xcom_pull(...) }}`) | `render_template: true` |
 | `AIRFLOW_CTX_*` env vars | `airflow_context_env: true` |
 | `on_execute_callback`, `on_success_callback`, `on_failure_callback`, `on_retry_callback` | same names on a step; `on_success_callback` / `on_failure_callback` on the job |
+| `outlets=[Dataset(...)]` / `outlets=[Asset(...)]`, `outlet_events[asset].extra = {...}` | `outlets` on the step: a materialization per outlet on success, with `extra` as its metadata |
+| `inlets=[...]`, `context["inlet_events"][asset]` | `inlets` on the step; `inlet_events[asset]` lists the asset's materializations |
+| `context["triggering_dataset_events"]` / `triggering_asset_events` | the same keys, filled when `asset_to_job_trigger_sensor` started the run |
+| `ti.xcom_pull(dag_id=..., task_ids=..., include_prior_dates=True)` / `run_id=...` | the same call: reads another run's step (below) |
+| `.partial(...).expand(x=[...])` (dynamic task mapping) | `expand: {x: [...]}` or `expand: {x: upstream_id}` |
+| `as_teardown()` / `@teardown` | `teardown: true` |
 
 ## Steps
 
@@ -75,8 +81,11 @@ attributes:
 - **python**: `callable_path: module:function`, called with `kwargs`, plus each upstream value as a
   keyword argument named by the upstream id (non-alphanumerics to `_`: `group1.task1` ->
   `group1_task1`) when the signature has that parameter or `**kwargs`, and `params` (a dict) when
-  it declares `params` or `**kwargs`. The return value is the step's value (keep it picklable: the
-  IO manager stores it). `callable_path` and callbacks also accept `module.function`.
+  it declares `params` or `**kwargs`. Like Airflow, a callable with `**kwargs` (`def f(**context)`)
+  also gets the whole Airflow context below (`ti`, `ds`, `logical_date`, `dag_run`, `inlet_events`,
+  `outlet_events`, `triggering_dataset_events`, ...), and one that names a context key as a
+  parameter (`def f(ds, ti)`) gets that key. The return value is the step's value (keep it
+  picklable: the IO manager stores it). `callable_path` and callbacks also accept `module.function`.
 
 ## Skipping
 
@@ -316,6 +325,67 @@ the last step that failed when the run failed, otherwise the last step to finish
 finishing order. So a callback written for Airflow (`context["ti"].task_id`, `context["ti"].state`)
 runs unchanged.
 
+## Assets: outlets, inlets and triggering events
+
+A step can update assets and read their events, as Airflow tasks do with datasets / assets.
+
+- **`outlets`**: when the step succeeds, it records a materialization of each outlet. Give a list
+  of asset keys (`outlets: [sales/daily]`), or map each Airflow asset name or URI to an asset key
+  (`outlets: {"s3://dataset1/or.csv": dataset1_or}`; a URI usually isn't a usable asset key). In
+  the callable, `outlet_events[asset].extra = {...}` (or `.extra["k"] = v`) becomes that
+  materialization's metadata; `asset` can be the Airflow `Asset` / `Dataset` object, its URI or
+  name, or the asset key. Each materialization also has `airflow/task_id` (and `airflow/uri` when
+  mapped). A step that fails or skips records nothing. To show the asset in the asset graph, also
+  declare it (an `AssetSpec` / external asset of that key).
+- **`inlets`**: the same shapes. `inlet_events[asset]` is the list of the asset's materializations,
+  oldest first (the newest 100), each with `.extra` (its metadata), `.timestamp`,
+  `.source_run_id`, `.source_dag_id` (the job of that run), `.source_task_id` and
+  `.partition_key`; `events[-1]` is the latest. An asset key string that isn't in `inlets` is
+  looked up as is.
+- **`triggering_dataset_events`** / **`triggering_asset_events`**: `{asset: [events]}` of the
+  materializations that started the run, filled when `asset_to_job_trigger_sensor` launched it
+  (it tags the run with them); empty for any other run, as Airflow's is for a manual run.
+
+```yaml
+steps:
+  - id: produce
+    callable_path: my_dag.tasks:produce        # outlet_events["s3://dataset1/or.csv"].extra = {"myNum": 23}
+    outlets: {"s3://dataset1/or.csv": dataset1_or}
+  - id: read_latest
+    callable_path: my_dag.tasks:read_latest    # context["inlet_events"][Dataset("s3://dataset1/or.csv")][-1].extra
+    inlets: {"s3://dataset1/or.csv": dataset1_or}
+```
+
+## XComs of other runs
+
+Every step records its XComs (its value as `return_value`, its output / pushed keys) as JSON
+metadata `airflow/xcom` on its output (when they are JSON and under 64 KB). So `ti.xcom_pull`
+reaches other runs like Airflow's:
+
+- `xcom_pull(dag_id="other_job", task_ids="t", key=...)`: the newest run of job `other_job` (the
+  last 50) where step `t` recorded that key;
+- `xcom_pull(..., run_id=...)`: that run (e.g. `inlet_events[asset][-1].source_run_id`);
+- `xcom_pull(task_ids="t", include_prior_dates=True)`: this run's value, else the newest earlier
+  run of this job.
+
+The producing job must be a `task_graph_job` (or record the same metadata).
+
+## Dynamic task mapping (`expand`)
+
+`expand: {param: [...]}` runs the step once per list element (several params: once per
+combination, Airflow's cross product), in order, inside the one op; the step's value is the list
+of their values. A param can also name an upstream (`expand: {x: make_list}` or
+`{x: step.key}`) whose value is the list (a command's last stdout line is parsed as JSON). `kwargs`
+are the fixed (`partial`) arguments. A command step maps `command`, `env` (a list of mappings) or
+an env var name. An instance that skips is left out; when all skip, or the list is empty, the step
+skips. `ti.map_index` is the instance's index. A mapped step can't be a branch or have `outputs`.
+
+## Teardown
+
+`teardown: true` marks a teardown task. It runs whatever happened upstream (`trigger_rule`
+defaults to `all_done`), and when it fails on its last attempt the run doesn't fail for it, as in
+Airflow: the step records `airflow/state: failed` and the error, and logs the error.
+
 ## Params
 
 `params` sets defaults. Override them per run in the launchpad or run config; run values replace the
@@ -345,8 +415,8 @@ original ids in `airflow/task_id`.
 Unique ids, `depends_on` names existing steps, no cycles, a command step has exactly one of
 `command` / `command_file`, known `trigger_rule` / `retry_backoff` values, command-only fields not
 on python steps, no id that is also another id's group, `inputs` naming existing steps / declared
-keys, valid `outputs` names, `branch` only on python steps without outputs, and dotted callback
-paths.
+keys, valid `outputs` names, `branch` only on python steps without outputs, `expand` lists or
+upstream refs (not with `branch` / `outputs`), and dotted callback paths.
 
 ## What it can't do
 
@@ -357,7 +427,11 @@ paths.
 - `execution_timeout_seconds` only applies to command steps (a python step logs a warning).
 - `one_success` waits for every upstream to finish rather than firing on the first success.
 - Other trigger rules (`all_failed`, `one_failed`, `always`, `all_skipped`, ...), sensors,
-  dynamic task mapping, pools and SLAs are out of scope.
+  pools and SLAs are out of scope.
+- Mapped instances run one after another inside one op (not as separate Dagster steps), and
+  `expand_kwargs` / mapping over a mapped step's per-instance outputs isn't supported (map over its
+  list value instead).
+- Asset aliases (`outlet_events[AssetAlias(...)].add(...)`) aren't supported.
 - In a trigger-rule job, an `all_success` step with one upstream skipped by a branch and another
   failed is skipped by Dagster (Airflow would say `upstream_failed`).
 - `on_skipped_callback` and `sla_miss_callback` aren't supported.

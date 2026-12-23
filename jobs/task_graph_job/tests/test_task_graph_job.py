@@ -50,7 +50,9 @@ def with_params(params, prefix=""):
 
 
 def collect(**kwargs):
-    return {k: kwargs[k] for k in sorted(kwargs)}
+    # **kwargs also gets the Airflow context (as in Airflow); keep params and the step's own arguments
+    ctx = set(mod.AIRFLOW_CONTEXT_KEYS) - {"params"}
+    return {k: kwargs[k] for k in sorted(kwargs) if k not in ctx}
 
 
 def boom():

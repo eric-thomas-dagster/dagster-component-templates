@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CloudMonitoringMetricsAssetComponent",
-  "description": "CloudMonitoringMetricsAssetComponent \u2014 pull GCP time-series metrics into a DataFrame.",
+  "description": "Pull Google Cloud Monitoring metrics into a table.",
   "summary": "Pull GCP Cloud Monitoring time-series metric points into a DataFrame.",
   "category": "source",
   "x-dagster-io": {

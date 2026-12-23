@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToODataComponent",
-  "description": "Sink — write a pandas DataFrame to an OData v2/v4 entity set via POST / PATCH / DELETE.",
+  "description": "Send rows to an OData service to create, update, or delete records.",
   "summary": "Write a DataFrame to an OData v2/v4 entity set via POST, PATCH, or DELETE.",
   "category": "sink",
   "icon": "si:odata",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TrinoQueryComponent",
-  "description": "Run a Trino SQL query and materialize the result as a DataFrame asset.",
+  "description": "Run a Trino SQL query and get the results as a table.",
   "summary": "Run a SQL query against Trino and return the result as a DataFrame.",
   "category": "source",
   "icon": "si:trino",

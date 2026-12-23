@@ -3,7 +3,7 @@
   "name": "Pulsar Topic Stats",
   "category": "source",
   "icon": "si:apachepulsar",
-  "description": "Fetch an Apache Pulsar topic's live stats via the broker's real Admin REST API and materialize one row per subscription as a Dagster asset.",
+  "description": "Fetch live stats for an Apache Pulsar topic, one row per subscription.",
   "summary": "Fetch a Pulsar topic's live stats and return one row per subscription as a DataFrame.",
   "version": "1.0.0",
   "author": "Dagster Community",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToKustoComponent",
-  "description": "Push a DataFrame to a Kusto table on an ADX cluster. Queued ingestion (durable) by default; streaming ingestion (low latency) optional.",
+  "description": "Load rows into a table on Azure Data Explorer (Kusto).",
   "summary": "Push a DataFrame into a Kusto table on an Azure Data Explorer cluster.",
   "category": "sink",
   "icon": "Upload",

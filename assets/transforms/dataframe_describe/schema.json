@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeDescribeComponent",
-  "description": "Profile every column in a DataFrame — pandas describe() exposed as an asset. Numeric columns get count/mean/std/min/quartiles/max; non-numeric get count/unique/top/freq.",
+  "description": "Profile every column with counts, averages, ranges, and most common values.",
   "summary": "Profile every column in a DataFrame with pandas describe()-style statistics.",
   "category": "transformation",
   "icon": "Activity",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CloudTasksEnqueueAssetComponent",
-  "description": "CloudTasksEnqueueAssetComponent \u2014 enqueue Cloud Tasks from DataFrame rows.",
+  "description": "Add a Google Cloud Tasks task for each row.",
   "summary": "Enqueue Google Cloud Tasks from DataFrame rows.",
   "category": "sink",
   "x-dagster-io": {

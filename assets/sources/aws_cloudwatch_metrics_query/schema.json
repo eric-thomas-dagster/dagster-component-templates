@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AwsCloudwatchMetricsQueryComponent",
-  "description": "Run a CloudWatch GetMetricData query and materialize the result as a DataFrame asset. Counterpart to azure_log_analytics_query but for AWS.",
+  "description": "Pull AWS CloudWatch metrics into a table.",
   "summary": "Pull CloudWatch metric data points via GetMetricData into a DataFrame.",
   "category": "source",
   "icon": "LineChart",

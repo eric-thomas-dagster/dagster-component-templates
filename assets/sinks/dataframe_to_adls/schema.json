@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToAdlsComponent",
-  "description": "Write a DataFrame to Azure Data Lake Storage Gen2.",
+  "description": "Write a table to Azure Data Lake Storage.",
   "summary": "Write a DataFrame to Azure Data Lake Storage Gen2.",
   "category": "sink",
   "icon": "si:microsoftazure",

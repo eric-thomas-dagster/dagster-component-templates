@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeExtractFieldComponent",
-  "description": "DataframeExtractFieldComponent — pull a field out of a column of dicts/lists.",
+  "description": "Pull one field out of a column of nested values.",
   "summary": "Pull one field out of a column holding dicts or lists.",
   "category": "transformation",
   "x-dagster-io": {

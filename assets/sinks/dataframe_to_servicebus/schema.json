@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToServiceBusComponent",
-  "description": "Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message. Mirrors dataframe_to_eventhub for SB workloads — completes the registry's existing servicebus_monitor + servicebus_to_database_asset (consumer) pair.",
+  "description": "Send each row to an Azure Service Bus queue or topic.",
   "summary": "Send each DataFrame row as a JSON message to an Azure Service Bus queue or topic.",
   "category": "sink",
   "icon": "MessageSquare",

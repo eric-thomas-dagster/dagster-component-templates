@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToFabricLakehouseComponent",
-  "description": "Write a DataFrame to a Microsoft Fabric Lakehouse table as Delta on OneLake. Auto-registers in the Fabric SQL endpoint for use from Fabric Data Warehouse / Power BI / Synapse Serverless.",
+  "description": "Write a table to a Microsoft Fabric Lakehouse.",
   "summary": "Write a DataFrame as a Delta table into a Microsoft Fabric Lakehouse on OneLake.",
   "category": "sink",
   "icon": "si:microsoftazure",

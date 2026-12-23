@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SpatialInfoComponent",
-  "description": "Append geometry metadata columns (area, length, centroid, bounds, geom type) to a (Geo)DataFrame. Drop-in for Alteryx's Spatial Info tool.",
+  "description": "Add area, length, center point, and bounds columns for each shape.",
   "summary": "Append geometry metadata like area, length, and centroid to a GeoDataFrame.",
   "category": "transformation",
   "icon": "Info",

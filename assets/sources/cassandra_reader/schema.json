@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CassandraReaderComponent",
-  "description": "Execute a CQL query against an Apache Cassandra keyspace and return the results as a DataFrame asset.",
+  "description": "Run a CQL query on Apache Cassandra and get the results as a table.",
   "summary": "Run a CQL query against Cassandra and return the rows as a DataFrame.",
   "category": "source",
   "icon": "si:apachecassandra",

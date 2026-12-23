@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeFromPrometheusComponent",
-  "description": "Run a PromQL query against any Prometheus-compatible server's HTTP API and return results as a DataFrame. Works against open-source Prometheus, Cortex, Thanos, Mimir, VictoriaMetrics, Azure Managed Prometheus, Grafana Cloud.",
+  "description": "Run a PromQL query on a Prometheus-compatible server and get the results as a table.",
   "summary": "Run a PromQL query against a Prometheus-compatible server and return the result as a DataFrame.",
   "category": "source",
   "icon": "LineChart",

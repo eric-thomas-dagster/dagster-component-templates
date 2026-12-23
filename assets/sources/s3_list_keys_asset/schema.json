@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.S3ListKeysAssetComponent",
-  "description": "List S3 object keys under a bucket/prefix as a Dagster asset -- mirrors Airflow's S3ListOperator.",
+  "description": "List the files in an S3 bucket or folder.",
   "summary": "List S3 object keys under a bucket and prefix into a DataFrame.",
   "category": "source",
   "icon": "si:amazons3",

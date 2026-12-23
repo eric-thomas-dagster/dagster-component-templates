@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MetronomeInvoicesIngestionComponent",
-  "description": "Ingest Metronome customers and their invoices via the Metronome billing API and return a pandas DataFrame (one row per invoice) for finance reporting.",
+  "description": "Pull Metronome customers and invoices into a table, one row per invoice.",
   "summary": "Ingest Metronome customer invoices for finance reporting.",
   "category": "source",
   "vertical": "billing-metering",

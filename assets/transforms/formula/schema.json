@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FormulaComponent",
-  "description": "Create or update columns using pandas eval expressions.",
+  "description": "Create or update columns using formulas.",
   "summary": "Add or update DataFrame columns using pandas eval expressions.",
   "category": "transformation",
   "icon": "Shuffle",

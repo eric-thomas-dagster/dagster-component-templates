@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DuckDBQueryReaderComponent",
-  "description": "Execute a SQL query against a DuckDB database and return the results as a DataFrame, for filtered, aggregated, or joined views of existing DuckDB data.",
+  "description": "Run a SQL query on a DuckDB database and get the results as a table.",
   "summary": "Run a SQL query against a DuckDB database and return the result as a DataFrame.",
   "category": "source",
   "icon": "si:duckdb",

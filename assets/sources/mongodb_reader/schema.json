@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MongodbReaderComponent",
-  "description": "Read documents from a MongoDB collection with filtering, projection, sorting, and limiting, returning results as a DataFrame.",
+  "description": "Read documents from a MongoDB collection into a table, with filters and sorting.",
   "summary": "Read documents from a MongoDB collection into a DataFrame.",
   "category": "source",
   "icon": "si:mongodb",

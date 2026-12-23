@@ -2,7 +2,7 @@
   "component_type": "dagster_community_components.RedisWriterComponent",
   "name": "Redis Writer",
   "category": "sink",
-  "description": "Write a DataFrame to Redis as hashes, strings, or list values with optional TTL support",
+  "description": "Write rows to Redis as hashes, strings, or lists, with optional expiry.",
   "summary": "Write a DataFrame to Redis as hashes, strings, or lists with optional TTL.",
   "icon": "si:redis",
   "x-dagster-io": {

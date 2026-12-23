@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DynamodbReaderComponent",
-  "description": "Scan an AWS DynamoDB table and return all items as a DataFrame, with automatic pagination and an optional polling sensor for item-count change detection.",
+  "description": "Read every item from an AWS DynamoDB table.",
   "summary": "Scan a DynamoDB table and return all items as a DataFrame.",
   "category": "source",
   "icon": "si:amazondynamodb",

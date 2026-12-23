@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToParquetComponent",
-  "description": "Write a DataFrame to a Parquet file (local, S3, or GCS).",
+  "description": "Write a table to a Parquet file (local, S3, or GCS).",
   "summary": "Write a DataFrame to a Parquet file on local disk, S3, or GCS.",
   "category": "sink",
   "icon": "Archive",

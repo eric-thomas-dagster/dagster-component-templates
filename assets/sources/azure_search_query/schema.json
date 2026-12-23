@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AzureSearchQueryComponent",
-  "description": "Query an Azure AI Search index and materialize results as a DataFrame. Supports keyword search, OData filters, semantic ranker, and (with index config) vector search.",
+  "description": "Search an Azure AI Search index and get the results as a table.",
   "summary": "Search an Azure AI Search index and return matching documents as a DataFrame.",
   "category": "source",
   "icon": "Search",

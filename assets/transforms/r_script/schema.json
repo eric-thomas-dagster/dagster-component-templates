@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RScriptComponent",
-  "description": "Run an R script against an upstream DataFrame. Two backends: rpy2 (in-process) or Rscript (subprocess + parquet/csv handoff).",
+  "description": "Run an R script on incoming data.",
   "summary": "Run an R script against an upstream DataFrame.",
   "category": "transformation",
   "icon": "Code",

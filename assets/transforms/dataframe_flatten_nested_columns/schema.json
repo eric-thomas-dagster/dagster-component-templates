@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeFlattenNestedColumnsComponent",
-  "description": "DataframeFlattenNestedColumnsComponent — JSON-stringify dict/list columns.",
+  "description": "Turn nested values in columns into JSON text.",
   "summary": "JSON-stringify a DataFrame's dict/list-valued columns into plain strings.",
   "category": "transformation",
   "x-dagster-io": {

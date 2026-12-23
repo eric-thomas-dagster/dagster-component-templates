@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DuckDBTableWriterComponent",
-  "description": "Write a pandas DataFrame to a DuckDB database table, with automatic schema creation and flexible write modes.",
+  "description": "Write a table to a DuckDB database.",
   "summary": "Write a DataFrame to a DuckDB table, creating it automatically if needed.",
   "category": "sink",
   "icon": "si:duckdb",

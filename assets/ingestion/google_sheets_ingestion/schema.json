@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GoogleSheetsIngestionComponent",
-  "description": "Ingest Google Sheets spreadsheet data using dlt's verified `google_sheets` source.",
+  "description": "Read data from a Google Sheets spreadsheet.",
   "summary": "Ingest data from Google Sheets.",
   "category": "ingestion",
   "vertical": "productivity",

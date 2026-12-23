@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AgentResultToDataFrameComponent",
-  "description": "Turn an agent/agentic_pipeline-step dict result into a DataFrame.",
+  "description": "Turn an agent step's result into a table.",
   "summary": "Convert an agent or pipeline-step result dict into a DataFrame row.",
   "category": "transformation",
   "icon": "TableView",

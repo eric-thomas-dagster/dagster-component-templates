@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GitlabIngestionComponent",
-  "description": "Read records from one or more GitLab REST API v4 resources (projects, issues, merge requests, commits) into a DataFrame or warehouse table. Goes through GitLab's REST API with Link-header (RFC 5988) pagination and PRIVATE-TOKEN auth, supporting both GitLab.com and self-managed instances.",
+  "description": "Read GitLab projects, issues, merge requests, or commits into a table.",
   "summary": "Ingest GitLab projects, issues, merge requests, and commits.",
   "category": "ingestion",
   "vertical": "devops-observability",

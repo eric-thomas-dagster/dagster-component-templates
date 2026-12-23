@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToOtlpMetricsComponent",
-  "description": "Push DataFrame rows as OpenTelemetry metrics via OTLP/HTTP. ONE sink, ANY backend (OTel collector, Honeycomb, Lightstep, Datadog, Splunk Observability, Grafana Cloud, etc.).",
+  "description": "Send rows as OpenTelemetry metrics to any OTLP-compatible tool.",
   "summary": "Push DataFrame rows as OpenTelemetry metrics to any OTLP/HTTP backend.",
   "category": "sink",
   "icon": "LineChart",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToAzureTableComponent",
-  "description": "Write DataFrame rows as entities to Azure Table Storage. NoSQL key-value store, way cheaper than Cosmos for simple structured data ($0.045/GB/mo + $0.00036 per 10K transactions).",
+  "description": "Write rows to Azure Table Storage.",
   "summary": "Write DataFrame rows as entities into Azure Table Storage.",
   "category": "sink",
   "icon": "Table",

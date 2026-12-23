@@ -14305,7 +14305,7 @@
         "asset_name",
         "upstream_asset_key"
       ],
-      "title": "Agent Result To DataFrame",
+      "title": "Agent Result to Table",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -79996,7 +79996,7 @@
       "required": [
         "asset_name"
       ],
-      "title": "CDC Events to DataFrame",
+      "title": "Change Events (CDC) to Table",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -143086,7 +143086,7 @@
         "asset_name",
         "upstream_asset_key"
       ],
-      "title": "Dataframe From File List",
+      "title": "Files From a List",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -165364,7 +165364,7 @@
         "resource_key",
         "table"
       ],
-      "title": "Dataframe To TimescaleDB",
+      "title": "Write to TimescaleDB",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -166092,7 +166092,7 @@
         "upstream_asset_key",
         "steps"
       ],
-      "title": "DataFrame Transform Chain",
+      "title": "Transform Chain",
       "type": "object",
       "ui:order": [
         "asset_name",

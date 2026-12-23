@@ -7,7 +7,7 @@ import os
 from typing import Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 
@@ -49,6 +49,11 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# retry_policy_backoff -> dagster Backoff; 'fixed' is backoff=None, which Dagster's calculate_delay()
+# turns into the same base delay before every retry.
+_RETRY_BACKOFFS = {"fixed": None, "linear": dg.Backoff.LINEAR, "exponential": dg.Backoff.EXPONENTIAL}
+
+
 class ShellCommandJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a shell command as a Dagster job (no asset materialized) — for cleanup, maintenance, ad-hoc tasks."""
 
@@ -62,6 +67,47 @@ class ShellCommandJobComponent(dg.Component, dg.Model, dg.Resolvable):
     env_vars: Optional[dict] = Field(default=None, description="Extra environment variables")
     timeout_seconds: int = Field(default=600, description="Timeout in seconds")
     fail_on_nonzero: bool = Field(default=True, description="Fail the job if exit code != 0")
+    retry_policy_max_retries: Optional[int] = Field(
+        default=None,
+        description="Max retries when the command fails or times out (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries.",
+    )
+    retry_policy_delay_seconds: Optional[float] = Field(
+        default=None,
+        description="Seconds before each retry (Airflow `retry_delay`; default 1).",
+    )
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "How the delay grows between retries: 'fixed' (default -- the same delay every retry, "
+            "Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). "
+            "Any other value is rejected."
+        ),
+    )
+    retry_policy_jitter: Optional[str] = Field(
+        default=None,
+        description=(
+            "Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). "
+            "Unset: no jitter."
+        ),
+    )
+
+    @field_validator("retry_policy_backoff", mode="before")
+    @classmethod
+    def _validate_retry_backoff(cls, v):
+        name = "fixed" if v is None else str(v).strip().lower()
+        if name not in _RETRY_BACKOFFS:
+            raise ValueError(f"retry_policy_backoff must be one of {sorted(_RETRY_BACKOFFS)}, got {v!r}.")
+        return name
+
+    @field_validator("retry_policy_jitter", mode="before")
+    @classmethod
+    def _validate_retry_jitter(cls, v):
+        if v is None:
+            return None
+        name = str(v).strip().lower()
+        if name not in ("full", "plus_minus"):
+            raise ValueError(f"retry_policy_jitter must be 'full' or 'plus_minus', got {v!r}.")
+        return name
 
     @model_validator(mode="before")
     @classmethod
@@ -77,7 +123,16 @@ class ShellCommandJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
 
-        @dg.op(name=f"{self.job_name}_op")
+        retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            retry_policy = dg.RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds if self.retry_policy_delay_seconds is not None else 1,
+                backoff=_RETRY_BACKOFFS[self.retry_policy_backoff],
+                jitter=dg.Jitter[self.retry_policy_jitter.upper()] if self.retry_policy_jitter else None,
+            )
+
+        @dg.op(name=f"{self.job_name}_op", retry_policy=retry_policy)
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
             import subprocess, os

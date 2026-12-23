@@ -1,4 +1,4 @@
-# Dataframe From File List
+# Files From a List (`dataframe_from_file_list`)
 
 Read every file listed in a column of an upstream DataFrame and union the rows into one DataFrame, or (with
 `read_mode: blob`) return one row per file holding its raw bytes.

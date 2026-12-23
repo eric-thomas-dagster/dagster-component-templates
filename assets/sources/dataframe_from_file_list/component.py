@@ -263,7 +263,7 @@ class DataframeFromFileListComponent(Component, Model, Resolvable):
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
-        return ComponentFormConfig(label="Dataframe From File List", editable=True)
+        return ComponentFormConfig(label="Files From a List", editable=True)
 
     def read_file(self, path: str, fmt: str) -> pd.DataFrame:
         """Read one listed file with the reader for fmt."""

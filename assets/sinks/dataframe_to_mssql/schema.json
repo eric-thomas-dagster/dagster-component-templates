@@ -266,5 +266,5 @@
     "mssql",
     "sql server"
   ],
-  "name": "DataFrame to Mssql"
+  "name": "Write to SQL Server"
 }

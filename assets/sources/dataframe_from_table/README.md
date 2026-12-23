@@ -1,4 +1,4 @@
-# dataframe_from_table
+# Database Table (`dataframe_from_table`)
 
 ## Purpose
 

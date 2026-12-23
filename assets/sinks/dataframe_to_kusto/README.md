@@ -1,4 +1,4 @@
-# DataFrame → Azure Data Explorer
+# Write to Kusto (`dataframe_to_kusto`)
 
 Push a DataFrame to a Kusto table on an ADX cluster. Queued ingestion (durable) by default; streaming ingestion (low latency) optional.
 

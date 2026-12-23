@@ -153,5 +153,5 @@
     "data-flow",
     "multi-asset"
   ],
-  "name": "DataFrame Transform Chain"
+  "name": "Transform Chain"
 }

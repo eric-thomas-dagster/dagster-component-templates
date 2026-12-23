@@ -24,13 +24,18 @@ import os
 from typing import Optional
 
 import dagster as dg
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 def _resolve(callable_path: str):
     module_path, fn_name = callable_path.split(":")
     mod = importlib.import_module(module_path)
     return getattr(mod, fn_name)
+
+
+# retry_backoff -> dagster Backoff; 'fixed' is backoff=None, which Dagster's calculate_delay()
+# turns into the same base delay before every retry.
+_RETRY_BACKOFFS = {"exponential": dg.Backoff.EXPONENTIAL, "linear": dg.Backoff.LINEAR, "fixed": None}
 
 
 class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -70,7 +75,24 @@ class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     retry_max_retries: Optional[int] = Field(default=None, description="Per-item retry max")
     retry_delay_seconds: Optional[int] = Field(default=None)
-    retry_backoff: str = Field(default="exponential")
+    retry_backoff: str = Field(
+        default="exponential",
+        description=(
+            "Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same "
+            "retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other "
+            "value is rejected at load time."
+        ),
+    )
+
+    @field_validator("retry_backoff", mode="before")
+    @classmethod
+    def _validate_retry_backoff(cls, v):
+        name = "exponential" if v is None else str(v).strip().lower()
+        if name not in _RETRY_BACKOFFS:
+            raise ValueError(
+                f"retry_backoff must be one of {sorted(_RETRY_BACKOFFS)}, got {v!r}."
+            )
+        return name
 
     fail_on_empty: bool = Field(default=False, description="Fail the job if discover returns no items")
 
@@ -87,7 +109,7 @@ class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
             retry = dg.RetryPolicy(
                 max_retries=self.retry_max_retries,
                 delay=self.retry_delay_seconds or 1,
-                backoff=dg.Backoff.EXPONENTIAL if self.retry_backoff == "exponential" else dg.Backoff.LINEAR,
+                backoff=_RETRY_BACKOFFS[self.retry_backoff],
             )
 
         op_tags = {"dagster/concurrency_key": self.max_concurrent_tag_value} if self.max_concurrent_tag_value else None

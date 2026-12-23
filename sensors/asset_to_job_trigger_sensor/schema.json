@@ -47,6 +47,19 @@
         "stopped"
       ],
       "ui:widget": "select"
+    },
+    "require_all": {
+      "type": "boolean",
+      "label": "Require All",
+      "description": "False (default): fire when ANY monitored asset has a new materialization (Airflow `Dataset1 | Dataset2`). True: fire only once EVERY monitored asset has a new materialization since the last run request (Airflow `Dataset1 & Dataset2`); assets that updated early are remembered until the rest catch up.",
+      "required": false,
+      "default": false
+    },
+    "condition": {
+      "type": "string",
+      "label": "Condition",
+      "description": "Mixed any/all condition over the monitored assets, like an Airflow dataset condition: monitored asset keys, slash-delimited (e.g. 'sap/bseg'), '&' (and), '|' (or) and parentheses, e.g. '(a & b) | c'. Assets that updated since the last run request are remembered; the sensor fires once the condition is true over them, and then starts over for every monitored asset. Every key must be one of the monitored assets. Can't be combined with require_all. Unset (default): any/all per require_all.",
+      "required": false
     }
   },
   "tags": [

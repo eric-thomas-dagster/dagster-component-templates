@@ -1,4 +1,4 @@
-# Dataframe Flatten Nested Columns
+# Flatten Nested Columns (`dataframe_flatten_nested_columns`)
 
 JSON-stringify columns whose values are dicts or lists. The standard fix for sinks (BigQuery `load_table_from_dataframe`, Snowflake's pandas writer, CSV writers) that can't infer a schema for object-dtype nested columns.
 

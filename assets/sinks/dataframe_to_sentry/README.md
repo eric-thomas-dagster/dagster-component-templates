@@ -1,4 +1,4 @@
-# dataframe_to_sentry
+# Write to Sentry (`dataframe_to_sentry`)
 
 Send each row of an upstream DataFrame to Sentry as an event. Uses the official `sentry-sdk` — supports levels, searchable tags, extras (non-indexed context), and fingerprints (grouping key).
 

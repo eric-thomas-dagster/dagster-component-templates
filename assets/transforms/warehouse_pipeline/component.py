@@ -156,7 +156,7 @@ _DIALECT_STRING_STYLE = {"duckdb": "standard", "postgres": "standard", "postgres
                          "databricks": "backslash", "bigquery": "backslash"}
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "limit", "top_n", "top_n_per_group",
+              "group_by", "sort", "limit", "sample", "text_case", "top_n", "top_n_per_group",
               "dedup", "distinct", "union", "join", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
@@ -329,6 +329,109 @@ def _resolve_sql_template(sql: str, prev_ref: str, step_refs: Dict[str, str], di
     return out
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
+# Dialects with a native INITCAP (title case). DuckDB has none, so it gets a list-function equivalent below.
+_INITCAP_DIALECTS = {"postgres", "postgresql", "redshift", "snowflake", "bigquery", "databricks"}
+# Dialects whose `* REPLACE (expr AS col)` swaps a column in place, keeping the column order.
+_REPLACE_COLUMNS_DIALECTS = {"duckdb", "snowflake", "bigquery"}
+
+
+def _text_case_expr(col_sql: str, case: str, dialect: str) -> str:
+    if case == "upper":
+        return f"UPPER({col_sql})"
+    if case == "lower":
+        return f"LOWER({col_sql})"
+    if case == "title":
+        if dialect in _INITCAP_DIALECTS:
+            return f"INITCAP({col_sql})"
+        if dialect == "duckdb":
+            return (f"array_to_string(list_transform(string_split(lower({col_sql}), ' '), "
+                    f"lambda w: upper(w[1:1]) || w[2:]), ' ')")
+        raise ValueError(f"text_case op: title case isn't available in {dialect} SQL; use upper, lower or sentence")
+    # sentence: first character upper, the rest lower; a NULL stays NULL
+    if dialect == "mssql":
+        return f"UPPER(LEFT({col_sql}, 1)) + LOWER(SUBSTRING({col_sql}, 2, LEN({col_sql})))"
+    if dialect == "mysql":
+        return f"CONCAT(UPPER(SUBSTR({col_sql}, 1, 1)), LOWER(SUBSTR({col_sql}, 2)))"
+    return f"UPPER(SUBSTR({col_sql}, 1, 1)) || LOWER(SUBSTR({col_sql}, 2))"
+
+
+def _text_case_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    """`text_case`: with a suffix, new columns on every dialect; in place where the dialect can swap a column
+    (REPLACE keeps the order; EXCEPT on Databricks moves the changed columns to the end)."""
+    cols, case, suffix = _text_case_settings(op)
+    exprs = {c + suffix: _text_case_expr(_quote(c, dialect), case, dialect) for c in cols}
+    if suffix:
+        new = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT *, {new} FROM {prev}"
+    if dialect in _REPLACE_COLUMNS_DIALECTS:
+        rep = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT * REPLACE ({rep}) FROM {prev}"
+    if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+        drop = ", ".join(_quote(c, dialect) for c in cols)
+        new = ", ".join(f"{e} AS {_quote(name, dialect)}" for name, e in exprs.items())
+        return f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} ({drop}), {new} FROM {prev}"
+    raise ValueError(f"text_case op: changing a column in place needs SELECT * REPLACE/EXCEPT, which {dialect} lacks; "
+                     "set 'suffix' to write new columns instead")
+
+
+def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
+    """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None and int(n) < 0:
+        raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+    if fraction is not None and not 0 <= float(fraction) <= 1:
+        raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+    return (None if n is None else int(n)), (None if fraction is None else float(fraction)), bool(op.get("random", True))
+
+
+# Random-number function per dialect, for ORDER BY in the `sample` op. mssql's NEWID() is the usual shuffle there.
+_RANDOM_ORDER_FN = {"bigquery": "RAND()", "databricks": "RAND()", "mysql": "RAND()", "mssql": "NEWID()"}
+
+
+def _sample_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    """`sample`: N rows or a fraction of rows, random (ORDER BY the dialect's random function) or the first rows.
+    A fraction is an exact count (a window count, or a scalar subquery where LIMIT allows one). SQL has no portable seeded random, so `seed` is
+    ignored here."""
+    n, fraction, rand = _sample_settings(op)
+    order = f" ORDER BY {_RANDOM_ORDER_FN.get(dialect, 'RANDOM()')}" if rand else ""
+    if n is not None:
+        count = str(n)
+    else:
+        if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+            # LIMIT must be a constant on these, so number the rows (in random order if asked) and keep the first
+            # fraction of them; the helper columns are dropped with the dialect's column-exclusion wildcard.
+            # The random key is computed in an inner query: DuckDB rejects a volatile ORDER BY inside a window.
+            rn, cnt, key = (_quote(c, dialect) for c in ("_sample_rn", "_sample_cnt", "_sample_key"))
+            rand_fn = _RANDOM_ORDER_FN.get(dialect, "RANDOM()") if rand else "0"
+            return (
+                f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} ({rn}, {cnt}, {key}) FROM "
+                f"(SELECT *, ROW_NUMBER() OVER ({'ORDER BY ' + key if rand else ''}) AS {rn}, COUNT(*) OVER () AS {cnt} "
+                f"FROM (SELECT *, {rand_fn} AS {key} FROM {prev}) AS _s) AS _t "
+                f"WHERE {rn} <= CAST({cnt} * {fraction!r} AS INTEGER)"
+            )
+        if dialect in ("mysql", "redshift"):
+            raise ValueError(f"sample op: {dialect} can't LIMIT by a computed row count; use 'n' instead of 'fraction'")
+        count = f"(SELECT CAST(COUNT(*) * {fraction!r} AS INTEGER) FROM {prev})"
+    if dialect == "mssql":
+        return f"SELECT TOP ({count}) * FROM {prev}{order}"
+    return f"SELECT * FROM {prev}{order} LIMIT {count}"
+
+
 def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
                   step_refs: Dict[str, str]) -> str:
     """Build the SELECT body for ONE op, given the name of the previous CTE."""
@@ -403,6 +506,10 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
         return f"SELECT * FROM {prev} ORDER BY {order_clause}"
     if kind == "limit":
         return f"SELECT * FROM {prev} LIMIT {int(op['n'])}"
+    if kind == "sample":
+        return _sample_sql(prev, op, dialect)
+    if kind == "text_case":
+        return _text_case_sql(prev, op, dialect)
     if kind == "top_n":
         sort_by = op["sort_by"]
         ascending = op.get("ascending", False)
@@ -434,12 +541,19 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
             order_clause = ", ".join(
                 f"{_quote(c, dialect)} {'DESC' if descending else 'ASC'}" for c in order_by
             )
-            return (
-                f"SELECT * FROM "
+            if dialect in ("postgres", "postgresql"):
+                # DISTINCT ON keeps the first row per subset in ORDER BY order -- no helper column at all.
+                return f"SELECT DISTINCT ON ({partition_clause}) * FROM {prev} ORDER BY {partition_clause}, {order_clause}"
+            ranked = (
                 f"(SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition_clause} "
                 f"ORDER BY {order_clause}) AS \"_dedup_rn\" FROM {prev}) AS _t "
                 f"WHERE \"_dedup_rn\" = 1"
             )
+            # Drop the row-number helper where the dialect can exclude a column from `*`. Redshift, MySQL and SQL
+            # Server can't without knowing every column, so `_dedup_rn` (always 1) stays in their output.
+            if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+                return f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} (\"_dedup_rn\") FROM {ranked}"
+            return f"SELECT * FROM {ranked}"
         return f"SELECT DISTINCT * FROM {prev}"
     if kind == "distinct":
         return f"SELECT DISTINCT * FROM {prev}"
@@ -2476,7 +2590,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
       multiple sink tables from one asset.
 
     Supported ops (in any step): filter / with_columns / select / drop /
-    group_by / sort / limit / top_n / top_n_per_group / dedup / distinct /
+    group_by / sort / limit / sample / text_case / top_n / top_n_per_group / dedup / distinct /
     union / join / sql / pivot / lookup / window_calculation.
 
     The `op: sql` body may reference `<<self>>` (previous CTE in this
@@ -3070,7 +3184,14 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                     table_only = primary_sink_table
                     if "." in primary_sink_table:
                         schema_name, table_only = primary_sink_table.split(".", 1)
-                    cols = inspector.get_columns(table_only, schema=schema_name)
+                    try:
+                        cols = inspector.get_columns(table_only, schema=schema_name)
+                    except Exception:  # noqa: BLE001
+                        # Some dialects' reflection breaks on some SQLAlchemy versions (duckdb-engine's pg_catalog
+                        # query on SQLAlchemy 2.1). The column names still come from a zero-row SELECT.
+                        # On this run's own connection: the sink's table isn't committed yet.
+                        cols = [{"name": c, "type": "unknown"} for c in conn.exec_driver_sql(
+                            f"SELECT * FROM {_quote(primary_sink_table, dialect)} WHERE 1=0").keys()]
                     if cols:
                         col_schema_meta = MetadataValue.table_schema(TableSchema(columns=[
                             TableColumn(name=c["name"], type=str(c.get("type", "unknown")))
@@ -3290,7 +3411,12 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                         table_only = sink["table"]
                         if "." in table_only:
                             schema_name, table_only = table_only.split(".", 1)
-                        cols = inspector.get_columns(table_only, schema=schema_name)
+                        try:
+                            cols = inspector.get_columns(table_only, schema=schema_name)
+                        except Exception:  # noqa: BLE001
+                            # Reflection can break per dialect / SQLAlchemy version; names come from a zero-row SELECT.
+                            cols = [{"name": c, "type": "unknown"} for c in conn.exec_driver_sql(
+                                f"SELECT * FROM {_quote(sink['table'], _dialect)} WHERE 1=0").keys()]
                         if cols:
                             col_schema_meta = MetadataValue.table_schema(TableSchema(columns=[
                                 TableColumn(name=c["name"], type=str(c.get("type", "unknown")))

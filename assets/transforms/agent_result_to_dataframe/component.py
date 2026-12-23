@@ -373,7 +373,7 @@ class AgentResultToDataFrameComponent(Component, Model, Resolvable):
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
-        return ComponentFormConfig(label="Agent Result To DataFrame", editable=True)
+        return ComponentFormConfig(label="Agent Result to Table", editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         partitions_def = _build_partitions_def(

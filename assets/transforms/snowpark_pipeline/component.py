@@ -127,7 +127,7 @@ def _substitute_partition_key(obj, partition_key):
 
 
 _VALID_OPS = {"filter", "select", "drop", "rename", "with_columns",
-              "group_by", "sort", "limit", "distinct", "drop_nulls",
+              "group_by", "sort", "limit", "sample", "text_case", "distinct", "drop_nulls",
               "join", "union", "sql", "ml"}
 _SUPPORTED_AGGS = {"sum", "mean", "avg", "min", "max", "count",
                     "count_distinct", "stddev", "variance"}
@@ -354,6 +354,31 @@ def _registry_load_and_run(session, df, mode: str, *,
     return version.run(df, function_name=fn_name)
 
 
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
+def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
+    """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None and int(n) < 0:
+        raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+    if fraction is not None and not 0 <= float(fraction) <= 1:
+        raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+    return (None if n is None else int(n)), (None if fraction is None else float(fraction)), bool(op.get("random", True))
+
+
 def _apply_op(session, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
     from snowflake.snowpark import functions as F
     kind = op["op"].lower()
@@ -400,6 +425,26 @@ def _apply_op(session, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return df.sort(*cols)
     if kind == "limit":
         return df.limit(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        for c in cols:
+            col = F.col(c)
+            if case == "upper":
+                e = F.upper(col)
+            elif case == "lower":
+                e = F.lower(col)
+            elif case == "title":
+                e = F.initcap(col)
+            else:
+                e = F.concat(F.upper(F.substring(col, F.lit(1), F.lit(1))), F.lower(F.substring(col, F.lit(2), F.length(col))))
+            df = df.with_column(c + suffix, e)
+        return df
+    if kind == "sample":
+        # Snowflake's own SAMPLE. It has no seed for row sampling, so `seed` is ignored here.
+        n, fraction, rand = _sample_settings(op)
+        if rand:
+            return df.sample(n=n) if n is not None else df.sample(frac=fraction)
+        return df.limit(n if n is not None else int(df.count() * fraction))
     if kind == "distinct":
         return df.distinct()
     if kind == "drop_nulls":
@@ -1834,7 +1879,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
       * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:`.
 
     Supported ops: filter, select, drop, rename, with_columns, group_by,
-    sort, limit, distinct, drop_nulls, join, union, sql.
+    sort, limit, sample, text_case, distinct, drop_nulls, join, union, sql.
 
     `op: sql` registers the current chain as `self` and every prior step
     output by its id (as temp views), then runs `session.sql(...)`.

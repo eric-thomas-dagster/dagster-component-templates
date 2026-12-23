@@ -224,5 +224,5 @@
     "stage",
     "copy-into"
   ],
-  "name": "DataFrame to Snowflake (Bulk)"
+  "name": "Write to Snowflake (Bulk)"
 }

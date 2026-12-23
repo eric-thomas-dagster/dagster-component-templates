@@ -1,2 +1,4 @@
 # Only needed when compute.kind is 'http'
 requests>=2.28
+# Only needed when llm_fallback is set
+litellm>=1.40

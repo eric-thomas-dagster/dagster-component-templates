@@ -300,5 +300,5 @@
     "dataframe",
     "bigquery"
   ],
-  "name": "DataFrame to BigQuery"
+  "name": "Write to BigQuery"
 }

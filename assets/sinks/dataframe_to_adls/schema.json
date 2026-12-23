@@ -315,5 +315,5 @@
     "dataframe",
     "adls"
   ],
-  "name": "DataFrame to ADLS"
+  "name": "Write to ADLS"
 }

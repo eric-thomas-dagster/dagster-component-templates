@@ -1169,7 +1169,19 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "BashOperator default is 99 -- not defaulted here since this component predates "
             "this field and existing YAML may rely on every nonzero exit code failing the "
             "run; set explicitly to opt in, e.g. 99 for Airflow parity). The asset still "
-            "materializes successfully; metadata records `skipped: true` and the exit code."
+            "materializes successfully; metadata records `skipped: true` and the exit code. "
+            "See on_skip_exit_code to skip the downstream assets instead, like Airflow does."
+        ),
+    )
+    on_skip_exit_code: Literal["continue", "skip_downstream"] = Field(
+        default="continue",
+        description=(
+            "What the skip_on_exit_code exit code does to the assets after this one. 'continue' "
+            "(default, unchanged behaviour): the asset materializes (metadata `skipped: true`), so "
+            "downstream assets run. 'skip_downstream': Airflow parity (the task is marked skipped "
+            "and so is everything after it) -- the asset is not materialized (an asset observation "
+            "records `skipped: true` and the exit code), so Dagster skips every asset that depends "
+            "on it in the same run."
         ),
     )
     timeout_seconds: Optional[int] = Field(
@@ -1760,6 +1772,22 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                     return
 
+            if skip_on_exit_code is not None and proc.returncode == skip_on_exit_code and self.on_skip_exit_code == "skip_downstream":
+                context.log.info(
+                    f"Exit code {proc.returncode} == skip_on_exit_code: on_skip_exit_code='skip_downstream', so the "
+                    "asset is not materialized and the assets after it are skipped."
+                )
+                yield dg.AssetObservation(
+                    asset_key=dg.AssetKey.from_user_string(self.asset_name),
+                    partition=context.partition_key if context.has_partition_key else None,
+                    metadata={
+                        "exit_code": dg.MetadataValue.int(proc.returncode),
+                        "skipped": dg.MetadataValue.bool(True),
+                        "skip_reason": dg.MetadataValue.text("skip_on_exit_code"),
+                        "stdout_preview": dg.MetadataValue.text("".join(stdout_lines)[:2000]),
+                    },
+                )
+                return
             if skip_on_exit_code is not None and proc.returncode == skip_on_exit_code:
                 metadata = {
                     "exit_code": dg.MetadataValue.int(proc.returncode),

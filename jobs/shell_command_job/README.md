@@ -2,6 +2,10 @@
 
 Run a shell command as a Dagster job (no asset materialized) — for cleanup, maintenance, ad-hoc tasks.
 
+## Retries
+
+`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op, so a failing (non-zero exit with `fail_on_nonzero`) or timed-out command is re-run -- Airflow's `retries`, `retry_delay` and `retry_exponential_backoff`. Same field names as the asset components.
+
 ## Dependencies
 (none)
 
@@ -27,6 +31,15 @@ Run a shell command as a Dagster job (no asset materialized) — for cleanup, ma
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | Dagster job tags |
+
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Max retries when the command fails or times out (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries. |
+| `retry_policy_delay_seconds` | `float` | — | Seconds before each retry (Airflow `retry_delay`; default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry, Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). Any other value is rejected. |
+| `retry_policy_jitter` | `str` | — | Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). Unset: no jitter. |
 
 ### Sensor configuration
 

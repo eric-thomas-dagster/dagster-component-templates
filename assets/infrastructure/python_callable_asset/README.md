@@ -164,6 +164,17 @@ timeout_seconds: 300             # kills the step's wait past this many seconds
 itself: it may keep running past the deadline (Python threads can't be forcibly killed), but the
 Dagster step fails and moves on. Pairs with `retry_policy_max_retries`/etc. below.
 
+## `op_name` — when a job has the asset's name
+
+The asset's op is named after the asset key (`mydag/mytask` -> `mydag__mytask`). If a job in the same code location has that name -- every Airflow 3 `@asset` DAG converts to an asset and a job that share the DAG id -- Dagster refuses to load with "Op/Graph definition names must be unique". Set `op_name` (letters, digits, underscores) to give the op a different name; the asset key, metadata and behaviour don't change.
+
+```yaml
+attributes:
+  asset_key: daily_report
+  op_name: daily_report_op
+  callable_path: mypkg.reports:daily
+```
+
 ## What this does NOT do
 
 - No real Airflow metadata database — `Variable`/`dag_run.conf` are env-var/run-tag-backed shims, not a live Airflow deployment.
@@ -239,6 +250,7 @@ Dagster step fails and moves on. Pairs with `retry_policy_max_retries`/etc. belo
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `op_name` | `str` | — | Name of the op that computes the asset (letters, digits and underscores). Unset (default): Dagster names it after the asset key (e.g. 'mydag__mytask'), as before. Set it when a job (or another op) in the same code locati… _(full docs in schema.json + component README)_ |
 | `args` | `List[Any]` | — | Static positional arguments passed to the callable. |
 | `kwargs` | `Dict[str, Any]` | — | Static keyword arguments passed to the callable. |
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} loads the whole value via the IO manager. {name: 'upstream_asset_key.metadata_key'} (a '.' in the value) instead reads just that named metadata entry off the upstream asset's materialization ev… _(full docs in schema.json + component README)_ |

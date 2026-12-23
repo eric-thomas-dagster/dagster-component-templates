@@ -50,6 +50,11 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# retry_policy_backoff -> dagster Backoff; 'fixed' is backoff=None, which Dagster's calculate_delay()
+# turns into the same base delay before every retry.
+_RETRY_BACKOFFS = {"fixed": None, "linear": dg.Backoff.LINEAR, "exponential": dg.Backoff.EXPONENTIAL}
+
+
 class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equivalent."""
 
@@ -67,6 +72,59 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
             "'extract_orders'). Unset (default): '<job_name>_op', as before."
         ),
     )
+
+    params: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Default params for the callable -- Airflow's DAG `params` / `dag_run.conf`. The callable "
+            "receives them as the keyword argument `params` (a dict), next to `kwargs`, if its "
+            "signature declares `params` or `**kwargs`. Override them per run in the launchpad or "
+            "run config: `ops: {<op name>: {config: {params: {...}}}}` -- run values replace the "
+            "same keys, other keys keep these defaults. Unset and no run params: `params` is not "
+            "passed, as before."
+        ),
+    )
+    retry_policy_max_retries: Optional[int] = Field(
+        default=None,
+        description="Max retries when the callable raises (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries.",
+    )
+    retry_policy_delay_seconds: Optional[float] = Field(
+        default=None,
+        description="Seconds before each retry (Airflow `retry_delay`; default 1).",
+    )
+    retry_policy_backoff: str = Field(
+        default="fixed",
+        description=(
+            "How the delay grows between retries: 'fixed' (default -- the same delay every retry, "
+            "Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). "
+            "Any other value is rejected."
+        ),
+    )
+    retry_policy_jitter: Optional[str] = Field(
+        default=None,
+        description=(
+            "Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). "
+            "Unset: no jitter."
+        ),
+    )
+
+    @field_validator("retry_policy_backoff", mode="before")
+    @classmethod
+    def _validate_retry_backoff(cls, v):
+        name = "fixed" if v is None else str(v).strip().lower()
+        if name not in _RETRY_BACKOFFS:
+            raise ValueError(f"retry_policy_backoff must be one of {sorted(_RETRY_BACKOFFS)}, got {v!r}.")
+        return name
+
+    @field_validator("retry_policy_jitter", mode="before")
+    @classmethod
+    def _validate_retry_jitter(cls, v):
+        if v is None:
+            return None
+        name = str(v).strip().lower()
+        if name not in ("full", "plus_minus"):
+            raise ValueError(f"retry_policy_jitter must be 'full' or 'plus_minus', got {v!r}.")
+        return name
 
     @field_validator("op_name")
     @classmethod
@@ -92,15 +150,48 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
 
-        @dg.op(name=self.op_name or f"{self.job_name}_op")
+        retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            retry_policy = dg.RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds if self.retry_policy_delay_seconds is not None else 1,
+                backoff=_RETRY_BACKOFFS[self.retry_policy_backoff],
+                jitter=dg.Jitter[self.retry_policy_jitter.upper()] if self.retry_policy_jitter else None,
+            )
+
+        @dg.op(
+            name=self.op_name or f"{self.job_name}_op",
+            retry_policy=retry_policy,
+            # Permissive: any params, set per run in the launchpad (Airflow `dag_run.conf`).
+            config_schema={"params": dg.Field(dg.Permissive(), is_required=False)},
+        )
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
             import importlib
+            import inspect
             mod_path, fn_name = self.callable_path.split(":")
             mod = importlib.import_module(mod_path)
             fn = getattr(mod, fn_name)
-            context.log.info(f"calling {self.callable_path}({self.kwargs or {}})")
-            result = fn(**(self.kwargs or {}))
+            call_kwargs = dict(self.kwargs or {})
+            run_params = (context.op_config or {}).get("params")
+            if self.params is not None or run_params is not None:
+                params = {**(self.params or {}), **(run_params or {})}
+                try:
+                    sig = inspect.signature(fn).parameters
+                    accepts = "params" in sig or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.values())
+                except (TypeError, ValueError):  # builtins without a signature
+                    accepts = True
+                if not accepts:
+                    raise dg.Failure(
+                        description=(
+                            f"{self.callable_path} takes no `params` argument, but params are set "
+                            f"({sorted(params)}). Add `params=None` (or `**kwargs`) to its signature, "
+                            "or remove params."
+                        )
+                    )
+                call_kwargs["params"] = params
+            context.log.info(f"calling {self.callable_path}({call_kwargs})")
+            result = fn(**call_kwargs)
             context.log.info(f"returned: {result!r}"[:500])
 
         @dg.job(name=self.job_name, tags=self.tags or None)

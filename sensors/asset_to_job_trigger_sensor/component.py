@@ -121,6 +121,81 @@ def _resolve_selection(
     return [k for k in discovered_keys if fnmatch.fnmatch(k, selection)]
 
 
+def _parse_condition(expr: str):
+    """Parse a dataset condition like "(a & b) | c" into a nested tuple tree.
+
+    Names are slash-delimited keys of the monitored assets (e.g. "sap/bseg"); `&` binds
+    tighter than `|`; parentheses group. Returns ("name", key) / ("and", l, r) / ("or", l, r).
+    Raises ValueError with the position of the problem on bad syntax.
+    """
+    import re as _re
+
+    tokens = [
+        (m.group(0), m.start())
+        for m in _re.finditer(r"[&|()]|[^\s&|()]+", expr)
+    ]
+    if not tokens:
+        raise ValueError(f"condition {expr!r} is empty.")
+    pos = 0
+
+    def peek():
+        return tokens[pos][0] if pos < len(tokens) else None
+
+    def take(expected=None):
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError(f"condition {expr!r}: unexpected end (expected {expected or 'an asset key'}).")
+        tok, at = tokens[pos]
+        if expected and tok != expected:
+            raise ValueError(f"condition {expr!r}: expected {expected!r} at position {at}, got {tok!r}.")
+        pos += 1
+        return tok, at
+
+    def parse_or():
+        node = parse_and()
+        while peek() == "|":
+            take("|")
+            node = ("or", node, parse_and())
+        return node
+
+    def parse_and():
+        node = parse_atom()
+        while peek() == "&":
+            take("&")
+            node = ("and", node, parse_atom())
+        return node
+
+    def parse_atom():
+        tok, at = take()
+        if tok == "(":
+            node = parse_or()
+            take(")")
+            return node
+        if tok in ("&", "|", ")"):
+            raise ValueError(f"condition {expr!r}: expected an asset key at position {at}, got {tok!r}.")
+        return ("name", tok)
+
+    tree = parse_or()
+    if pos != len(tokens):
+        tok, at = tokens[pos]
+        raise ValueError(f"condition {expr!r}: unexpected {tok!r} at position {at}.")
+    return tree
+
+
+def _condition_names(tree) -> List[str]:
+    if tree[0] == "name":
+        return [tree[1]]
+    return _condition_names(tree[1]) + _condition_names(tree[2])
+
+
+def _eval_condition(tree, updated) -> bool:
+    if tree[0] == "name":
+        return tree[1] in updated
+    if tree[0] == "and":
+        return _eval_condition(tree[1], updated) and _eval_condition(tree[2], updated)
+    return _eval_condition(tree[1], updated) or _eval_condition(tree[2], updated)
+
+
 class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """Monitor an asset selection; fire a `RunRequest` at a named job when
     any matched asset gets a new materialization.
@@ -158,6 +233,17 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "updated early are remembered until the rest catch up."
         ),
     )
+    condition: Optional[str] = Field(
+        default=None,
+        description=(
+            "Mixed any/all condition over the monitored assets, like an Airflow dataset condition: "
+            "monitored asset keys, slash-delimited (e.g. 'sap/bseg'), '&' (and), '|' (or) and "
+            "parentheses, e.g. '(a & b) | c'. Assets that updated since the last run request are "
+            "remembered; the sensor fires once the condition is true over them, and then starts "
+            "over for every monitored asset. Every key must be one of the monitored assets. Can't "
+            "be combined with require_all. Unset (default): any/all per require_all."
+        ),
+    )
 
     @classmethod
     def get_form_config(cls):
@@ -186,6 +272,25 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"sibling asset(s))."
             )
 
+        condition_tree = None
+        if self.condition is not None:
+            if self.require_all:
+                raise ValueError(
+                    f"AssetToJobTriggerSensorComponent {self.sensor_name!r}: set either condition or "
+                    "require_all, not both (condition '(a & b)' already says 'all of a and b')."
+                )
+            try:
+                condition_tree = _parse_condition(self.condition)
+            except ValueError as exc:
+                raise ValueError(f"AssetToJobTriggerSensorComponent {self.sensor_name!r}: {exc}") from None
+            unknown = sorted(set(_condition_names(condition_tree)) - set(resolved_keys))
+            if unknown:
+                raise ValueError(
+                    f"AssetToJobTriggerSensorComponent {self.sensor_name!r}: condition names "
+                    f"{', '.join(unknown)}, which monitored_selection does not include (monitored: "
+                    f"{', '.join(sorted(resolved_keys))})."
+                )
+
         monitored_assets = dg.AssetSelection.assets(
             *[dg.AssetKey(k.split("/")) for k in resolved_keys]
         )
@@ -198,6 +303,7 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         require_all = self.require_all
+        condition = self.condition
 
         # job_name on the decorator is the sensor's target: without it Dagster refuses every
         # RunRequest ("RunRequest for a sensor lacking a specified target") at tick time, even
@@ -212,20 +318,36 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _sensor(context: dg.MultiAssetSensorEvaluationContext):
             asset_events = context.latest_materialization_records_by_key()
-            new_keys = [key for key, record in asset_events.items() if record is not None]
-            if not new_keys:
+            new_records = {key: record for key, record in asset_events.items() if record is not None}
+            if not new_records:
                 return
-            if require_all:
+            if condition_tree is not None:
+                updated = {key.to_user_string() for key in new_records}
+                if not _eval_condition(condition_tree, updated):
+                    # Leave the cursors alone: the assets that already updated stay in the queue.
+                    yield dg.SkipReason(
+                        f"condition {condition!r} not met yet; updated since the last run: "
+                        f"{', '.join(sorted(updated))}"
+                    )
+                    return
+            elif require_all:
                 waiting = [key for key, record in asset_events.items() if record is None]
                 if waiting:
                     # Leave the cursors alone so the assets that already updated still count
                     # on the next tick.
                     yield dg.SkipReason(
-                        f"require_all: {len(new_keys)} of {len(asset_events)} monitored asset(s) updated; "
+                        f"require_all: {len(new_records)} of {len(asset_events)} monitored asset(s) updated; "
                         f"waiting on {', '.join(k.to_user_string() for k in sorted(waiting))}"
                     )
                     return
+            # The run key names the materializations this run consumes. Keying on the cursor as it
+            # was before this tick gave the first run '<sensor>_None', so after a cursor reset (or a
+            # recreated sensor with the same name) the key repeated and Dagster silently dropped
+            # the run.
+            run_key = f"{sensor_name}:" + ",".join(
+                str(record.storage_id) for record in sorted(new_records.values(), key=lambda r: r.storage_id)
+            )
             context.advance_all_cursors()
-            yield dg.RunRequest(run_key=f"{sensor_name}_{context.cursor}", job_name=job_name)
+            yield dg.RunRequest(run_key=run_key, job_name=job_name)
 
         return dg.Definitions(sensors=[_sensor])

@@ -53,6 +53,48 @@
       "label": "Op Name",
       "description": "Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id 'extract_orders'). Unset (default): '<job_name>_op', as before.",
       "required": false
+    },
+    "params": {
+      "type": "object",
+      "label": "Params",
+      "description": "Default params for the callable -- Airflow's DAG `params` / `dag_run.conf`. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Override them per run in the launchpad or run config: `ops: {<op name>: {config: {params: {...}}}}` -- run values replace the same keys, other keys keep these defaults. Unset and no run params: `params` is not passed, as before.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Max retries when the callable raises (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "number",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds before each retry (Airflow `retry_delay`; default 1).",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "How the delay grows between retries: 'fixed' (default -- the same delay every retry, Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). Any other value is rejected.",
+      "required": false,
+      "default": "fixed",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "ui:widget": "select"
+    },
+    "retry_policy_jitter": {
+      "type": "string",
+      "label": "Retry Policy Jitter",
+      "description": "Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). Unset: no jitter.",
+      "required": false,
+      "enum": [
+        "full",
+        "plus_minus"
+      ],
+      "ui:widget": "select"
     }
   }
 }

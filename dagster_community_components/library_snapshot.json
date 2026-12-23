@@ -199116,6 +199116,18 @@
           "default": null,
           "title": "Expand Callable Path"
         },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
+        },
         "mapping_callable_path": {
           "anyOf": [
             {
@@ -199137,7 +199149,8 @@
                 "allowed_keys",
                 "fan_out",
                 "rollup",
-                "custom"
+                "custom",
+                "segments"
               ],
               "type": "string"
             },
@@ -199207,10 +199220,53 @@
           "default": null,
           "title": "Rollup Callable Path"
         },
+        "segment_mappers": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segment Mappers"
+        },
+        "segment_separator": {
+          "default": "|",
+          "title": "Segment Separator",
+          "type": "string"
+        },
         "sensor_name": {
           "description": "Dagster sensor name.",
           "title": "Sensor Name",
           "type": "string"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Asset Key"
         },
         "upstream_partitions_def_names": {
           "anyOf": [
@@ -199246,6 +199302,10 @@
         "expand_callable_path",
         "rollup_callable_path",
         "mapping_callable_path",
+        "segment_separator",
+        "segment_mappers",
+        "job_name",
+        "upstream_asset_key",
         "minimum_interval_seconds",
         "default_status",
         "prune_stale_after_days",
@@ -483571,7 +483631,7 @@
   },
   "PythonCallableAssetComponent": {
     "deps_missing": false,
-    "doc": "Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / `@task` equivalent.\n\n    `context_mode: airflow` injects an Airflow-compatible execution context (`ds`, `ds_nodash`, `ts`,\n    `logical_date`, `data_interval_start`/`data_interval_end`, `run_id`, `params`, `dag_run.conf`,\n    `ti.xcom_pull`/`ti.try_number`, `Variable`, `S3Hook`) into the callable's call -- only the names the\n    callable's own signature declares (or everything, if it declares `**kwargs`), and supports the same\n    set of variables as Jinja templates (`{{ ds }}`, `{{ logical_date | ds }}`, `{{ params.x }}`,\n    `{{ var.value.FOO }}`) in `args`/`kwargs` string fields.\n    ",
+    "doc": "Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / `@task` equivalent.\n\n    `context_mode: airflow` injects an Airflow-compatible execution context (`ds`, `ds_nodash`, `ts`,\n    `logical_date`, `data_interval_start`/`data_interval_end`, `run_id`, `params`, `dag_run.conf`,\n    `ti.xcom_pull`/`ti.try_number`, `Variable`, `S3Hook`, `outlet_events`, `previous_metadata`,\n    `asset_state_store`) into the callable's call -- only the names the\n    callable's own signature declares (or everything, if it declares `**kwargs`), and supports the same\n    set of variables as Jinja templates (`{{ ds }}`, `{{ logical_date | ds }}`, `{{ params.x }}`,\n    `{{ var.value.FOO }}`) in `args`/`kwargs` string fields.\n    ",
     "module": "dagster_community_components.assets.infrastructure.python_callable_asset.component",
     "schema": {
       "additionalProperties": false,

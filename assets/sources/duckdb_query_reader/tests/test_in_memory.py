@@ -16,7 +16,7 @@ def _load():
 
 def test_in_memory_reads_parquet_and_csv_files(tmp_path):
     pd.DataFrame({"zone_id": [1, 2], "trips": [10, 20]}).to_parquet(tmp_path / "trips.parquet")
-    (tmp_path / "zones.csv").write_text("zone_id,name\n1,Airport\n2,Midtown\n")
+    (tmp_path / "zones.csv").write_text("zone_id,name\n1,Airport\n2,Midtown\n", encoding="utf-8")
     q = (f"SELECT z.name, t.trips FROM read_parquet('{(tmp_path / 'trips.parquet').as_posix()}') t "
          f"JOIN read_csv_auto('{(tmp_path / 'zones.csv').as_posix()}') z USING (zone_id) ORDER BY 1")
     comp = _load().DuckDBQueryReaderComponent(asset_name="joined", database_path=":memory:", query=q)

@@ -577,7 +577,7 @@ group_name=group_name,
 
             # Load existing memory
             if os.path.exists(memory_file):
-                with open(memory_file, 'r') as f:
+                with open(memory_file, 'r', encoding="utf-8") as f:
                     memory = json.load(f)
             else:
                 memory = {"messages": []}
@@ -618,7 +618,7 @@ group_name=group_name,
 
             # Save memory
             os.makedirs(os.path.dirname(os.path.abspath(memory_file)), exist_ok=True)
-            with open(memory_file, 'w') as f:
+            with open(memory_file, 'w', encoding="utf-8") as f:
                 json.dump(memory, f, indent=2)
 
             context.log.info(f"Memory updated: {len(memory['messages'])} messages")

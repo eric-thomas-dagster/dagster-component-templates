@@ -263,11 +263,11 @@ def cmd_pull(args: argparse.Namespace) -> int:
     ]
 
     if args.output_json:
-        with open(args.output_json, "w") as f:
+        with open(args.output_json, "w", encoding="utf-8") as f:
             json.dump(rows, f, indent=2, default=str)
         print(f"→ wrote {args.output_json} ({len(rows)} rows)", file=sys.stderr)
     if args.output_csv:
-        with open(args.output_csv, "w", newline="") as f:
+        with open(args.output_csv, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=columns)
             w.writeheader()
             for r in rows:

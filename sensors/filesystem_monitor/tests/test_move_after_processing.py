@@ -53,7 +53,7 @@ def _sensor(mod, watch_dir, **attrs):
 
 def _touch(dir_path, name, mtime):
     p = dir_path / name
-    p.write_text("x")
+    p.write_text("x", encoding="utf-8")
     os.utime(p, (mtime, mtime))
     return p
 
@@ -86,7 +86,7 @@ def test_matching_file_is_moved_to_archive_directory_when_enabled(mod, watch_dir
     assert len(result.run_requests) == 1
     assert not (watch_dir / "a.csv").exists()
     assert (archive_dir / "a.csv").exists()
-    assert (archive_dir / "a.csv").read_text() == "x"
+    assert (archive_dir / "a.csv").read_text(encoding="utf-8") == "x"
     # archive_directory is created automatically
     assert archive_dir.is_dir()
 
@@ -140,7 +140,7 @@ def test_move_failure_leaves_file_in_place_for_a_clean_retry(mod, watch_dir, arc
 
 def test_filename_collision_is_suffixed_not_overwritten_or_errored(mod, watch_dir, archive_dir, instance):
     archive_dir.mkdir()
-    (archive_dir / "a.csv").write_text("existing-from-a-previous-day")
+    (archive_dir / "a.csv").write_text("existing-from-a-previous-day", encoding="utf-8")
 
     mtime = time.time() - 100
     _touch(watch_dir, "a.csv", mtime)
@@ -149,14 +149,14 @@ def test_filename_collision_is_suffixed_not_overwritten_or_errored(mod, watch_di
 
     assert len(result.run_requests) == 1
     # Original archived file untouched.
-    assert (archive_dir / "a.csv").read_text() == "existing-from-a-previous-day"
+    assert (archive_dir / "a.csv").read_text(encoding="utf-8") == "existing-from-a-previous-day"
     # New arrival archived under a suffixed name instead.
     siblings = {p.name for p in archive_dir.iterdir()}
     assert "a.csv" in siblings
     suffixed = [n for n in siblings if n != "a.csv"]
     assert len(suffixed) == 1
     assert suffixed[0].startswith("a_") and suffixed[0].endswith(".csv")
-    assert (archive_dir / suffixed[0]).read_text() == "x"
+    assert (archive_dir / suffixed[0]).read_text(encoding="utf-8") == "x"
 
 
 def test_move_after_processing_works_with_batch_into_one_run(mod, watch_dir, archive_dir, instance):

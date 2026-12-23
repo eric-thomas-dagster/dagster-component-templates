@@ -214,7 +214,7 @@ class OAuthTokenResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                 """Persist a rotated refresh token back to the configured destination."""
                 if cfg.refresh_writeback_file:
                     try:
-                        with open(cfg.refresh_writeback_file, "w") as f:
+                        with open(cfg.refresh_writeback_file, "w", encoding="utf-8") as f:
                             f.write(new_rt)
                     except Exception as e:
                         raise RuntimeError(
@@ -232,7 +232,7 @@ class OAuthTokenResourceComponent(dg.Component, dg.Model, dg.Resolvable):
                     # shell=True is intentional: the user supplied the command template.
                     # We're explicitly trusting it; this is a secret-management hook.
                     result = subprocess.run(
-                        cmd, shell=True, capture_output=True, text=True, timeout=60
+                        cmd, shell=True, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace"
                     )
                     if result.returncode != 0:
                         raise RuntimeError(

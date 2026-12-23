@@ -67,7 +67,7 @@ def test_alerts_once_per_failure_streak_and_on_recovery(tmp_path):
     assert m["link"].startswith("https://acme.dagster.cloud/prod/runs/")
     assert dict(m["facts"])["Launched by"] == "unknown"
     assert {s["channel"] for s in res[0]["sent"]} == {"slack", "teams"} and all(s["ok"] and s["dry_run"] for s in res[0]["sent"])
-    slack = json.load(open([s for s in res[0]["sent"] if s["channel"] == "slack"][0]["file"]))
+    slack = json.load(open([s for s in res[0]["sent"] if s["channel"] == "slack"][0]["file"], encoding="utf-8"))
     assert slack["via"] == "webhook" and slack["payload"]["text"].startswith("<!here> 🔴")
     assert json.loads(cursor)["failing"].keys() == {"raw/orders"}
 
@@ -134,7 +134,7 @@ def test_label_and_email_payload(tmp_path):
     email = mod.EmailTarget(to=["pat@acme.com"], from_addr="alerts@acme.com", provider="resend")
     sent = mod.send_notifications(kind="alert", title=m["title"], body=m["body"], facts=m["facts"], link=None, link_label="Open",
                                   email=email, slack=None, teams=None, dry_run=True, out_dir=str(tmp_path), log=LOG)
-    body = json.load(open(sent[0]["file"]))
+    body = json.load(open(sent[0]["file"], encoding="utf-8"))
     assert body["api_key_env_var"] == "RESEND_API_KEY" and body["body"]["to"] == ["pat@acme.com"]
 
 
@@ -178,7 +178,7 @@ def fresh_rows():
 
 
 def _slack_payload(res):
-    return json.load(open(next(s["file"] for s in res[0]["sent"] if s["channel"] == "slack")))["payload"]
+    return json.load(open(next(s["file"] for s in res[0]["sent"] if s["channel"] == "slack"), encoding="utf-8"))["payload"]
 
 
 def test_check_details_are_opt_in(tmp_path):

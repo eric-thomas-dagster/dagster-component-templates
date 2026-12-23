@@ -161,7 +161,7 @@ class SparkK8sOperatorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             }
 
             # Write to a tempfile so kubectl apply -f can read it.
-            with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+            with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
                 # PyYAML is optional — fall back to JSON, which kubectl also accepts.
                 try:
                     import yaml
@@ -182,7 +182,7 @@ class SparkK8sOperatorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # Apply the fresh spec.
             apply = subprocess.run(
                 ["kubectl", *kubectl_ctx, "apply", "-f", spec_path],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=60, encoding="utf-8",
             )
             if apply.returncode != 0:
                 raise Exception(f"kubectl apply failed: {apply.stderr[:400]}")
@@ -197,7 +197,7 @@ class SparkK8sOperatorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 q = subprocess.run(
                     ["kubectl", *kubectl_ctx, "-n", _self.namespace, "get", "sparkapplication",
                      _self.spark_application_name, "-o", "json"],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, timeout=30, encoding="utf-8",
                 )
                 if q.returncode != 0:
                     continue

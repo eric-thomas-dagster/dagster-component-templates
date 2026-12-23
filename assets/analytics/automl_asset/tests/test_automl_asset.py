@@ -128,10 +128,10 @@ def test_stale_cache_triggers_fresh_search(mod, wine_df, tmp_path):
     _materialize(mod.AutoMLAssetComponent(asset_name="a1", **base_kwargs), wine_df)
 
     # Backdate the cached state past max_state_age_hours.
-    with open(state_path) as f:
+    with open(state_path, encoding="utf-8") as f:
         state = json.load(f)
     state["created_at"] = (datetime.now(timezone.utc) - timedelta(hours=100)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f)
 
     result2 = _materialize(

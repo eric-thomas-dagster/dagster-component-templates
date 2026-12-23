@@ -34,7 +34,7 @@ def _component(**overrides):
 
 def _write_state(tmp_path, procedures, server_host="sql-01"):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps({"server_host": server_host, "procedures": procedures}))
+    p.write_text(json.dumps({"server_host": server_host, "procedures": procedures}), encoding="utf-8")
     return p
 
 
@@ -55,7 +55,7 @@ def test_demo_mode_write_state_to_path_needs_no_real_engine(tmp_path):
     comp = _component()
     state_path = tmp_path / "state.json"
     asyncio.run(comp.write_state_to_path(state_path))
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert len(state["procedures"]) == 2
 
 
@@ -334,7 +334,7 @@ def test_two_instances_with_same_server_do_not_collide_on_defs_state_key(tmp_pat
         f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n"
+        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
 
@@ -348,7 +348,7 @@ def test_two_instances_with_same_server_do_not_collide_on_defs_state_key(tmp_pat
                     "attributes:\n"
                     f"  connection:\n    server: sql-01\n    database: demo\n"
                     f"  demo_mode: true\n  action: noop\n"
-                    f"  asset_key_prefix: [sqlserver, {site}]\n"
+                    f"  asset_key_prefix: [sqlserver, {site}]\n", encoding="utf-8"
                 )
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
@@ -620,7 +620,7 @@ def test_defs_yaml_quoted_decimal_param_preserves_exact_text_via_resolver_passth
         f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n"
+        "SqlServerStoredProcedureWorkspaceComponent = mod.SqlServerStoredProcedureWorkspaceComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
 
@@ -643,7 +643,7 @@ def test_defs_yaml_quoted_decimal_param_preserves_exact_text_via_resolver_passth
         with create_defs_folder_sandbox() as sb:
             d = sb.defs_folder_path / "f"
             d.mkdir()
-            (d / "defs.yaml").write_text(yaml_text)
+            (d / "defs.yaml").write_text(yaml_text, encoding="utf-8")
             with sb.load_component_and_build_defs(defs_path=d) as (comp, _defs):
                 params = comp.assets_by_procedure["dbo.LoadSilverClaims"].params
                 # The fix: a quoted numeric-looking string now survives EXACTLY as written.

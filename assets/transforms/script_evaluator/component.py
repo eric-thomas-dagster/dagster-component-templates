@@ -318,7 +318,7 @@ def _load_state(state_path: Optional[str]) -> dict:
     if not state_path or not os.path.exists(state_path):
         return {}
     try:
-        with open(state_path) as f:
+        with open(state_path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:  # noqa: BLE001
         return {}
@@ -328,7 +328,7 @@ def _write_state(state_path: Optional[str], state: dict) -> None:
     if not state_path:
         return
     try:
-        with open(state_path, "w") as f:
+        with open(state_path, "w", encoding="utf-8") as f:
             json.dump(state, f)
     except Exception:  # noqa: BLE001
         pass
@@ -728,14 +728,14 @@ def _execute_groovy_isolated(init_script, script, destroy_script, records, user_
         "mode": mode, "on_script_error": on_script_error,
     })
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".groovy", delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".groovy", delete=False, encoding="utf-8") as f:
         f.write(_GROOVY_DRIVER_SRC)
         driver_path = f.name
     try:
         try:
             proc = subprocess.run(
                 [groovy_bin, driver_path], input=payload, capture_output=True, text=True,
-                timeout=timeout_seconds,
+                timeout=timeout_seconds, encoding="utf-8",
             )
         except subprocess.TimeoutExpired as e:
             raise TimeoutError(
@@ -790,7 +790,7 @@ def _execute_isolated(language, init_script, script, destroy_script, records, us
     try:
         proc = subprocess.run(
             [sys.executable, os.path.abspath(__file__), "--script-evaluator-worker"],
-            input=payload, capture_output=True, text=True, timeout=timeout_seconds,
+            input=payload, capture_output=True, text=True, timeout=timeout_seconds, encoding="utf-8",
         )
     except subprocess.TimeoutExpired as e:
         raise TimeoutError(f"script_evaluator: script execution exceeded timeout_seconds={timeout_seconds}") from e

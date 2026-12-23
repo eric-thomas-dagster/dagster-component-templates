@@ -166,7 +166,7 @@ def test_context_is_current_fails_when_artifact_has_no_commit(monkeypatch):
 
 def test_context_is_current_file_kind(tmp_path):
     sha_file = tmp_path / "sha.txt"
-    sha_file.write_text("deadbeef1234\n")
+    sha_file.write_text("deadbeef1234\n", encoding="utf-8")
     result, sha = mod._verify_context_is_current({"context_commit": "deadbeefXXXX"}, {"kind": "file", "path": str(sha_file)})
     assert result["passed"] is True
     assert sha == "deadbeef1234"
@@ -174,7 +174,7 @@ def test_context_is_current_file_kind(tmp_path):
 
 def test_context_is_current_file_kind_with_json_key(tmp_path):
     sha_file = tmp_path / "manifest.json"
-    sha_file.write_text('{"sha": "cafebabe0000", "other": 1}')
+    sha_file.write_text('{"sha": "cafebabe0000", "other": 1}', encoding="utf-8")
     result, sha = mod._verify_context_is_current(
         {"context_commit": "cafebabeZZZZ"}, {"kind": "file", "path": str(sha_file), "json_key": "sha"},
     )

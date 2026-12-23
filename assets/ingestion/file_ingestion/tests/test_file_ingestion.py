@@ -48,7 +48,7 @@ def _materialize(component, partition_key=None, tags=None):
 def test_preview_respects_preview_rows_and_truncates_long_content(mod, tmp_path):
     path = tmp_path / "data.csv"
     lines = ["id,note"] + [f"{i},{'x' * 5000}" for i in range(5)]
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     component = _make_component(mod, str(path), include_preview_metadata=True, preview_rows=2)
     asset_def = component.build_defs(context=None).assets[0]
     result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
@@ -61,7 +61,7 @@ def test_preview_respects_preview_rows_and_truncates_long_content(mod, tmp_path)
 
 
 def test_single_partition_reads_one_file(mod, tmp_path):
-    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n2,20.0\n")
+    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n2,20.0\n", encoding="utf-8")
     component = _make_component(
         mod, str(tmp_path / "sales_{partition_date}.csv"),
         partition_type="daily", partition_start="2024-01-01",
@@ -97,9 +97,9 @@ def test_single_run_backfill_reads_one_file_per_day_and_concatenates(mod, tmp_pa
     which doesn't exist for a multi-partition single_run backfill.
     Confirmed fixed: a 3-day single_run backfill now reads and
     concatenates all 3 days' files."""
-    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n2,20.0\n")
-    (tmp_path / "sales_2024-01-03.csv").write_text("id,total\n3,30.0\n")
-    (tmp_path / "sales_2024-01-04.csv").write_text("id,total\n4,40.0\n5,50.0\n6,60.0\n")
+    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n2,20.0\n", encoding="utf-8")
+    (tmp_path / "sales_2024-01-03.csv").write_text("id,total\n3,30.0\n", encoding="utf-8")
+    (tmp_path / "sales_2024-01-04.csv").write_text("id,total\n4,40.0\n5,50.0\n6,60.0\n", encoding="utf-8")
 
     component = _make_component(
         mod, str(tmp_path / "sales_{partition_date}.csv"),
@@ -123,8 +123,8 @@ def test_single_run_backfill_caches_each_days_file_to_its_own_parquet(mod, tmp_p
     """cache_to_parquet caches per resolved file path -- confirm a
     single_run backfill writes one cache file per day, not a single
     shared/overwritten one."""
-    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n")
-    (tmp_path / "sales_2024-01-03.csv").write_text("id,total\n2,20.0\n3,30.0\n")
+    (tmp_path / "sales_2024-01-02.csv").write_text("id,total\n1,10.0\n", encoding="utf-8")
+    (tmp_path / "sales_2024-01-03.csv").write_text("id,total\n2,20.0\n3,30.0\n", encoding="utf-8")
 
     component = _make_component(
         mod, str(tmp_path / "sales_{partition_date}.csv"),

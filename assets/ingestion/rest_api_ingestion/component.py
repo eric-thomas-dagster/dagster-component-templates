@@ -1111,12 +1111,12 @@ group_name=group_name,
             if cache_results and cache_path:
                 context.log.info(f"Caching results to {cache_path}")
                 if output_format == "json":
-                    with open(cache_path, 'w') as f:
+                    with open(cache_path, 'w', encoding="utf-8") as f:
                         json.dump(result, f, indent=2)
                 elif output_format == "dataframe":
                     result.to_parquet(cache_path, index=False)
                 elif output_format == "csv":
-                    with open(cache_path, 'w') as f:
+                    with open(cache_path, 'w', encoding="utf-8") as f:
                         f.write(result)
                 elif output_format == "parquet":
                     with open(cache_path, 'wb') as f:
@@ -1850,7 +1850,7 @@ def _file_sink_target(path, sink=None):
     parent = os.path.dirname(local)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    return (lambda mode: open(local, mode)), os.path.exists(local)
+    return (lambda mode: open(local, mode)), os.path.exists(local)  # utf8-ok: callers only pass binary modes ("ab"/"wb")
 
 
 def _write_file_sink_as_received(sink, objects, partition_key=""):

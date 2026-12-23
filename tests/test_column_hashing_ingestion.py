@@ -15,13 +15,13 @@ BEGIN, END = "# BEGIN column-hashing helper", "# END column-hashing helper"
 
 
 def _users():
-    return [p for p in sorted(ROOT.glob("assets/ingestion/*/component.py")) if BEGIN in p.read_text()]
+    return [p for p in sorted(ROOT.glob("assets/ingestion/*/component.py")) if BEGIN in p.read_text(encoding="utf-8")]
 
 
 def test_helper_copies_are_byte_identical():
     blocks = {}
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         blocks.setdefault(re.search(rf"{BEGIN}.*?{END}", s, re.S).group(0), []).append(p)
     assert len(blocks) == 1, {str(k)[:80]: [p.parent.name for p in v] for k, v in blocks.items()}
     assert len(_users()) == 189
@@ -36,7 +36,7 @@ def test_helper_is_never_nested_inside_another_inlined_helper():
         ("# BEGIN column-lineage helper", "# END column-lineage helper"),
     ]
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         bh = s.find(BEGIN)
         eh = s.find(END)
         for other_begin, other_end in other_helpers:
@@ -50,7 +50,7 @@ def test_helper_is_never_nested_inside_another_inlined_helper():
 
 def test_every_component_with_the_helper_declares_and_wires_the_three_fields():
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         assert re.search(r"hash_columns\s*:\s*Optional\[List\[str\]\]\s*=\s*Field\(", s), p
         assert re.search(r"hash_salt\s*:\s*Optional\[str\]\s*=\s*Field\(", s), p
         assert re.search(r"hash_salt_env_var\s*:\s*Optional\[str\]\s*=\s*Field\(", s), p
@@ -70,7 +70,7 @@ def test_every_apply_hash_columns_call_on_a_resources_accessor_is_guarded():
     plain list, e.g. `selected_resources`, needs no such guard -- list construction can't
     raise AttributeError.)"""
     for p in _users():
-        lines = p.read_text().split("\n")
+        lines = p.read_text(encoding="utf-8").split("\n")
         for i, line in enumerate(lines):
             if "_apply_hash_columns(" not in line or "def _apply_hash_columns" in line:
                 continue

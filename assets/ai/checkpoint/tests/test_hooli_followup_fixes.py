@@ -178,7 +178,7 @@ def test_ledger_options_nested_dict_resolves_through_real_resolver_yaml_path(tmp
         f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "CheckpointComponent = mod.CheckpointComponent\n"
+        "CheckpointComponent = mod.CheckpointComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
     try:
@@ -197,7 +197,7 @@ def test_ledger_options_nested_dict_resolves_through_real_resolver_yaml_path(tmp
                 "  ledger_options:\n"
                 "    region_name: us-east-1\n"
                 "    client_kwargs:\n"
-                "      endpoint_url: http://minio:9000\n"
+                "      endpoint_url: http://minio:9000\n", encoding="utf-8"
             )
             with sb.build_all_defs() as defs:
                 assert isinstance(defs, dg.Definitions)  # loaded without a pydantic ValidationError

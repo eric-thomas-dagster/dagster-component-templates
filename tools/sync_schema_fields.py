@@ -55,7 +55,7 @@ def _schemas():
 def canonical_entries() -> dict[str, dict]:
     seen: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for p in _schemas():
-        for k, v in (json.loads(p.read_text()).get("attributes") or {}).items():
+        for k, v in (json.loads(p.read_text(encoding="utf-8")).get("attributes") or {}).items():
             if isinstance(v, dict):
                 seen[k][json.dumps(v, sort_keys=True)] += 1
     return {
@@ -68,7 +68,7 @@ def canonical_entries() -> dict[str, dict]:
 def component_field_names(cp: Path) -> set[str]:
     """Fields declared directly on the Component class (not nested models)."""
     out: set[str] = set()
-    for n in ast.parse(cp.read_text()).body:
+    for n in ast.parse(cp.read_text(encoding="utf-8")).body:
         # public classes only: a component may inline a private engine class (e.g. _PySparkPipelineImpl)
         # whose fields are not the component's own
         if isinstance(n, ast.ClassDef) and not n.name.startswith("_") and any("Component" in ast.unparse(b) for b in n.bases):
@@ -169,7 +169,7 @@ def main() -> int:
         cp = sp.parent / "component.py"
         if not cp.exists():
             continue
-        data = json.loads(sp.read_text())
+        data = json.loads(sp.read_text(encoding="utf-8"))
         have = set(data.get("attributes") or {})
         if not have:
             continue
@@ -188,12 +188,12 @@ def main() -> int:
             new[n] = entry
         if not new:
             continue
-        out = insert_entries(sp.read_text(), new)
+        out = insert_entries(sp.read_text(encoding="utf-8"), new)
         json.loads(out)  # must still be valid
         added.update(new.keys())
         changed += 1
         if args.fix:
-            sp.write_text(out)
+            sp.write_text(out, encoding="utf-8")
     print(f"{'Fixed' if args.fix else 'Would fix'} {changed} schema.json files; fields added:")
     for k, v in added.most_common(25):
         print(f"  {v:4d} {k}")

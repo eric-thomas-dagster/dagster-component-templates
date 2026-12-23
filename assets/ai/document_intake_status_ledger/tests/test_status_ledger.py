@@ -53,7 +53,7 @@ def test_latest_write_wins_when_same_key_recorded_twice(ledger):
     rec = ledger.get_status("etag-1")
     assert rec["status"] == "extracted"
     # the file itself is append-only -- all three lines are still on disk
-    assert sum(1 for _ in open(ledger.ledger_path)) == 3
+    assert sum(1 for _ in open(ledger.ledger_path, encoding="utf-8")) == 3
 
 
 def test_list_by_status_filters_to_the_latest_status_only(ledger):
@@ -76,11 +76,11 @@ def test_stuck_after_minutes_filters_to_old_processing_entries(ledger):
     ledger.record_status("fresh", "processing")
     ledger.record_status("stale", "processing")
     # backdate "stale"'s entry directly on disk, past its real write time
-    lines = [json.loads(line) for line in open(ledger.ledger_path)]
+    lines = [json.loads(line) for line in open(ledger.ledger_path, encoding="utf-8")]
     for rec in lines:
         if rec["content_hash"] == "stale":
             rec["ts"] = "2000-01-01T00:00:00+00:00"
-    with open(ledger.ledger_path, "w") as f:
+    with open(ledger.ledger_path, "w", encoding="utf-8") as f:
         for rec in lines:
             f.write(json.dumps(rec) + "\n")
 
@@ -150,10 +150,10 @@ def test_stuck_check_passes_when_unset_and_fails_when_a_file_is_stuck(mod, tmp_p
     defs = comp.build_defs(None)
     resource = defs.resources["document_intake_status_ledger"]
     resource.record_status("stuck1", "processing")
-    lines = [json.loads(line) for line in open(ledger_path)]
+    lines = [json.loads(line) for line in open(ledger_path, encoding="utf-8")]
     for rec in lines:
         rec["ts"] = "2000-01-01T00:00:00+00:00"
-    with open(ledger_path, "w") as f:
+    with open(ledger_path, "w", encoding="utf-8") as f:
         for rec in lines:
             f.write(json.dumps(rec) + "\n")
 

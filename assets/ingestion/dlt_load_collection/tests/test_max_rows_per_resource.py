@@ -41,7 +41,7 @@ def test_filesystem_max_rows_per_resource_counts_rows_not_pages(mod, tmp_path):
     """A single csv file is one 'page'/yield from dlt's reader -- add_limit's default
     (max_items counts yields, not rows) would cap at the whole file; count_rows=True is
     required to actually cap at N rows within that one file."""
-    (tmp_path / "a.csv").write_text("id\n" + "\n".join(str(i) for i in range(10)) + "\n")
+    (tmp_path / "a.csv").write_text("id\n" + "\n".join(str(i) for i in range(10)) + "\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -93,7 +93,7 @@ def test_effective_max_rows_per_resource_component_default_and_per_resource_over
 
 
 def test_max_rows_per_resource_defaults_to_no_cap(mod, tmp_path):
-    (tmp_path / "a.csv").write_text("id\n" + "\n".join(str(i) for i in range(10)) + "\n")
+    (tmp_path / "a.csv").write_text("id\n" + "\n".join(str(i) for i in range(10)) + "\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

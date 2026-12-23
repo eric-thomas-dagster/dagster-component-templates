@@ -224,7 +224,7 @@ def test_per_task_asset_raises_when_its_own_task_fails():
 def test_invalid_execution_value_rejected(tmp_path):
     comp = _component(execution="bogus")
     state_path = tmp_path / "state.json"
-    state_path.write_text("{}")
+    state_path.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="execution must be"):
         comp.build_defs_from_state(None, state_path)
 

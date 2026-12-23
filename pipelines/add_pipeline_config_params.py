@@ -161,7 +161,7 @@ def add_enum_to_existing_params(pipeline):
 
 def update_manifest():
     """Update manifest.json with auth and output params for all pipelines"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     for pipeline in manifest['pipelines']:
@@ -195,7 +195,7 @@ def update_manifest():
         print(f"  - Total params: {len(params)}")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ All pipelines updated with:")

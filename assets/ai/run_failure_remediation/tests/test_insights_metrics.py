@@ -87,7 +87,7 @@ def test_executed_counted_once_not_twice_across_the_requested_to_completed_rewri
     env.write_proposal(run.run_id, [{"kind": "retry_run", "params": {}, "reason": "transient"}])
     env.tick_approval()
     approve(agentic, env, run.run_id)
-    env.flag.write_text("fixed")
+    env.flag.write_text("fixed", encoding="utf-8")
     rr = env.tick_approval().run_requests[0]
 
     # Materialize RIGHT AFTER the "requested" write, before the run even launches.
@@ -100,7 +100,7 @@ def test_executed_counted_once_not_twice_across_the_requested_to_completed_rewri
     assert new.success
     rec = env.results(run.run_id)
     rec["outcome_due_at"] = "2000-01-01T00:00:00+00:00"
-    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec))
+    (env.dirs["results"] / f"{run.run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
     env.tick_approval()  # resolves the outcome -> status becomes 'completed', outcome 'fixed' -- same file, rewritten
     assert env.results(run.run_id)["outcome"] == "fixed"
 

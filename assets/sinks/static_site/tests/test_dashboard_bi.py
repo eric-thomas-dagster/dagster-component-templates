@@ -117,7 +117,7 @@ def test_export_yaml_round_trips(mod, tmp_path):
     script = tmp_path / "y.js"
     script.write_text("var C = {tile_defaults: {bucket: 'day', width: 2, kind: 'bar'}};\n" + code +
                       f"\nprocess.stdout.write(tilesYaml({json.dumps(tiles)}));\n", encoding="utf-8")
-    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, check=True).stdout
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, check=True, encoding="utf-8").stdout
     back = yaml.safe_load(out)["tiles"]
     tiles[1].pop("bucket")  # equal to its default, so left out
     assert back == tiles
@@ -147,8 +147,8 @@ def test_ask_writes_the_function_and_keeps_the_key_off_the_page(mod, tmp_path):
     assert "- product (text): values P0, P1" in conf["system"] and "- revenue (number): from 0.0 to 59.0" in conf["system"]
     assert "use x: day with bucket" in conf["system"] and "- top_n (integer)" in conf["system"]
     assert (s / "api" / "dash_ask.js").exists() and (s / "netlify" / "functions" / "dash_ask.mjs").exists()
-    assert json.loads((s / "package.json").read_text())["dependencies"] == {"@anthropic-ai/sdk": "^1.20.0"}
-    assert json.loads((s / "vercel.json").read_text())["functions"]["api/dash_ask.js"]["maxDuration"] == 60
+    assert json.loads((s / "package.json").read_text(encoding="utf-8"))["dependencies"] == {"@anthropic-ai/sdk": "^1.20.0"}
+    assert json.loads((s / "vercel.json").read_text(encoding="utf-8"))["functions"]["api/dash_ask.js"]["maxDuration"] == 60
 
 
 @pytest.mark.parametrize("ask,dash,msg", [
@@ -228,7 +228,7 @@ const call = (method, body, headers) => new Promise((resolve) => {
   console.log(JSON.stringify(out));
 })();
 """, encoding="utf-8")
-    out = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, check=True, cwd=s).stdout)
+    out = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, check=True, cwd=s, encoding="utf-8").stdout)
     assert out["ok"]["status"] == 200
     assert out["ok"]["body"]["tile"] == {"title": "Revenue by product", "kind": "bar", "x": "product", "value": "revenue", "agg": "sum",
                                          "where": {"status": "ok"}, "width": 4}

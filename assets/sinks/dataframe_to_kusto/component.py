@@ -412,7 +412,7 @@ class DataframeToKustoComponent(Component, Model, Resolvable):
             )
 
             # Write DataFrame to a temp CSV (Kusto SDK ingests files)
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as tmp:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False, encoding="utf-8") as tmp:
                 upstream.to_csv(tmp.name, index=False, header=False)
                 tmp_path = tmp.name
 

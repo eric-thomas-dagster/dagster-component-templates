@@ -41,7 +41,7 @@ def _field_annotations(rel: str) -> dict:
     AnnAssign in the component's module (covers every class defined in it,
     which is fine -- field NAMES are unique enough across this repo's
     components that a name collision would itself be worth catching)."""
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     out = {}
     for node in ast.walk(tree):
@@ -81,7 +81,7 @@ def test_every_ingestion_component_has_a_schema_contract_helper():
     -- same allow_all/allow_new_columns/block_all keys, since on_schema_change's
     allowed values are only meaningful if every component maps them the same way."""
     for rel in COMPONENTS:
-        src = (ROOT / rel / "component.py").read_text()
+        src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
         assert "_SCHEMA_CONTRACT_MAP" in src, f"{rel}: missing _SCHEMA_CONTRACT_MAP"
         for key in ("allow_all", "allow_new_columns", "block_all"):
             assert f'"{key}"' in src, f"{rel}: _SCHEMA_CONTRACT_MAP missing {key!r}"

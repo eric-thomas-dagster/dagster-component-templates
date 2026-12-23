@@ -23,8 +23,8 @@ def _run(listing, **kwargs):
 
 
 def _files(tmp_path):
-    (tmp_path / "a.csv").write_text("id,x\n1,a\n")
-    (tmp_path / "b.json").write_text(json.dumps([{"id": 2, "y": "b"}]))
+    (tmp_path / "a.csv").write_text("id,x\n1,a\n", encoding="utf-8")
+    (tmp_path / "b.json").write_text(json.dumps([{"id": 2, "y": "b"}]), encoding="utf-8")
     pd.DataFrame({"id": [3], "x": ["c"]}).to_parquet(tmp_path / "c.parquet")
     pd.DataFrame({"id": [4]}).to_excel(tmp_path / "d.xlsx", index=False)
     return [str(tmp_path / n) for n in ("a.csv", "b.json", "c.parquet", "d.xlsx")]
@@ -41,7 +41,7 @@ def test_union_by_extension_with_source_field(tmp_path):
 
 
 def test_format_column_and_missing_file(tmp_path):
-    (tmp_path / "data.dat").write_text("id|v\n9|z\n")
+    (tmp_path / "data.dat").write_text("id|v\n9|z\n", encoding="utf-8")
     listing = pd.DataFrame({"FullPath": [str(tmp_path / "data.dat"), str(tmp_path / "gone.csv")], "fmt": ["csv", "csv"]})
     assert not _run(listing, path_column="FullPath", format_column="fmt", delimiter="|").success
     r = _run(listing, path_column="FullPath", format_column="fmt", delimiter="|", on_missing_file="skip")

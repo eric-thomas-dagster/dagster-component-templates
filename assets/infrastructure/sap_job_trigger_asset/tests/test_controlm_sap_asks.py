@@ -264,8 +264,8 @@ def test_job_log_and_spool_are_copied_after_success(mod, tmp_path):
                            spool_path=str(tmp_path / "spool" / "{job_count}.txt"))
     result, asset_def = _materialize(comp, FakeRFCResource(conn))
     assert result.success
-    assert (tmp_path / "ZNIGHTLY_CLOSE_11110000.log").read_text() == "Job started\nJob finished"
-    assert (tmp_path / "spool" / "11110000.txt").read_text() == "Report line 1\nReport line 2"
+    assert (tmp_path / "ZNIGHTLY_CLOSE_11110000.log").read_text(encoding="utf-8") == "Job started\nJob finished"
+    assert (tmp_path / "spool" / "11110000.txt").read_text(encoding="utf-8") == "Report line 1\nReport line 2"
     assert _kwargs(conn, "BAPI_XBP_JOB_SPOOLLIST_READ")[0]["STEP_NUMBER"] == 1
 
 

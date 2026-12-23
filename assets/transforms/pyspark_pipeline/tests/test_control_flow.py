@@ -88,7 +88,7 @@ def test_checkpoint_persists_and_reloads_next_run(mod, spark, tmp_path):
 
     ckpt_file = ckpt_dir / "with_checkpoint.json"
     assert ckpt_file.exists()
-    saved = json.loads(ckpt_file.read_text())
+    saved = json.loads(ckpt_file.read_text(encoding="utf-8"))
     assert saved["orders.row_count"] == 5
 
     # Second run: a condition gated on the checkpoint value from the prior run

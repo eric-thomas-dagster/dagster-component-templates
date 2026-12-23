@@ -80,7 +80,7 @@ def mod():
 
 
 def _config(tmp_path):
-    cfg = yaml.safe_load((HERE / "example_all_knobs.yaml").read_text())["attributes"]
+    cfg = yaml.safe_load((HERE / "example_all_knobs.yaml").read_text(encoding="utf-8"))["attributes"]
     for step in cfg["steps"]:
         if step["op"] == "write_vector_store":
             step["connection_string"] = str(tmp_path / "kb")

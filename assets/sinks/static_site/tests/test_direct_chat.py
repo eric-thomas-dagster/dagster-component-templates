@@ -47,7 +47,7 @@ def test_direct_chat_writes_functions_and_keeps_keys_on_the_host(mod, tmp_path, 
     assert page["backend"] == "direct" and page["feedback"] is True and "api/feedback" in html
     ask = (site / "api/ask.js").read_text(encoding="utf-8")
     assert "feedback_quarantined" in ask  # downvoted chunks the rebuild flagged are never served
-    assert json.loads((site / "package.json").read_text())["dependencies"].keys() == {"@anthropic-ai/sdk", "pg"}
+    assert json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"].keys() == {"@anthropic-ai/sdk", "pg"}
 
 
 def test_direct_chat_without_receipts_has_no_feedback(mod, tmp_path):
@@ -139,7 +139,7 @@ def test_share_links_on_by_default_and_can_be_turned_off(mod, tmp_path):
     kb = (site / "api/_kb.js").read_text(encoding="utf-8")
     cfg = json.loads(kb.split("const CFG = ", 1)[1].split(";\n", 1)[0])
     assert cfg["share_table"] == ["public", "static_site_chat_shares"]
-    assert "api/share.js" in json.loads((site / "vercel.json").read_text())["functions"]
+    assert "api/share.js" in json.loads((site / "vercel.json").read_text(encoding="utf-8"))["functions"]
     html = (site / "index.html").read_text(encoding="utf-8")
     assert _page_cfg(html)["share"] is True and 'id="sharebtn"' in html and 'id="copymd"' in html
     share = (site / "api/share.js").read_text(encoding="utf-8")
@@ -176,7 +176,7 @@ def test_page_script_and_share_function_parse(mod, tmp_path):
     scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
     (tmp_path / "page.js").write_text("\n;\n".join(scripts), encoding="utf-8")
     for f in (tmp_path / "page.js", site / "api/share.js"):
-        r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+        r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r.returncode == 0, r.stderr
 
 
@@ -206,7 +206,7 @@ def test_chat_page_renders_markdown_tables(mod, tmp_path):
               "| 03:48 | `c1a22bc0` | ask-dagster-bot | sensor <x> |\n"
               "\nPatterns:\n\n* all manual")
     script = js + "\nprocess.stdout.write(md(" + json.dumps(answer) + "));"
-    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, encoding="utf-8", errors="replace").stdout
     assert '<div class="tbl"><table><thead><tr><th>Time (UTC)</th>' in out
     assert out.count("<tr>") == 3 and out.count("<td") == 8
     assert '<td style="text-align:center"><strong>ask_dagster_bot</strong></td>' in out
@@ -284,7 +284,7 @@ process.env.TOK = "abc";
 let missing = ""; try { a.expandHeaders({X: "${NOT_SET_XYZ}"}); } catch (e) { missing = e.message; }
 console.log(JSON.stringify({exposed, headers: a.expandHeaders({Authorization: "Bearer ${TOK}", Plain: "v"}), missing}));
 """
-    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert out["exposed"] == ["list_prs", "get_pr", "peek_queue", "frobnicate(hint)", "merge_pr(read_only off)"]
     assert out["headers"] == {"Authorization": "Bearer abc", "Plain": "v"}
     assert out["missing"] == "NOT_SET_XYZ is not set on the host"
@@ -323,7 +323,7 @@ const text = "header line\n" + JSON.stringify([{id: 7, x: 1}]);
 console.log(JSON.stringify({n: p.records.length, cursor: a.findCursor(p.docs), daily, byJob, credits, monthly, labels,
                             loose: a.parseRecords(text).records.length}));
 """
-    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert out["n"] == 4 and out["cursor"] == "next-123"
     assert out["daily"]["labels"] == ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"]  # the empty day is 0
     assert {s["name"]: s["values"] for s in out["daily"]["series"]} == {"etl": [1, 1, 0, 0], "ml": [0, 0, 0, 1]}
@@ -358,7 +358,7 @@ const again = a.bucketRecords(d.records, "created_at", "user.login", "month");
 console.log(JSON.stringify({fields: d.fields, first: d.records[1], months: again.labels, users: again.series.length,
                             bytes: JSON.stringify(d).length}));
 """
-    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert out["fields"]["time"] == ["created_at"]
     assert set(out["fields"]["category"]) == {"state", "user.login", "labels.name"}
     assert out["fields"]["number"] == ["comments"]  # "number" is an id, not a measure
@@ -420,7 +420,7 @@ const expired = { headers: { cookie: cookie("ann@example.com", 1), "x-real-ip": 
     whoForged: L.who(forged), whoExpired: L.who(expired), whoAnn: L.who(ann) }));
 })();
 """
-    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     # ann: 2 allowed, 3rd refused (her cap); bob: 1st allowed (site total reaches 3), 2nd refused by the site total
     assert out["r"] == [None, None, "You've used your 2 q", None, "This site has answer"]
     assert out["counts"] == {"ann@example.com": 2, "*": 3, "bob@example.com": 1}
@@ -475,7 +475,7 @@ require("./api/ask.js")(req, res).then(() => {
     params: row && row[1] }));
 });
 """
-    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, "-e", script], cwd=fn, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert out["ended"] and out["created"]
     answer_id, asked_by, question, answer, receipt_ids, model, error, ms, ref = out["params"]
     assert answer_id.startswith("web-") and asked_by == "ann@example.com"

@@ -110,7 +110,7 @@ def test_real_dagster_yaml_resolution_no_longer_crashes(mod, monkeypatch, tmp_pa
     with create_defs_folder_sandbox() as sandbox:
         defs_path = sandbox.defs_folder_path / "sap_test"
         defs_path.mkdir(parents=True, exist_ok=True)
-        (defs_path / "defs.yaml").write_text(yaml.safe_dump(attrs))
+        (defs_path / "defs.yaml").write_text(yaml.safe_dump(attrs), encoding="utf-8")
         with sandbox.load_component_and_build_defs(defs_path=defs_path) as (component, defs):
             assert component.sysnr == "00"
             assert component.client == "100"

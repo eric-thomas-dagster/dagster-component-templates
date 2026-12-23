@@ -242,7 +242,7 @@ def _validate_callable_path(callable_path: str) -> None:
 def _write_wrapper_script(callable_path: str, dest_dir: str) -> str:
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, "_pipes_callable_wrapper.py")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(_WRAPPER_SCRIPT_TEMPLATE.format(callable_path=callable_path))
     return path
 
@@ -285,7 +285,7 @@ def _ensure_venv(venv_path: str, requirements: List[str], reuse: bool, log) -> s
     req_hash = hashlib.sha256("\n".join(sorted(requirements)).encode("utf-8")).hexdigest()
 
     if reuse and os.path.exists(python_bin) and os.path.exists(marker_path):
-        with open(marker_path) as f:
+        with open(marker_path, encoding="utf-8") as f:
             if f.read().strip() == req_hash:
                 log.info(f"Reusing existing venv at {venv_path} (requirements unchanged).")
                 return python_bin
@@ -295,7 +295,7 @@ def _ensure_venv(venv_path: str, requirements: List[str], reuse: bool, log) -> s
     venv_module.create(venv_path, with_pip=True, clear=True)
     pip_bin = os.path.join(venv_path, "Scripts", "pip.exe") if os.name == "nt" else os.path.join(venv_path, "bin", "pip")
     subprocess.run([pip_bin, "install", "--quiet", "dagster-pipes", *requirements], check=True)
-    with open(marker_path, "w") as f:
+    with open(marker_path, "w", encoding="utf-8") as f:
         f.write(req_hash)
     return python_bin
 

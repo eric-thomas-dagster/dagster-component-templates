@@ -18,12 +18,12 @@ REF = ROOT / COMPONENTS[0]
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
 def test_every_tracked_component_actually_has_the_block():
-    missing = [c for c in COMPONENTS if _BEGIN not in (ROOT / c).read_text()]
+    missing = [c for c in COMPONENTS if _BEGIN not in (ROOT / c).read_text(encoding="utf-8")]
     assert not missing, f"tracked but missing the block: {missing}"
 
 

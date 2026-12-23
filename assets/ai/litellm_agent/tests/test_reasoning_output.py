@@ -41,7 +41,7 @@ class _Msg:
 
 def _run(monkeypatch, tmp_path, replies, model="ollama/qwen3", **extra):
     script = tmp_path / "server.py"
-    script.write_text(SERVER)
+    script.write_text(SERVER, encoding="utf-8")
     calls = []
     queue = list(replies)
 

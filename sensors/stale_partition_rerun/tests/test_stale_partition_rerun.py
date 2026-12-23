@@ -170,7 +170,7 @@ def test_env_var_source(mod, instance, monkeypatch):
 
 
 def test_file_source_with_json_key(mod, instance, tmp_path):
-    (tmp_path / "prompts.json").write_text(json.dumps({"summarize": {"version": "v1"}}))
+    (tmp_path / "prompts.json").write_text(json.dumps({"summarize": {"version": "v1"}}), encoding="utf-8")
     _materialize(instance, ["a"], version="v1")
     _materialize(instance, ["b"], version="v0")
     comp = _comp(mod, current_value=None, current_value_source="file",
@@ -179,7 +179,7 @@ def test_file_source_with_json_key(mod, instance, tmp_path):
 
 
 def test_file_source_plain_text(mod, instance, tmp_path):
-    (tmp_path / "PROMPT_VERSION").write_text("v1\n")
+    (tmp_path / "PROMPT_VERSION").write_text("v1\n", encoding="utf-8")
     _materialize(instance, ["a", "b"], version="v1")
     comp = _comp(mod, current_value=None, current_value_source="file", current_value_file=str(tmp_path / "PROMPT_VERSION"))
     assert "No stale partitions" in _tick(comp, instance).skip_message

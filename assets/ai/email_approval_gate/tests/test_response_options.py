@@ -104,7 +104,7 @@ def _read_token(tmp_path):
     files = list(tmp_path.glob("*.json"))
     tokens = [f for f in files if not f.name.endswith(".email_state.json")]
     assert len(tokens) == 1, f"expected exactly one token file, got {[f.name for f in files]}"
-    return json.loads(tokens[0].read_text())
+    return json.loads(tokens[0].read_text(encoding="utf-8"))
 
 
 # ── _classify_reply_option: pure unit tests, no mocking at all ──────────────────────────

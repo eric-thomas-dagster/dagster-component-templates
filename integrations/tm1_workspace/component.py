@@ -529,7 +529,7 @@ class TM1WorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 c for c in snapshot["chores"] if self.chore_selector.matches(c["name"])
             ]
 
-        state_path.write_text(json.dumps(snapshot, indent=2, default=str))
+        state_path.write_text(json.dumps(snapshot, indent=2, default=str), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -550,7 +550,7 @@ class TM1WorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
 
         assets = []
         for c in state.get("cubes", []):

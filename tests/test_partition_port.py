@@ -28,14 +28,14 @@ def _ported():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] in ("dist", "quickstarts"):
             continue
-        if BEGIN in p.read_text():
+        if BEGIN in p.read_text(encoding="utf-8"):
             out.append(p)
     return out
 
 
 PORTED_ALL = _ported()  # everything carrying the inlined builder (row-filtering transforms, SQL, infrastructure...)
 FILTER_MARKER = "# Filter to current partition if partitioned"
-PORTED = [p for p in PORTED_ALL if FILTER_MARKER in p.read_text()]  # the ones that filter DataFrame rows
+PORTED = [p for p in PORTED_ALL if FILTER_MARKER in p.read_text(encoding="utf-8")]  # the ones that filter DataFrame rows
 
 
 def _builder(text):
@@ -44,16 +44,16 @@ def _builder(text):
 
 def test_ported_components_exist_and_share_one_builder_equal_to_the_reference():
     assert len(PORTED_ALL) >= 38 and len(PORTED) >= 26
-    reference = re.search(r"^def _build_partitions_def\(.*?(?=^def |^class )", GOLD.read_text(), re.S | re.M).group(0).rstrip()
+    reference = re.search(r"^def _build_partitions_def\(.*?(?=^def |^class )", GOLD.read_text(encoding="utf-8"), re.S | re.M).group(0).rstrip()
     for p in PORTED_ALL:
-        block = _builder(p.read_text())
+        block = _builder(p.read_text(encoding="utf-8"))
         body = block.split("\n", 1)[1].rsplit("\n", 1)[0]
         assert body == reference, f"{p.relative_to(ROOT)} drifted from the reference builder"
 
 
 def test_every_ported_component_passes_partitions_def_to_its_asset_and_filters():
     for p in PORTED_ALL:
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         tree = ast.parse(text)
         build = next(n for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body if isinstance(n, ast.FunctionDef) and n.name == "build_defs")
         decos = [d for f in ast.walk(build) if isinstance(f, ast.FunctionDef) for d in f.decorator_list
@@ -78,7 +78,7 @@ def _strings(x):
 
 
 def _example(folder):
-    return next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    return next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
 
 
 def _build(folder, attrs):

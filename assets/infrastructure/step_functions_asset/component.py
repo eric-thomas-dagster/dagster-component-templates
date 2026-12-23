@@ -664,7 +664,7 @@ if _HAS_STATE_BACKED:
             """Discover state machines via AWS API and cache list to disk."""
             sfn = _make_boto3_client(self.region_name, self.aws_profile, self.role_arn)
             machines = _list_state_machines(sfn, self.name_prefix, self.exclude_names)
-            state_path.write_text(json.dumps(machines, default=str))
+            state_path.write_text(json.dumps(machines, default=str), encoding="utf-8")
 
         def build_defs_from_state(
             self, context: dg.ComponentLoadContext, state_path: Optional[Path]
@@ -678,7 +678,7 @@ if _HAS_STATE_BACKED:
                     )
                 return dg.Definitions()
 
-            machines = json.loads(state_path.read_text())
+            machines = json.loads(state_path.read_text(encoding="utf-8"))
             return _build_step_functions_defs(
                 machines=machines,
                 region_name=self.region_name,

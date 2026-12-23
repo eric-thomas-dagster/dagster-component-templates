@@ -1004,7 +1004,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
                     if credentials is None:
                         cred_path = component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
                         if cred_path:
-                            with open(cred_path, "r") as fh:
+                            with open(cred_path, "r", encoding="utf-8") as fh:
                                 credentials = json.load(fh)
                     if credentials is None:
                         raise ValueError(
@@ -1215,7 +1215,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
                 if credentials is None:
                     cred_path = component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
                     if cred_path:
-                        with open(cred_path, "r") as fh:
+                        with open(cred_path, "r", encoding="utf-8") as fh:
                             credentials = json.load(fh)
                 if credentials is None:
                     raise ValueError(

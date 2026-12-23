@@ -454,7 +454,7 @@ class VideoFrameExtractAssetComponent(Component, Model, Resolvable):
                 cmd.append(pattern)
 
                 try:
-                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300, encoding="utf-8")
                 except subprocess.CalledProcessError:
                     errors_total += 1
                     continue

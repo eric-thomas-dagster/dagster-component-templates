@@ -52,7 +52,7 @@ def test_write_state_to_path_caches_the_full_spec_verbatim(mod, monkeypatch, tmp
     state_path = tmp_path / "state.json"
 
     component.write_state_to_path(state_path)
-    assert json.loads(state_path.read_text()) == SAMPLE_SPEC
+    assert json.loads(state_path.read_text(encoding="utf-8")) == SAMPLE_SPEC
 
 
 def test_mode_mcp_server_also_builds_from_cached_state_with_no_refetch(mod, monkeypatch, tmp_path):

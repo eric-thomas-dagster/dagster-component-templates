@@ -284,7 +284,7 @@ def test_send_deactivate_email_param_is_threaded_through(mod):
 def test_no_delete_capability_exists_in_component_source():
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     assert "delete_user" not in source
     assert ".delete(" not in source
 

@@ -1883,7 +1883,7 @@ def _run_sql_step(step: dict, context: dg.AssetExecutionContext) -> dict:
                         cursor.execute(stmt, parameters) if parameters else cursor.execute(stmt)
                         statement_count += 1
                 else:
-                    sql_text = step["sql"] if step.get("sql") else open(step["sql_file"]).read()
+                    sql_text = step["sql"] if step.get("sql") else open(step["sql_file"], encoding="utf-8").read()
                     context.log.info(sql_text)
                     cursor.execute(sql_text, parameters) if parameters else cursor.execute(sql_text)
                     statement_count += 1

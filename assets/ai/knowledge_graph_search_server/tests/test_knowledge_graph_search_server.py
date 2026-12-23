@@ -30,7 +30,7 @@ def _write_graph_file(path: str) -> None:
     g.add_edge("Bob", "Acme Corp", relation="works_at", confidence=0.7, mention_count=1,
                chunk_ids=["c3"], source_ids=["d3"], content_hashes=["h3"], evidences=["Bob works at Acme Corp too."])
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -87,7 +87,7 @@ def _write_graph_file_with_fields(path: str) -> None:
     g.add_edge("Hyp1", "Plain", relation="supported_by", confidence=0.9, mention_count=1,
                chunk_ids=["c1"], source_ids=["d1"], content_hashes=["h1"], evidences=["e"])
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -496,7 +496,7 @@ def _lens_graph_file(path: str) -> None:
     g.add_node("Beta Inc", type="ORG", aliases=["Beta Inc"], mention_count=1)
     g.add_node("Hyp1", type="Hypothesis", aliases=["Hyp1"], mention_count=1)
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -549,7 +549,7 @@ def test_get_entity_surfaces_timestamps_when_present(mod, tmp_path):
                chunk_ids=["c1", "c2"], source_ids=["d1", "d2"], content_hashes=["h1", "h2"],
                evidences=["ev1", "ev2"], timestamps=["2024-01-01T00:00:00+00:00", "2024-02-01T00:00:00+00:00"],
                conflict_group_id=None, conflict_status=None, competing_objects=None)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(nx.node_link_data(g, edges="edges"), f)
     r = _resource(mod, path)
     res = r.get_entity("Acme Corp")

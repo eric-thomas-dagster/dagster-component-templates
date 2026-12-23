@@ -39,10 +39,10 @@ def warehouse_and_context(tmp_path):
 
     context_dir = tmp_path / "context"
     (context_dir / "tables").mkdir(parents=True)
-    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n")
+    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n", encoding="utf-8")
     (context_dir / "metrics").mkdir()
     (context_dir / "metrics" / "active_order_count.yaml").write_text(
-        "name: active_order_count\nkind: query\nsql: \"select count(*) as value from orders where status = 'active'\"\n"
+        "name: active_order_count\nkind: query\nsql: \"select count(*) as value from orders where status = 'active'\"\n", encoding="utf-8"
     )
     return {"db_path": str(db_path), "context_dir": str(context_dir)}
 
@@ -108,7 +108,7 @@ def test_group_by_filters_becomes_run_metric_filters(warehouse_and_context):
     same as the real context_sql_tool_server would for an undeclared table."""
     metrics_dir = __import__("pathlib").Path(warehouse_and_context["context_dir"]) / "metrics"
     (metrics_dir / "order_amount.yaml").write_text(
-        "name: order_amount\nkind: query\nsql: \"select amount as value, status from orders\"\n"
+        "name: order_amount\nkind: query\nsql: \"select amount as value, status from orders\"\n", encoding="utf-8"
     )
     cfg = _reproduction_source(warehouse_and_context)
     artifact = {"metric": "order_amount", "group_by_filters": {"status": "active"}}

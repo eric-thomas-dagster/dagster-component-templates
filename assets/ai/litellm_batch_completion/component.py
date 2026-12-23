@@ -448,7 +448,7 @@ class _CompletionCache:
         import json
 
         try:
-            with self.fs.open(self._path(key), "r") as f:
+            with self.fs.open(self._path(key), "r", encoding="utf-8") as f:
                 data = json.loads(f.read())
             return data if isinstance(data, dict) and "content" in data else None
         except Exception:  # noqa: BLE001 -- missing/corrupt/unreachable: a miss
@@ -458,7 +458,7 @@ class _CompletionCache:
         import json
 
         try:
-            with self.fs.open(self._path(key), "w") as f:
+            with self.fs.open(self._path(key), "w", encoding="utf-8") as f:
                 f.write(json.dumps(data, default=str))
             return True
         except Exception:  # noqa: BLE001

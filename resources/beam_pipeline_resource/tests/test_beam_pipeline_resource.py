@@ -20,7 +20,7 @@ mod = load_component_module()
 
 def _write_pipeline(tmp_path, body):
     p = tmp_path / "fake_pipeline.py"
-    p.write_text(textwrap.dedent(body))
+    p.write_text(textwrap.dedent(body), encoding="utf-8")
     return str(p)
 
 
@@ -63,8 +63,8 @@ def test_pipeline_module_uses_dash_m(tmp_path):
     # not the subprocess `python -m` actually runs in).
     pkg_dir = tmp_path / "fake_pkg"
     pkg_dir.mkdir()
-    (pkg_dir / "__init__.py").write_text("")
-    (pkg_dir / "pipeline.py").write_text("import sys\nsys.exit(0)\n")
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "pipeline.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
 
     resource = mod.BeamPipelineResource(python_executable=sys.executable)
     result = resource.run(

@@ -1112,7 +1112,7 @@ def _run_local_command(component, label: str, cmd: Optional[str], context) -> No
 
     context.log.info(f"{label}: $ {cmd}")
     env = {**os.environ, "OBJECT_STORE_COPY_SOURCE": component.source_url, "OBJECT_STORE_COPY_DEST": component.dest_url}
-    proc = subprocess.run(cmd, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.run(cmd, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     if proc.stdout.strip():
         context.log.info(f"{label} stdout:\n{proc.stdout.strip()[-4000:]}")
     if proc.returncode != 0:

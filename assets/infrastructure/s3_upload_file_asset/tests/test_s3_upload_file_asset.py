@@ -12,7 +12,7 @@ def _materialize(mod, monkeypatch, client, tmp_path, **attrs):
     import boto3
     monkeypatch.setattr(boto3, "client", lambda *a, **k: client)
     local_file = tmp_path / "upload.txt"
-    local_file.write_text("hello")
+    local_file.write_text("hello", encoding="utf-8")
     component = mod.S3UploadFileAssetComponent(asset_name="t", local_path=str(local_file), **attrs)
     asset_def = component.build_defs(context=None).assets[0]
     return dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
@@ -110,7 +110,7 @@ def test_pool_wires_through(mod, monkeypatch, tmp_path):
     import boto3
     monkeypatch.setattr(boto3, "client", lambda *a, **k: client)
     local_file = tmp_path / "upload.txt"
-    local_file.write_text("hello")
+    local_file.write_text("hello", encoding="utf-8")
     component = mod.S3UploadFileAssetComponent(asset_name="t", local_path=str(local_file), bucket="dst", key="a.txt", pool="s3_bots")
     asset_def = component.build_defs(context=None).assets[0]
     assert asset_def.op.pool == "s3_bots"
@@ -121,7 +121,7 @@ def test_retry_policy_wires_through(mod, monkeypatch, tmp_path):
     import boto3
     monkeypatch.setattr(boto3, "client", lambda *a, **k: client)
     local_file = tmp_path / "upload.txt"
-    local_file.write_text("hello")
+    local_file.write_text("hello", encoding="utf-8")
     component = mod.S3UploadFileAssetComponent(
         asset_name="t", local_path=str(local_file), bucket="dst", key="a.txt",
         retry_policy_max_retries=3, retry_policy_delay_seconds=2, retry_policy_backoff="linear",
@@ -137,7 +137,7 @@ def test_timeout_seconds_fails_a_slow_upload(mod, monkeypatch, tmp_path):
     client = FakeS3Client(upload_delay_seconds=1)
     monkeypatch.setattr(boto3, "client", lambda *a, **k: client)
     local_file = tmp_path / "upload.txt"
-    local_file.write_text("hello")
+    local_file.write_text("hello", encoding="utf-8")
     component = mod.S3UploadFileAssetComponent(
         asset_name="t", local_path=str(local_file), bucket="dst", key="a.txt", timeout_seconds=0.05,
     )

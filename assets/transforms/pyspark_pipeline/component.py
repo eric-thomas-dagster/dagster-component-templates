@@ -253,7 +253,7 @@ def _load_checkpoint(path):
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text()) or {}
+        return json.loads(p.read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001
         return {}
 
@@ -264,7 +264,7 @@ def _save_checkpoint(path, state: Dict[str, Any]) -> None:
     from pathlib import Path
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(state, indent=2, default=str))
+    p.write_text(json.dumps(state, indent=2, default=str), encoding="utf-8")
 
 
 def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:

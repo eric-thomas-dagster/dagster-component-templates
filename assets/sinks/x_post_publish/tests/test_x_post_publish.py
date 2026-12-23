@@ -71,7 +71,7 @@ def test_ledger_prevents_double_posting_on_rerun(mod, fake_x, tmp_path):
         assert result.success
     assert len(fake_x) == 1
     assert result.output_for_node("x_posts")["status"].tolist() == ["skipped_duplicate"]
-    assert json.loads(open(ledger).read().splitlines()[0])["post_id"] == "1001"
+    assert json.loads(open(ledger, encoding="utf-8").read().splitlines()[0])["post_id"] == "1001"
 
 
 def test_api_error_fails_the_run_with_a_hint(mod, monkeypatch):

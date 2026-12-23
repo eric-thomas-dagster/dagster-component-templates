@@ -160,8 +160,8 @@ def test_live_dashboard_writes_the_function_and_embeds_no_rows(mod, tmp_path):
     assert conf["table"] == "analytics.runs" and conf["connection"] == {"url_env_var": "RUNS_DB_URL"} and conf["time_column"] == "started_at"
     assert set(conf["columns"]) == {"started_at", "status", "job", "team"}
     assert "BEGIN READ ONLY" in core and "statement_timeout" in core and "__CONFIG__" not in core
-    assert json.loads((tmp_path / "site" / "package.json").read_text())["dependencies"]["pg"]
-    assert 'path: "/api/dash"' in (tmp_path / "site" / "netlify" / "functions" / "dash.mjs").read_text()
+    assert json.loads((tmp_path / "site" / "package.json").read_text(encoding="utf-8"))["dependencies"]["pg"]
+    assert 'path: "/api/dash"' in (tmp_path / "site" / "netlify" / "functions" / "dash.mjs").read_text(encoding="utf-8")
 
 
 def test_live_dashboard_checks_columns_against_upstream_rows_when_given(mod, tmp_path):
@@ -244,7 +244,7 @@ def test_warehouse_adapters_speak_each_documented_protocol(mod, tmp_path):
         if name != "clickhouse":
             _warehouse_site(mod, tmp_path, name, conn)
     script = Path(__file__).with_name("live_warehouse_mocks.js")
-    r = subprocess.run(["node", str(script), str(tmp_path)], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["node", str(script), str(tmp_path)], capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
     assert "ALL MOCK CHECKS PASSED" in r.stdout, r.stdout + r.stderr
 
 

@@ -440,7 +440,7 @@ class VideoAudioExtractAssetComponent(Component, Model, Resolvable):
                 cmd.append(out_path)
 
                 try:
-                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+                    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300, encoding="utf-8")
                     paths.append(out_path); errors.append(None)
                 except subprocess.CalledProcessError as e:
                     paths.append(None)

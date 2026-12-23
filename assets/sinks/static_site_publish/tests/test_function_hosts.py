@@ -84,7 +84,7 @@ def _node(build, script):
                  "const imp = (rel) => import(pathToFileURL(path.join(__dirname, rel)).href);\n"
                  "const out = (o) => console.log(JSON.stringify(o));\n" + HTTP_JS + "(async () => {\n" + script
                  + "\n})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });\n", encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -116,7 +116,7 @@ def test_each_host_layout_keeps_functions_out_of_the_static_files(mod, fsite):
     assert "functions/_middleware.js" not in mod.host_layout(str(fsite), files, "cloudflare_pages")
     assert b'"/api/echo": "./_src/api/echo.js"' in lam["index.js"] and b"const GATE = false" in lam["index.js"]
     assert mod.lambda_timeout(str(fsite), files) == 120
-    (fsite / "middleware.js").write_text("export default () => {}")
+    (fsite / "middleware.js").write_text("export default () => {}", encoding="utf-8")
     with pytest.raises(ValueError, match="Vercel Routing Middleware"):
         mod.host_layout(str(fsite), _files(fsite), "netlify")
 
@@ -140,7 +140,7 @@ def test_protection_is_optional_and_unprotected_functions_are_flagged(mod, fsite
     # a static site needs nothing
     static = fsite.parent / "static"
     static.mkdir()
-    (static / "index.html").write_text("<p>x</p>")
+    (static / "index.html").write_text("<p>x</p>", encoding="utf-8")
     assert mod.StaticSitePublishComponent(asset_name="p", target="cloudflare_pages", source_dir=str(static), dry_run=True,
                                           cloudflare_project="mon").publish()["host_files"]
 
@@ -501,7 +501,7 @@ def test_cloud_run_deploy_with_iap(mod, fsite, monkeypatch, tmp_path):
         runs.append(list(args))
         if args[1:3] == ["run", "deploy"]:
             if "--env-vars-file" in args:
-                runs[-1].append(json.load(open(args[args.index("--env-vars-file") + 1])))
+                runs[-1].append(json.load(open(args[args.index("--env-vars-file") + 1], encoding="utf-8")))
             assert (__import__("pathlib").Path(args[args.index("--source") + 1]) / "server.js").exists()
             return '{"status": {"url": "https://mon-abc-uc.a.run.app"}}'
         if args[1:3] == ["projects", "describe"]:

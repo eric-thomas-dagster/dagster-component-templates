@@ -134,7 +134,7 @@ def _parse_example_readme(path: Path) -> "tuple[str, str]":
     code fence, or table row)."""
     title = None
     summary_lines: List[str] = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if title is None:
             if line.startswith("# "):
                 title = line[2:].strip()
@@ -322,10 +322,10 @@ class AgenticPipelineAuthoringTools:
         if not d.is_dir() or not pipeline_yaml.exists():
             valid = sorted(p.name for p in _EXAMPLES_DIR.iterdir() if p.is_dir() and (p / "pipeline.yaml").exists()) if _EXAMPLES_DIR.exists() else []
             raise ToolError(f"unknown example {name!r}; valid: {valid}")
-        out: Dict[str, Any] = {"name": name, "pipeline_yaml": _clip_text(pipeline_yaml.read_text(), self.max_result_chars)}
+        out: Dict[str, Any] = {"name": name, "pipeline_yaml": _clip_text(pipeline_yaml.read_text(encoding="utf-8"), self.max_result_chars)}
         readme = d / "README.md"
         if readme.exists():
-            out["readme"] = _clip_text(readme.read_text(), self.max_result_chars)
+            out["readme"] = _clip_text(readme.read_text(encoding="utf-8"), self.max_result_chars)
         return out
 
     def t_validate_pipeline(self, yaml: Optional[str] = None) -> Dict[str, Any]:

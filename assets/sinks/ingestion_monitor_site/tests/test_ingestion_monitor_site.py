@@ -38,11 +38,11 @@ def test_writes_page_and_functions_and_keeps_secrets_on_the_host(mod, tmp_path, 
     page = (site / "index.html").read_text(encoding="utf-8")
     # The page never learns which env vars hold the keys, nor the GraphQL URL: only the functions read them.
     assert "DAGSTER_CHAT_API_TOKEN" not in page and "GITHUB_TOKEN" not in page and "graphql" not in page
-    cfg = json.loads((site / "api" / "_config.json").read_text())
+    cfg = json.loads((site / "api" / "_config.json").read_text(encoding="utf-8"))
     assert cfg["token_env_var"] == "DAGSTER_CHAT_API_TOKEN" and cfg["new_pipeline"]["github_token_env_var"] == "GITHUB_TOKEN"
     assert cfg["ui_url"] == "https://acme.dagster.cloud/prod"
-    assert json.loads((site / "package.json").read_text())["dependencies"] == {"@anthropic-ai/sdk": "^1.20.0"}
-    assert set(json.loads((site / "vercel.json").read_text())["functions"]) == {
+    assert json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"] == {"@anthropic-ai/sdk": "^1.20.0"}
+    assert set(json.loads((site / "vercel.json").read_text(encoding="utf-8"))["functions"]) == {
         "api/state.js", "api/asset.js", "api/run.js", "api/catalog.js", "api/pipeline.js", "api/pipeline_agent.js"}
     assert out["snapshot"] and "api/run.js" in out["snapshot"]
 
@@ -50,7 +50,7 @@ def test_writes_page_and_functions_and_keeps_secrets_on_the_host(mod, tmp_path, 
 def test_without_new_pipeline_there_is_no_github_or_agent_code(mod, tmp_path):
     out = _site(mod, tmp_path).write()
     assert not any(f in out["files"] for f in ("api/pipeline.js", "api/pipeline_agent.js", "api/catalog.js"))
-    assert json.loads((tmp_path / "site" / "package.json").read_text())["dependencies"] == {}
+    assert json.loads((tmp_path / "site" / "package.json").read_text(encoding="utf-8"))["dependencies"] == {}
 
 
 @pytest.mark.parametrize("bad", [dict(token_env_var="dagster_cloud_user_abc123-XYZ"), dict(graphql_url="acme.dagster.cloud/graphql"),
@@ -77,7 +77,7 @@ def test_asset_writes_the_site(mod, tmp_path):
 def _node(site, script, fixtures):
     test = site / "api" / "_test.js"
     test.write_text(MOCK_JS + "\nconst FX = " + json.dumps(fixtures) + ";\n" + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -418,7 +418,7 @@ def test_schedule_doc_follows_the_partitions(mod, tmp_path):
 def test_agent_only_sees_ingestion_components(mod, tmp_path):
     _site(mod, tmp_path, new_pipeline=dict(NEW_PIPELINE, registry_url="https://raw.example/reg")).write()
     (tmp_path / "site" / "node_modules" / "@anthropic-ai" / "sdk").mkdir(parents=True)
-    (tmp_path / "site" / "node_modules" / "@anthropic-ai" / "sdk" / "index.js").write_text("module.exports = function () {};")
+    (tmp_path / "site" / "node_modules" / "@anthropic-ai" / "sdk" / "index.js").write_text("module.exports = function () {};", encoding="utf-8")
     got = _node(tmp_path / "site", """require("./pipeline_agent.js").search("stripe payments").then(out);""", _fixtures())
     assert [c["id"] for c in got] == ["stripe_ingestion"]
 
@@ -428,12 +428,12 @@ def test_functions_parse(mod, tmp_path):
     out = _site(mod, tmp_path, new_pipeline=NEW_PIPELINE).write()
     for f in out["files"]:
         if f.endswith(".js"):
-            r = subprocess.run([NODE, "--check", str(tmp_path / "site" / f)], capture_output=True, text=True)
+            r = subprocess.run([NODE, "--check", str(tmp_path / "site" / f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r.returncode == 0, (f, r.stderr)
     page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     script = page.split("<script>", 1)[1].split("</script>", 1)[0]
     (tmp_path / "page.js").write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True)
+    r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stderr
     assert time.time() > 0
 
@@ -608,7 +608,7 @@ def _run_on_hosts(site_dir, build, prelude, calls):
     assert not [k for k in layout if k.startswith("public/api/")]  # functions and _config.json are never static files
     drive = build / "_drive.js"
     drive.write_text(prelude + "\nconst HOST_CALLS = " + json.dumps(calls) + ";\n" + HOSTS_DRIVER_JS, encoding="utf-8")
-    r = subprocess.run([NODE, str(drive)], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([NODE, str(drive)], capture_output=True, text=True, timeout=120, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -668,7 +668,7 @@ def test_preview_renders_as_a_table_when_turned_on(mod, tmp_path):
           "var md={label:'preview',__typename:'MarkdownMetadataEntry',mdStr:'| a | b |\\n|---|---|\\n| 1 | 2 |\\n| 3 | 4 |'};"
           "var js={label:'dagster/preview',__typename:'JsonMetadataEntry',jsonString:JSON.stringify([{x:1},{x:2,y:'z'}])};"
           "console.log(JSON.stringify([previewCard([md,{label:'rows'}]), previewTable(js)]));")
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert "<th>a</th><th>b</th>" in out[0] and "2 rows" in out[0] and "rows</h2>" not in out[0]
     assert "<th>x</th><th>y</th>" in out[1] and "2 rows" in out[1]
 
@@ -878,7 +878,7 @@ def _sub_node(site, script):
     import os
     test = site / "api" / "_subtest.js"
     test.write_text(SUB_MOCK_JS + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, "GITHUB_TOKEN": "ghp-test"})
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, "GITHUB_TOKEN": "ghp-test"}, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -899,7 +899,7 @@ def test_notify_me_is_off_unless_configured_and_refuses_secrets(mod, tmp_path, m
     assert "api/subscribe.js" not in out["files"]
     assert '"subscriptions": null' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     out = _site(mod, tmp_path, output_dir=str(tmp_path / "s2"), subscriptions=SUBS).write()
-    assert "api/subscribe.js" in out["files"] and "api/subscribe.js" in json.loads((tmp_path / "s2" / "vercel.json").read_text())["functions"]
+    assert "api/subscribe.js" in out["files"] and "api/subscribe.js" in json.loads((tmp_path / "s2" / "vercel.json").read_text(encoding="utf-8"))["functions"]
     page = (tmp_path / "s2" / "index.html").read_text(encoding="utf-8")
     assert "#data-alerts" in page and "SLACK_ALERTS_WEBHOOK_URL" not in page and "GITHUB_TOKEN" not in page
     assert "ghp-secret" not in "".join((tmp_path / "s2" / f).read_text(encoding="utf-8") for f in out["files"])

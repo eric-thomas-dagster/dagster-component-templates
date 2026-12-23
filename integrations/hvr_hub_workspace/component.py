@@ -618,7 +618,7 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "rows": rows,
             "polled_at": time.time(),
         }
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -636,7 +636,7 @@ class HvrHubWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             raise ValueError(
                 f"job_control must be 'start', 'suspend', or unset -- got {self.job_control!r}"
             )
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         rows = state.get("rows", [])
         hub_name = state.get("hub_name", self.workspace.hub_name)
 

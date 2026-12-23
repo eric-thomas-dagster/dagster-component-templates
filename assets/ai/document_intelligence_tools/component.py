@@ -535,22 +535,22 @@ class _ReviewStore:
     def write_text(self, relative_path: str, text: str) -> None:
         full = f"{self.root}/{relative_path}"
         if self.is_uri:
-            with self.fs.open(full, "w") as f:
+            with self.fs.open(full, "w", encoding="utf-8") as f:
                 f.write(text)
         else:
             p = Path(full)
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text)
+            p.write_text(text, encoding="utf-8")
 
     def read_text(self, relative_path: str) -> Optional[str]:
         full = f"{self.root}/{relative_path}"
         if self.is_uri:
             if not self.fs.exists(full):
                 return None
-            with self.fs.open(full, "r") as f:
+            with self.fs.open(full, "r", encoding="utf-8") as f:
                 return f.read()
         p = Path(full)
-        return p.read_text() if p.exists() else None
+        return p.read_text(encoding="utf-8") if p.exists() else None
 
     def shown(self, relative_path: str) -> str:
         return f"{self.display}/{relative_path}"

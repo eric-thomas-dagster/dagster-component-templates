@@ -28,13 +28,13 @@ def _load(rel: str, name: str):
 def _write_defs(sb, tmp_path, monkeypatch, attrs):
     _load("schedules/cron_schedule/component.py", "_tza_cron_schedule")
     (tmp_path / "tza_shim_cron_schedule.py").write_text(
-        "import sys\nCronScheduleComponent = sys.modules['_tza_cron_schedule'].CronScheduleComponent\n"
+        "import sys\nCronScheduleComponent = sys.modules['_tza_cron_schedule'].CronScheduleComponent\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     d = sb.defs_folder_path / "f"
     d.mkdir()
     (d / "defs.yaml").write_text(
-        yaml.safe_dump({"type": "tza_shim_cron_schedule.CronScheduleComponent", "attributes": attrs})
+        yaml.safe_dump({"type": "tza_shim_cron_schedule.CronScheduleComponent", "attributes": attrs}), encoding="utf-8"
     )
     return d
 

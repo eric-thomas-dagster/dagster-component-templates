@@ -147,9 +147,9 @@ def test_stdio_server_process_is_not_left_running(mod, srv_dir):
     cfg = _stdio_cfg(srv_dir)
     pid = int(_call(mod, cfg, "pid", parse_as="text")["raw"])
     deadline = time.time() + 10
-    while time.time() < deadline and subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True).stdout.strip():
+    while time.time() < deadline and subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, encoding="utf-8").stdout.strip():
         time.sleep(0.2)
-    assert subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True).stdout.strip() == ""
+    assert subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, encoding="utf-8").stdout.strip() == ""
 
 
 def test_pagination_through_a_fastmcp_client(mod, srv_dir):

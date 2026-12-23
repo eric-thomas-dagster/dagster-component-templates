@@ -331,7 +331,7 @@ def infer_for_entry(entry: dict) -> dict:
         return result
 
     try:
-        source = component_py.read_text()
+        source = component_py.read_text(encoding="utf-8")
         tree = ast.parse(source)
     except (OSError, SyntaxError) as e:
         result["evidence"].append(f"PARSE_ERROR: {type(e).__name__}: {e}")
@@ -404,7 +404,7 @@ def main():
                         help="Overwrite existing produces field (default: skip if set)")
     args = parser.parse_args()
 
-    manifest = json.loads(MANIFEST.read_text())
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     components = manifest.get("components", [])
     if args.ids:
         ids = set(args.ids.split(","))
@@ -415,7 +415,7 @@ def main():
         results.append(infer_for_entry(entry))
 
     # Report
-    REPORT_PATH.write_text(json.dumps(results, indent=2, sort_keys=False))
+    REPORT_PATH.write_text(json.dumps(results, indent=2, sort_keys=False), encoding="utf-8")
     print(f"Wrote {REPORT_PATH.name} ({len(results)} entries)")
 
     # Confidence histogram
@@ -460,7 +460,7 @@ def main():
                 applied += 1
             if r["stateful"] is not None:
                 c["stateful"] = r["stateful"]
-        MANIFEST.write_text(json.dumps(manifest, indent=2))
+        MANIFEST.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         print(f"\nApplied to manifest.json — {applied} updated, {skipped} skipped (below threshold or already set)")
 
     return 0

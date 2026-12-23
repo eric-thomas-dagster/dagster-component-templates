@@ -25,19 +25,19 @@ def _write_context_fixture(root: pathlib.Path) -> None:
         "  order_id: {type: bigint, description: Primary key.}\n"
         "  customer_email: {type: varchar}\n"
         "  status: {type: varchar}\n"
-        "known_issues: [\"pre-2023 rows missing tax_amount\"]\n"
+        "known_issues: [\"pre-2023 rows missing tax_amount\"]\n", encoding="utf-8"
     )
-    (root / "tables" / "malformed.yaml").write_text("table: [this is not a mapping\n")
-    (root / "tables" / "no_table_key.yaml").write_text("description: oops, forgot the table key\n")
+    (root / "tables" / "malformed.yaml").write_text("table: [this is not a mapping\n", encoding="utf-8")
+    (root / "tables" / "no_table_key.yaml").write_text("description: oops, forgot the table key\n", encoding="utf-8")
     (root / "metrics" / "order_count.yaml").write_text(
         "name: order_count\n"
         "kind: query\n"
         "sql: \"SELECT count(*) AS value FROM orders\"\n"
         "description: Total orders.\n"
-        "owner: data-team\n"
+        "owner: data-team\n", encoding="utf-8"
     )
-    (root / "metrics" / "no_sql.yaml").write_text("name: broken_metric\nkind: query\n")
-    (root / "README.md").write_text("not a yaml file, ignored")
+    (root / "metrics" / "no_sql.yaml").write_text("name: broken_metric\nkind: query\n", encoding="utf-8")
+    (root / "README.md").write_text("not a yaml file, ignored", encoding="utf-8")
 
 
 def test_classify_table_doc(mod):

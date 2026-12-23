@@ -20,7 +20,7 @@ def _transform(payload):
 def _push(log, transformed, base_url, token_env=None):
     out = Path(base_url)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(transformed, indent=2))
+    out.write_text(json.dumps(transformed, indent=2), encoding="utf-8")
     log.info(f"Wrote lineage to {out} ({out.stat().st_size:,} bytes)")
 
 

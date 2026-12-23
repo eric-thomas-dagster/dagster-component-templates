@@ -218,10 +218,10 @@ def _service_account():
 
 def _build(rel, extra, monkeypatch, tmp_path):
     creds = tmp_path / "creds.json"
-    creds.write_text(json.dumps(_service_account()))
+    creds.write_text(json.dumps(_service_account()), encoding="utf-8")
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(creds))
     folder = ROOT / rel
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     sys.path.insert(0, str(folder))
     try:
         spec = importlib.util.spec_from_file_location("tk_" + folder.name, folder / "component.py")
@@ -311,6 +311,6 @@ def test_unpartitioned_run_leaves_the_tokens_alone(rel, monkeypatch, tmp_path):
 def test_helper_copies_are_identical():
     import re
 
-    blocks = {re.search(r"# BEGIN partition-vars helper.*?# END partition-vars helper", (ROOT / rel / "component.py").read_text(), re.S).group(0)
+    blocks = {re.search(r"# BEGIN partition-vars helper.*?# END partition-vars helper", (ROOT / rel / "component.py").read_text(encoding="utf-8"), re.S).group(0)
               for rel in FIELDS}
     assert len(blocks) == 1

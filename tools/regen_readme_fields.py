@@ -98,7 +98,7 @@ def parse_fields(py_path: Path) -> list[dict]:
     required (bool), order (int — declaration order in source).
     """
     try:
-        src = py_path.read_text()
+        src = py_path.read_text(encoding="utf-8")
         tree = ast.parse(src)
     except SyntaxError:
         return []
@@ -488,7 +488,7 @@ def main():
             stats["skipped_no_fields"] += 1
             continue
         block = render(bucket(fields))
-        old = readme.read_text()
+        old = readme.read_text(encoding="utf-8")
         new = splice(old, block)
         if old == new:
             stats["unchanged"] += 1
@@ -496,7 +496,7 @@ def main():
         stats["changed"] += 1
         changed_paths.append(str(comp_py.parent.relative_to(ROOT)))
         if not args.dry_run:
-            readme.write_text(new)
+            readme.write_text(new, encoding="utf-8")
 
     print(f"changed:           {stats['changed']}")
     print(f"unchanged:         {stats['unchanged']}")

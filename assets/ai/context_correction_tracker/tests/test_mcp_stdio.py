@@ -51,7 +51,7 @@ def test_stdio_server_lists_and_serves_record_correction(tmp_path):
     # confirm it was actually persisted, not just returned
     files = list((tmp_path / "ledger").glob("*.json"))
     assert len(files) == 1
-    entry = json.loads(files[0].read_text())
+    entry = json.loads(files[0].read_text(encoding="utf-8"))
     assert entry["topic"] == "Monthly recurring revenue"
     assert entry["status"] == "pending"
 

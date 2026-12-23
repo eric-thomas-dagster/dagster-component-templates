@@ -39,7 +39,7 @@ def _bigquery_client(credentials, credentials_path, credentials_env_var, project
 
     creds_dict = credentials
     if creds_dict is None and credentials_path:
-        with open(credentials_path, "r") as fh:
+        with open(credentials_path, "r", encoding="utf-8") as fh:
             creds_dict = json.load(fh)
     if creds_dict is None and credentials_env_var:
         raw = os.environ.get(credentials_env_var)
@@ -49,7 +49,7 @@ def _bigquery_client(credentials, credentials_path, credentials_env_var, project
     if creds_dict is None:
         cred_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
         if cred_path:
-            with open(cred_path, "r") as fh:
+            with open(cred_path, "r", encoding="utf-8") as fh:
                 creds_dict = json.load(fh)
     if creds_dict is None:
         # No explicit credentials source given -- fall back to Application Default

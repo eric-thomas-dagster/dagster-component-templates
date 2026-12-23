@@ -515,6 +515,7 @@ Any other relevant information.
 - Follow PEP 8 style guide
 - Type hints for all functions
 - Never use `from __future__ import annotations` (anywhere in the repo, tools and tests included): Dagster resolves type hints at runtime, and postponed annotations break ops, components and resolvable models. `tests/test_no_future_annotations.py` enforces this.
+- Always pass `encoding="utf-8"` to text file I/O (`open`, `Path.read_text`/`write_text`/`open`, `io.open`, text-mode `tempfile`) and to text-mode subprocess calls (`text=True` → add `encoding="utf-8"`): the platform default is cp1252 on Windows. `tests/test_utf8_io.py` enforces this (mark a justified exception with `# utf8-ok: <reason>`).
 - Clear, descriptive variable names
 - Comprehensive error handling
 - No hardcoded credentials

@@ -316,7 +316,7 @@ def tagged_a(): ...
 def tagged_b(): ...
 sync = M.InsightsCustomMetricsSyncComponent(deployment_url={fake.url!r}, presets=["auto"], dry_run=False).build_defs(None)
 defs = dg.Definitions(assets=[tagged_a, tagged_b, *sync.assets], executor=dg.in_process_executor)
-''')
+''', encoding="utf-8")
     from dagster._core.definitions.reconstruct import ReconstructableRepository
     monkeypatch.setenv("DAGSTER_CLOUD_API_TOKEN", TOKEN)
     inst = dg.DagsterInstance.local_temp(tempfile.mkdtemp())

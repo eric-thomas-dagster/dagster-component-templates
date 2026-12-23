@@ -18,7 +18,7 @@ SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "bu
 def _python_files():
     try:
         out = subprocess.run(
-            ["git", "ls-files", "*.py"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+            ["git", "ls-files", "*.py"], cwd=REPO_ROOT, capture_output=True, text=True, check=True, encoding="utf-8", errors="replace"
         ).stdout
         files = [REPO_ROOT / line for line in out.splitlines() if line.strip()]
         if files:

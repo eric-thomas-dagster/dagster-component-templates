@@ -48,13 +48,13 @@ def main() -> int:
     fresh = build_ops_schema(mod)
     fresh_text = json.dumps(fresh, indent=2, sort_keys=True) + "\n"
 
-    current_text = OUT_PATH.read_text() if OUT_PATH.exists() else None
+    current_text = OUT_PATH.read_text(encoding="utf-8") if OUT_PATH.exists() else None
     if current_text == fresh_text:
         print(f"{OUT_PATH} is up to date ({len(fresh)} ops).")
         return 0
 
     if args.fix:
-        OUT_PATH.write_text(fresh_text)
+        OUT_PATH.write_text(fresh_text, encoding="utf-8")
         print(f"Wrote {OUT_PATH} ({len(fresh)} ops).")
         return 0
 

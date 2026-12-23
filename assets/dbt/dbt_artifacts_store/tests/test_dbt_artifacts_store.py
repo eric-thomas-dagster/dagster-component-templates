@@ -15,9 +15,9 @@ def _project(tmp_path, with_results=True):
     proj = tmp_path / "proj"
     (proj / "target").mkdir(parents=True)
     (proj / "target" / "manifest.json").write_text(json.dumps({"metadata": {"generated_at": "2026-12-14T00:00:00Z",
-                                                                            "invocation_id": "abc"}}))
+                                                                            "invocation_id": "abc"}}), encoding="utf-8")
     if with_results:
-        (proj / "target" / "run_results.json").write_text("{}")
+        (proj / "target" / "run_results.json").write_text("{}", encoding="utf-8")
     return proj
 
 
@@ -39,7 +39,7 @@ def test_upload_after_dbt_assets(tmp_path):
     assert dg.AssetKey(["dbt", "orders"]) in upload.asset_deps[dg.AssetKey("dbt_state_upload")]
     result = dg.materialize([_dbt_asset(), upload])
     assert result.success
-    assert json.loads((store / "manifest.json").read_text())["metadata"]["invocation_id"] == "abc"
+    assert json.loads((store / "manifest.json").read_text(encoding="utf-8"))["metadata"]["invocation_id"] == "abc"
     assert (store / "run_results.json").exists()
     md = result.asset_materializations_for_node("dbt_state_upload")[0].metadata
     assert [u["name"] for u in md["uploaded"].value] == ["manifest.json", "run_results.json"]
@@ -67,13 +67,13 @@ def test_missing_manifest_fails_and_optional_files_are_skipped(tmp_path):
 def test_download_at_load_fills_state_path(tmp_path):
     store = tmp_path / "store"
     store.mkdir()
-    (store / "manifest.json").write_text('{"nodes": {}}')
+    (store / "manifest.json").write_text('{"nodes": {}}', encoding="utf-8")
     proj = tmp_path / "proj"
     proj.mkdir()
     comp = mod.DbtArtifactsStoreComponent(asset_name="up", store_url=store.as_uri(), project_dir=str(proj),
                                           after_asset_keys=["dbt/orders"], download_at_load=True)
     comp.build_defs(None)
-    assert (proj / "state" / "manifest.json").read_text() == '{"nodes": {}}'
+    assert (proj / "state" / "manifest.json").read_text(encoding="utf-8") == '{"nodes": {}}'
     assert not (proj / "state" / "run_results.json").exists()  # not in the store: skipped
 
 

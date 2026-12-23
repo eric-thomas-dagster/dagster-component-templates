@@ -28,7 +28,7 @@ def _load(name, extra):
     spec = importlib.util.spec_from_file_location(f"infra_{name}", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     cls = getattr(mod, doc["type"].rsplit(".", 1)[-1])
     defs = cls(**{**doc["attributes"], **extra}).build_defs(None)
     return mod, next(a for a in defs.assets if hasattr(a, "node_def"))
@@ -157,7 +157,7 @@ def test_aws_cdk_substitutes_context_and_parameters(monkeypatch):
 def test_cloudformation_substitutes_stack_name_and_parameters(monkeypatch, tmp_path):
     import boto3
     template = tmp_path / "stack.yaml"
-    template.write_text("Resources: {}\n")
+    template.write_text("Resources: {}\n", encoding="utf-8")
     created = {}
 
     class FakeCF:
@@ -297,7 +297,7 @@ def test_lakefs_substitutes_branch_and_commit_message(monkeypatch):
     spec = importlib.util.spec_from_file_location("lakefs_asset_part", ROOT / "assets/analytics/lakefs_asset/component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((ROOT / "assets/analytics/lakefs_asset/example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((ROOT / "assets/analytics/lakefs_asset/example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     attrs = {**doc["attributes"], **PARTITION, "branch": "load-{partition_date}", "commit_message": "ETL {partition_key}",
              "metadata": {"day": "{partition_date}"}}
     asset = next(a for a in getattr(mod, doc["type"].rsplit(".", 1)[-1])(**attrs).build_defs(None).assets if hasattr(a, "node_def"))
@@ -314,7 +314,7 @@ def test_partition_vars_helper_copies_are_identical_and_behave():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] in ("dist", "quickstarts"):
             continue
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if begin in text:
             blocks.setdefault(text[text.index(begin): text.index(end) + len(end)], []).append(str(p.relative_to(ROOT)))
     assert len(blocks) == 1 and sum(len(v) for v in blocks.values()) >= 15, {k[:40]: v for k, v in blocks.items()}
@@ -334,7 +334,7 @@ def test_rivery_has_nothing_to_parameterize_so_it_says_so_instead_of_pretending(
     spec = importlib.util.spec_from_file_location("rivery_part", INFRA / "rivery_run_asset/component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((INFRA / "rivery_run_asset/example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((INFRA / "rivery_run_asset/example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     cls = getattr(mod, doc["type"].rsplit(".", 1)[-1])
     with pytest.warns(UserWarning, match="ignores partition_type"):
         defs = cls(**{**doc["attributes"], **PARTITION}).build_defs(None)

@@ -1270,7 +1270,7 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "packages": packages,
             "polled_at": time.time(),
         }
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -1327,7 +1327,7 @@ class SsisWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         if state_path is None or not state_path.exists():
             return Definitions()
 
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         packages = state.get("packages", [])
         server_host = state.get("server_host", self.workspace.server or "")
         return self._build_defs_from_packages(packages, server_host)

@@ -69,18 +69,18 @@ def _setup(tmp_path, monkeypatch) -> Path:
 
 def _slow_fetch(state_path: Path):
     time.sleep(0.15)
-    state_path.write_text('{"v": 2')  # partial JSON, as a crash/concurrent read would see
+    state_path.write_text('{"v": 2', encoding="utf-8")  # partial JSON, as a crash/concurrent read would see
     time.sleep(0.15)
-    state_path.write_text(json.dumps({"v": 2}))
+    state_path.write_text(json.dumps({"v": 2}), encoding="utf-8")
 
 
 def _read(state_path: Path):
-    return json.loads(state_path.read_text())["v"] if state_path.exists() else None
+    return json.loads(state_path.read_text(encoding="utf-8"))["v"] if state_path.exists() else None
 
 
 def _seed(state_path: Path):
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps({"v": 1}))
+    state_path.write_text(json.dumps({"v": 1}), encoding="utf-8")
 
 
 def _poll_during(refresh, state_path: Path):
@@ -130,7 +130,7 @@ def test_failed_refresh_keeps_previous_state(name, tmp_path, monkeypatch):
     state_path = _setup(tmp_path, monkeypatch)
 
     def boom(path: Path):
-        path.write_text('{"v": 2')
+        path.write_text('{"v": 2', encoding="utf-8")
         raise RuntimeError("upstream API down")
 
     comp = _subclass(_component_class(name), boom)

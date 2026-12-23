@@ -145,7 +145,7 @@ def server(tmp_path):
 
     def start(env):
         port = _free_port()
-        (tmp_path / "srv.py").write_text(SERVER)
+        (tmp_path / "srv.py").write_text(SERVER, encoding="utf-8")
         # stderr to a file, not a PIPE nobody drains: mcp 1.x logs every request, and a full pipe blocks the server.
         err = open(tmp_path / f"srv-{port}.err", "w+b")
         p = subprocess.Popen([sys.executable, str(tmp_path / "srv.py"), str(HERE / "component.py"), str(port)],

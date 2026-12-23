@@ -20,7 +20,7 @@ KEY_PATH = ""
 def _credentials(tmp_path, monkeypatch):
     """Building the defs reads the credentials file; any JSON will do because no BigQuery client is created here."""
     key = tmp_path / "sa.json"
-    key.write_text("{}")
+    key.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(key))
     monkeypatch.setattr(__import__(__name__), "KEY_PATH", str(key), raising=False)
 
@@ -29,7 +29,7 @@ def _cls(folder):
     spec = importlib.util.spec_from_file_location(f"bq_{folder.name}", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     attrs = dict(doc["attributes"])
     if "credentials_path" in attrs:  # the example's ${ENV} placeholder is only resolved by Dagster's YAML loader
         attrs["credentials_path"] = KEY_PATH
@@ -73,7 +73,7 @@ def test_create_table_keeps_dagster_partition_type_separate_from_the_table_parti
 
 def test_examples_and_schemas_use_the_new_names():
     for folder in (LOAD, CREATE):
-        schema = (folder / "schema.json").read_text()
+        schema = (folder / "schema.json").read_text(encoding="utf-8")
         assert '"table_partition_field"' in schema and '"partition_field"' not in schema
-        assert "table_partition_field" in (folder / "README.md").read_text()
-    assert '"table_partition_type"' in (LOAD / "schema.json").read_text() and '"partition_type"' not in (LOAD / "schema.json").read_text()
+        assert "table_partition_field" in (folder / "README.md").read_text(encoding="utf-8")
+    assert '"table_partition_type"' in (LOAD / "schema.json").read_text(encoding="utf-8") and '"partition_type"' not in (LOAD / "schema.json").read_text(encoding="utf-8")

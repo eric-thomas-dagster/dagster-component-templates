@@ -258,7 +258,7 @@ def _load_state_manifest(state_manifest_path: str) -> Optional[dict]:
     if p.is_dir():
         p = p / "manifest.json"
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except (FileNotFoundError, PermissionError, json.JSONDecodeError):
         return None
 
@@ -1237,7 +1237,7 @@ try:
                 pass
             for candidate in candidates:
                 try:
-                    return json.loads(candidate.read_text())
+                    return json.loads(candidate.read_text(encoding="utf-8"))
                 except (FileNotFoundError, PermissionError, json.JSONDecodeError):
                     continue
             return None
@@ -1692,7 +1692,7 @@ try:
             if not path:
                 return None
             try:
-                cache[package_name] = json.loads(Path(path).read_text())
+                cache[package_name] = json.loads(Path(path).read_text(encoding="utf-8"))
             except (FileNotFoundError, PermissionError, json.JSONDecodeError) as e:
                 dg.get_dagster_logger().warning(
                     f"external_package_manifest_paths: failed to read the real manifest for "

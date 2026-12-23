@@ -514,7 +514,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
             return json.loads(raw)
         cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
         if cred_path:
-            with open(cred_path, "r") as fh:
+            with open(cred_path, "r", encoding="utf-8") as fh:
                 return json.load(fh)
         raise ValueError(
             "GoogleDriveDocumentsComponent: provide one of `credentials_env_var`, `credentials`, "

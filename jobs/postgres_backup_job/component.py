@@ -105,7 +105,7 @@ class PostgresBackupJobComponent(dg.Component, dg.Model, dg.Resolvable):
             cmd = [self.pg_dump_bin, "-h", self.pg_host, "-p", str(self.pg_port),
                    "-U", _require_env(self.pg_user_env), "-Fc", "-f", tmp, self.pg_database]
             context.log.info(f"running pg_dump -> {tmp}")
-            r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode != 0:
                 raise Exception(f"pg_dump failed: {r.stderr[:500]}")
             size = os.path.getsize(tmp)

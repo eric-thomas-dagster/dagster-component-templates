@@ -79,9 +79,9 @@ class _Store:
 
     def read_text(self, path: str) -> str:
         if self.is_uri:
-            with self.fs.open(path, "r") as f:
+            with self.fs.open(path, "r", encoding="utf-8") as f:
                 return f.read()
-        return Path(path).read_text()
+        return Path(path).read_text(encoding="utf-8")
 
 
 def _parse_ts(value: Any) -> Optional[datetime]:

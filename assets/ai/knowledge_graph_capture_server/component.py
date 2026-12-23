@@ -251,7 +251,7 @@ def _build_networkx_graph(path: str):
     import networkx as nx
     if not os.path.exists(path):
         return nx.MultiDiGraph()
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     return nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
 
@@ -262,7 +262,7 @@ def _save_networkx_graph(g, path: str) -> None:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 

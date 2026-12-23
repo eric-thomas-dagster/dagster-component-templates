@@ -1642,7 +1642,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             (before any split)."""
             if component.sql_statements:
                 return list(render(list(component.sql_statements)))
-            sql_text = component.sql if component.sql else open(component.sql_file).read()
+            sql_text = component.sql if component.sql else open(component.sql_file, encoding="utf-8").read()
             sql_text = render(sql_text)
             if component.split_statements:
                 try:

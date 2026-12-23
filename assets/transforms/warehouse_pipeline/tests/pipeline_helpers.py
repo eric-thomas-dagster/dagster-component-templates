@@ -15,7 +15,7 @@ def example_component(mod, name: str, **overrides):
 
 
 def example_doc(name: str) -> dict:
-    return yaml.safe_load((HERE / f"example_{name}.yaml").read_text())
+    return yaml.safe_load((HERE / f"example_{name}.yaml").read_text(encoding="utf-8"))
 
 
 def run(component, run_config=None, raise_on_error=True, resources=None):

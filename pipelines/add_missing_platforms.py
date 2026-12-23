@@ -8,7 +8,7 @@ import json
 
 def add_missing_platform_params():
     """Add missing platform parameters"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Define auth parameters for each platform
@@ -99,7 +99,7 @@ def add_missing_platform_params():
                         print(f"  ✓ {pipeline['id']}: Added {param_name} for {platform}")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Missing platform parameters added!")

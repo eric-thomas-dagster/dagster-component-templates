@@ -36,7 +36,7 @@ with open_dagster_pipes() as pipes:
 @pytest.fixture()
 def fake_task(tmp_path):
     script = tmp_path / "fake_task.py"
-    script.write_text(FAKE_TASK.format(python=sys.executable))
+    script.write_text(FAKE_TASK.format(python=sys.executable), encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "task.log"
     os.environ["FAKE_TASK_LOG"] = str(log)
@@ -58,7 +58,7 @@ def test_demo_mode_materializes_via_real_pipes_protocol(fake_task):
     comp = _component(local_script_path=script)
     result = dg.materialize(comp.build_defs(None).assets, raise_on_error=True)
     assert result.success
-    assert log.read_text().splitlines() == ["<none>"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["<none>"]
 
 
 def test_demo_mode_passes_partition_key(fake_task):
@@ -66,7 +66,7 @@ def test_demo_mode_passes_partition_key(fake_task):
     comp = _component(local_script_path=script, partition_type="daily", partition_start="2024-01-01")
     result = dg.materialize(comp.build_defs(None).assets, partition_key="2024-01-03", raise_on_error=True)
     assert result.success
-    assert log.read_text().splitlines() == ["2024-01-03"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["2024-01-03"]
 
 
 def test_backfill_policy_wiring():
@@ -86,7 +86,7 @@ def test_single_run_backfill_launches_once_per_partition(fake_task):
         tags={"dagster/asset_partition_range_start": "2024-01-02", "dagster/asset_partition_range_end": "2024-01-04"},
     )
     assert result.success
-    assert log.read_text().splitlines() == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert log.read_text(encoding="utf-8").splitlines() == ["2024-01-02", "2024-01-03", "2024-01-04"]
     md = result.get_asset_materialization_events()[0].materialization.metadata
     assert {k: v.value for k, v in md.items() if k.endswith("/echo")} == {
         "2024-01-02/echo": "2024-01-02", "2024-01-03/echo": "2024-01-03", "2024-01-04/echo": "2024-01-04",

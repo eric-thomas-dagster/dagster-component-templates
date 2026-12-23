@@ -267,7 +267,7 @@ def test_materialize_end_to_end_with_receipts_and_check(mod, sc, style):
 
 @pytest.mark.parametrize("dialect_,fname", [("snowflake_cortex", "example_snowflake_sql_receipts.yaml"), ("databricks", "example_databricks_sql_receipts.yaml")])
 def test_example_yaml_builds_and_its_sql_parses(mod, dialect_, fname):
-    attrs = yaml.safe_load((Path(mod.__file__).parent / fname).read_text())["attributes"]
+    attrs = yaml.safe_load((Path(mod.__file__).parent / fname).read_text(encoding="utf-8"))["attributes"]
     assert attrs["sql_dialect"] == dialect_
     comp = mod.ContextEngineeringPipelineComponent(**attrs)
     asset_def = list(comp.build_defs(None).assets)[0]

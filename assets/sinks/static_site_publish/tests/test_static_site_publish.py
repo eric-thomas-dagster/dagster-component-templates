@@ -165,8 +165,8 @@ def test_vercel_deploys_whole_folder_inline(mod, site, monkeypatch):
 def test_vercel_env_protection_and_functions_only_on_vercel(mod, tmp_path, monkeypatch):
     site = tmp_path / "chat"
     (site / "api").mkdir(parents=True)
-    (site / "index.html").write_text("<h1>chat</h1>")
-    (site / "api" / "ask.js").write_text("module.exports = () => {}")
+    (site / "index.html").write_text("<h1>chat</h1>", encoding="utf-8")
+    (site / "api" / "ask.js").write_text("module.exports = () => {}", encoding="utf-8")
     calls = []
 
     def fake(method, url, **kw):
@@ -312,7 +312,7 @@ def test_github_pages_binary_files_go_as_blobs_and_big_sites_chunk(mod, tmp_path
     folder = tmp_path / "big"
     (folder / "items").mkdir(parents=True)
     for i in range(450):
-        (folder / "items" / f"{i}.html").write_text(f"<p>{i}</p>")
+        (folder / "items" / f"{i}.html").write_text(f"<p>{i}</p>", encoding="utf-8")
     (folder / "logo.png").write_bytes(b"\x89PNG\x00\xff")
     gh = FakeGitHub()
     monkeypatch.setattr(mod, "_http", gh)
@@ -412,8 +412,8 @@ def test_notion_validation_and_chat_pages(mod, tmp_path):
     with pytest.raises(ValueError, match="notion_page_id"):
         mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(tmp_path))
     (tmp_path / "api").mkdir()
-    (tmp_path / "api" / "ask.js").write_text("x")
-    (tmp_path / "index.html").write_text("<p>hi</p>")
+    (tmp_path / "api" / "ask.js").write_text("x", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<p>hi</p>", encoding="utf-8")
     c = mod.StaticSitePublishComponent(asset_name="p", target="notion", source_dir=str(tmp_path), notion_page_id="b" * 32, dry_run=True)
     with pytest.raises(ValueError, match="can't run in Notion"):
         c.publish()
@@ -427,8 +427,8 @@ def test_publishes_from_the_snapshot_when_the_folder_is_gone(mod, tmp_path):
                              "css/site.css": base64.b64encode(b"h1{}").decode()}}
     c = mod.StaticSitePublishComponent(asset_name="p", target="local", upstream_asset_key="d", dest_dir=str(tmp_path / "www"))
     c.publish(upstream)
-    assert (tmp_path / "www" / "index.html").read_text() == "<h1>hi</h1>"
-    assert (tmp_path / "www" / "css" / "site.css").read_text() == "h1{}"
+    assert (tmp_path / "www" / "index.html").read_text(encoding="utf-8") == "<h1>hi</h1>"
+    assert (tmp_path / "www" / "css" / "site.css").read_text(encoding="utf-8") == "h1{}"
 
     with pytest.raises(ValueError, match="unsafe path"):
         c.publish({"output_dir": "/gone", "snapshot": {"../evil.txt": base64.b64encode(b"x").decode()}})
@@ -442,10 +442,10 @@ SIGNIN_ENV = {"SIGNIN_CLIENT_ID": "cid.apps.example", "SIGNIN_CLIENT_SECRET": "c
 def _signin_site(tmp_path):
     site = tmp_path / "mon"
     (site / "api").mkdir(parents=True)
-    (site / "index.html").write_text("<h1>mon</h1>")
-    (site / "api" / "state.js").write_text("module.exports = () => {}")
-    (site / "package.json").write_text(json.dumps({"private": True, "dependencies": {"@anthropic-ai/sdk": "^1.20.0"}}))
-    (site / "vercel.json").write_text(json.dumps({"functions": {"api/state.js": {"maxDuration": 60}}}))
+    (site / "index.html").write_text("<h1>mon</h1>", encoding="utf-8")
+    (site / "api" / "state.js").write_text("module.exports = () => {}", encoding="utf-8")
+    (site / "package.json").write_text(json.dumps({"private": True, "dependencies": {"@anthropic-ai/sdk": "^1.20.0"}}), encoding="utf-8")
+    (site / "vercel.json").write_text(json.dumps({"functions": {"api/state.js": {"maxDuration": 60}}}), encoding="utf-8")
     return site
 
 
@@ -500,7 +500,7 @@ def test_vercel_signin_validation(mod, tmp_path, monkeypatch):
         mod.StaticSitePublishComponent(asset_name="p", target="github_pages", source_dir="x", repo="a/b",
                                        vercel_signin={"allowed_email_domains": ["example.com"]})
     site = _signin_site(tmp_path)
-    (site / "middleware.js").write_text("export default () => {}")
+    (site / "middleware.js").write_text("export default () => {}", encoding="utf-8")
     monkeypatch.setattr(mod, "_http", lambda *a, **k: types.SimpleNamespace(status_code=200, json=lambda: {}, text=""))
     monkeypatch.setenv("VERCEL_TOKEN", "v")
     with pytest.raises(ValueError, match="already has middleware.js"):
@@ -567,7 +567,7 @@ def test_vercel_signin_flow_in_node(mod, tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
     (tmp_path / "harness.js").write_text(NODE_HARNESS, encoding="utf-8")
-    r = subprocess.run(["node", str(tmp_path / "harness.js"), str(tmp_path)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", str(tmp_path / "harness.js"), str(tmp_path)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["login"] == [302, "https://idp/auth", "example.com", "https://mon.vercel.app/api/auth/callback"]
@@ -612,7 +612,7 @@ def test_vercel_uploads_big_files_by_sha(mod, tmp_path, monkeypatch):
     (tmp_path / "index.html").write_bytes(big)
     (tmp_path / "workbook").mkdir()
     (tmp_path / "workbook" / "data.parquet").write_bytes(b"P" * 2_000_000)
-    (tmp_path / "small.json").write_text("{}")
+    (tmp_path / "small.json").write_text("{}", encoding="utf-8")
     calls = []
 
     def fake(method, url, **kw):

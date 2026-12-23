@@ -44,7 +44,7 @@ def test_writes_parquet_and_page(mod, tmp_path):
     html, cfg = _cfg(tmp_path)
     assert cfg["rows"] == 4 and cfg["group_by"] == ["jobName", "started_at:month"] and "max_rows" not in cfg and "exclude" not in cfg
     assert "duckdb-wasm" in html and "function compile" in html and "FN_DOC" in html
-    data = json.loads((tmp_path / "site" / "data.json").read_text())
+    data = json.loads((tmp_path / "site" / "data.json").read_text(encoding="utf-8"))
     assert data["workbook"]["rows"] == 4 and data["workbook"]["data"] == "data.parquet"
 
 
@@ -86,7 +86,7 @@ def test_page_script_parses(mod, tmp_path):
         pytest.skip("node not installed")
     js = tmp_path / "workbook.js"
     js.write_text(mod.WORKBOOK_JS, encoding="utf-8")
-    r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
+    r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stderr
 
 
@@ -107,7 +107,7 @@ def _sqlgen(mod, tmp_path, expr):
     block = re.search(r"// ---- sqlgen:begin.*?// ---- sqlgen:end", mod.WORKBOOK_JS, re.S).group(0)
     js = tmp_path / "sqlgen.js"
     js.write_text(block + "\nprocess.stdout.write(JSON.stringify(" + expr + "));\n", encoding="utf-8")
-    r = subprocess.run([node, str(js)], capture_output=True, text=True)
+    r = subprocess.run([node, str(js)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -273,7 +273,7 @@ def test_tables_are_written_as_their_own_parquet(mod, tmp_path):
     assert cfg["tables"] == [{"name": "teams", "label": "teams", "data": "table_teams.parquet", "columns": ["id", "team", "since"], "rows": 2}]
     assert cfg["joins"] == [{"table": "teams", "on": {"team_id": "id"}, "how": "left"}]
     assert "team_table" not in json.dumps(cfg)  # asset keys stay out of the page
-    data = json.loads((tmp_path / "site" / "data.json").read_text())
+    data = json.loads((tmp_path / "site" / "data.json").read_text(encoding="utf-8"))
     assert data["workbook"]["tables"][0]["data"] == "table_teams.parquet"
 
 

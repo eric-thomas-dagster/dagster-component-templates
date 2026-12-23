@@ -143,7 +143,7 @@ def test_scanned_pdf_with_no_text_fails_cleanly_not_silently(mod, fake_litellm, 
 def test_max_content_chars_truncates_oversized_text(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "big.txt"
-    txt_path.write_text("x" * 5000)
+    txt_path.write_text("x" * 5000, encoding="utf-8")
 
     component = _make_component(mod, max_content_chars=50)
     result = _materialize_one_row(component, str(txt_path))
@@ -158,7 +158,7 @@ def test_non_dict_llm_response_rejected_not_crashed(mod, fake_litellm, tmp_path)
     _, state = fake_litellm
     state["response_text"] = "[1, 2, 3]"
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real bank statement content")
+    txt_path.write_text("some real bank statement content", encoding="utf-8")
 
     component = _make_component(mod)
     result = _materialize_one_row(component, str(txt_path))
@@ -173,7 +173,7 @@ def test_non_dict_llm_response_rejected_not_crashed(mod, fake_litellm, tmp_path)
 def test_llm_max_retries_and_response_format_forwarded(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     txt_path = tmp_path / "doc.txt"
-    txt_path.write_text("some real bank statement content")
+    txt_path.write_text("some real bank statement content", encoding="utf-8")
 
     component = _make_component(mod, llm_max_retries=5)
     result = _materialize_one_row(component, str(txt_path))

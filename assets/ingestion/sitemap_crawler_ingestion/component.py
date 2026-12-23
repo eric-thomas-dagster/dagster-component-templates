@@ -1245,7 +1245,7 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
             fingerprints: Dict[str, Dict[str, Any]] = {}
             if skip_unchanged and os.path.exists(state_path):
                 try:
-                    with open(state_path) as f:
+                    with open(state_path, encoding="utf-8") as f:
                         fingerprints = json.load(f)
                 except Exception as e:  # noqa: BLE001
                     context.log.warning(f"skip_unchanged: could not read state_path={state_path!r}, starting fresh: {e}")
@@ -1397,7 +1397,7 @@ class SitemapCrawlerIngestionComponent(Component, Model, Resolvable):
 
             if skip_unchanged:
                 try:
-                    with open(state_path, "w") as f:
+                    with open(state_path, "w", encoding="utf-8") as f:
                         json.dump(fingerprints, f)
                 except Exception as e:  # noqa: BLE001
                     context.log.warning(f"skip_unchanged: could not write state_path={state_path!r}: {e}")

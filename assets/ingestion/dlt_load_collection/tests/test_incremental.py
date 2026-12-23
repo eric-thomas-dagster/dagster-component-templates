@@ -70,11 +70,11 @@ def test_filesystem_incremental_only_loads_files_past_cutoff(mod, tmp_path):
     import dlt
     import pendulum
 
-    (tmp_path / "old.csv").write_text("id\n1\n")
+    (tmp_path / "old.csv").write_text("id\n1\n", encoding="utf-8")
     time.sleep(1.2)
     cutoff = time.time()
     time.sleep(1.2)
-    (tmp_path / "new.csv").write_text("id\n2\n")
+    (tmp_path / "new.csv").write_text("id\n2\n", encoding="utf-8")
 
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",

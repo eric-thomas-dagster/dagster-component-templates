@@ -7,7 +7,7 @@ import json
 
 def fix_all_conditionals():
     """Add missing show_if conditions"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Define which parameters belong to which selector values
@@ -44,7 +44,7 @@ def fix_all_conditionals():
                         changes_made.append(f"{pipeline['id']}: {param_name} -> show_if {selector_field}={selector_value}")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     if changes_made:

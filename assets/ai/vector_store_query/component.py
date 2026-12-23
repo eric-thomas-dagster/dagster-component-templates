@@ -347,7 +347,7 @@ class _DemoS3VectorsClient:
 
         if not os.path.exists(self._path):
             return {"vectors": []}
-        with open(self._path) as f:
+        with open(self._path, encoding="utf-8") as f:
             data = json.load(f)
         index = (data.get("indexes") or {}).get(indexName, {"vectors": {}})
         query = queryVector["float32"]
@@ -382,7 +382,7 @@ class _DemoS3VectorsClient:
 
         if not os.path.exists(self._path):
             return {"vectors": []}
-        with open(self._path) as f:
+        with open(self._path, encoding="utf-8") as f:
             data = json.load(f)
         index = (data.get("indexes") or {}).get(indexName, {"vectors": {}})
         out = []
@@ -403,12 +403,12 @@ class _DemoS3VectorsClient:
 
         data = {"indexes": {}}
         if os.path.exists(self._path):
-            with open(self._path) as f:
+            with open(self._path, encoding="utf-8") as f:
                 data = json.load(f)
         index = data.setdefault("indexes", {}).setdefault(indexName, {"vectors": {}})
         for v in vectors:
             index["vectors"][v["key"]] = {"data": v["data"], "metadata": v.get("metadata", {})}
-        with open(self._path, "w") as f:
+        with open(self._path, "w", encoding="utf-8") as f:
             json.dump(data, f)
 
 
@@ -480,7 +480,7 @@ def _append_review_record(path: str, record: Dict[str, Any]) -> None:
     key is written here; that's left for a human to add (`relevant`/`not_relevant`/`cant_tell`)
     before `retrieval_relevance_calibration_check` reads the file back."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as f:
+    with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
 
 

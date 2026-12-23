@@ -146,7 +146,7 @@ def edit_step(step_id, **kv):
 
 
 def resumable(p):
-    ck = json.loads(p.ckpts()[0].read_text())
+    ck = json.loads(p.ckpts()[0].read_text(encoding="utf-8"))
     claims = list((pathlib.Path(p.ap) / "checkpoints").glob("*.claim.*"))
     return ck["resume_count"] == 0 and not claims
 
@@ -253,9 +253,9 @@ def test_a_checkpoint_from_before_step_versions_falls_back_to_the_old_warning(mo
     p.run()
     p.approve()
     f = p.ckpts()[0]
-    ck = json.loads(f.read_text())
+    ck = json.loads(f.read_text(encoding="utf-8"))
     del ck["step_versions"]
-    f.write_text(json.dumps(ck))
+    f.write_text(json.dumps(ck), encoding="utf-8")
     q = changed(p, tmp_path, edit_step("publish", prompt_template="Publish (v2): {text}"))
     reqs, _ = q.tick()
     assert len(reqs) == 1 and q.resume(reqs[0]).success                # nothing to compare: warns (logged), proceeds as before

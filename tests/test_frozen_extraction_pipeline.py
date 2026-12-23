@@ -73,7 +73,7 @@ def _defs(tmp_path):
 
 def _drop(inbox, name, text, age):
     p = inbox / f"{name}.txt"
-    p.write_text(text)
+    p.write_text(text, encoding="utf-8")
     t = time.time() - age
     os.utime(p, (t, t))
 

@@ -92,11 +92,11 @@ def test_pre_and_post_commands_run_around_the_copy(mod, tmp_path):
         asset_name="t", source_url=str(src), dest_url=str(tmp_path / "dst.csv"), pre_command=pre, post_command=post,
     )
     assert materialize(component).success
-    assert log.read_text() == "pre:src.csv;post:staged"
+    assert log.read_text(encoding="utf-8") == "pre:src.csv;post:staged"
 
 
 def test_failing_pre_command_copies_nothing(mod, tmp_path):
-    (tmp_path / "src.csv").write_text("x")
+    (tmp_path / "src.csv").write_text("x", encoding="utf-8")
     component = mod.ObjectStoreCopyAssetComponent(
         asset_name="t", source_url=str(tmp_path / "src.csv"), dest_url=str(tmp_path / "dst.csv"),
         pre_command=_py("import sys; sys.exit(3)"),
@@ -157,7 +157,7 @@ def test_text_mode_applies_to_wildcard_copies(mod, tmp_path):
 # --- run window, freshness -----------------------------------------------------------------
 
 def test_closed_window_copies_nothing_and_skips(mod, tmp_path):
-    (tmp_path / "src.csv").write_text("x")
+    (tmp_path / "src.csv").write_text("x", encoding="utf-8")
     component = mod.ObjectStoreCopyAssetComponent(
         asset_name="t", source_url=str(tmp_path / "src.csv"), dest_url=str(tmp_path / "dst.csv"), run_window="00:00-00:00 UTC",
     )
@@ -176,11 +176,11 @@ def test_closed_window_continue_materializes_skipped(mod, tmp_path):
 
 
 def test_open_window_copies(mod, tmp_path):
-    (tmp_path / "src.csv").write_text("x")
+    (tmp_path / "src.csv").write_text("x", encoding="utf-8")
     materialize(mod.ObjectStoreCopyAssetComponent(
         asset_name="t", source_url=str(tmp_path / "src.csv"), dest_url=str(tmp_path / "dst.csv"), run_window="00:00-24:00 UTC",
     ))
-    assert (tmp_path / "dst.csv").read_text() == "x"
+    assert (tmp_path / "dst.csv").read_text(encoding="utf-8") == "x"
 
 
 def test_freshness_policy(mod):

@@ -39,7 +39,7 @@ def test_builds_siblings_but_not_itself(tmp_path):
     mod = _load()
     for d in ("my_sensor", "pipeline", "broken", "_private"):
         (tmp_path / d).mkdir()
-    (tmp_path / "defs.yaml").write_text("type: x\n")
+    (tmp_path / "defs.yaml").write_text("type: x\n", encoding="utf-8")
     ctx = _Ctx(tmp_path / "my_sensor")
     keys, defs = mod._discover_sibling_assets(ctx)
     assert "my_sensor" not in ctx.built and "_private" not in ctx.built and "defs.yaml" not in ctx.built

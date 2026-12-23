@@ -802,7 +802,7 @@ group_name=group_name,
                 cache_file = Path(cache_dir) / f"{cache_key}.json"
                 if cache_file.exists():
                     try:
-                        with open(cache_file, 'r') as f:
+                        with open(cache_file, 'r', encoding="utf-8") as f:
                             cached = json.load(f)
                             return cached.get('response')
                     except (OSError, ValueError):
@@ -814,7 +814,7 @@ group_name=group_name,
                 if not enable_caching:
                     return
                 cache_file = Path(cache_dir) / f"{cache_key}.json"
-                with open(cache_file, 'w') as f:
+                with open(cache_file, 'w', encoding="utf-8") as f:
                     json.dump({
                         'response': response,
                         'input_tokens': tokens_in,

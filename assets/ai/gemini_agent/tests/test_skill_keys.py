@@ -52,9 +52,9 @@ def skill_resource(tmp_path):
         "name: PDF Report Builder\n"
         "description: Builds a formatted PDF report from tabular data.\n"
         "---\n"
-        "# PDF Report Builder\n\nFull instructions for building the report go here.\n"
+        "# PDF Report Builder\n\nFull instructions for building the report go here.\n", encoding="utf-8"
     )
-    (skill_dir / "template.html").write_text("<html><body>{{ rows }}</body></html>")
+    (skill_dir / "template.html").write_text("<html><body>{{ rows }}</body></html>", encoding="utf-8")
 
     skill_mod = load_skill_resource_module()
     component = skill_mod.SkillResourceComponent(resource_key="pdf_report_skill", local_path=str(skill_dir))
@@ -290,10 +290,10 @@ def code_skill_resource(tmp_path):
     skill_dir.mkdir()
     (skill_dir / "SKILL.md").write_text(
         "---\nname: chart-skill\ndescription: Makes charts via a bundled script.\n---\n\n"
-        "## Instructions\n\nRun the script.\n"
+        "## Instructions\n\nRun the script.\n", encoding="utf-8"
     )
     (skill_dir / "scripts").mkdir()
-    (skill_dir / "scripts" / "make_chart.py").write_text("print('hi')")
+    (skill_dir / "scripts" / "make_chart.py").write_text("print('hi')", encoding="utf-8")
     skill_mod = load_skill_resource_module()
     component = skill_mod.SkillResourceComponent(resource_key="chart_skill", local_path=str(skill_dir))
     return component.build_defs(None).resources["chart_skill"]

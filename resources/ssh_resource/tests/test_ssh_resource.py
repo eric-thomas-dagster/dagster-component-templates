@@ -105,7 +105,7 @@ def test_private_key_path_falls_back_through_key_types(mod, monkeypatch, tmp_pat
     fake_paramiko = install_fake_paramiko(monkeypatch, lambda: fake_client, key_accepts=("Ed25519Key",))
 
     key_file = tmp_path / "id_ed25519"
-    key_file.write_text("fake-ed25519-key-content")
+    key_file.write_text("fake-ed25519-key-content", encoding="utf-8")
 
     result = _resource(mod, private_key_path=str(key_file)).run_command("echo hi")
 

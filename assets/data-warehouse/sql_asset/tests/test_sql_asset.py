@@ -145,7 +145,7 @@ def test_sql_statements_list_runs_one_execute_per_statement(mod):
 
 def test_sql_file_is_read_and_executed(mod, tmp_path):
     f = tmp_path / "q.sql"
-    f.write_text("SELECT 1;")
+    f.write_text("SELECT 1;", encoding="utf-8")
     conn = FakeConn()
     asset_def = _comp(mod, sql_file=str(f)).build_defs(None).assets[0]
     assert dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)}).success

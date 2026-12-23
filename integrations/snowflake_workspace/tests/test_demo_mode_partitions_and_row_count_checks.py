@@ -49,7 +49,7 @@ def _component(**overrides):
 
 def _write_state(tmp_path, state):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps(state))
+    p.write_text(json.dumps(state), encoding="utf-8")
     return p
 
 
@@ -68,7 +68,7 @@ def test_demo_mode_discovers_synthetic_procedures_from_assets_by_name(tmp_path):
     comp = _component(demo_mode=True, assets_by_name={"LOAD_CUSTOMER_METRICS": {}, "LOAD_ORDERS": {}})
     state_path = tmp_path / "state.json"
     asyncio.run(comp.write_state_to_path(state_path))
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     names = {p["NAME"] for p in state["stored_procedures"]}
     assert names == {"LOAD_CUSTOMER_METRICS", "LOAD_ORDERS"}
 

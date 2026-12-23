@@ -41,7 +41,7 @@ def _sensor(mod, watch_dir, **attrs):
 
 def _write(watch_dir, name, content, mtime=None):
     p = watch_dir / name
-    p.write_text(content)
+    p.write_text(content, encoding="utf-8")
     if mtime is not None:
         os.utime(p, (mtime, mtime))
     return p
@@ -122,7 +122,7 @@ def test_require_stable_size_keeps_holding_back_a_still_growing_file(mod, tmp_pa
     assert first.run_requests == []
 
     # file grew between ticks (still being written) -- still not stable.
-    f.write_text("x" * 50)
+    f.write_text("x" * 50, encoding="utf-8")
     os.utime(f, (time.time() - 120, time.time() - 120))
     second = _tick(sensor, instance, cursor=first.cursor)
     assert second.run_requests == []
@@ -142,7 +142,7 @@ def test_require_stable_size_state_file_does_not_accumulate_processed_files(mod,
     first = _tick(sensor, instance)
     second = _tick(sensor, instance, cursor=first.cursor)
     assert len(second.run_requests) == 1  # fired and the cursor moved past it
-    with open(state_path) as fh:
+    with open(state_path, encoding="utf-8") as fh:
         assert "a.csv" in json.load(fh).popitem()[0]  # still tracked -- it WAS this tick's one candidate
 
     # A later file's own tick rebuilds state from scratch each time (one read-modify-write per
@@ -151,7 +151,7 @@ def test_require_stable_size_state_file_does_not_accumulate_processed_files(mod,
     _write(watch_dir, "b.csv", "y" * 10, mtime=time.time() - 120)
     third = _tick(sensor, instance, cursor=second.cursor)
     assert third.run_requests == []  # b.csv held back -- first time seen
-    with open(state_path) as fh:
+    with open(state_path, encoding="utf-8") as fh:
         state = json.load(fh)
     assert len(state) == 1 and "b.csv" in next(iter(state))
 

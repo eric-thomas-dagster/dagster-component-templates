@@ -37,7 +37,7 @@ def test_refresh_never_exposes_missing_project(tmp_path):
 
     source = tmp_path / "dbt_src"
     source.mkdir()
-    (source / "dbt_project.yml").write_text("name: x\n")
+    (source / "dbt_project.yml").write_text("name: x\n", encoding="utf-8")
     state_dir = tmp_path / "defs" / ".local_defs_state" / "Comp"
     state_dir.mkdir(parents=True)
     state_path = state_dir / "state"

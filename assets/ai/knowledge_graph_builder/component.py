@@ -2208,7 +2208,7 @@ def _append_review_jsonl(path: str, record: Dict[str, Any]) -> None:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(path, "a") as f:
+    with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
 
 
@@ -2705,7 +2705,7 @@ def _build_networkx_graph(path: str):
     fs, p = fsspec.core.url_to_fs(path)
     if not fs.exists(p):
         return nx.MultiDiGraph()
-    with fs.open(p, "r") as f:
+    with fs.open(p, "r", encoding="utf-8") as f:
         data = json.load(f)
     return nx.node_link_graph(data, directed=True, multigraph=True, edges="edges")
 
@@ -2721,7 +2721,7 @@ def _save_networkx_graph(g, path: str) -> None:
             fs.makedirs(parent, exist_ok=True)
         except Exception:  # noqa: BLE001 -- some fsspec filesystems (memory://, s3) don't need/support this
             pass
-    with fs.open(p, "w") as f:
+    with fs.open(p, "w", encoding="utf-8") as f:
         json.dump(data, f)
 
 
@@ -2757,7 +2757,7 @@ def _build_rdflib_graph(path: str):
     g = rdflib.Graph()
     fs, p = fsspec.core.url_to_fs(path)
     if fs.exists(p):
-        with fs.open(p, "r") as f:
+        with fs.open(p, "r", encoding="utf-8") as f:
             g.parse(f, format="turtle")
     return g
 
@@ -2771,7 +2771,7 @@ def _save_rdflib_graph(g, path: str) -> None:
             fs.makedirs(parent, exist_ok=True)
         except Exception:  # noqa: BLE001 -- some fsspec filesystems (memory://, s3) don't need/support this
             pass
-    with fs.open(p, "w") as f:
+    with fs.open(p, "w", encoding="utf-8") as f:
         f.write(g.serialize(format="turtle"))
 
 

@@ -43,10 +43,10 @@ def _tree(tmp_path):
     (root / "a" / "deep").mkdir(parents=True)
     (root / "b").mkdir()
     (root / "already_empty").mkdir()
-    (root / "a" / "deep" / "x.tmp").write_text("1")
-    (root / "a" / "y.tmp").write_text("2")
-    (root / "b" / "z.tmp").write_text("3")
-    (root / "b" / "keep.csv").write_text("4")
+    (root / "a" / "deep" / "x.tmp").write_text("1", encoding="utf-8")
+    (root / "a" / "y.tmp").write_text("2", encoding="utf-8")
+    (root / "b" / "z.tmp").write_text("3", encoding="utf-8")
+    (root / "b" / "keep.csv").write_text("4", encoding="utf-8")
     return root
 
 
@@ -74,8 +74,8 @@ def test_remove_empty_folders(mod, tmp_path):
 def test_remove_root_folder_if_empty(mod, tmp_path):
     root = tmp_path / "landing"
     (root / "sub").mkdir(parents=True)
-    (root / "sub" / "x.tmp").write_text("1")
-    (root / "y.tmp").write_text("2")
+    (root / "sub" / "x.tmp").write_text("1", encoding="utf-8")
+    (root / "y.tmp").write_text("2", encoding="utf-8")
     materialize(mod.FsspecDeleteAssetComponent(
         asset_name="d", path=str(root), recursive=True, remove_empty_folders=True, remove_root_folder_if_empty=True,
     ))

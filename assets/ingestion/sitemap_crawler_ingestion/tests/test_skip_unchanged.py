@@ -61,7 +61,7 @@ def test_first_run_fetches_everything_and_writes_state(mod, monkeypatch, tmp_pat
     rows = list(fake_pipeline.run_calls[-1][0])
     assert len(rows) == 1
 
-    state = json.loads(open(state_path).read())
+    state = json.loads(open(state_path, encoding="utf-8").read())
     assert state["https://example.com/a"]["etag"] == '"v1"'
 
 
@@ -78,7 +78,7 @@ def test_second_run_sends_conditional_headers_and_reuses_cached_row_on_304(mod, 
                 "updated_at": "2024-01-01", "content_hash": "cached-hash",
             },
         }
-    }))
+    }), encoding="utf-8")
 
     sent_headers = {}
 

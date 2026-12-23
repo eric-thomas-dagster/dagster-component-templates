@@ -12,7 +12,7 @@ from .conftest import SAMPLE_SKILL_MD
 def _write_skill_folder(root, dirname, name, description, body="body"):
     d = root / dirname
     d.mkdir(parents=True)
-    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body}")
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body}", encoding="utf-8")
     return d
 
 
@@ -73,8 +73,8 @@ def test_collection_skips_folder_with_no_usable_key_characters_instead_of_crashi
 def test_collection_silently_skips_non_skill_subfolders(mod, tmp_path):
     _write_skill_folder(tmp_path, "pdf", "pdf-report", "Generate a PDF report.")
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "workflows.yml").write_text("x")
-    (tmp_path / "README.md").write_text("not a dir")  # a file, not a dir -- also skipped
+    (tmp_path / ".github" / "workflows.yml").write_text("x", encoding="utf-8")
+    (tmp_path / "README.md").write_text("not a dir", encoding="utf-8")  # a file, not a dir -- also skipped
     component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path))
     defs = component.build_defs(None)
     assert set(defs.resources) == {"pdf"}
@@ -100,7 +100,7 @@ def test_collection_skill_with_no_description_is_skipped_with_a_warning_by_defau
     _write_skill_folder(tmp_path, "pdf", "pdf-report", "Generate a PDF report.")
     d = tmp_path / "broken"
     d.mkdir()
-    (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only")
+    (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only", encoding="utf-8")
     component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path))
     with caplog.at_level("WARNING", logger="skill_resource"):
         defs = component.build_defs(None)
@@ -111,7 +111,7 @@ def test_collection_skill_with_no_description_is_skipped_with_a_warning_by_defau
 def test_collection_strict_true_skill_with_no_description_fails_naming_the_folder(mod, tmp_path):
     d = tmp_path / "broken"
     d.mkdir()
-    (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only")
+    (d / "SKILL.md").write_text("---\nname: broken\n---\nbody only", encoding="utf-8")
     component = mod.SkillResourceComponent(mode="collection", local_path=str(tmp_path), strict=True)
     with pytest.raises(ValueError, match="broken"):
         component.build_defs(None)
@@ -120,7 +120,7 @@ def test_collection_strict_true_skill_with_no_description_fails_naming_the_folde
 def test_strict_is_rejected_outside_collection_mode(mod, tmp_path):
     local_path = tmp_path / "pdf-report"
     local_path.mkdir()
-    (local_path / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+    (local_path / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
     with pytest.raises(ValueError, match="only usable with mode='collection'"):
         mod.SkillResourceComponent(local_path=str(local_path), strict=True)
 
@@ -145,7 +145,7 @@ def test_collection_rejects_name_or_description_override(mod, tmp_path):
 def test_single_mode_rejects_include_exclude(mod, tmp_path):
     local_path = tmp_path / "pdf-report"
     local_path.mkdir()
-    (local_path / "SKILL.md").write_text(SAMPLE_SKILL_MD)
+    (local_path / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
     with pytest.raises(ValueError, match="mode='collection'"):
         mod.SkillResourceComponent(local_path=str(local_path), include=["pdf"])
 

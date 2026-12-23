@@ -121,7 +121,7 @@ class BeamPipelineResource(dg.ConfigurableResource):
         proc = subprocess.Popen(
             cmd, env=merged_env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1,
+            text=True, bufsize=1, encoding="utf-8", errors="replace",
         )
 
         timed_out = {"flag": False}

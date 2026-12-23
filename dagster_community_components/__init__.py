@@ -2084,7 +2084,7 @@ def _get_library_snapshot() -> dict:
     global _library_snapshot
     if _library_snapshot is None:
         try:
-            _library_snapshot = json.loads(_LIBRARY_SNAPSHOT_PATH.read_text())
+            _library_snapshot = json.loads(_LIBRARY_SNAPSHOT_PATH.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 -- missing file, bad JSON, anything -- never fatal
             _library_snapshot = {}
     return _library_snapshot

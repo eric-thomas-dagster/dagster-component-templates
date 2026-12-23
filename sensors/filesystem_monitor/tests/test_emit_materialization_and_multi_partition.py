@@ -37,7 +37,7 @@ def instance():
 def _touch(base_dir, relative_path, mtime):
     p = base_dir / relative_path
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("x")
+    p.write_text("x", encoding="utf-8")
     os.utime(p, (mtime, mtime))
     return p
 

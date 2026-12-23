@@ -11,7 +11,7 @@ from pathlib import Path
 
 def parse_old_format_yaml(yaml_path):
     """Parse old format YAML (type: dagster_community_components.XComponent)"""
-    with open(yaml_path, 'r') as f:
+    with open(yaml_path, 'r', encoding="utf-8") as f:
         content = f.read()
 
     # Split by --- (with optional whitespace) to get each component
@@ -71,7 +71,7 @@ def parse_old_format_yaml(yaml_path):
 
 def parse_new_format_yaml(yaml_path):
     """Parse new format YAML (- id: component_id)"""
-    with open(yaml_path, 'r') as f:
+    with open(yaml_path, 'r', encoding="utf-8") as f:
         content = f.read()
 
     components = []
@@ -116,7 +116,7 @@ def update_manifest():
     """Update manifest.json with components from YAML files"""
     manifest_path = Path('manifest.json')
 
-    with open(manifest_path, 'r') as f:
+    with open(manifest_path, 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Map of pipeline ID to YAML filename
@@ -172,7 +172,7 @@ def update_manifest():
         print(f"✓ {pipeline_id}: {old_count} -> {new_count} components")
 
     # Write updated manifest
-    with open(manifest_path, 'w') as f:
+    with open(manifest_path, 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print(f"\n✅ Updated manifest.json")

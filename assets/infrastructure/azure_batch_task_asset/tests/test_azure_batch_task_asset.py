@@ -201,9 +201,9 @@ def test_linux_command_line_delivery_writes_the_files_then_runs_the_command(batc
     if not sh or not shutil.which("base64"):
         pytest.skip("no sh/base64 here")
     argv = shlex.split(cmd)
-    out = subprocess.run([sh, *argv[1:]], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([sh, *argv[1:]], cwd=tmp_path, capture_output=True, text=True, check=True, encoding="utf-8").stdout
     assert json.loads(out)["typeProperties"]["command"] == "cat activity.json"
-    assert json.loads((tmp_path / "datasets.json").read_text()) == DS
+    assert json.loads((tmp_path / "datasets.json").read_text(encoding="utf-8")) == DS
 
 
 def test_linux_wrapper_quotes_single_quotes_and_keeps_the_exit_code(tmp_path):
@@ -211,7 +211,7 @@ def test_linux_wrapper_quotes_single_quotes_and_keeps_the_exit_code(tmp_path):
     sh = shutil.which("sh")
     if not sh or not shutil.which("base64"):
         pytest.skip("no sh/base64 here")
-    proc = subprocess.run([sh, *shlex.split(cmd)[1:]], cwd=tmp_path, capture_output=True, text=True)
+    proc = subprocess.run([sh, *shlex.split(cmd)[1:]], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert proc.returncode == 3 and proc.stdout.strip() == "its"
     assert (tmp_path / "a.json").read_bytes() == b'{"x": "y\'z"}'
 
@@ -247,7 +247,7 @@ def test_windows_wrapper_runs_under_real_powershell(tmp_path):
     if sys.platform != "win32" or not shutil.which("powershell.exe"):
         pytest.skip("Windows PowerShell only")
     cmd = mod.wrap_command_line('type activity.json & echo "a b" & exit /b 4', {"activity.json": b'{"k": 1}'}, "windows")
-    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert proc.returncode == 4
     assert '{"k": 1}' in proc.stdout and '"a b"' in proc.stdout
     assert (tmp_path / "activity.json").read_bytes() == b'{"k": 1}'

@@ -48,12 +48,12 @@ def raw(srv_dir, tmp_path):
         cfg.update(extra)
         return cfg
 
-    make.pids = lambda: [int(x) for x in pidfile.read_text().split()] if pidfile.exists() else []
+    make.pids = lambda: [int(x) for x in pidfile.read_text(encoding="utf-8").split()] if pidfile.exists() else []
     return make
 
 
 def _alive(pid):
-    out = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
     return bool(out)  # a zombie ("Z") still lists, so "no leaked process / zombie" == nothing listed
 
 

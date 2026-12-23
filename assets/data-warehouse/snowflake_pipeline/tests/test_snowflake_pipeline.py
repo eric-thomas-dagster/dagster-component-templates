@@ -129,7 +129,7 @@ def test_object_names_and_stages_refuse_sql(mod, fake):
 
 
 def test_call_python_frame_is_uploaded_and_written(mod, fake, tmp_path, monkeypatch):
-    (tmp_path / "sf_demo_steps.py").write_text("import pandas as pd\ndef frame():\n    return pd.DataFrame({'A': [1, 2, 3]})\n")
+    (tmp_path / "sf_demo_steps.py").write_text("import pandas as pd\ndef frame():\n    return pd.DataFrame({'A': [1, 2, 3]})\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     c = _c(mod, steps=[
         {"name": "f", "op": "call_python", "function": "sf_demo_steps:frame"},
@@ -169,6 +169,6 @@ def test_validation(mod):
 
 
 def test_example_loads(mod):
-    doc = yaml.safe_load((HERE / "example.yaml").read_text())
+    doc = yaml.safe_load((HERE / "example.yaml").read_text(encoding="utf-8"))
     assert doc["type"] == "dagster_community_components.SnowflakePipelineComponent"
     mod.SnowflakePipelineComponent(**doc["attributes"]).build_defs(None)

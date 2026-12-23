@@ -30,7 +30,7 @@ def modal_log(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     exe = bin_dir / "modal"
-    exe.write_text(FAKE_MODAL.format(python=sys.executable))
+    exe.write_text(FAKE_MODAL.format(python=sys.executable), encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "modal.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -56,7 +56,7 @@ def _run(component, partition_key=None, tags=None):
 def test_single_partition_passes_key(modal_log):
     r = _run(_component(), partition_key="2024-01-03")
     assert r.success
-    assert modal_log.read_text().splitlines() == ["2024-01-03|run app.py::fn --partition_key 2024-01-03"]
+    assert modal_log.read_text(encoding="utf-8").splitlines() == ["2024-01-03|run app.py::fn --partition_key 2024-01-03"]
 
 
 def test_backfill_policy_wiring():
@@ -71,7 +71,7 @@ def test_single_run_backfill_launches_modal_once_per_partition(modal_log):
         "dagster/asset_partition_range_start": "2024-01-02",
         "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
-    assert [l.split("|")[0] for l in modal_log.read_text().splitlines()] == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert [l.split("|")[0] for l in modal_log.read_text(encoding="utf-8").splitlines()] == ["2024-01-02", "2024-01-03", "2024-01-04"]
     md = r.get_asset_materialization_events()[0].materialization.metadata
     assert {k: v.value for k, v in md.items() if k.endswith("/echo")} == {
         "2024-01-02/echo": "2024-01-02", "2024-01-03/echo": "2024-01-03", "2024-01-04/echo": "2024-01-04"}

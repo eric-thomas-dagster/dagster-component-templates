@@ -44,7 +44,7 @@ def _component(**overrides):
 
 def _write_state(tmp_path, state: dict):
     p = tmp_path / "state.json"
-    p.write_text(json.dumps(state))
+    p.write_text(json.dumps(state), encoding="utf-8")
     return p
 
 
@@ -83,7 +83,7 @@ def test_demo_mode_write_state_to_path_caches_synthetic_ids(tmp_path):
     comp = _component()
     state_path = tmp_path / "state.json"
     comp.write_state_to_path(state_path)
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     assert state["site_kpis"]["dataset_id"] == "demo-dataset-site_kpis"
     assert state["site_kpis"]["stream_id"] == "demo-stream-site_kpis"
 

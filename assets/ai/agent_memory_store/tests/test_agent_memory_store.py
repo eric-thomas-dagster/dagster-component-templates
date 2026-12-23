@@ -47,7 +47,7 @@ def test_demo_mode_groups_by_user_and_writes_one_memory_per_group(tmp_path):
     md = result.get_asset_materialization_events()[-1].materialization.metadata
     assert md["groups_written"].value == 2
     assert md["memories_written"].value == 2
-    memories = json.loads(demo_path.read_text())
+    memories = json.loads(demo_path.read_text(encoding="utf-8"))
     assert {m["user_id"] for m in memories} == {"alex", "sam"}
     assert memories[0]["memory"] == "I love basketball"  # infer=True picks the last user message
 
@@ -57,7 +57,7 @@ def test_infer_false_stores_raw_messages(tmp_path):
     comp = _component(demo_store_path=str(demo_path), infer=False)
     df = pd.DataFrame({"user_id": ["alex"], "role": ["user"], "content": ["secret"]})
     _materialize(comp, df, raise_on_error=True)
-    memories = json.loads(demo_path.read_text())
+    memories = json.loads(demo_path.read_text(encoding="utf-8"))
     assert memories[0]["memory"] == json.dumps([{"role": "user", "content": "secret"}])
 
 
@@ -73,7 +73,7 @@ def test_run_id_column_scopes_grouping(tmp_path):
     result = _materialize(comp, df, raise_on_error=True)
     md = result.get_asset_materialization_events()[-1].materialization.metadata
     assert md["groups_written"].value == 2  # same user, different run_id -- two groups, not one
-    memories = json.loads(demo_path.read_text())
+    memories = json.loads(demo_path.read_text(encoding="utf-8"))
     assert {m["run_id"] for m in memories} == {"s1", "s2"}
 
 
@@ -82,7 +82,7 @@ def test_metadata_column_parsed_and_attached(tmp_path):
     comp = _component(demo_store_path=str(demo_path), metadata_column="meta")
     df = pd.DataFrame({"user_id": ["alex"], "role": ["user"], "content": ["hi"], "meta": ['{"source": "ticket"}']})
     _materialize(comp, df, raise_on_error=True)
-    memories = json.loads(demo_path.read_text())
+    memories = json.loads(demo_path.read_text(encoding="utf-8"))
     assert memories[0]["metadata"] == {"source": "ticket"}
 
 

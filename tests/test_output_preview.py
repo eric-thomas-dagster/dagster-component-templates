@@ -30,7 +30,7 @@ def _load(rel):
 def test_preview_helper_copies_are_identical_and_every_declaring_component_calls_it():
     blocks = {}
     for rel in PREVIEW:
-        s = (ROOT / rel / "component.py").read_text()
+        s = (ROOT / rel / "component.py").read_text(encoding="utf-8")
         m = re.search(r"# BEGIN output-preview helper.*?# END output-preview helper", s, re.S)
         assert m, rel
         blocks.setdefault(m.group(0), []).append(rel)

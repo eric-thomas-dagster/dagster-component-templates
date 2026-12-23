@@ -78,7 +78,7 @@ def _child_env():
 def server_py(tmp_path_factory):
     d = tmp_path_factory.mktemp("mini_mcp")
     p = d / "mini_mcp_server.py"
-    p.write_text(SERVER_SRC)
+    p.write_text(SERVER_SRC, encoding="utf-8")
     return str(p)
 
 

@@ -22,7 +22,7 @@ SHARED_FUNCS = ("build_merge_sql",)
 
 def _module_funcs(rel: str) -> dict:
     path = ROOT / rel / "component.py"
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     tree = ast.parse(src)
     out = {}
     for node in tree.body:

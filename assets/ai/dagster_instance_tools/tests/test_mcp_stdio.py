@@ -69,7 +69,7 @@ def test_stdio_server_allow_env_and_definitions_module(world):
 def test_stdio_server_requires_dagster_home(world):
     import subprocess
     env = {k: v for k, v in os.environ.items() if k != "DAGSTER_HOME"}
-    p = subprocess.run([sys.executable, SERVER], env=env, capture_output=True, text=True, timeout=60)
+    p = subprocess.run([sys.executable, SERVER], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
     assert p.returncode != 0 and "DAGSTER_HOME" in p.stderr
 
 

@@ -319,7 +319,7 @@ def test_tls_config_builds_real_tls_config_object(mod, monkeypatch, tmp_path):
     # docker.tls.TLSConfig's real constructor validates these paths with os.path.isfile, so the
     # test must point at real files, not fabricated nonexistent paths.
     ca = tmp_path / "ca.pem"; cert = tmp_path / "cert.pem"; key = tmp_path / "key.pem"
-    ca.write_text("ca"); cert.write_text("cert"); key.write_text("key")
+    ca.write_text("ca", encoding="utf-8"); cert.write_text("cert", encoding="utf-8"); key.write_text("key", encoding="utf-8")
     component = mod.DockerContainerAssetComponent(
         asset_name="t", image="img:v1", docker_base_url="tcp://remote:2376",
         tls_ca_cert_path=str(ca), tls_client_cert_path=str(cert), tls_client_key_path=str(key),

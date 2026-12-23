@@ -129,7 +129,7 @@ def test_names_and_dataframes_are_refused(mod, ws, tmp_path, monkeypatch):
                                                               {"name": "w", "op": "write", "from": "a", "table": "z", "depends_on": "a"}])
     assert "not a Databricks object name" in failure_md(run(c, raise_on_error=False))["step_log"]
     assert not any("DROP" in s for s in ws.statement_execution.log)
-    (tmp_path / "db_demo_steps.py").write_text("import pandas as pd\ndef frame():\n    return pd.DataFrame({'a': [1]})\n")
+    (tmp_path / "db_demo_steps.py").write_text("import pandas as pd\ndef frame():\n    return pd.DataFrame({'a': [1]})\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     c = _c(mod, steps=[{"name": "f", "op": "call_python", "function": "db_demo_steps:frame"},
                        {"name": "w", "op": "write", "from": "f", "table": "t", "depends_on": "f"}])
@@ -167,6 +167,6 @@ def test_validation(mod):
 
 
 def test_example_loads(mod):
-    doc = yaml.safe_load((HERE / "example.yaml").read_text())
+    doc = yaml.safe_load((HERE / "example.yaml").read_text(encoding="utf-8"))
     assert doc["type"] == "dagster_community_components.DatabricksPipelineComponent"
     mod.DatabricksPipelineComponent(**doc["attributes"]).build_defs(None)

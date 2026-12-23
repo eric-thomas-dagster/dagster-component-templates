@@ -218,7 +218,7 @@ def _read_json_rows(items: Iterable[FileItemDict], chunksize: int = 1000):
     there's no built-in reader for this shape."""
     from dlt.common import json as dlt_json
     for file_obj in items:
-        with file_obj.open() as f:
+        with file_obj.open() as f:  # utf8-ok: dlt FileItemDict.open() defaults to binary
             data = dlt_json.load(f)
         if isinstance(data, list):
             for i in range(0, len(data), chunksize):
@@ -243,14 +243,14 @@ def _read_auto(items: Iterable[FileItemDict], chunksize: int = 1000):
 
     def _csv_rows(group, chunksize):
         for file_obj in group:
-            with file_obj.open() as f:
+            with file_obj.open() as f:  # utf8-ok: dlt FileItemDict.open() defaults to binary
                 for df in pd.read_csv(f, chunksize=chunksize):
                     yield df.to_dict(orient="records")
 
     def _parquet_rows(group, chunksize):
         from pyarrow import parquet as pq
         for file_obj in group:
-            with file_obj.open() as f:
+            with file_obj.open() as f:  # utf8-ok: dlt FileItemDict.open() defaults to binary
                 parquet_file = pq.ParquetFile(f)
                 for batch in parquet_file.iter_batches(batch_size=chunksize):
                     yield batch.to_pylist()
@@ -258,7 +258,7 @@ def _read_auto(items: Iterable[FileItemDict], chunksize: int = 1000):
     def _jsonl_rows(group, chunksize):
         from dlt.common import json as dlt_json
         for file_obj in group:
-            with file_obj.open() as f:
+            with file_obj.open() as f:  # utf8-ok: dlt FileItemDict.open() defaults to binary
                 chunk = []
                 for line in f:
                     chunk.append(dlt_json.loadb(line))

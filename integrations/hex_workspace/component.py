@@ -334,7 +334,7 @@ class HexWorkspaceComponent(StateBackedComponent, dg.Model, dg.Resolvable):
                 resolved[name] = {"project_id": project_id}
         except Exception:  # noqa: BLE001
             resolved = {}
-        state_path.write_text(json.dumps(resolved))
+        state_path.write_text(json.dumps(resolved), encoding="utf-8")
 
     # ─── Asset specs ─────────────────────────────────────────────────────────
 
@@ -366,7 +366,7 @@ class HexWorkspaceComponent(StateBackedComponent, dg.Model, dg.Resolvable):
         cached_state: Dict[str, Dict[str, Any]] = {}
         if state_path is not None and state_path.exists():
             try:
-                cached_state = json.loads(state_path.read_text())
+                cached_state = json.loads(state_path.read_text(encoding="utf-8"))
             except Exception:
                 cached_state = {}
 

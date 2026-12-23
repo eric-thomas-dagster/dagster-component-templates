@@ -378,7 +378,7 @@ class _CheckpointLedger:
         return sorted(Path(p).stem for p in self.fs.glob(f"{self.root}/*.json"))
 
     def get(self, artifact_id: str) -> Dict[str, Any]:
-        with self.fs.open(self._path(artifact_id), "r") as f:
+        with self.fs.open(self._path(artifact_id), "r", encoding="utf-8") as f:
             return json.loads(f.read())
 
     def _count_for_run(self, run_id: str) -> int:
@@ -402,7 +402,7 @@ class _CheckpointLedger:
             path = self._cache_path(cache_key)
             if not self.fs.exists(path):
                 return None
-            with self.fs.open(path, "r") as f:
+            with self.fs.open(path, "r", encoding="utf-8") as f:
                 return json.loads(f.read())
         except Exception:  # noqa: BLE001
             return None
@@ -414,7 +414,7 @@ class _CheckpointLedger:
                 self.fs.makedirs(f"{self.root}/.judge_cache", exist_ok=True)
             except Exception:  # noqa: BLE001 -- some fsspec filesystems don't need/support this
                 pass
-            with self.fs.open(self._cache_path(cache_key), "w") as f:
+            with self.fs.open(self._cache_path(cache_key), "w", encoding="utf-8") as f:
                 f.write(json.dumps(data, default=str))
         except Exception:  # noqa: BLE001
             pass
@@ -431,7 +431,7 @@ class _CheckpointLedger:
             "flavor": flavor,
         }
         self._ensure_root()
-        with self.fs.open(self._path(artifact_id), "w") as f:
+        with self.fs.open(self._path(artifact_id), "w", encoding="utf-8") as f:
             f.write(json.dumps(entry, indent=2, default=str))
         return entry
 
@@ -639,7 +639,7 @@ def _fetch_metric_definition_content(
         # metric_definitions map) might just be a real local file/fsspec URL on its own.
         import fsspec
         fs, p = fsspec.core.url_to_fs(definition_path)
-        with fs.open(p, "r") as f:
+        with fs.open(p, "r", encoding="utf-8") as f:
             return f.read()
     except Exception:  # noqa: BLE001 -- best-effort; absent evidence just means a plainer judge prompt
         return None
@@ -1056,7 +1056,7 @@ def _resolve_context_sha(source_cfg: Dict[str, Any]) -> Optional[str]:
     if kind == "file":
         import fsspec
         fs, p = fsspec.core.url_to_fs(source_cfg["path"])
-        with fs.open(p, "r") as f:
+        with fs.open(p, "r", encoding="utf-8") as f:
             text = f.read().strip()
         json_key = source_cfg.get("json_key")
         return json.loads(text).get(json_key) if json_key else text
@@ -1065,7 +1065,7 @@ def _resolve_context_sha(source_cfg: Dict[str, Any]) -> Optional[str]:
         command = source_cfg["command"]
         out = subprocess.run(
             command, shell=isinstance(command, str), cwd=source_cfg.get("cwd"),
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=30, encoding="utf-8",
         )
         return out.stdout.strip() if out.returncode == 0 else None
     if kind == "github":

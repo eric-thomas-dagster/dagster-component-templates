@@ -95,7 +95,7 @@ def test_scoped_search_and_notes_in_node(mod, tmp_path):
         (fn / k).parent.mkdir(parents=True, exist_ok=True)
         (fn / k).write_text(v, encoding="utf-8")
     (fn / "h.js").write_text(HARNESS, encoding="utf-8")
-    r = subprocess.run([node, "h.js"], cwd=fn, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([node, "h.js"], cwd=fn, capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["ann"]["person"] == "ann@acme.com" and sorted(out["ann"]["filter"]["values"]) == ["ann@acme.com", "everyone"]

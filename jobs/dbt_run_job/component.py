@@ -92,7 +92,7 @@ class DbtRunJobComponent(dg.Component, dg.Model, dg.Resolvable):
             if self.full_refresh: cmd.append("--full-refresh")
             if self.vars: cmd += ["--vars", _json.dumps(self.vars)]
             context.log.info(" ".join(cmd))
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.stdout: context.log.info(r.stdout)
             if r.stderr: context.log.warning(r.stderr)
             if r.returncode != 0:

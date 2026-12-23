@@ -12,14 +12,14 @@ def test_upload_then_list_then_download_round_trip(mod, monkeypatch, tmp_path):
     resource = _make_resource(mod)
 
     local_src = tmp_path / "src.txt"
-    local_src.write_text("hello samba")
+    local_src.write_text("hello samba", encoding="utf-8")
     resource.upload_file(str(local_src), "reports/out.txt")
 
     assert "out.txt" in resource.list_files("reports")
 
     local_dst = tmp_path / "dst.txt"
     resource.download_file("reports/out.txt", str(local_dst))
-    assert local_dst.read_text() == "hello samba"
+    assert local_dst.read_text(encoding="utf-8") == "hello samba"
 
 
 def test_exists_true_and_false(mod, monkeypatch, tmp_path):
@@ -28,7 +28,7 @@ def test_exists_true_and_false(mod, monkeypatch, tmp_path):
     assert resource.exists("nope.txt") is False
 
     local_src = tmp_path / "src.txt"
-    local_src.write_text("data")
+    local_src.write_text("data", encoding="utf-8")
     resource.upload_file(str(local_src), "present.txt")
     assert resource.exists("present.txt") is True
 
@@ -37,7 +37,7 @@ def test_delete_file_removes_it(mod, monkeypatch, tmp_path):
     install_fake_smbclient(monkeypatch)
     resource = _make_resource(mod)
     local_src = tmp_path / "src.txt"
-    local_src.write_text("content")
+    local_src.write_text("content", encoding="utf-8")
     resource.upload_file(str(local_src), "todelete.txt")
     assert resource.exists("todelete.txt") is True
     resource.delete_file("todelete.txt")

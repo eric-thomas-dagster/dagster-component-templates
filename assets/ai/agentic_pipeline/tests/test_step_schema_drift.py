@@ -25,7 +25,7 @@ _OP_HEADING = {op: f"`op: {op}`" for op in (
 
 
 def _readme_text():
-    return README.read_text()
+    return README.read_text(encoding="utf-8")
 
 
 def _fields_in_section(text: str, heading: str) -> set:

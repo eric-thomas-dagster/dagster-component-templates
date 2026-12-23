@@ -209,7 +209,7 @@ def test_ndjson_sink(mod, tmp_path):
     out = pl.read_ndjson(path)
     assert out["a"].to_list() == [1, 2]
     # genuinely newline-delimited, one JSON object per line -- not a JSON array
-    lines = [l for l in open(path).read().splitlines() if l.strip()]
+    lines = [l for l in open(path, encoding="utf-8").read().splitlines() if l.strip()]
     assert len(lines) == 2
     assert json.loads(lines[0]) == {"a": 1}
 

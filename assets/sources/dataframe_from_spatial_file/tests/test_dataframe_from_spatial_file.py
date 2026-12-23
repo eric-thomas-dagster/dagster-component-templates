@@ -37,7 +37,7 @@ def _write_shapefile(base, prj=None):
     if prj:
         from pyproj import CRS
 
-        (base.parent / (base.name + ".prj")).write_text(CRS.from_user_input(prj).to_wkt(version="WKT1_ESRI"))
+        (base.parent / (base.name + ".prj")).write_text(CRS.from_user_input(prj).to_wkt(version="WKT1_ESRI"), encoding="utf-8")
 
 
 def test_shapefile_reprojected_from_prj(mod, tmp_path):
@@ -83,7 +83,7 @@ def test_geojson_feature_collection(mod, tmp_path):
              "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}},
             {"type": "Feature", "properties": {"zone": "B"}, "geometry": None},
         ],
-    }))
+    }), encoding="utf-8")
     out = _read(mod, path)
     assert out["zone"].tolist() == ["A", "B"]
     assert out["geometry"].iloc[0].startswith("POLYGON ((0 0")

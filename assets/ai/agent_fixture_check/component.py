@@ -288,7 +288,7 @@ class AgentFixtureCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             description=description,
         )
         def _agent_fixture_check(context: dg.AssetCheckExecutionContext, outcome: Dict[str, Any]) -> dg.AssetCheckResult:
-            fixtures = json.loads(fixtures_path.read_text())["fixtures"]
+            fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))["fixtures"]
             if match_mode == "fields":
                 result = agent_fixture_grade_fields(
                     outcome, fixtures, fields_key=fields_key,

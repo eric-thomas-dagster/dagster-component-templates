@@ -45,7 +45,7 @@ def test_extract_happy_path_returns_correct_fields_dict(mod, fake_litellm, tmp_p
     calls, state = fake_litellm
     state["response_text"] = '{"invoice_number": "INV-42", "total_amount": 110.0, "extra_field": "dropped"}'
     doc = tmp_path / "invoice.txt"
-    doc.write_text("Invoice #INV-42, total due $110.00")
+    doc.write_text("Invoice #INV-42, total due $110.00", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools(default_model="gpt-4o", api_key_env_var="OPENAI_API_KEY")
     result = tools.call("extract", {
@@ -65,7 +65,7 @@ def test_extract_uses_a_per_call_model_override_and_reads_the_api_key_env_var(mo
     calls, _ = fake_litellm
     monkeypatch.setenv("MY_OPENAI_KEY", "sk-test-123")
     doc = tmp_path / "doc.txt"
-    doc.write_text("hello world")
+    doc.write_text("hello world", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools(default_model="gpt-4o", api_key_env_var="MY_OPENAI_KEY")
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"], "model": "gpt-4o-mini"})
@@ -80,7 +80,7 @@ def test_extract_with_non_json_llm_reply_raises_clearly(mod, fake_litellm, tmp_p
     _, state = fake_litellm
     state["response_text"] = "sorry, I can't do that"
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
@@ -101,7 +101,7 @@ def test_extract_one_module_function_matches_structured_document_extractor_shape
     calls, state = fake_litellm
     state["response_text"] = '```json\n{"total": 12.5, "extra": "dropped"}\n```'
     doc = tmp_path / "a.txt"
-    doc.write_text("Total due: 12.50")
+    doc.write_text("Total due: 12.50", encoding="utf-8")
     fields, raw = mod.extract_one(str(doc), output_fields=["total", "vendor"], model="gpt-4o", api_key="k")
     assert fields == {"total": 12.5, "vendor": None}
     assert "```" in raw
@@ -117,7 +117,7 @@ def test_suggest_schema_happy_path_returns_field_list(mod, fake_litellm, tmp_pat
         '{"field": "total_amount", "description": "The total amount due"}]'
     )
     doc = tmp_path / "sample_invoice.txt"
-    doc.write_text("Invoice #42, total due $110.00")
+    doc.write_text("Invoice #42, total due $110.00", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("suggest_schema", {"sample_file_ref": str(doc), "doc_label": "invoice"})
@@ -133,7 +133,7 @@ def test_suggest_schema_caps_at_max_fields(mod, fake_litellm, tmp_path):
     _, state = fake_litellm
     state["response_text"] = "[" + ", ".join(f'{{"field": "f{i}", "description": "d{i}"}}' for i in range(20)) + "]"
     doc = tmp_path / "sample.txt"
-    doc.write_text("a document with lots of fields")
+    doc.write_text("a document with lots of fields", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("suggest_schema", {"sample_file_ref": str(doc), "max_fields": 3})
@@ -147,7 +147,7 @@ def test_suggest_schema_with_invalid_json_raises_clearly(mod, fake_litellm, tmp_
     _, state = fake_litellm
     state["response_text"] = "here are some fields: invoice_number, total_amount"
     doc = tmp_path / "sample.txt"
-    doc.write_text("a document")
+    doc.write_text("a document", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("suggest_schema", {"sample_file_ref": str(doc)})
@@ -160,7 +160,7 @@ def test_suggest_schema_rejects_a_non_array_json_reply(mod, fake_litellm, tmp_pa
     _, state = fake_litellm
     state["response_text"] = '{"field": "not_an_array"}'
     doc = tmp_path / "sample.txt"
-    doc.write_text("a document")
+    doc.write_text("a document", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("suggest_schema", {"sample_file_ref": str(doc)})
@@ -201,7 +201,7 @@ def test_review_queue_off_by_default_never_writes_anything_even_on_empty_fields(
     _, state = fake_litellm
     state["response_text"] = '{"field_a": null}'  # 100% null_rate -- would queue if the feature were on
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()  # review_queue_approval_dir unset
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
@@ -216,7 +216,7 @@ def test_low_null_rate_does_not_queue(mod, fake_litellm, tmp_path):
     _, state = fake_litellm
     state["response_text"] = '{"a": "x", "b": "y", "c": "z"}'  # 0% null_rate
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
     approval_dir = tmp_path / "reviews"
 
     tools = mod.DocumentIntelligenceTools(review_queue_approval_dir=str(approval_dir))
@@ -232,7 +232,7 @@ def test_high_null_rate_queues_and_pending_json_matches_schema_field_for_field(m
     _, state = fake_litellm
     state["response_text"] = '{"a": null, "b": null, "c": "z"}'  # null_rate = 2/3 ≈ 0.67 > default 0.3
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
     approval_dir = tmp_path / "reviews"
 
     tools = mod.DocumentIntelligenceTools(review_queue_approval_dir=str(approval_dir))
@@ -249,7 +249,7 @@ def test_high_null_rate_queues_and_pending_json_matches_schema_field_for_field(m
     assert pending_files[0].name == f"{key}.json"
 
     import json
-    rec = json.loads(pending_files[0].read_text())
+    rec = json.loads(pending_files[0].read_text(encoding="utf-8"))
     assert set(rec.keys()) == {
         "step", "key", "requested_at", "fingerprint", "state", "reason", "reuse", "max_age_hours",
         "expires_at", "on_timeout", "summary", "preview", "approve_by_writing",
@@ -288,7 +288,7 @@ def test_llm_error_queues_regardless_of_threshold(mod, tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "litellm", fake_module)
 
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
     approval_dir = tmp_path / "reviews"
 
     # threshold at 1.0 (never trip on null_rate alone) -- the error must still queue
@@ -302,7 +302,7 @@ def test_llm_error_queues_regardless_of_threshold(mod, tmp_path, monkeypatch):
     import json
     pending_files = list((approval_dir / "pending").glob("*.json"))
     assert len(pending_files) == 1
-    rec = json.loads(pending_files[0].read_text())
+    rec = json.loads(pending_files[0].read_text(encoding="utf-8"))
     assert "extraction_error" in rec["reason"]
     assert "rate limited" in rec["reason"]
 
@@ -324,7 +324,7 @@ def test_check_review_decision_before_token_file_exists(mod, tmp_path):
 def test_check_review_decision_after_a_human_writes_the_token(mod, tmp_path):
     import json
     token = {"approved": True, "approver": "alice", "reason": "looks right", "fingerprint": "fp", "approved_at": "2026-01-01T00:00:00+00:00"}
-    (tmp_path / "abc123.json").write_text(json.dumps(token))
+    (tmp_path / "abc123.json").write_text(json.dumps(token), encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools()
     result = tools.call("check_review_decision", {"approval_dir": str(tmp_path), "key": "abc123"})
@@ -340,7 +340,7 @@ def test_check_review_decision_end_to_end_with_extract_queue_and_approve_pending
     _, state = fake_litellm
     state["response_text"] = '{"a": null}'
     doc = tmp_path / "doc.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
     approval_dir = tmp_path / "reviews"
 
     tools = mod.DocumentIntelligenceTools(review_queue_approval_dir=str(approval_dir))
@@ -351,9 +351,9 @@ def test_check_review_decision_end_to_end_with_extract_queue_and_approve_pending
     assert before["decided"] is False
 
     import json
-    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text())
+    pending = json.loads((approval_dir / "pending" / f"{key}.json").read_text(encoding="utf-8"))
     token = {**pending["approve_by_writing"]["json"], "approved": True, "approver": "bob", "reason": "fine", "approved_at": "2026-02-02T00:00:00+00:00"}
-    (approval_dir / f"{key}.json").write_text(json.dumps(token))
+    (approval_dir / f"{key}.json").write_text(json.dumps(token), encoding="utf-8")
 
     after = tools.call("check_review_decision", {"approval_dir": str(approval_dir), "key": key})
     assert after == {"decided": True, "approved": True, "approver": "bob", "reason": "fine", "approved_at": "2026-02-02T00:00:00+00:00"}
@@ -371,7 +371,7 @@ def test_check_review_decision_with_fsspec_memory_uri(mod, fake_litellm, tmp_pat
     import json
 
     doc = tmp_path / "doc.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
     _, state = fake_litellm
     state["response_text"] = '{"a": null}'
     approval_dir = f"memory://review-test-{uuid.uuid4().hex}"
@@ -389,7 +389,7 @@ def test_check_review_decision_with_fsspec_memory_uri(mod, fake_litellm, tmp_pat
     pending_raw = fs.open(f"{root}/pending/{key}.json").read()
     pending = json.loads(pending_raw)
     token = {**pending["approve_by_writing"]["json"], "approved": False, "approver": "carol", "reason": "nope"}
-    with fs.open(f"{root}/{key}.json", "w") as f:
+    with fs.open(f"{root}/{key}.json", "w", encoding="utf-8") as f:
         f.write(json.dumps(token))
 
     after = tools.call("check_review_decision", {"approval_dir": approval_dir, "key": key})
@@ -424,7 +424,7 @@ def test_tool_names_respects_allow_list(mod):
 
 def test_tool_not_in_allow_list_is_refused(mod, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
     tools = mod.DocumentIntelligenceTools(allow=["extract"])
     result = tools.call("suggest_schema", {"sample_file_ref": str(doc)})
     assert "not enabled" in result["error"]
@@ -445,7 +445,7 @@ def test_result_over_max_chars_is_truncated_to_a_preview(mod, fake_litellm, tmp_
     _, state = fake_litellm
     state["response_text"] = '{"field_a": "' + ("x" * 10000) + '"}'
     doc = tmp_path / "doc.txt"
-    doc.write_text("x")
+    doc.write_text("x", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools(max_result_chars=500)
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
@@ -472,7 +472,7 @@ def test_build_defs_registers_under_a_custom_resource_key(mod):
 
 def test_build_defs_resource_resolves_to_a_working_toolset(mod, fake_litellm, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("some content")
+    doc.write_text("some content", encoding="utf-8")
     component = mod.DocumentIntelligenceToolsComponent(default_model="gpt-4o-mini", api_key_env_var="OPENAI_API_KEY")
     defs = component.build_defs(context=None)
 
@@ -571,7 +571,7 @@ def test_this_module_name_raises_a_clear_error_without_a_module_spec(mod, monkey
 def test_additional_prompt_reaches_the_text_prompt(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     doc = tmp_path / "invoice.txt"
-    doc.write_text("Invoice #INV-42, total due $110.00")
+    doc.write_text("Invoice #INV-42, total due $110.00", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools(additional_prompt="preserve signed amounts")
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["invoice_number"]})
@@ -621,7 +621,7 @@ def test_detect_selections_with_image_input_parses_selection_marks(mod, fake_lit
 def test_detect_selections_with_text_input_warns_and_returns_none_without_a_second_call(mod, fake_litellm, tmp_path, caplog):
     calls, _ = fake_litellm
     doc = tmp_path / "doc.txt"
-    doc.write_text("just plain text, no image here")
+    doc.write_text("just plain text, no image here", encoding="utf-8")
 
     tools = mod.DocumentIntelligenceTools(detect_selections=True)
     with caplog.at_level("WARNING"):
@@ -635,7 +635,7 @@ def test_detect_selections_with_text_input_warns_and_returns_none_without_a_seco
 
 def test_detect_selections_false_never_touches_selection_marks(mod, fake_litellm, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     tools = mod.DocumentIntelligenceTools()  # detect_selections defaults to False
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
     assert "error" not in result, result
@@ -645,7 +645,7 @@ def test_detect_selections_false_never_touches_selection_marks(mod, fake_litellm
 def test_refine_true_makes_two_calls_and_returns_the_refined_result(mod, fake_litellm, tmp_path):
     calls, state = fake_litellm
     doc = tmp_path / "doc.txt"
-    doc.write_text("Invoice #INV-1, total due $42.00 (OCR garbled: $4Z.OO)")
+    doc.write_text("Invoice #INV-1, total due $42.00 (OCR garbled: $4Z.OO)", encoding="utf-8")
 
     responses = iter(['{"total": 420.0}', '{"total": 42.0}'])
 
@@ -671,7 +671,7 @@ def test_refine_true_makes_two_calls_and_returns_the_refined_result(mod, fake_li
 def test_refine_false_makes_exactly_one_call(mod, fake_litellm, tmp_path):
     calls, _ = fake_litellm
     doc = tmp_path / "doc.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     tools = mod.DocumentIntelligenceTools()  # refine defaults to False
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
     assert "error" not in result, result
@@ -682,7 +682,7 @@ def test_refine_model_override_used_for_the_second_call_only(mod, fake_litellm, 
     calls, state = fake_litellm
     state["response_text"] = '{"field_a": "x"}'
     doc = tmp_path / "doc.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     tools = mod.DocumentIntelligenceTools(default_model="gpt-4o", refine=True, refine_model="gpt-4o-mini")
     result = tools.call("extract", {"file_ref": str(doc), "output_fields": ["field_a"]})
     assert "error" not in result, result
@@ -692,7 +692,7 @@ def test_refine_model_override_used_for_the_second_call_only(mod, fake_litellm, 
 
 def test_refine_with_a_malformed_reply_raises_clearly_at_the_extract_one_level(mod, fake_litellm, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("Total due: 12.50")
+    doc.write_text("Total due: 12.50", encoding="utf-8")
     responses = iter(['{"total": 12.5}', "not json at all"])
 
     def fake_completion(model, messages, api_key=None, **kwargs):
@@ -707,7 +707,7 @@ def test_refine_with_a_malformed_reply_raises_clearly_at_the_extract_one_level(m
 
 def test_refine_with_a_malformed_reply_surfaces_as_a_tool_error(mod, fake_litellm, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("Total due: 12.50")
+    doc.write_text("Total due: 12.50", encoding="utf-8")
     responses = iter(['{"total": 12.5}', "not json at all"])
 
     def fake_completion(model, messages, api_key=None, **kwargs):
@@ -724,7 +724,7 @@ def test_refine_with_a_malformed_reply_surfaces_as_a_tool_error(mod, fake_litell
 
 def test_component_additional_prompt_detect_selections_refine_fields_reach_the_toolset(mod, fake_litellm, tmp_path):
     doc = tmp_path / "doc.txt"
-    doc.write_text("hello")
+    doc.write_text("hello", encoding="utf-8")
     component = mod.DocumentIntelligenceToolsComponent(
         additional_prompt="be precise", detect_selections=True, refine=True, refine_model="gpt-4o-mini",
     )

@@ -466,7 +466,7 @@ def test_session_supports_engine_connection_and_bigquery_client(mod):
 
 def test_bigquery_example_yaml_builds_and_its_sql_parses(mod):
     import yaml
-    attrs = yaml.safe_load((Path(mod.__file__).parent / "example_bigquery_sql_receipts.yaml").read_text())["attributes"]
+    attrs = yaml.safe_load((Path(mod.__file__).parent / "example_bigquery_sql_receipts.yaml").read_text(encoding="utf-8"))["attributes"]
     comp = mod.ContextEngineeringPipelineComponent(**attrs)
     asset_def = list(comp.build_defs(None).assets)[0]
     assert {s.name for s in asset_def.check_specs} == {"recipe_outcomes"}

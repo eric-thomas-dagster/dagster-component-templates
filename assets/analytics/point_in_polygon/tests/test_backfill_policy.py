@@ -46,7 +46,7 @@ def _geojson(tmp_path, monkeypatch):
         {"type": "Feature", "properties": {"NAME": "east"}, "geometry": {"type": "Polygon", "coordinates": square(20, 0)}},
     ]
     path = tmp_path / "regions.geojson"
-    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
     monkeypatch.setenv("TEST_GEOJSON", str(path))
 
 

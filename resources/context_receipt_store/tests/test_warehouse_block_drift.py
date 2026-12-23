@@ -11,7 +11,7 @@ FILES = [
 
 
 def block(rel):
-    text = (ROOT / rel).read_text()
+    text = (ROOT / rel).read_text(encoding="utf-8")
     m = re.search(r"# BEGIN receipt-warehouse-ddl.*?# END receipt-warehouse-ddl", text, re.S)
     return m.group(0) if m else None
 

@@ -27,7 +27,7 @@ def _write(mod, tmp_path, chat, **kw):
 
 
 def _csp(site):
-    hdrs = json.loads((site / "vercel.json").read_text())["headers"]
+    hdrs = json.loads((site / "vercel.json").read_text(encoding="utf-8"))["headers"]
     assert hdrs[0]["source"] == "/(.*)"
     return {h["key"]: h["value"] for h in hdrs[0]["headers"]}["Content-Security-Policy"]
 
@@ -80,7 +80,7 @@ def test_page_scripts_and_loader_parse(mod, tmp_path):
     scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
     (tmp_path / "page.js").write_text("\n;\n".join(scripts), encoding="utf-8")
     for f in (tmp_path / "page.js", site / "embed.js", site / "api/_kb.js", site / "api/ask.js"):
-        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r.returncode == 0, r.stderr
 
 
@@ -100,7 +100,7 @@ def _origin_results(fn_dir, module):
     script = f"""const m = require({json.dumps(str(module))});
 const cases = {json.dumps([[h, b] for h, b, _ in CASES])};
 process.stdout.write(JSON.stringify(cases.map(([h, b]) => m.originError({{ headers: h }}, b))));"""
-    return json.loads(subprocess.run([node, "-e", script], cwd=fn_dir, capture_output=True, text=True, check=True).stdout)
+    return json.loads(subprocess.run([node, "-e", script], cwd=fn_dir, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 @needs_node
@@ -123,7 +123,7 @@ def test_direct_ask_refuses_another_origin_before_spending_anything(mod, tmp_pat
     script = """const h = require("./api/ask.js");
 const res = { code: 0, status(c) { this.code = c; return this; }, json(o) { process.stdout.write(JSON.stringify([this.code, o])); } };
 h({ method: "POST", headers: { host: "chat.example.com", origin: "https://evil.example" }, body: { question: "hi" } }, res);"""
-    code, body = json.loads(subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True, check=True).stdout)
+    code, body = json.loads(subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     assert code == 403 and "embed" in body["error"]
 
 

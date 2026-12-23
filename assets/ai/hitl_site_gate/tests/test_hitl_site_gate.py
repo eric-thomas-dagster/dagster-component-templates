@@ -100,7 +100,7 @@ def test_site_decision_becomes_the_gates_token_and_the_edit_goes_downstream(mod,
               edited_output="Dear customers, (edited)")
     out = comp.tick(eng)
     assert out["rerun"] == [""] and "token written" in out["actions"][0]
-    tok = json.loads((tmp_path / "approvals" / "default.json").read_text())
+    tok = json.loads((tmp_path / "approvals" / "default.json").read_text(encoding="utf-8"))
     assert tok["approved"] is True and tok["approver"] == "a@x.com,b@x.com" and tok["source"] == "hitl_site_gate"
     assert tok["answer"] == "send Monday" and tok["edited_output"] == "Dear customers, (edited)"
     assert [v["by"] for v in tok["votes"]] == ["a@x.com", "b@x.com"]
@@ -130,14 +130,14 @@ def test_reject_and_timeout(mod, tmp_path, store):
     mod.file_request(eng, "hitl_requests", "hitl_events", comp.gate_request("2026-12-01", "x", partition_key="2026-12-01"))
     site_vote(mod, eng, "report_review:2026-12-01", "a@x.com", "reject", reason="numbers are off")
     assert comp.tick(eng)["rerun"] == ["2026-12-01"]
-    tok = json.loads((tmp_path / "approvals" / "2026-12-01.json").read_text())
+    tok = json.loads((tmp_path / "approvals" / "2026-12-01.json").read_text(encoding="utf-8"))
     assert tok["approved"] is False and tok["reason"] == "numbers are off"
 
     req = comp.gate_request("2026-12-02", "y", partition_key="2026-12-02")
     req["deadline"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     mod.file_request(eng, "hitl_requests", "hitl_events", req)
     comp.tick(eng)
-    tok = json.loads((tmp_path / "approvals" / "2026-12-02.json").read_text())
+    tok = json.loads((tmp_path / "approvals" / "2026-12-02.json").read_text(encoding="utf-8"))
     assert tok["approved"] is False and tok["approver"] == "timeout"
     assert "timeout" in _events(eng, "report_review:2026-12-02")
 
@@ -148,11 +148,11 @@ def test_answer_from_another_channel_clears_the_site(mod, tmp_path, store):
     mod.file_request(eng, "hitl_requests", "hitl_events", comp.gate_request("default", "x"))
     (tmp_path / "approvals").mkdir()
     (tmp_path / "approvals" / "default.json").write_text(json.dumps(
-        {"approved": True, "approver": "U123", "reason": "Slack quorum reached", "source": "slack_approval_gate"}))
+        {"approved": True, "approver": "U123", "reason": "Slack quorum reached", "source": "slack_approval_gate"}), encoding="utf-8")
     assert comp.tick(eng)["actions"] == ["default: resolved elsewhere"]
     row = _row(mod, eng, "report_review:default")
     assert row["status"] == "resolved_elsewhere" and row["decided_by"] == "U123"
-    assert json.loads((tmp_path / "approvals" / "default.json").read_text())["source"] == "slack_approval_gate"   # untouched
+    assert json.loads((tmp_path / "approvals" / "default.json").read_text(encoding="utf-8"))["source"] == "slack_approval_gate"   # untouched
 
 
 def test_reopen_after_token_deleted(mod, tmp_path, store):
@@ -176,7 +176,7 @@ def _pending(tmp_path, key, fp, **extra):
            "approve_by_writing": {"path": f"{key}.json", "json": {"approved": True, "approver": "<you>", "reason": "<why>",
                                                                   "fingerprint": fp, "approved_at": "<iso timestamp>"}}}
     rec.update(extra)
-    (d / f"{key}.json").write_text(json.dumps(rec))
+    (d / f"{key}.json").write_text(json.dumps(rec), encoding="utf-8")
 
 
 def test_agentic_pipeline_target(mod, tmp_path, store):
@@ -188,7 +188,7 @@ def test_agentic_pipeline_target(mod, tmp_path, store):
     assert row["kind"] == "agentic" and row["fingerprint"] == "fp1" and row["question"] == "Send 3 refunds"
     site_vote(mod, eng, "report_review:inv-7", "a@x.com", "approve", reason="checked", answer="only #1 and #2")
     comp.tick(eng)
-    tok = json.loads((tmp_path / "approvals" / "inv-7.json").read_text())
+    tok = json.loads((tmp_path / "approvals" / "inv-7.json").read_text(encoding="utf-8"))
     assert tok["approved"] is True and tok["fingerprint"] == "fp1" and tok["approver"] == "a@x.com" and tok["answer"] == "only #1 and #2"
     assert comp.tick(eng)["actions"] == []                      # token matches the record: nothing to file
 

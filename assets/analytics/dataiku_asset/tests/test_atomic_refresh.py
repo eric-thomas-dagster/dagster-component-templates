@@ -45,13 +45,13 @@ def _make_component():
             time.sleep(0.15)
             if IS_DIR_STATE:
                 state_path.mkdir(parents=True)
-                (state_path / "a.json").write_text('{"v": 2')  # partial
+                (state_path / "a.json").write_text('{"v": 2', encoding="utf-8")  # partial
                 time.sleep(0.15)
-                (state_path / "a.json").write_text(json.dumps({"v": 2}))
+                (state_path / "a.json").write_text(json.dumps({"v": 2}), encoding="utf-8")
             else:
-                state_path.write_text('{"v": 2')  # partial JSON, as a crash/concurrent read would see
+                state_path.write_text('{"v": 2', encoding="utf-8")  # partial JSON, as a crash/concurrent read would see
                 time.sleep(0.15)
-                state_path.write_text(json.dumps({"v": 2}))
+                state_path.write_text(json.dumps({"v": 2}), encoding="utf-8")
 
     return _Slow, object.__new__(_Slow)
 
@@ -75,16 +75,16 @@ def _read_state(state_path: Path):
     target = state_path / "a.json" if IS_DIR_STATE else state_path
     if not target.exists():
         return None
-    return json.loads(target.read_text())["v"]
+    return json.loads(target.read_text(encoding="utf-8"))["v"]
 
 
 def _seed(state_path: Path):
     state_path.parent.mkdir(parents=True, exist_ok=True)
     if IS_DIR_STATE:
         state_path.mkdir()
-        (state_path / "a.json").write_text(json.dumps({"v": 1}))
+        (state_path / "a.json").write_text(json.dumps({"v": 1}), encoding="utf-8")
     else:
-        state_path.write_text(json.dumps({"v": 1}))
+        state_path.write_text(json.dumps({"v": 1}), encoding="utf-8")
 
 
 def _poll_during(refresh_coro_fn, state_path: Path):
@@ -142,7 +142,7 @@ def test_failed_refresh_keeps_previous_state(tmp_path, monkeypatch):
             if IS_DIR_STATE:
                 state_path.mkdir(parents=True)
             else:
-                state_path.write_text('{"v": 2')
+                state_path.write_text('{"v": 2', encoding="utf-8")
             raise RuntimeError("upstream API down")
 
     comp = object.__new__(_Boom)

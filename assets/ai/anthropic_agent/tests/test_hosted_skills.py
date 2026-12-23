@@ -289,7 +289,7 @@ def test_no_hosted_skills_means_no_file_handling_at_all(monkeypatch):
 def _write_skill_dir(tmp_path, name="chart-skill"):
     d = tmp_path / name
     d.mkdir()
-    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Makes charts.\n---\n\nbody\n")
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Makes charts.\n---\n\nbody\n", encoding="utf-8")
     return str(d)
 
 

@@ -96,7 +96,7 @@ def test_hash_columns_wired_into_rest_api_resource(mod):
 
 
 def test_hash_columns_filesystem_end_to_end(mod, tmp_path):
-    (tmp_path / "a.csv").write_text("id,email\n1,a@x.com\n2,b@x.com\n")
+    (tmp_path / "a.csv").write_text("id,email\n1,a@x.com\n2,b@x.com\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

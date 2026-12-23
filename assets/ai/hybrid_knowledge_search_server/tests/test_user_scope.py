@@ -40,7 +40,7 @@ def _build(tmp_path):
         g.add_edge(s, o, relation=rel, confidence=0.9, mention_count=1, chunk_ids=[cid], source_ids=[cid],
                    content_hashes=["h"], evidences=[next(c[3] for c in CHUNKS if c[0] == cid)])
     path = str(tmp_path / "kg.json")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(nx.node_link_data(g, edges="edges"), f)
     return lance, path
 

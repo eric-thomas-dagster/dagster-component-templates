@@ -41,9 +41,9 @@ def test_backfill_policy_single_run_sets_a_real_backfill_policy(tmp_path):
 
 def test_single_run_over_a_range_reads_the_joined_key_token_not_default(tmp_path):
     gate = _build(tmp_path, backfill_policy="single_run")
-    (tmp_path / "2024-01-01,2024-01-02.json").write_text(json.dumps({"approved": True, "approver": "me"}))
+    (tmp_path / "2024-01-01,2024-01-02.json").write_text(json.dumps({"approved": True, "approver": "me"}), encoding="utf-8")
     # A stray "default.json" must NOT be what gets read for a range.
-    (tmp_path / "default.json").write_text(json.dumps({"approved": False}))
+    (tmp_path / "default.json").write_text(json.dumps({"approved": False}), encoding="utf-8")
 
     result = dg.materialize(
         [gate, _upstream()],
@@ -61,7 +61,7 @@ def test_single_run_over_a_range_reads_the_joined_key_token_not_default(tmp_path
 
 def test_single_partition_still_uses_its_own_key_not_default(tmp_path):
     gate = _build(tmp_path, backfill_policy="single_run")
-    (tmp_path / "2024-01-01.json").write_text(json.dumps({"approved": True, "approver": "me"}))
+    (tmp_path / "2024-01-01.json").write_text(json.dumps({"approved": True, "approver": "me"}), encoding="utf-8")
     result = dg.materialize([gate, _upstream()], partition_key="2024-01-01")
     assert result.success
     mats = result.asset_materializations_for_node(gate.node_def.name)

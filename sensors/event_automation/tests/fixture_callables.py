@@ -12,7 +12,7 @@ def record_context(context):
     path = os.environ.get("TEST_RECORD_CONTEXT_PATH")
     if not path:
         raise RuntimeError("TEST_RECORD_CONTEXT_PATH not set")
-    with open(path, "a") as fh:
+    with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(context) + "\n")
 
 

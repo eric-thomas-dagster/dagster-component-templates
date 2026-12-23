@@ -7,7 +7,7 @@ import json
 
 def add_ticket_source_params():
     """Add missing ticket source auth parameters"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Define auth parameters for each ticket source
@@ -71,7 +71,7 @@ def add_ticket_source_params():
                         print(f"  ✓ {pipeline['id']}: Added {param_name} for {source}")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Ticket source parameters added!")

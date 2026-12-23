@@ -25,11 +25,11 @@ def test_hitl_site_files_and_page(mod, tmp_path):
     out, site = _write(mod, tmp_path, reviewers=["@Example.com"], sources=["report_review"])
     assert {"index.html", "api/hitl.js", "api/_hitl.js", "api/_who.js", "package.json", "vercel.json"} <= set(out["files"])
     assert "data.json" not in out["files"]
-    assert json.loads((site / "package.json").read_text())["dependencies"] == {"pg": "^8.13.0"}
+    assert json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"] == {"pg": "^8.13.0"}
     html = (site / "index.html").read_text(encoding="utf-8")
     assert 'id="hitllist"' in html and 'id="tab-pending"' in html and '"api/hitl"' in html
     assert "HITL_DATABASE_URL" not in html and "hitl_requests" not in html      # store details stay in the functions
-    cfg = (site / "api/_hitl.js").read_text()
+    cfg = (site / "api/_hitl.js").read_text(encoding="utf-8")
     assert '"@example.com"' in cfg and '"report_review"' in cfg and '"HITL_DATABASE_URL"' in cfg
 
 
@@ -46,7 +46,7 @@ def test_hitl_defaults_and_validation(mod, tmp_path):
 def test_hitl_functions_parse(mod, tmp_path):
     _, site = _write(mod, tmp_path)
     for f in ("api/hitl.js", "api/_hitl.js", "api/_who.js"):
-        r = subprocess.run([node, "--check", str(site / f)], capture_output=True, text=True)
+        r = subprocess.run([node, "--check", str(site / f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r.returncode == 0, r.stderr
 
 
@@ -125,7 +125,7 @@ const add = (id, extra) => { S.req[id] = { ...base, id, approval_key: id, title:
 @needs_node
 def test_hitl_votes_decisions_and_audit_trail(mod, tmp_path):
     _, site = _write(mod, tmp_path)
-    r = subprocess.run([node, "-e", HARNESS, str(site)], capture_output=True, text=True)
+    r = subprocess.run([node, "-e", HARNESS, str(site)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     R = json.loads(r.stdout)
     assert R["list_anon"]["status"] == 200 and R["list_anon"]["body"]["me"] is None

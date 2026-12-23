@@ -55,7 +55,7 @@ def test_generate_and_publish(fake_dbt, tmp_path):
                                     public_url="https://dbt-docs.example.com")
     result = dg.materialize(comp.build_defs(None).assets)
     assert result.success
-    args = json.loads(log.read_text())
+    args = json.loads(log.read_text(encoding="utf-8"))
     assert args[:4] == ["docs", "generate", "--project-dir", str(proj)]
     assert args[args.index("--profile") + 1] == "prof" and args[args.index("--target") + 1] == "prod"
     assert sorted(p.name for p in site.iterdir()) == ["catalog.json", "index.html", "manifest.json"]
@@ -96,7 +96,7 @@ def test_missing_dbt_executable(tmp_path):
 
 
 def test_publish_requires_all_files(tmp_path):
-    (tmp_path / "index.html").write_text("x")
+    (tmp_path / "index.html").write_text("x", encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="catalog.json"):
         mod.publish_dbt_docs(str(tmp_path), str(tmp_path / "s"))
     assert not (tmp_path / "s").exists()

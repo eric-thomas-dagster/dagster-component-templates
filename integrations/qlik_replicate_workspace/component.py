@@ -552,7 +552,7 @@ class QlikReplicateWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         if self.task_selector is not None:
             for sv in snapshot["servers"]:
                 sv["tasks"] = [t for t in sv["tasks"] if self.task_selector.matches(t["name"])]
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -573,7 +573,7 @@ class QlikReplicateWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         assets = []
         for sv in state.get("servers", []):
             sv_name = sv["name"]

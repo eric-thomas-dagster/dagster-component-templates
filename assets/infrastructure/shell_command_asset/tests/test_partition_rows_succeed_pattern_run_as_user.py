@@ -141,7 +141,7 @@ def test_run_as_user_runs_through_sudo(mod, tmp_path, monkeypatch):
         "import os, sys\n"
         f"open({str(record)!r}, 'w').write('\\n'.join(sys.argv[1:]))\n"
         "argv = sys.argv[sys.argv.index('--') + 1:]\n"
-        "os.execv(argv[0], argv)\n"
+        "os.execv(argv[0], argv)\n", encoding="utf-8"
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
@@ -152,6 +152,6 @@ def test_run_as_user_runs_through_sudo(mod, tmp_path, monkeypatch):
     result = materialize(component)
     assert result.success
     assert result.output_for_node("t") == "as-user 1"
-    args = record.read_text().splitlines()
+    args = record.read_text(encoding="utf-8").splitlines()
     assert args[:5] == ["-n", "-u", "batch", "--preserve-env=X", "--"]
     assert _md(result)["run_as_user"].value == "batch"

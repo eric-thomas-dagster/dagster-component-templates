@@ -555,7 +555,7 @@ class VaultAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         shell=True,
                         env=subprocess_env,
                         capture_output=True,
-                        text=True,
+                        text=True, encoding="utf-8",
                     )
                     if result.stdout:
                         for line in result.stdout.splitlines():

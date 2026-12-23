@@ -8,7 +8,7 @@ import json
 
 def add_platform_conditionals():
     """Add show_if conditions for all platform-specific parameters"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Define which parameters belong to which platform
@@ -70,7 +70,7 @@ def add_platform_conditionals():
             params['zendesk_api_token']['show_if'] = {platform_selector: 'zendesk'}
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Platform conditionals added!")

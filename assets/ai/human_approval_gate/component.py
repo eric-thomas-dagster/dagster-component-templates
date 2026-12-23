@@ -65,8 +65,8 @@ class _ApprovalFS:
         return bool(self.fs.exists(p)) if self.is_uri else Path(p).exists()
     def read_text(self, p: str) -> str:
         if self.is_uri:
-            with self.fs.open(p, "r") as f: return f.read()
-        return Path(p).read_text()
+            with self.fs.open(p, "r", encoding="utf-8") as f: return f.read()
+        return Path(p).read_text(encoding="utf-8")
 
 
 def _build_partitions_def(

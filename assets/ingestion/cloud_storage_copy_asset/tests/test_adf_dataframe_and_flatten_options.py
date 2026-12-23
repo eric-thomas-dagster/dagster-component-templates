@@ -64,7 +64,7 @@ def test_sink_encoding(mod, tmp_path):
 
 def test_csv_defaults_unchanged(mod, tmp_path):
     out = _df_copy(mod, tmp_path, "id,name\n1,a\n")
-    assert out.read_text() == "id,name\n1,a\n"
+    assert out.read_text(encoding="utf-8") == "id,name\n1,a\n"
 
 
 # ── B5: sink JSON options ───────────────────────────────────────────────────────────────────────────────
@@ -91,24 +91,24 @@ def test_sink_json_force_ascii_false_via_pandas(mod, tmp_path):
 
 def test_sink_json_defaults_unchanged(mod, tmp_path):
     out = _df_copy(mod, tmp_path, "path\na/b\n", sink_format="json")
-    assert out.read_text() == '[{"path":"a\\/b"}]'
+    assert out.read_text(encoding="utf-8") == '[{"path":"a\\/b"}]'
 
 
 # ── B5: headerless_column_prefix ────────────────────────────────────────────────────────────────────────
 
 def test_headerless_prop_names(mod, tmp_path):
     out = _df_copy(mod, tmp_path, "1,a\n2,b\n", header_row=None, headerless_column_prefix="Prop_", sink_format="json")
-    assert json.loads(out.read_text()) == [{"Prop_0": 1, "Prop_1": "a"}, {"Prop_0": 2, "Prop_1": "b"}]
+    assert json.loads(out.read_text(encoding="utf-8")) == [{"Prop_0": 1, "Prop_1": "a"}, {"Prop_0": 2, "Prop_1": "b"}]
 
 
 def test_headerless_default_numeric_names(mod, tmp_path):
     out = _df_copy(mod, tmp_path, "1,a\n", header_row=None, sink_format="json")
-    assert json.loads(out.read_text()) == [{"0": 1, "1": "a"}]
+    assert json.loads(out.read_text(encoding="utf-8")) == [{"0": 1, "1": "a"}]
 
 
 def test_prefix_ignored_with_a_header_row(mod, tmp_path):
     out = _df_copy(mod, tmp_path, "id\n1\n", headerless_column_prefix="Prop_", sink_format="json")
-    assert json.loads(out.read_text()) == [{"id": 1}]
+    assert json.loads(out.read_text(encoding="utf-8")) == [{"id": 1}]
 
 
 # ── B5: dataframe-mode wildcard ─────────────────────────────────────────────────────────────────────────
@@ -117,9 +117,9 @@ def _src_tree(tmp_path):
     src = tmp_path / "src"
     (src / "a").mkdir(parents=True)
     (src / "b").mkdir(parents=True)
-    (src / "a" / "x.csv").write_text("id,v\n1,p\n")
-    (src / "b" / "y.csv").write_text("id,v\n2,q\n3,r\n")
-    (src / "b" / "skip.txt").write_text("nope")
+    (src / "a" / "x.csv").write_text("id,v\n1,p\n", encoding="utf-8")
+    (src / "b" / "y.csv").write_text("id,v\n2,q\n3,r\n", encoding="utf-8")
+    (src / "b" / "skip.txt").write_text("nope", encoding="utf-8")
     return src
 
 
@@ -131,7 +131,7 @@ def test_dataframe_wildcard_one_output_per_input(mod, tmp_path):
         copy_mode="dataframe", sink_path=str(sink), sink_format="jsonl",
     ))
     assert sorted(str(p.relative_to(sink)).replace("\\", "/") for p in sink.rglob("*") if p.is_file()) == ["a/x.jsonl", "b/y.jsonl"]
-    assert (sink / "b" / "y.jsonl").read_text() == '{"id":2,"v":"q"}\n{"id":3,"v":"r"}\n'
+    assert (sink / "b" / "y.jsonl").read_text(encoding="utf-8") == '{"id":2,"v":"q"}\n{"id":3,"v":"r"}\n'
     assert md["files_copied"].value == 2 and md["num_rows"].value == 3
     assert md["copy_mode"].value == "dataframe"
 
@@ -145,7 +145,7 @@ def test_dataframe_wildcard_source_name_and_flatten(mod, tmp_path):
         sink_csv_delimiter=";", sink_csv_line_terminator="lf",
     ))
     assert sorted(p.name for p in sink.iterdir()) == ["x.csv", "y.csv"]
-    assert (sink / "y.csv").read_text() == "id;v\n2;q\n3;r\n"
+    assert (sink / "y.csv").read_text(encoding="utf-8") == "id;v\n2;q\n3;r\n"
 
 
 def test_dataframe_wildcard_merge(mod, tmp_path):
@@ -206,8 +206,8 @@ def _dupe_tree(tmp_path):
     src = tmp_path / "src"
     for d in ("a", "b"):
         (src / d).mkdir(parents=True)
-        (src / d / "data.csv").write_text(f"from {d}\n")
-    (src / "a" / "solo.csv").write_text("solo\n")
+        (src / d / "data.csv").write_text(f"from {d}\n", encoding="utf-8")
+    (src / "a" / "solo.csv").write_text("solo\n", encoding="utf-8")
     return src
 
 
@@ -223,7 +223,7 @@ def test_flatten_rename_gives_duplicates_unique_stable_names(mod, tmp_path):
     assert len(names) == 3 and "solo.csv" in names
     renamed = [n for n in names if n.startswith("data_")]
     assert len(renamed) == 2 and all(len(n) == len("data_12345678.csv") and n.endswith(".csv") for n in renamed)
-    assert sorted((sink / n).read_text() for n in renamed) == ["from a\n", "from b\n"]
+    assert sorted((sink / n).read_text(encoding="utf-8") for n in renamed) == ["from a\n", "from b\n"]
     # Same names on a rerun.
     _materialize(component)
     assert sorted(p.name for p in sink.iterdir()) == names
@@ -241,7 +241,7 @@ def test_flatten_rename_in_dataframe_mode(mod, tmp_path):
     src = tmp_path / "src"
     for d in ("a", "b"):
         (src / d).mkdir(parents=True)
-        (src / d / "data.csv").write_text(f"id\n{1 if d == 'a' else 2}\n")
+        (src / d / "data.csv").write_text(f"id\n{1 if d == 'a' else 2}\n", encoding="utf-8")
     sink = tmp_path / "sink"
     _materialize(mod.CloudStorageCopyAssetComponent(
         asset_key="c", source_path=str(src), wildcard="*.csv", recursive=True, copy_mode="dataframe",
@@ -255,7 +255,7 @@ def _qm_tree(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
     for n in ("file.csv", "file1.csv", "file12.csv"):
-        (src / n).write_text("x\n")
+        (src / n).write_text("x\n", encoding="utf-8")
     return src
 
 
@@ -297,7 +297,7 @@ def test_dataframe_wildcard_sink_file_naming_extension(mod, tmp_path):
         copy_mode="dataframe", sink_path=str(sink), sink_format="jsonl", sink_file_naming=".json",
     ))
     assert sorted(p.name for p in sink.iterdir()) == ["x.json", "y.json"]
-    assert (sink / "y.json").read_text() == '{"id":2,"v":"q"}\n{"id":3,"v":"r"}\n'
+    assert (sink / "y.json").read_text(encoding="utf-8") == '{"id":2,"v":"q"}\n{"id":3,"v":"r"}\n'
 
 
 @pytest.mark.parametrize("bad", ["json", ".", "sink_format", "./x"])

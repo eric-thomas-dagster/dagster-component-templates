@@ -355,7 +355,7 @@ def _log_uncertain_band_rows(
     parent = os.path.dirname(output_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(output_path, "a") as f:
+    with open(output_path, "a", encoding="utf-8") as f:
         for _, row in in_band.iterrows():
             source_texts = _extract_source_texts(row[sources_column])
             preview = "\n".join(source_texts)[:500]

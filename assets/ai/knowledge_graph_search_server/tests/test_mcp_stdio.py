@@ -26,7 +26,7 @@ def graph_path(tmp_path):
     g.add_edge("Alice", "Acme Corp", relation="works_at", confidence=0.9, mention_count=1,
                chunk_ids=["c1"], source_ids=["d1"], content_hashes=["h1"], evidences=["Alice works at Acme Corp."])
     data = nx.node_link_data(g, edges="edges")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f)
     return path
 

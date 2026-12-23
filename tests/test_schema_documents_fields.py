@@ -18,7 +18,7 @@ NO_FIELDS = {"integrations/dbt_state_reuse_patch"}  # a patch with nothing to co
 def test_no_schema_has_an_empty_attributes_block():
     empty = []
     for f in _schemas():
-        data = json.loads(f.read_text())
+        data = json.loads(f.read_text(encoding="utf-8"))
         attrs = data.get("attributes", data.get("properties"))
         if attrs is not None and not attrs and str(f.parent.relative_to(ROOT)) not in NO_FIELDS:
             empty.append(str(f.parent.relative_to(ROOT)))
@@ -30,5 +30,5 @@ def test_mlflow_model_inference_documents_every_field():
     spec = importlib.util.spec_from_file_location("mlf", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    documented = set(json.loads((folder / "schema.json").read_text())["attributes"])
+    documented = set(json.loads((folder / "schema.json").read_text(encoding="utf-8"))["attributes"])
     assert set(mod.MLflowModelInferenceComponent.model_fields) <= documented

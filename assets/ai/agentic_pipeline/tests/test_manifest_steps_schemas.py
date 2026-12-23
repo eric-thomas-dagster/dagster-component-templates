@@ -19,13 +19,13 @@ CORE_OPS = {"llm_call", "synthesize", "mcp_call", "route", "debate", "critique_l
 
 
 def _component_ops():
-    src = (HERE / "component.py").read_text()
+    src = (HERE / "component.py").read_text(encoding="utf-8")
     block = re.search(r"^_OPS = \{(.*?)^\}", src, re.S | re.M).group(1)
     return set(re.findall(r'^\s*"(\w+)":', block, re.M))
 
 
 def _schemas():
-    manifest = json.loads((REPO / "manifest.json").read_text())
+    manifest = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))
     comps = manifest["components"] if isinstance(manifest, dict) else manifest
     comp = next(c for c in comps if c.get("id") == "agentic_pipeline")
     return {s["title"]: s for s in comp["agent_hints"]["steps_schemas"]["oneOf"]}
@@ -35,10 +35,10 @@ def _example_steps():
     """(label, step) for every step found in README yaml blocks and examples/*/ yaml files."""
     docs = []
     for md in [HERE / "README.md", *HERE.glob("examples/*/README.md")]:
-        for i, block in enumerate(re.findall(r"```ya?ml\n(.*?)```", md.read_text(), re.S)):
+        for i, block in enumerate(re.findall(r"```ya?ml\n(.*?)```", md.read_text(encoding="utf-8"), re.S)):
             docs.append((f"{md.relative_to(HERE)}#{i}", block))
     for y in [HERE / "example.yaml", *HERE.glob("examples/*/*.yaml")]:
-        docs.append((str(y.relative_to(HERE)), y.read_text()))
+        docs.append((str(y.relative_to(HERE)), y.read_text(encoding="utf-8")))
     out = []
     for label, text in docs:
         try:

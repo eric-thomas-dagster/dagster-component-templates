@@ -38,8 +38,8 @@ description: Generate a formatted PDF report from tabular data.
 def skill_dir(tmp_path):
     d = tmp_path / "pdf_report_skill"
     d.mkdir()
-    (d / "SKILL.md").write_text(SKILL_MD)
-    (d / "template.txt").write_text("report template")
+    (d / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    (d / "template.txt").write_text("report template", encoding="utf-8")
     return d
 
 
@@ -187,7 +187,7 @@ def test_two_skill_keys_do_not_crash_build_defs_on_tag_value_validation(mod, fak
 
     other_dir = tmp_path / "other_skill"
     other_dir.mkdir()
-    (other_dir / "SKILL.md").write_text(SKILL_MD.replace("pdf-report-skill", "other-skill"))
+    (other_dir / "SKILL.md").write_text(SKILL_MD.replace("pdf-report-skill", "other-skill"), encoding="utf-8")
     SkillResourceComponent(resource_key="other_skill", local_path=str(other_dir)).build_defs(None)
 
     component = mod.AgenticPipelineComponent(
@@ -216,10 +216,10 @@ def code_skill_dir(tmp_path):
     d.mkdir()
     (d / "SKILL.md").write_text(
         "---\nname: chart-skill\ndescription: Makes charts via a bundled script.\n---\n\n"
-        "## Instructions\n\nRun the script.\n"
+        "## Instructions\n\nRun the script.\n", encoding="utf-8"
     )
     (d / "scripts").mkdir()
-    (d / "scripts" / "make_chart.py").write_text("print('hi')")
+    (d / "scripts" / "make_chart.py").write_text("print('hi')", encoding="utf-8")
     return d
 
 

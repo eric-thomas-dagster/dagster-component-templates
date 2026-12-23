@@ -304,7 +304,7 @@ def test_compaction_folds_old_entries_without_changing_totals(mod, tmp_path, clo
     assert led.total("partition", "k") == before
     # a second compactor racing on the same entries cannot double count: simulate by duplicating the compacted file
     comp_file = next(p for p in (tmp_path / "led" / "partition" / "k").iterdir() if p.name.startswith("_compacted-"))
-    (comp_file.parent / "_compacted-dup.json").write_text(comp_file.read_text())
+    (comp_file.parent / "_compacted-dup.json").write_text(comp_file.read_text(encoding="utf-8"), encoding="utf-8")
     assert led.total("partition", "k") == before
 
 
@@ -345,7 +345,7 @@ def test_insights_metrics_constant_matches_what_is_emitted(mod, fake_litellm, tm
     import ast
     import pathlib
     price(fake_litellm, 0.1)
-    src = (pathlib.Path(mod.__file__)).read_text()
+    src = (pathlib.Path(mod.__file__)).read_text(encoding="utf-8")
     lit = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and n.targets[0].id == "INSIGHTS_METRICS")
     listed = ast.literal_eval(lit.value)                         # plain literal: tools can read it without importing
     assert listed == mod.INSIGHTS_METRICS

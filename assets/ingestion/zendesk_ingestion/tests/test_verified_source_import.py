@@ -29,7 +29,7 @@ def test_missing_source_says_to_run_dlt_init(monkeypatch, tmp_path):
 def test_dlt_init_layout_in_project_root_is_used(monkeypatch, tmp_path):
     _clear(monkeypatch)
     (tmp_path / "zendesk").mkdir()
-    (tmp_path / "zendesk" / "__init__.py").write_text("def zendesk_support(**kw):\n    return 'from ./zendesk'\n")
+    (tmp_path / "zendesk" / "__init__.py").write_text("def zendesk_support(**kw):\n    return 'from ./zendesk'\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", list(sys.path))
     assert load("zendesk", "zendesk_support")() == "from ./zendesk"
@@ -48,7 +48,7 @@ def test_dlt_sources_module_wins_and_multiple_names(monkeypatch):
 def test_missing_dependency_inside_the_source_is_not_hidden(monkeypatch, tmp_path):
     _clear(monkeypatch)
     (tmp_path / "zendesk").mkdir()
-    (tmp_path / "zendesk" / "__init__.py").write_text("import zenpy_not_installed_xyz\n")
+    (tmp_path / "zendesk" / "__init__.py").write_text("import zenpy_not_installed_xyz\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", list(sys.path))
     with pytest.raises(ModuleNotFoundError, match="zenpy_not_installed_xyz"):

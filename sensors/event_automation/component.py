@@ -2105,7 +2105,7 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
         try:
             result = subprocess.run(
                 command, shell=True, timeout=action.timeout_seconds, cwd=action.working_directory,
-                env=env, capture_output=True, text=True,
+                env=env, capture_output=True, text=True, encoding="utf-8",
             )
             if result.stdout:
                 logger.info(f"run_command stdout: {result.stdout.strip()[:2000]}")

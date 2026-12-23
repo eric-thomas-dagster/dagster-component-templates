@@ -52,7 +52,7 @@ def test_exclude_columns_wired_into_rest_api_resource(mod):
 
 
 def test_exclude_columns_filesystem_end_to_end(mod, tmp_path):
-    (tmp_path / "a.csv").write_text("id,ssn,name\n1,123-45-6789,alice\n")
+    (tmp_path / "a.csv").write_text("id,ssn,name\n1,123-45-6789,alice\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -88,7 +88,7 @@ def test_exclude_columns_sql_database_end_to_end(mod, tmp_path):
 
 
 def test_a_column_in_both_exclude_columns_and_hash_columns_ends_up_excluded_not_hashed(mod, tmp_path):
-    (tmp_path / "a.csv").write_text("id,email\n1,a@x.com\n")
+    (tmp_path / "a.csv").write_text("id,email\n1,a@x.com\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -114,7 +114,7 @@ def test_exclude_columns_rejects_non_list(mod):
 def test_exclude_columns_requires_no_salt_unlike_hash_columns(mod, tmp_path):
     """exclude_columns has no secondary salt/key requirement -- it's pure removal, not
     deterministic hashing, so there's nothing to validate beyond the list shape."""
-    (tmp_path / "a.csv").write_text("id,ssn\n1,x\n")
+    (tmp_path / "a.csv").write_text("id,ssn\n1,x\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

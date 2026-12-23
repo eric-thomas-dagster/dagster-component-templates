@@ -28,7 +28,7 @@ def test_ops_schema_json_matches_the_live_step_models(mod):
     gen = _load_gen_tool()
     fresh = gen.build_ops_schema(mod)
     fresh_text = json.dumps(fresh, indent=2, sort_keys=True) + "\n"
-    current_text = OPS_SCHEMA_PATH.read_text()
+    current_text = OPS_SCHEMA_PATH.read_text(encoding="utf-8")
     assert current_text == fresh_text, (
         "ops_schema.json is stale vs. the live _STEP_MODELS -- run: "
         "python3 tools/gen_agentic_pipeline_ops_schema.py --fix"
@@ -36,7 +36,7 @@ def test_ops_schema_json_matches_the_live_step_models(mod):
 
 
 def test_ops_schema_json_covers_every_op_with_a_real_schema(mod):
-    data = json.loads(OPS_SCHEMA_PATH.read_text())
+    data = json.loads(OPS_SCHEMA_PATH.read_text(encoding="utf-8"))
     assert set(data) == set(mod._STEP_MODELS)
     for op, entry in data.items():
         assert entry["schema"].get("properties"), f"{op} has no real schema properties"

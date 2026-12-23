@@ -67,7 +67,7 @@ def effective(store, rid):
 
 
 def write_csv(path, rows):
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
@@ -108,11 +108,11 @@ def test_csv_file_records_outcomes(mod, store, tmp_path):
 
 def test_jsonl_and_json_and_glob(mod, store, tmp_path):
     rows = feedback_rows(store)
-    (tmp_path / "a.jsonl").write_text("\n".join(json.dumps(r) for r in rows[:2]) + "\n")
-    (tmp_path / "b.jsonl").write_text(json.dumps(rows[2]) + "\n")
+    (tmp_path / "a.jsonl").write_text("\n".join(json.dumps(r) for r in rows[:2]) + "\n", encoding="utf-8")
+    (tmp_path / "b.jsonl").write_text(json.dumps(rows[2]) + "\n", encoding="utf-8")
     result, _ = run(comp(mod, {"kind": "file", "path": str(tmp_path / "*.jsonl")}, FILE_MAP), store)
     assert md(result)["outcomes_recorded"] == 3
-    (tmp_path / "c.json").write_text(json.dumps({"data": {"items": rows[:1]}}))
+    (tmp_path / "c.json").write_text(json.dumps({"data": {"items": rows[:1]}}), encoding="utf-8")
     result, _ = run(comp(mod, {"kind": "file", "path": str(tmp_path / "c.json"), "records_path": "data.items"}, FILE_MAP), store)
     assert md(result)["rows_read"] == 1
 

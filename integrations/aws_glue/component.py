@@ -1224,7 +1224,7 @@ if _HAS_STATE_BACKED:
                         "catalog_tables": catalog_tables,
                     },
                     default=str,
-                )
+                ), encoding="utf-8"
             )
 
         def build_defs_from_state(
@@ -1241,7 +1241,7 @@ if _HAS_STATE_BACKED:
                     )
                 return dg.Definitions()
 
-            state: Dict[str, Any] = json.loads(state_path.read_text())
+            state: Dict[str, Any] = json.loads(state_path.read_text(encoding="utf-8"))
             return _build_glue_defs(
                 state=state,
                 region_name=self.region_name,

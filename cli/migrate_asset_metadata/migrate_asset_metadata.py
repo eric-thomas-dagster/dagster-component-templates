@@ -396,7 +396,7 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             import yaml
         except ImportError:
             sys.exit("ERROR: PyYAML not installed. Install with: pip install pyyaml")
-        with open(args.manifest) as f:
+        with open(args.manifest, encoding="utf-8") as f:
             doc = yaml.safe_load(f)
         if not isinstance(doc, dict) or not isinstance(doc.get("migrations"), list):
             sys.exit(f"ERROR: manifest {args.manifest!r} must be a mapping with a top-level `migrations:` list")

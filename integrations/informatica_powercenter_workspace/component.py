@@ -461,7 +461,7 @@ class InformaticaPowerCenterWorkspaceComponent(StateBackedComponent, Model, Reso
                 input=stdin_input,
                 capture_output=True,
                 text=True,
-                timeout=cfg.command_timeout_seconds,
+                timeout=cfg.command_timeout_seconds, encoding="utf-8", errors="replace",
             )
         except FileNotFoundError as e:
             raise RuntimeError(
@@ -738,7 +738,7 @@ class InformaticaPowerCenterWorkspaceComponent(StateBackedComponent, Model, Reso
             "workflows": workflows,
             "polled_at": time.time(),
         }
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -753,7 +753,7 @@ class InformaticaPowerCenterWorkspaceComponent(StateBackedComponent, Model, Reso
         if state_path is None or not state_path.exists():
             return Definitions()
 
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         workflows = state.get("workflows", [])
         server_host = state.get("domain_host", self.workspace.domain_host or "")
 

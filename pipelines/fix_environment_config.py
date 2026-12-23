@@ -34,7 +34,7 @@ import json
 
 def fix_environment_params():
     """Update parameters to support multi-environment configuration"""
-    with open('manifest.json', 'r') as f:
+    with open('manifest.json', 'r', encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Parameters that should be environment-specific (vary by environment)
@@ -122,7 +122,7 @@ def fix_environment_params():
         print(f"  - Shared: {shared_count} params")
 
     # Save updated manifest
-    with open('manifest.json', 'w') as f:
+    with open('manifest.json', 'w', encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("\n✅ Environment configuration fixed!")

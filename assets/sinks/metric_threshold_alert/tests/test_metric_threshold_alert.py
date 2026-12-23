@@ -84,12 +84,12 @@ def test_evaluate_writes_payloads_and_link(mod, tmp_path):
     assert md["dashboard"] == "https://ops.example.com/dashboard/?f.team=Data|Growth&from=2026-12-07"
     sent = {s["channel"]: s for s in md["alert_channels"]}
     assert set(sent) == {"slack", "teams", "email"} and all(s["ok"] and s["dry_run"] for s in sent.values())
-    slack = json.load(open(sent["slack"]["file"]))
+    slack = json.load(open(sent["slack"]["file"], encoding="utf-8"))
     assert slack["via"] == "webhook" and "Failures: crossed" in slack["payload"]["text"]
     assert slack["payload"]["blocks"][-1]["elements"][0]["url"] == md["dashboard"]
-    teams = json.load(open(sent["teams"]["file"]))["attachments"][0]["content"]
+    teams = json.load(open(sent["teams"]["file"], encoding="utf-8"))["attachments"][0]["content"]
     assert teams["actions"][0]["url"] == md["dashboard"] and teams["body"][2]["facts"][0] == {"title": "Value", "value": "3"}
-    email = json.load(open(sent["email"]["file"]))
+    email = json.load(open(sent["email"]["file"], encoding="utf-8"))
     assert email["url"] == "https://api.resend.com/emails" and email["api_key_env_var"] == "RESEND_API_KEY"
     assert email["body"]["to"] == ["oncall@example.com"] and "RESEND" not in json.dumps(email["body"])
 

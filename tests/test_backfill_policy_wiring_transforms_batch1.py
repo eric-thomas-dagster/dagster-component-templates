@@ -31,7 +31,7 @@ def _load(name):
     spec.loader.exec_module(mod)
     cls_name = next(n for n in dir(mod) if n.endswith("Component") and getattr(mod, n).__module__ == mod.__name__)
     cls = getattr(mod, cls_name)
-    doc = next(doc for doc in yaml.safe_load_all((d / "example.yaml").read_text()) if doc and "attributes" in doc)
+    doc = next(doc for doc in yaml.safe_load_all((d / "example.yaml").read_text(encoding="utf-8")) if doc and "attributes" in doc)
     return cls, dict(doc["attributes"])
 
 

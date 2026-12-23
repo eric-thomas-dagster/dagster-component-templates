@@ -58,8 +58,8 @@ def mod():
 def skill_dir(tmp_path):
     d = tmp_path / "pdf-report"
     d.mkdir()
-    (d / "SKILL.md").write_text(SAMPLE_SKILL_MD)
-    (d / "reference.md").write_text("extra reference material")
+    (d / "SKILL.md").write_text(SAMPLE_SKILL_MD, encoding="utf-8")
+    (d / "reference.md").write_text("extra reference material", encoding="utf-8")
     return d
 
 
@@ -274,10 +274,10 @@ def code_skill_dir(tmp_path):
     d.mkdir()
     (d / "SKILL.md").write_text(
         "---\nname: chart-skill\ndescription: Makes charts via a bundled script.\n---\n\n"
-        "## Instructions\n\nRun the script.\n"
+        "## Instructions\n\nRun the script.\n", encoding="utf-8"
     )
     (d / "scripts").mkdir()
-    (d / "scripts" / "make_chart.py").write_text("print('hi')")
+    (d / "scripts" / "make_chart.py").write_text("print('hi')", encoding="utf-8")
     return d
 
 

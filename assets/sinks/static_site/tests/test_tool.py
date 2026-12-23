@@ -39,20 +39,20 @@ def test_tool_site_files_and_form(mod, tmp_path):
     out, site = _write(mod, tmp_path)
     assert {"index.html", "api/tool.js", "api/_tool.js", "package.json", "vercel.json"} <= set(out["files"])
     assert "api/_limit.js" not in out["files"] and "data.json" not in out["files"]
-    assert json.loads((site / "package.json").read_text())["dependencies"].keys() == {"@vercel/blob"}
+    assert json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"].keys() == {"@vercel/blob"}
     html = (site / "index.html").read_text(encoding="utf-8")
     assert 'id="toolform"' in html and 'type="password" id="f_github_token"' in html and 'accept=".zip"' in html
     assert '<option value="auto" selected>Detect it</option>' in html and 'id="newrun"' in html
     for secret in ("DAGSTER_API_TOKEN", "BLOB_READ_WRITE_TOKEN", "SKILL_RUN_SECRET_KEY"):
         assert secret not in html                      # env var names stay in the functions
-    cfg = (site / "api/_tool.js").read_text()
+    cfg = (site / "api/_tool.js").read_text(encoding="utf-8")
     assert '"pipeline_migration"' in cfg and '"auto"' in cfg and "Detect it" not in cfg
 
 
 def test_tool_limits_add_pg_and_limit_module(mod, tmp_path):
     out, site = _write(mod, tmp_path, daily_runs_per_person=3)
     assert "api/_limit.js" in out["files"]
-    assert "pg" in json.loads((site / "package.json").read_text())["dependencies"]
+    assert "pg" in json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"]
 
 
 def test_tool_needs_its_block(mod, tmp_path):
@@ -121,7 +121,7 @@ function call(req) {
 @needs_node
 def test_tool_function_flow(mod, tmp_path):
     _, site = _write(mod, tmp_path)
-    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     code, up = out["upload"]
@@ -162,7 +162,7 @@ def test_routes_validation(mod, tmp_path):
 @needs_node
 def test_route_field_picks_the_asset(mod, tmp_path):
     _, site = _write(mod, tmp_path, route_field="tool", asset_routes={"airflow": "airflow_migration"})
-    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     p = json.loads(r.stdout)["launchBody"]["body"]["variables"]["p"]
     assert p["selector"]["assetSelection"] == [{"path": ["airflow_migration"]}]
@@ -173,7 +173,7 @@ def test_route_field_picks_the_asset(mod, tmp_path):
 @needs_node
 def test_chain_of_assets_and_step_progress(mod, tmp_path):
     _, site = _write(mod, tmp_path, asset_keys=["upload_result", "notify"])
-    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True)
+    r = subprocess.run([node, "-e", FAKES], cwd=site, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     p = out["launchBody"]["body"]["variables"]["p"]
@@ -234,7 +234,7 @@ def test_hidden_fields_are_dropped_by_the_function(mod, tmp_path):
         '  out.launchBody = calls.find((c) => c.body.query.includes("launchRun"));')
     script = script.replace('fields: { tool: "airflow", project_name: "acme", github_token: "ghp_secret" }',
                             'fields: { tool: "airflow", project_name: "acme", mapping: "partitions", expand: "false", start: "2024-06-01" }')
-    r = subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True)
+    r = subprocess.run([node, "-e", script], cwd=site, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["launch"][0] == 200 and out["auto"][0] == 200

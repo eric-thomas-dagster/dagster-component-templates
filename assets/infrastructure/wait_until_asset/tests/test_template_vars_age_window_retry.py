@@ -11,7 +11,7 @@ from .conftest import materialize, metadata_for
 
 
 def _touch(path, age_seconds=0.0):
-    path.write_text("x")
+    path.write_text("x", encoding="utf-8")
     if age_seconds:
         t = time.time() - age_seconds
         os.utime(path, (t, t))

@@ -33,18 +33,18 @@ ATHENA_VISIBLE_WHEN_CANONICAL = {"field": "destination", "values": ["athena"]}
 
 
 def _canonical_enum() -> set[str]:
-    attrs = json.loads(REFERENCE.read_text())["attributes"]
+    attrs = json.loads(REFERENCE.read_text(encoding="utf-8"))["attributes"]
     return set(attrs["destination"]["enum"])
 
 
 def _canonical_destination_fields() -> dict:
-    attrs = json.loads(REFERENCE.read_text())["attributes"]
+    attrs = json.loads(REFERENCE.read_text(encoding="utf-8"))["attributes"]
     return attrs["destination_credentials_url"]["x-dagster-destination-fields"]
 
 
 def _schemas_with_destination():
     for p in sorted(ROOT.glob("assets/ingestion/*/schema.json")):
-        attrs = json.loads(p.read_text()).get("attributes") or {}
+        attrs = json.loads(p.read_text(encoding="utf-8")).get("attributes") or {}
         if "destination" in attrs:
             yield p, attrs
 

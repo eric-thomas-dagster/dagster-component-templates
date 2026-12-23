@@ -317,7 +317,7 @@ def test_no_delete_capability_exists_in_component_source():
     operation -- not a `delete_user` call, not a raw DELETE request."""
     import pathlib
 
-    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text()
+    source = pathlib.Path(__file__).resolve().parent.parent.joinpath("component.py").read_text(encoding="utf-8")
     assert "delete_user" not in source
     assert ".delete(" not in source
 

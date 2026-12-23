@@ -342,8 +342,8 @@ def test_ddl_block_is_verbatim_the_store_components_block(comp):
     import pathlib, re
     root = pathlib.Path(__file__).resolve().parents[4]
     pat = r"# BEGIN receipt-warehouse-ddl.*?# END receipt-warehouse-ddl"
-    mine = re.search(pat, (pathlib.Path(__file__).resolve().parent.parent / "component.py").read_text(), re.S)
-    ref = re.search(pat, (root / "resources/context_receipt_store/component.py").read_text(), re.S)
+    mine = re.search(pat, (pathlib.Path(__file__).resolve().parent.parent / "component.py").read_text(encoding="utf-8"), re.S)
+    ref = re.search(pat, (root / "resources/context_receipt_store/component.py").read_text(encoding="utf-8"), re.S)
     assert mine and ref and mine.group(0) == ref.group(0)
 
 

@@ -55,6 +55,6 @@ def test_broken_channel_is_logged_and_skipped_but_discovery_continues(mod, monke
         for r in caplog.records
     ), "broken channel's name and the real exception must be in a logged warning"
 
-    state = json.loads(state_path.read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     channels_discovered = {row["channel"] for row in state["rows"]}
     assert channels_discovered == {"good_channel"}, "the broken channel must be skipped, not crash discovery"

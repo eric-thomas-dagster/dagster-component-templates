@@ -88,7 +88,7 @@ def test_verify_manifest_passes_when_hashes_match(mod, tmp_path):
     src.write_bytes(content)
     sink = tmp_path / "out.bin"
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps([{"file": "out.bin", "md5": _md5(content)}]))
+    manifest_path.write_text(json.dumps([{"file": "out.bin", "md5": _md5(content)}]), encoding="utf-8")
 
     component = _make_component(
         mod, source_path=str(src), sink_path=str(sink),
@@ -107,7 +107,7 @@ def test_verify_manifest_fails_on_hash_mismatch(mod, tmp_path):
     src.write_bytes(b"hello world")
     sink = tmp_path / "out.bin"
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps([{"file": "out.bin", "md5": "deadbeef"}]))
+    manifest_path.write_text(json.dumps([{"file": "out.bin", "md5": "deadbeef"}]), encoding="utf-8")
 
     component = _make_component(
         mod, source_path=str(src), sink_path=str(sink),
@@ -127,7 +127,7 @@ def test_verify_manifest_fails_when_a_manifest_file_is_missing(mod, tmp_path):
     manifest_path.write_text(json.dumps([
         {"file": "out.bin", "md5": _md5(b"hello world")},
         {"file": "never_landed.bin", "md5": "whatever"},
-    ]))
+    ]), encoding="utf-8")
 
     component = _make_component(
         mod, source_path=str(src), sink_path=str(sink),
@@ -147,7 +147,7 @@ def test_verify_manifest_with_wildcard_checks_every_copied_file(mod, tmp_path):
     manifest_path.write_text(json.dumps([
         {"file": "a.csv", "md5": _md5(b"aaa")},
         {"file": "b.csv", "md5": _md5(b"bbb")},
-    ]))
+    ]), encoding="utf-8")
 
     component = _make_component(
         mod, source_path=str(tmp_path / "in"), wildcard="*.csv", sink_path=str(tmp_path / "out"),

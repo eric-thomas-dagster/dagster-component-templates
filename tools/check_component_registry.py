@@ -66,7 +66,7 @@ def existing_registry_paths(init_src: str) -> set[str]:
 
 def find_gaps() -> list[tuple[str, str]]:
     """Returns list of (class_name, relative_path) not yet in the registry."""
-    init_src = INIT_PATH.read_text()
+    init_src = INIT_PATH.read_text(encoding="utf-8")
     registered_paths = existing_registry_paths(init_src)
 
     gaps = []
@@ -74,14 +74,14 @@ def find_gaps() -> list[tuple[str, str]]:
         relpath = str(rel).replace("\\", "/")
         if relpath in registered_paths:
             continue
-        src = (REPO_ROOT / rel).read_text()
+        src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         for m in CLASS_DEF_RE.finditer(src):
             gaps.append((m.group(1), relpath))
     return gaps
 
 
 def apply_fix(gaps: list[tuple[str, str]]) -> None:
-    src = INIT_PATH.read_text()
+    src = INIT_PATH.read_text(encoding="utf-8")
     start_marker = "_CLASS_PATHS: dict[str, str] = {"
     end_marker = "\n}"
     start_idx = src.index(start_marker) + len(start_marker)
@@ -111,7 +111,7 @@ def apply_fix(gaps: list[tuple[str, str]]) -> None:
     )
 
     new_src = src[: src.index(start_marker) + len(start_marker)] + new_body + src[end_idx:]
-    INIT_PATH.write_text(new_src)
+    INIT_PATH.write_text(new_src, encoding="utf-8")
 
 
 def main() -> int:

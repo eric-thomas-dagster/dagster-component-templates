@@ -1919,7 +1919,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         return path
 
     def _run(self, args: List[str], cwd: str, env: Dict[str, str]) -> str:
-        r = subprocess.run(args, cwd=cwd, env={**os.environ, **env}, capture_output=True, text=True, timeout=900)
+        r = subprocess.run(args, cwd=cwd, env={**os.environ, **env}, capture_output=True, text=True, timeout=900, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             tail = (r.stderr or r.stdout or "")[-1500:]
             for secret in env.values():  # never echo a token

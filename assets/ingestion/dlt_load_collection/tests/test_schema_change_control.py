@@ -57,9 +57,9 @@ def _materialize(component):
 def test_new_column_allowed_under_default_allow_all(tmp_path):
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     _run(mod_, name, tmp_path, "a.csv")
-    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n")
+    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n", encoding="utf-8")
     info = _run(mod_, name, tmp_path, "b.csv")  # should not raise
     assert not info.has_failed_jobs
 
@@ -67,9 +67,9 @@ def test_new_column_allowed_under_default_allow_all(tmp_path):
 def test_new_column_blocked_under_block_all(tmp_path):
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     _run(mod_, name, tmp_path, "a.csv", on_schema_change="block_all")
-    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n")
+    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n", encoding="utf-8")
     component = mod_.DltYamlSourceComponent(
         asset_name=name, source_type="filesystem", dataset_name="d",
         filesystem_bucket_url=str(tmp_path), on_schema_change="block_all",
@@ -86,9 +86,9 @@ def test_new_column_blocked_under_block_all(tmp_path):
 def test_type_change_blocked_under_allow_new_columns(tmp_path):
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     _run(mod_, name, tmp_path, "a.csv", on_schema_change="allow_new_columns")
-    (tmp_path / "b.csv").write_text("id,amount\n2,not_a_number\n")
+    (tmp_path / "b.csv").write_text("id,amount\n2,not_a_number\n", encoding="utf-8")
     component = mod_.DltYamlSourceComponent(
         asset_name=name, source_type="filesystem", dataset_name="d",
         filesystem_bucket_url=str(tmp_path), on_schema_change="allow_new_columns",
@@ -102,9 +102,9 @@ def test_type_change_blocked_under_allow_new_columns(tmp_path):
 def test_new_column_allowed_under_allow_new_columns(tmp_path):
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     _run(mod_, name, tmp_path, "a.csv", on_schema_change="allow_new_columns")
-    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n")
+    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n", encoding="utf-8")
     info = _run(mod_, name, tmp_path, "b.csv", on_schema_change="allow_new_columns")
     assert not info.has_failed_jobs
 
@@ -114,7 +114,7 @@ def test_first_ever_run_succeeds_under_block_all(tmp_path):
     always be able to create its own table, even under the strictest mode."""
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     info = _run(mod_, name, tmp_path, "a.csv", on_schema_change="block_all")
     assert not info.has_failed_jobs
 
@@ -122,7 +122,7 @@ def test_first_ever_run_succeeds_under_block_all(tmp_path):
 def test_per_resource_on_schema_change_overrides_the_component_default(tmp_path):
     mod_ = load_component_module()
     name = f"schema_test_{uuid.uuid4().hex}"
-    (tmp_path / "a.csv").write_text("id,amount\n1,10\n")
+    (tmp_path / "a.csv").write_text("id,amount\n1,10\n", encoding="utf-8")
     component = mod_.DltYamlSourceComponent(
         asset_name=name, source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -133,7 +133,7 @@ def test_per_resource_on_schema_change_overrides_the_component_default(tmp_path)
     pipeline = component._build_pipeline(f"{name}_pipeline", "d")
     pipeline.run(run_arg)
 
-    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n")
+    (tmp_path / "b.csv").write_text("id,amount,new_col\n2,20,x\n", encoding="utf-8")
     component2 = mod_.DltYamlSourceComponent(
         asset_name=name, source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

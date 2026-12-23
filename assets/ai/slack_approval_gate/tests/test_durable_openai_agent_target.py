@@ -53,7 +53,7 @@ def _install_fixture_tool(tmp_path, monkeypatch):
         "CALLS = []\n"
         "def lookup_account(account_id: str) -> dict:\n"
         "    CALLS.append(account_id)\n"
-        "    return {'id': account_id, 'status': 'active'}\n"
+        "    return {'id': account_id, 'status': 'active'}\n", encoding="utf-8"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     return f"{modname}:lookup_account", modname
@@ -150,7 +150,7 @@ def test_durable_openai_agent_parks_slack_gate_approves_and_resume_completes(mon
     key = event.materialization.metadata["pending_approval_key"].value
     pending_path = tmp_path / "approvals" / "pending" / f"{key}.json"
     assert pending_path.exists(), "expected a real pending record after the park"
-    pending = json.loads(pending_path.read_text())
+    pending = json.loads(pending_path.read_text(encoding="utf-8"))
     assert pending["summary"] and "lookup_account" in pending["summary"]
     assert pending["component"] == "durable_openai_agent"
 
@@ -182,7 +182,7 @@ def test_durable_openai_agent_parks_slack_gate_approves_and_resume_completes(mon
 
     token_path = tmp_path / "approvals" / f"{key}.json"
     assert token_path.exists()
-    token = json.loads(token_path.read_text())
+    token = json.loads(token_path.read_text(encoding="utf-8"))
     assert token["approved"] is True
     assert token["fingerprint"] == pending["fingerprint"], "token must carry the pending record's own fingerprint"
 

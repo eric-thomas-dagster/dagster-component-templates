@@ -51,14 +51,14 @@ raise SystemExit("no application arg found")
 def _write_shim(tmp_path):
     import stat
     p = tmp_path / "fake_spark_submit.py"
-    p.write_text(_SHIM_BODY)
+    p.write_text(_SHIM_BODY, encoding="utf-8")
     p.chmod(p.stat().st_mode | stat.S_IEXEC)
     return str(p)
 
 
 def _write_script(tmp_path, body):
     p = tmp_path / "script.py"
-    p.write_text(textwrap.dedent(body))
+    p.write_text(textwrap.dedent(body), encoding="utf-8")
     return str(p)
 
 
@@ -306,7 +306,7 @@ def _write_status_polling_shim(tmp_path, states):
     import stat
 
     states_file = tmp_path / "states.txt"
-    states_file.write_text("\n".join(states) + "\n")
+    states_file.write_text("\n".join(states) + "\n", encoding="utf-8")
     shim_body = f"""#!{sys.executable}
 import sys
 args = sys.argv[1:]
@@ -324,7 +324,7 @@ print("Driver successfully submitted as driver-20261128000000-0001")
 sys.exit(0)
 """
     p = tmp_path / "fake_spark_submit_status.py"
-    p.write_text(shim_body)
+    p.write_text(shim_body, encoding="utf-8")
     p.chmod(p.stat().st_mode | stat.S_IEXEC)
     return str(p)
 

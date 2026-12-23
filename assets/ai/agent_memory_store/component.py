@@ -168,12 +168,12 @@ class _DemoMemoryClient:
 
     def _load(self) -> List[Dict[str, Any]]:
         if os.path.exists(self._path):
-            with open(self._path) as f:
+            with open(self._path, encoding="utf-8") as f:
                 return json.load(f)
         return []
 
     def _save(self, memories: List[Dict[str, Any]]) -> None:
-        with open(self._path, "w") as f:
+        with open(self._path, "w", encoding="utf-8") as f:
             json.dump(memories, f)
 
     def add(self, messages, user_id=None, agent_id=None, run_id=None, metadata=None, infer=True) -> Dict[str, Any]:

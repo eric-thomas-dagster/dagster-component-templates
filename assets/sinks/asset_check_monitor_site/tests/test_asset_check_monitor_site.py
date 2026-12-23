@@ -28,7 +28,7 @@ def test_writes_page_and_functions_and_keeps_the_token_on_the_host(mod, tmp_path
     assert "secret-token" not in "".join((site / f).read_text(encoding="utf-8") for f in out["files"])
     page = (site / "index.html").read_text(encoding="utf-8")
     assert "DAGSTER_CHAT_API_TOKEN" not in page and "graphql" not in page
-    cfg = json.loads((site / "api" / "_config.json").read_text())
+    cfg = json.loads((site / "api" / "_config.json").read_text(encoding="utf-8"))
     assert cfg["token_env_var"] == "DAGSTER_CHAT_API_TOKEN" and cfg["ui_url"] == "https://acme.dagster.cloud/prod"
     assert out["snapshot"] and "api/run.js" in out["snapshot"]
 
@@ -69,7 +69,7 @@ const res = () => { const r = { headers: {}, setHeader(k, v) { r.headers[k] = v;
 def _node(site, script):
     test = site / "api" / "_test.js"
     test.write_text(MOCK_JS + "\nconst FX = " + json.dumps(_fixtures()) + ";\n" + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -179,11 +179,11 @@ def test_functions_and_page_script_parse(mod, tmp_path):
     out = _site(mod, tmp_path).write()
     for f in out["files"]:
         if f.endswith(".js"):
-            r = subprocess.run([NODE, "--check", str(tmp_path / "site" / f)], capture_output=True, text=True)
+            r = subprocess.run([NODE, "--check", str(tmp_path / "site" / f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r.returncode == 0, (f, r.stderr)
     script = (tmp_path / "site" / "index.html").read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
     (tmp_path / "page.js").write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True)
+    r = subprocess.run([NODE, "--check", str(tmp_path / "page.js")], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stderr
 
 
@@ -242,7 +242,7 @@ def _nc_node(site, script, env=None):
     import os
     test = site / "api" / "_nctest.js"
     test.write_text(NC_MOCK_JS + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})}, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -614,7 +614,7 @@ def _run_on_hosts(site_dir, build, prelude, calls):
     assert not [k for k in layout if k.startswith("public/api/")]  # functions and _config.json are never static files
     drive = build / "_drive.js"
     drive.write_text(prelude + "\nconst HOST_CALLS = " + json.dumps(calls) + ";\n" + HOSTS_DRIVER_JS, encoding="utf-8")
-    r = subprocess.run([NODE, str(drive)], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([NODE, str(drive)], capture_output=True, text=True, timeout=120, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -662,7 +662,7 @@ global.fetch = async (url, opts) => {
 };
 """
     test.write_text(MOCK_JS + "\nconst FX = " + json.dumps(fx) + ";\n" + tags_js + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -782,7 +782,7 @@ def _sub_node(site, script):
     import os
     test = site / "api" / "_subtest.js"
     test.write_text(SUB_MOCK_JS + script, encoding="utf-8")
-    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, "GITHUB_TOKEN": "ghp-test"})
+    r = subprocess.run([NODE, str(test)], capture_output=True, text=True, timeout=60, env={**os.environ, "GITHUB_TOKEN": "ghp-test"}, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -803,7 +803,7 @@ def test_notify_me_is_off_unless_configured_and_refuses_secrets(mod, tmp_path, m
     assert "api/subscribe.js" not in out["files"]
     assert '"subscriptions": null' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     out = _site(mod, tmp_path, output_dir=str(tmp_path / "s2"), subscriptions=SUBS).write()
-    assert "api/subscribe.js" in out["files"] and "api/subscribe.js" in json.loads((tmp_path / "s2" / "vercel.json").read_text())["functions"]
+    assert "api/subscribe.js" in out["files"] and "api/subscribe.js" in json.loads((tmp_path / "s2" / "vercel.json").read_text(encoding="utf-8"))["functions"]
     page = (tmp_path / "s2" / "index.html").read_text(encoding="utf-8")
     assert "#data-alerts" in page and "SLACK_ALERTS_WEBHOOK_URL" not in page and "GITHUB_TOKEN" not in page
     assert "ghp-secret" not in "".join((tmp_path / "s2" / f).read_text(encoding="utf-8") for f in out["files"])

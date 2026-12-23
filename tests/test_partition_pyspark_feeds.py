@@ -41,7 +41,7 @@ def _defs(monkeypatch, tmp_path, *feeds):
     tmp_path = tmp_path / ("-".join(f["name"] for f in feeds))  # one folder per call so feeds never leak between loads
     tmp_path.mkdir(exist_ok=True)
     for f in feeds:
-        (tmp_path / f"{f['name']}.json").write_text(json.dumps(f))
+        (tmp_path / f"{f['name']}.json").write_text(json.dumps(f), encoding="utf-8")
     return mod, mod.PySparkFeedOrchestratorComponent(feeds_dir=str(tmp_path)).build_defs(None)
 
 

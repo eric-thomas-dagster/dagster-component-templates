@@ -43,26 +43,26 @@ def context_dir(tmp_path):
         "  id: {type: integer}\n"
         "  status: {type: varchar}\n"
         "  customer_email: {type: varchar}\n"
-        "  amount: {type: double}\n"
+        "  amount: {type: double}\n", encoding="utf-8"
     )
     (root / "tables" / "secure_orders.yaml").write_text(
         "table: secure_orders\n"
         "description: Tenant-scoped orders.\n"
-        "required_filter: \"tenant_id = 1\"\n"
+        "required_filter: \"tenant_id = 1\"\n", encoding="utf-8"
     )
     (root / "metrics" / "orders_by_status.yaml").write_text(
         "name: orders_by_status\n"
         "kind: query\n"
         "sql: \"SELECT status, COUNT(*) AS cnt FROM orders GROUP BY status\"\n"
         "dimensions: [status]\n"
-        "description: Order count by status.\n"
+        "description: Order count by status.\n", encoding="utf-8"
     )
     (root / "metrics" / "avg_amount.yaml").write_text(
         "name: avg_amount\n"
         "kind: expression\n"
         "table: orders\n"
         "expression: \"AVG(amount)\"\n"
-        "dimensions: [status]\n"
+        "dimensions: [status]\n", encoding="utf-8"
     )
     return str(root)
 

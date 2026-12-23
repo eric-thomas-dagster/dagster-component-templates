@@ -110,10 +110,10 @@ def test_json_iso_dates(mod, tmp_path, db_url):
     df = pd.DataFrame({"ts": pd.to_datetime(["2026-01-02T03:04:05"])})
     out = tmp_path / "o.json"
     mod._write_dataframe(df, str(out), "json", json_date_format="iso")
-    rows = json.loads(out.read_text())
+    rows = json.loads(out.read_text(encoding="utf-8"))
     assert rows[0]["ts"].startswith("2026-01-02T03:04:05")
     mod._write_dataframe(df, str(out), "json")
-    assert isinstance(json.loads(out.read_text())[0]["ts"], int)  # pandas' default, unchanged
+    assert isinstance(json.loads(out.read_text(encoding="utf-8"))[0]["ts"], int)  # pandas' default, unchanged
 
 
 def test_option_validation(mod, db_url):

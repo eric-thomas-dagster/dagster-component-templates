@@ -710,7 +710,7 @@ class _SpendLedger:
             return
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{uuid.uuid4().hex}.tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)
 
@@ -1273,7 +1273,7 @@ def _ingest(
     if kind == "file":
         path = _sub(source_config["path"])
         _pol_path(path, "read")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
         return {"text": text, "source_kind": "file", "source_path": path}
 
@@ -6103,7 +6103,7 @@ def _load_external_agent_manifest(
         return []
     try:
         if manifest_path:
-            with open(manifest_path) as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 data = json.load(f)
         else:
             from urllib.request import urlopen
@@ -7963,20 +7963,20 @@ class _ApprovalStore:
 
     def read_text(self, p: str) -> str:
         if self.is_uri:
-            with self.fs.open(p, "r") as f:
+            with self.fs.open(p, "r", encoding="utf-8") as f:
                 return f.read()
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             return f.read()
 
     def write_text(self, p: str, text: str) -> None:
         parent = p.rsplit("/", 1)[0] if self.is_uri else os.path.dirname(p)
         if self.is_uri:
             self.fs.makedirs(parent, exist_ok=True)
-            with self.fs.open(p, "w") as f:
+            with self.fs.open(p, "w", encoding="utf-8") as f:
                 f.write(text)
         else:
             os.makedirs(parent, exist_ok=True)
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:
                 f.write(text)
 
     def modified(self, p: str) -> Optional[datetime]:
@@ -8014,7 +8014,7 @@ class _ApprovalStore:
             return
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = f"{p}.{uuid.uuid4().hex}.tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -8033,7 +8033,7 @@ class _ApprovalStore:
                 return False
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = f"{p}.{uuid.uuid4().hex}.tmp"
-        with open(tmp, "w") as f:  # content first, then an atomic exclusive publish: nobody ever sees an empty claim
+        with open(tmp, "w", encoding="utf-8") as f:  # content first, then an atomic exclusive publish: nobody ever sees an empty claim
             f.write(text)
         try:
             os.link(tmp, p)
@@ -11268,7 +11268,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 if parent:
                     os.makedirs(parent, exist_ok=True)
                 _pol_path(path, "write")
-                with open(path, "w") as f:
+                with open(path, "w", encoding="utf-8") as f:
                     f.write(text)
                 context.log.info(f"text_sink {from_id!r} → {path}")
 
@@ -11283,7 +11283,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 if parent:
                     os.makedirs(parent, exist_ok=True)
                 _pol_path(path, "write")
-                with open(path, "w") as f:
+                with open(path, "w", encoding="utf-8") as f:
                     json.dump(_sink_entry(state[from_id], state), f, indent=2, default=str)
                 context.log.info(f"json_sink {from_id!r} → {path}")
 
@@ -11721,7 +11721,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     if parent:
                         os.makedirs(parent, exist_ok=True)
                     _pol_path(path, "write")
-                    with open(path, "w") as f:
+                    with open(path, "w", encoding="utf-8") as f:
                         f.write(text)
                     context.log.info(f"text_sink {from_id!r} → {path}")
 
@@ -11737,7 +11737,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     if parent:
                         os.makedirs(parent, exist_ok=True)
                     _pol_path(path, "write")
-                    with open(path, "w") as f:
+                    with open(path, "w", encoding="utf-8") as f:
                         _json.dump(_sink_entry(state[from_id], state), f, indent=2, default=str)
                     context.log.info(f"json_sink {from_id!r} → {path}")
 

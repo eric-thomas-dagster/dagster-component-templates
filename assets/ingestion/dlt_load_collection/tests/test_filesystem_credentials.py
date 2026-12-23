@@ -26,7 +26,7 @@ def _patch_filesystem(monkeypatch, captured):
 def test_filesystem_credentials_reach_the_real_filesystem_call(mod, tmp_path, monkeypatch):
     captured = {}
     _patch_filesystem(monkeypatch, captured)
-    (tmp_path / "a.csv").write_text("id\n1\n")
+    (tmp_path / "a.csv").write_text("id\n1\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),
@@ -44,7 +44,7 @@ def test_filesystem_credentials_unset_omits_the_kwarg_entirely(mod, tmp_path, mo
     this field."""
     captured = {}
     _patch_filesystem(monkeypatch, captured)
-    (tmp_path / "a.csv").write_text("id\n1\n")
+    (tmp_path / "a.csv").write_text("id\n1\n", encoding="utf-8")
     component = mod.DltYamlSourceComponent(
         asset_name="a", source_type="filesystem",
         filesystem_bucket_url=str(tmp_path),

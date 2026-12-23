@@ -16,7 +16,7 @@ END = "# END receipt-message-links"
 
 
 def _block(rel):
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     assert BEGIN in src and END in src, f"{rel}: receipt-message-links block missing"
     return src[src.index(BEGIN): src.index(END) + len(END)]
 

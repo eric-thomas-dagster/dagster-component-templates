@@ -150,7 +150,7 @@ def test_keep_days_unset_never_touches_the_state_file(mod, tmp_path, instance):
 def test_partitions_older_than_keep_days_are_pruned(mod, tmp_path, instance):
     state_path = str(tmp_path / "state.json")
     old_seen = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"stale_key": old_seen}, f)
 
     resource = FakeSqlResource(events=[])
@@ -168,7 +168,7 @@ def test_partitions_older_than_keep_days_are_pruned(mod, tmp_path, instance):
 def test_partitions_within_keep_days_are_not_pruned(mod, tmp_path, instance):
     state_path = str(tmp_path / "state.json")
     recent_seen = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"fresh_key": recent_seen}, f)
 
     resource = FakeSqlResource(events=[])
@@ -183,7 +183,7 @@ def test_partitions_within_keep_days_are_not_pruned(mod, tmp_path, instance):
 def test_pruning_runs_even_on_a_quiet_tick(mod, tmp_path, instance):
     state_path = str(tmp_path / "state.json")
     old_seen = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"stale_key": old_seen}, f)
 
     resource = FakeSqlResource(events=[])

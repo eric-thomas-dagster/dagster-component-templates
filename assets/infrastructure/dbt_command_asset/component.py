@@ -156,7 +156,7 @@ def _run_subprocess(cmd: List[str], cwd: str, env: Dict[str, str], timeout_secon
     import threading
 
     proc = subprocess.Popen(
-        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, encoding="utf-8", errors="replace",
     )
     timed_out = {"flag": False}
     timer = None

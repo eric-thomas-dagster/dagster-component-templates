@@ -109,7 +109,7 @@ def _load_labeled_review_records(path: str, context) -> List[Dict[str, Any]]:
     if not os.path.exists(path):
         raise ValueError(f"labeled_review_path {path!r} does not exist.")
     records: List[Dict[str, Any]] = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for i, line in enumerate(f):
             line = line.strip()
             if not line:

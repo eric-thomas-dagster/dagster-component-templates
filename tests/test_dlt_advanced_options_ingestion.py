@@ -14,13 +14,13 @@ BEGIN, END = "# BEGIN dlt-advanced-options helper", "# END dlt-advanced-options 
 
 
 def _users():
-    return [p for p in sorted(ROOT.glob("assets/ingestion/*/component.py")) if BEGIN in p.read_text()]
+    return [p for p in sorted(ROOT.glob("assets/ingestion/*/component.py")) if BEGIN in p.read_text(encoding="utf-8")]
 
 
 def test_helper_copies_are_byte_identical():
     blocks = {}
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         blocks.setdefault(re.search(rf"{BEGIN}.*?{END}", s, re.S).group(0), []).append(p)
     assert len(blocks) == 1, {str(k)[:80]: [p.parent.name for p in v] for k, v in blocks.items()}
 
@@ -37,7 +37,7 @@ def test_helper_is_never_nested_inside_another_inlined_helper():
         ("# BEGIN column-hashing helper", "# END column-hashing helper"),
     ]
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         bh = s.find(BEGIN)
         eh = s.find(END)
         for other_begin, other_end in other_helpers:
@@ -51,7 +51,7 @@ def test_helper_is_never_nested_inside_another_inlined_helper():
 
 def test_every_component_with_the_helper_declares_and_wires_the_three_fields():
     for p in _users():
-        s = p.read_text()
+        s = p.read_text(encoding="utf-8")
         assert re.search(r"on_schema_change\s*:\s*Literal\[", s), p
         assert re.search(r"exclude_columns\s*:\s*Optional\[List\[str\]\]\s*=\s*Field\(", s), p
         assert re.search(r"max_rows_per_resource\s*:\s*Optional\[int\]\s*=\s*Field\(", s), p
@@ -78,7 +78,7 @@ def test_every_apply_call_on_a_resources_accessor_is_guarded():
     targets = ("_apply_exclude_columns(", "_apply_max_rows_per_resource(")
     guard_fields = {"_apply_exclude_columns(": "exclude_columns", "_apply_max_rows_per_resource(": "max_rows_per_resource"}
     for p in _users():
-        lines = p.read_text().split("\n")
+        lines = p.read_text(encoding="utf-8").split("\n")
         for i, line in enumerate(lines):
             target = next((t for t in targets if t in line and f"def {t}" not in line), None)
             if target is None:

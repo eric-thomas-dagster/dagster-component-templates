@@ -652,7 +652,7 @@ def _parse_sodacl_files(
         if not path.exists():
             return []
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             loader = yaml.SafeLoader(text)
             root_node = loader.get_single_node()
         except Exception:
@@ -885,7 +885,7 @@ def _resolve_soda_cloud(scan, configuration_path: str) -> tuple:
     if host is None:
         try:
             import yaml
-            with open(configuration_path) as f:
+            with open(configuration_path, encoding="utf-8") as f:
                 cfg = yaml.safe_load(f) or {}
             sc = cfg.get("soda_cloud") if isinstance(cfg, dict) else None
             if isinstance(sc, dict):

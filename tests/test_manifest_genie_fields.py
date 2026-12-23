@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFEST = json.loads((ROOT / "manifest.json").read_text())["components"]
+MANIFEST = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]
 BY_ID = {c["id"]: c for c in MANIFEST}
 
 BUILDERS = {"agents_pipelines", "rag"}
@@ -28,7 +28,7 @@ def test_builders_and_checks_use_known_values(c):
 
 @pytest.mark.parametrize("c", [c for c in WITH_FIELDS if "requires_resources" in c], ids=lambda c: c["id"])
 def test_required_resources_point_at_a_real_resource_and_a_real_config_path(c):
-    schema = json.loads((ROOT / c["path"] / "schema.json").read_text())
+    schema = json.loads((ROOT / c["path"] / "schema.json").read_text(encoding="utf-8"))
     for r in c["requires_resources"]:
         assert set(r) >= {"component_id", "config_path"}, r
         target = BY_ID.get(r["component_id"])
@@ -41,5 +41,5 @@ def test_required_resources_point_at_a_real_resource_and_a_real_config_path(c):
 def test_pipeline_check_flags_only_go_on_components_with_steps():
     for c in WITH_FIELDS:
         if "genie_checks" in c and c["genie_checks"]:
-            schema = json.loads((ROOT / c["path"] / "schema.json").read_text())
+            schema = json.loads((ROOT / c["path"] / "schema.json").read_text(encoding="utf-8"))
             assert "steps" in schema["attributes"], f"{c['id']} declares genie_checks but has no `steps`"

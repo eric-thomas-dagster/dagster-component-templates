@@ -6,7 +6,7 @@ import pytest
 
 jsonschema = pytest.importorskip("jsonschema")
 ROOT = Path(__file__).parents[1]
-SCHEMA = json.loads((ROOT / "receipt-spec.v1.json").read_text())
+SCHEMA = json.loads((ROOT / "receipt-spec.v1.json").read_text(encoding="utf-8"))
 
 
 def _load():

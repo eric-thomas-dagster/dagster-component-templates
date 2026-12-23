@@ -1503,7 +1503,7 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         finally:
             conn.close()
 
-        state_path.write_text(json.dumps(state, indent=2, default=str))
+        state_path.write_text(json.dumps(state, indent=2, default=str), encoding="utf-8")
 
     def _apply_translation(
         self,
@@ -1582,7 +1582,7 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None:
             return Definitions()
-        state: Dict[str, Any] = json.loads(state_path.read_text())
+        state: Dict[str, Any] = json.loads(state_path.read_text(encoding="utf-8"))
 
         assets_list = []
         sensors_list = []

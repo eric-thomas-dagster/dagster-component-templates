@@ -21,7 +21,7 @@ def test_missing_file_default_empty_and_fail(tmp_path):
 def test_keep_default_na_false_keeps_empty_strings(tmp_path):
     mod = load_component_module()
     f = tmp_path / "x.csv"
-    f.write_text("a,b\n,NA\n1,2\n")
+    f.write_text("a,b\n,NA\n1,2\n", encoding="utf-8")
     r = _mat(mod.DataframeFromCsvComponent(asset_name="x", file_path=str(f)))
     assert pd.isna(r.output_for_node("x")["a"].iloc[0])
     r = _mat(mod.DataframeFromCsvComponent(asset_name="x", file_path=str(f), keep_default_na=False))

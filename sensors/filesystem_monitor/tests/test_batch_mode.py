@@ -29,7 +29,7 @@ def _sensor(mod, tmp_path, **attrs):
 
 def _touch(tmp_path, name, mtime):
     p = tmp_path / name
-    p.write_text("x")
+    p.write_text("x", encoding="utf-8")
     os.utime(p, (mtime, mtime))
     return p
 

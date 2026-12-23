@@ -138,7 +138,7 @@ def test_watcher_discovers_via_message_scan_and_writes_token_on_quorum(mod, monk
     channel.vote(mid, "like", "alice-guid")
     out2 = watcher(ctx)
     assert "wrote token (approved)" in out2.skip_reason.skip_message
-    token = json.loads((tmp_path / "default.json").read_text())
+    token = json.loads((tmp_path / "default.json").read_text(encoding="utf-8"))
     assert token["approved"] is True
     assert token["approver"] == "alice-guid"
 

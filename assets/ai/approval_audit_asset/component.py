@@ -54,9 +54,9 @@ class _ApprovalFS:
         return bool(self.fs.exists(p)) if self.is_uri else Path(p).exists()
     def read_text(self, p: str) -> str:
         if self.is_uri:
-            with self.fs.open(p, "r") as f:
+            with self.fs.open(p, "r", encoding="utf-8") as f:
                 return f.read()
-        return Path(p).read_text()
+        return Path(p).read_text(encoding="utf-8")
     def glob(self, pattern: str) -> List[str]:
         if self.is_uri:
             proto = self.fs.protocol if isinstance(self.fs.protocol, str) else self.fs.protocol[0]

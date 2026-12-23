@@ -484,7 +484,7 @@ class MLflowWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                 m for m in snapshot["models"]
                 if self.model_selector.matches(m["name"])
             ]
-        state_path.write_text(json.dumps(snapshot, indent=2))
+        state_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -505,7 +505,7 @@ class MLflowWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         """
         if state_path is None or not state_path.exists():
             return Definitions()
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         assets = []
         experiment_asset_keys: List[tuple[str, AssetKey]] = []
         for e in state.get("experiments", []):

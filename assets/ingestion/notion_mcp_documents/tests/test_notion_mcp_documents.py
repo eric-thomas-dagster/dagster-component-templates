@@ -92,7 +92,7 @@ def test_expired_token_refreshes_and_rotates_refresh_token(mod, tmp_path, monkey
     monkeypatch.setattr("requests.post", fake_post)
     token = mod._nmo_get_access_token(oauth_dir)
     assert token == "new"
-    on_disk = json.loads(open(tokens_path).read())
+    on_disk = json.loads(open(tokens_path, encoding="utf-8").read())
     assert on_disk["refresh_token"] == "r2"  # rotated
     assert oct(os.stat(tokens_path).st_mode)[-3:] == "600"
 
@@ -503,7 +503,7 @@ def test_state_path_round_trips_and_reports_pruned_pages(mod, monkeypatch, tmp_p
     from .conftest import install_fake_dlt
 
     state_path = str(tmp_path / "state.json")
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({ROOT: {"content_hash": "x", "updated_at": "t"}, CHILD: {"content_hash": "y", "updated_at": "t"}}, f)
 
     def fake_crawl(root_page_ids, oauth_dir, exclude_title_contains, max_pages, concurrency, rate_limiter, prior_state, on_rate_limit=None, redact_secrets=True, redact_secrets_extra_patterns=None, clean_markup=True):
@@ -524,7 +524,7 @@ def test_state_path_round_trips_and_reports_pruned_pages(mod, monkeypatch, tmp_p
     md = result.asset_materializations_for_node("notion_pages")[0].metadata
     assert md["pages_pruned"].value == [CHILD]
     assert md["pages_pruned_count"].value == 1
-    on_disk = json.loads(open(state_path).read())
+    on_disk = json.loads(open(state_path, encoding="utf-8").read())
     assert set(on_disk) == {ROOT}
 
 
@@ -554,7 +554,7 @@ def test_zero_pages_extracted_never_overwrites_state_path(mod, monkeypatch, tmp_
     from .conftest import install_fake_dlt
 
     state_path = str(tmp_path / "state.json")
-    with open(state_path, "w") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump({ROOT: {"content_hash": "x", "updated_at": "t"}}, f)
 
     monkeypatch.setattr(mod, "_crawl_notion_pages", _empty_fake_crawl)
@@ -567,7 +567,7 @@ def test_zero_pages_extracted_never_overwrites_state_path(mod, monkeypatch, tmp_
     with pytest.raises(dg.Failure):
         dg.materialize([asset_def])
     # state_path is untouched -- a real prior crawl's state isn't wiped by this failed run.
-    on_disk = json.loads(open(state_path).read())
+    on_disk = json.loads(open(state_path, encoding="utf-8").read())
     assert set(on_disk) == {ROOT}
 
 

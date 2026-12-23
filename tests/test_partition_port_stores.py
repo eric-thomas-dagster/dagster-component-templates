@@ -31,7 +31,7 @@ def _build(folder, extra):
     spec = importlib.util.spec_from_file_location(f"store_{folder.name}", folder / "component.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text()) if d and "attributes" in d)
+    doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     cls = getattr(mod, doc["type"].rsplit(".", 1)[-1])
     defs = cls(**{**doc["attributes"], **extra}).build_defs(None)
     return next(a for a in defs.assets if hasattr(a, "node_def")), dict(doc["attributes"])
@@ -61,7 +61,7 @@ def _run(folder_rel, step, partitioned, monkeypatch):
     for var in ("OPENAI_API_KEY", "PINECONE_API_KEY", "WANDB_API_KEY", "ELASTIC_API_KEY"):
         monkeypatch.delenv(var, raising=False)
     folder = ROOT / folder_rel
-    base = dict(yaml.safe_load((folder / "example.yaml").read_text().split("\n---")[0])["attributes"]) if False else None
+    base = dict(yaml.safe_load((folder / "example.yaml").read_text(encoding="utf-8").split("\n---")[0])["attributes"]) if False else None
     extra = {"partition_type": "daily", "partition_start": "2026-01-01", "partition_date_column": "ts"} if partitioned else {}
     if partitioned and folder_rel.endswith(("pgvector_asset", "elasticsearch_asset")):
         extra["if_exists"] = "append"  # replace would wipe the other partitions (refused; see the guard test below)

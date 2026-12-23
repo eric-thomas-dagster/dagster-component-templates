@@ -35,7 +35,7 @@ TOOL_COMPONENTS = ["assets/ai/litellm_agent", "assets/ai/litellm_function_callin
 
 
 def _block(p: Path) -> str:
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     return t[t.index(_BEGIN): t.index(_END) + len(_END)]
 
 
@@ -44,7 +44,7 @@ def _files():
         parts = p.relative_to(ROOT).parts
         if ".venv" in parts or "site-packages" in parts or parts[0] == "dist":
             continue
-        if _BEGIN in p.read_text():
+        if _BEGIN in p.read_text(encoding="utf-8"):
             yield p
 
 
@@ -160,7 +160,7 @@ def test_ollama_chat_model(m, model, tools, expected):
 # ── every changed component actually calls split_reasoning ────────────
 
 def _calls(rel, fn):
-    tree = ast.parse((ROOT / rel / "component.py").read_text())
+    tree = ast.parse((ROOT / rel / "component.py").read_text(encoding="utf-8"))
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == fn:
             return True
@@ -180,8 +180,8 @@ def test_tool_components_route_ollama_and_recover_text_calls(rel):
 
 @pytest.mark.parametrize("rel", WITH_FIELD)
 def test_include_reasoning_field_is_declared_everywhere(rel):
-    src = (ROOT / rel / "component.py").read_text()
+    src = (ROOT / rel / "component.py").read_text(encoding="utf-8")
     assert "    include_reasoning: bool = Field(default=False" in src
-    schema = json.loads((ROOT / rel / "schema.json").read_text())
+    schema = json.loads((ROOT / rel / "schema.json").read_text(encoding="utf-8"))
     assert schema["attributes"]["include_reasoning"]["default"] is False
-    assert "include_reasoning" in (ROOT / rel / "README.md").read_text()
+    assert "include_reasoning" in (ROOT / rel / "README.md").read_text(encoding="utf-8")

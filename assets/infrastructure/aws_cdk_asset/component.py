@@ -435,7 +435,7 @@ class AWSCDKAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 env={**os.environ, **(env_vars or {}), **_partition_env(_tokens)},
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                text=True,
+                text=True, encoding="utf-8",
             )
 
             output_lines: list[str] = []
@@ -475,7 +475,7 @@ class AWSCDKAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             outputs_path = Path(effective_outputs_file)
             if outputs_path.exists():
                 try:
-                    with outputs_path.open() as fh:
+                    with outputs_path.open(encoding="utf-8") as fh:
                         stack_outputs = json.load(fh)
                     context.log.info(
                         f"Stack outputs loaded from {effective_outputs_file}"

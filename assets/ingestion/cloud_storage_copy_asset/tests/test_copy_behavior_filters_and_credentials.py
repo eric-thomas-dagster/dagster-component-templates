@@ -26,9 +26,9 @@ def _tree(tmp_path):
     src = tmp_path / "src"
     (src / "a").mkdir(parents=True)
     (src / "b").mkdir(parents=True)
-    (src / "a" / "x.csv").write_text("id\n1\n")
-    (src / "b" / "y.csv").write_text("id\n2\n")
-    (src / "b" / "skip.txt").write_text("nope")
+    (src / "a" / "x.csv").write_text("id\n1\n", encoding="utf-8")
+    (src / "b" / "y.csv").write_text("id\n2\n", encoding="utf-8")
+    (src / "b" / "skip.txt").write_text("nope", encoding="utf-8")
     return src
 
 
@@ -53,7 +53,7 @@ def test_preserve_is_still_the_default(mod, tmp_path):
 
 def test_flatten_fails_on_a_name_collision(mod, tmp_path):
     src = _tree(tmp_path)
-    (src / "b" / "x.csv").write_text("id\n3\n")
+    (src / "b" / "x.csv").write_text("id\n3\n", encoding="utf-8")
     component = mod.CloudStorageCopyAssetComponent(
         asset_key="c", source_path=str(src), wildcard="*.csv", recursive=True,
         sink_path=str(tmp_path / "sink"), copy_behavior="flatten",
@@ -69,7 +69,7 @@ def test_merge_concatenates_into_one_file(mod, tmp_path):
         asset_key="c", source_path=str(src), wildcard="*.csv", recursive=True,
         sink_path=str(sink), copy_behavior="merge",
     ))
-    assert sink.read_text() == "id\n1\nid\n2\n"
+    assert sink.read_text(encoding="utf-8") == "id\n1\nid\n2\n"
     assert md["files_copied"].value == 2
 
 
@@ -91,8 +91,8 @@ def test_modified_after_filters_an_older_file(mod, tmp_path):
     src = tmp_path / "src"
     src.mkdir()
     old, new = src / "old.csv", src / "new.csv"
-    old.write_text("id\n1\n")
-    new.write_text("id\n2\n")
+    old.write_text("id\n1\n", encoding="utf-8")
+    new.write_text("id\n2\n", encoding="utf-8")
     two_days_ago = time.time() - 2 * 86400
     os.utime(old, (two_days_ago, two_days_ago))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 86400))
@@ -125,7 +125,7 @@ def test_delete_source_after_copy_wildcard_and_single_file(mod, tmp_path):
 def test_csv_delimiter_and_read_as_text_keep_leading_zeros(mod, tmp_path):
     import pandas as pd
     src = tmp_path / "in.csv"
-    src.write_text("code;name\n001;a\n002;b\n")
+    src.write_text("code;name\n001;a\n002;b\n", encoding="utf-8")
     sink = tmp_path / "out.jsonl"
     _materialize(mod.CloudStorageCopyAssetComponent(
         asset_key="c", source_path=str(src), copy_mode="dataframe", sink_path=str(sink), sink_format="jsonl",
@@ -153,7 +153,7 @@ def test_csv_null_value_header_row_quote_escape_encoding(mod, tmp_path):
 def test_avro_sink(mod, tmp_path):
     fastavro = pytest.importorskip("fastavro")
     src = tmp_path / "in.csv"
-    src.write_text("id,name,score\n1,a,1.5\n2,,2.5\n")
+    src.write_text("id,name,score\n1,a,1.5\n2,,2.5\n", encoding="utf-8")
     sink = tmp_path / "out.avro"
     _materialize(mod.CloudStorageCopyAssetComponent(asset_key="c", source_path=str(src), copy_mode="dataframe", sink_path=str(sink), sink_format="avro"))
     with open(sink, "rb") as f:
@@ -165,7 +165,7 @@ def test_orc_sink(mod, tmp_path):
     pytest.importorskip("pyarrow.orc")
     import pandas as pd
     src = tmp_path / "in.csv"
-    src.write_text("id,name\n1,a\n2,b\n")
+    src.write_text("id,name\n1,a\n2,b\n", encoding="utf-8")
     sink = tmp_path / "out.orc"
     _materialize(mod.CloudStorageCopyAssetComponent(asset_key="c", source_path=str(src), copy_mode="dataframe", sink_path=str(sink), sink_format="orc"))
     out = pd.read_orc(sink)

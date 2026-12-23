@@ -544,14 +544,14 @@ def test_report_manifest_read_failure_does_not_fail_the_reply(monkeypatch, tmp_p
 def test_read_run_manifest_reads_a_real_manifest_file(mod, tmp_path):
     run_dir = tmp_path / "run_abc"
     run_dir.mkdir()
-    (run_dir / "manifest.json").write_text('[{"file_id": "f1", "name": "x.png"}]')
+    (run_dir / "manifest.json").write_text('[{"file_id": "f1", "name": "x.png"}]', encoding="utf-8")
     assert mod.read_run_manifest(str(tmp_path), "run_abc") == [{"file_id": "f1", "name": "x.png"}]
 
 
 def test_lookup_report_file_finds_by_id(mod, tmp_path):
     run_dir = tmp_path / "run_abc"
     run_dir.mkdir()
-    (run_dir / "manifest.json").write_text('[{"file_id": "f1", "name": "x.png"}, {"file_id": "f2", "name": "y.pdf"}]')
+    (run_dir / "manifest.json").write_text('[{"file_id": "f1", "name": "x.png"}, {"file_id": "f2", "name": "y.pdf"}]', encoding="utf-8")
     assert mod.lookup_report_file(str(tmp_path), "run_abc", "f2")["name"] == "y.pdf"
     assert mod.lookup_report_file(str(tmp_path), "run_abc", "nope") is None
 

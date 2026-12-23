@@ -88,7 +88,7 @@ def test_step_retries_until_success(mod, tmp_path):
     component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[_py_step("flaky", code, retries=2)])
     result, asset_def = _materialize(component)
     assert result.success
-    assert counter.read_text() == "3"
+    assert counter.read_text(encoding="utf-8") == "3"
     assert _step_results(result, asset_def)[0]["attempts"] == 3
 
 
@@ -101,7 +101,7 @@ def test_step_retries_exhausted_fails(mod, tmp_path):
     component = mod.TaskChainAssetComponent(asset_key="infra/t", steps=[_py_step("bad", code, retries=1)])
     result, _ = _materialize(component, raise_on_error=False)
     assert not result.success
-    assert counter.read_text() == "2"
+    assert counter.read_text(encoding="utf-8") == "2"
 
 
 # --- continue_on_failure ---------------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_command_step_python_script_with_partition_key(mod, tmp_path):
     )
     asset_def = component.build_defs(context=None).assets[0]
     assert dg.materialize([asset_def], partition_key="y").success
-    assert out.read_text() == "y"
+    assert out.read_text(encoding="utf-8") == "y"
 
 
 def test_command_step_fail_on_output_pattern(mod):

@@ -249,7 +249,7 @@ def _first_added_by_id() -> dict[str, str]:
     try:
         out = subprocess.run(
             ["git", "log", "--no-renames", "--diff-filter=A", "--format=@@%cI", "--name-only", "--", "*component.py"],
-            cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=120,
+            cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=120, encoding="utf-8", errors="replace",
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return {}

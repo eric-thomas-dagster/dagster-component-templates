@@ -102,7 +102,7 @@ def test_write_mcp_state_token_blob_round_trips_through_a_fake_storage(mod, monk
             self.uploaded = None
 
         def upload_state_from_path(self, key, version, path):
-            self.uploaded = (key, version, path.read_text())
+            self.uploaded = (key, version, path.read_text(encoding="utf-8"))
 
     fake = _FakeStorage()
     monkeypatch.setattr(defs_state_base.DefsStateStorage, "get", classmethod(lambda cls: fake))

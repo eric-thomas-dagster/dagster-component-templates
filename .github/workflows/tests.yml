@@ -14,6 +14,8 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  # Belt and braces: Python 3.10-3.14 uses the locale encoding by default; force UTF-8 (the repo rule).
+  PYTHONUTF8: "1"
   TEST_DIRS: >-
     tests
     resources/context_receipt_store/tests
@@ -82,7 +84,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, collections
-          m = json.load(open("manifest.json"))
+          m = json.load(open("manifest.json", encoding="utf-8"))
           ids = [c["id"] for c in m["components"]]
           dup = [k for k, n in collections.Counter(ids).items() if n > 1]
           assert not dup, f"duplicate manifest ids: {dup}"

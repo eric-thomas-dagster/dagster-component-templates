@@ -214,12 +214,12 @@ class _CorrectionLedger:
         return sorted(posixpath.splitext(posixpath.basename(p))[0] for p in self.fs.glob(f"{self.root}/*.json"))
 
     def get(self, correction_id: str) -> Dict[str, Any]:
-        with self.fs.open(self._path(correction_id), "r") as f:
+        with self.fs.open(self._path(correction_id), "r", encoding="utf-8") as f:
             return json.loads(f.read())
 
     def put(self, correction_id: str, entry: Dict[str, Any]) -> None:
         self._ensure_root()
-        with self.fs.open(self._path(correction_id), "w") as f:
+        with self.fs.open(self._path(correction_id), "w", encoding="utf-8") as f:
             f.write(json.dumps(entry, default=str))
 
     def append(self, entry: Dict[str, Any]) -> str:

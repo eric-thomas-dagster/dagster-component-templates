@@ -77,16 +77,16 @@ class _ApprovalFS:
             Path(target).mkdir(parents=True, exist_ok=True)
     def read_json(self, p: str) -> Any:
         if self.is_uri:
-            with self.fs.open(p, "r") as f: return json.loads(f.read())
-        return json.loads(Path(p).read_text())
+            with self.fs.open(p, "r", encoding="utf-8") as f: return json.loads(f.read())
+        return json.loads(Path(p).read_text(encoding="utf-8"))
     def write_text(self, p: str, content: str) -> None:
         if self.is_uri:
             try: self.fs.makedirs("/".join(p.split("/")[:-1]), exist_ok=True)
             except Exception: pass
-            with self.fs.open(p, "w") as f: f.write(content)
+            with self.fs.open(p, "w", encoding="utf-8") as f: f.write(content)
         else:
             Path(p).parent.mkdir(parents=True, exist_ok=True)
-            Path(p).write_text(content)
+            Path(p).write_text(content, encoding="utf-8")
     def write_json(self, p: str, obj: Any) -> None:
         self.write_text(p, json.dumps(obj, indent=2, default=str))
     def glob(self, pattern: str) -> List[str]:

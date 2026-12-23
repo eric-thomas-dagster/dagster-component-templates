@@ -31,7 +31,7 @@ def _serve(root):
 def site(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
-    (other / "ok.html").write_text("<p>external ok</p>")
+    (other / "ok.html").write_text("<p>external ok</p>", encoding="utf-8")
     other_srv, other_url = _serve(other)
 
     root = tmp_path / "site"
@@ -51,7 +51,7 @@ def site(tmp_path):
         "welcome.html": '<a href="/index.html">Home</a><p>Check your inbox</p>',
     }
     for name, html in pages.items():
-        (root / name).write_text(f"<html><head><title>{name}</title></head><body>{html}</body></html>")
+        (root / name).write_text(f"<html><head><title>{name}</title></head><body>{html}</body></html>", encoding="utf-8")
     srv, url = _serve(root)
     yield url, other_url
     srv.shutdown()

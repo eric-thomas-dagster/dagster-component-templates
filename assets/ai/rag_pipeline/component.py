@@ -1148,7 +1148,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
         if creds_dict is None:
             cred_path = retriever.get("credentials_path") or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
             if cred_path:
-                with open(cred_path, "r") as fh:
+                with open(cred_path, "r", encoding="utf-8") as fh:
                     creds_dict = json.load(fh)
         project_id = retriever.get("project_id") or (creds_dict or {}).get("project_id")
         location = retriever.get("location")

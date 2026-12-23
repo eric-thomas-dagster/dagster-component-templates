@@ -43,12 +43,12 @@ def load_module(rel: str, name: str):
 
 
 def load_yaml(name: str, workdir: Path) -> dict:
-    text = (HERE / "defs" / name).read_text().replace("${WORKDIR}", str(workdir))
+    text = (HERE / "defs" / name).read_text(encoding="utf-8").replace("${WORKDIR}", str(workdir))
     return yaml.safe_load(text)["attributes"]
 
 
 def read_csv(name: str) -> List[dict]:
-    with open(HERE / "data" / name, newline="") as f:
+    with open(HERE / "data" / name, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -103,7 +103,7 @@ def user_rating(served_ids: List[str], gold: str) -> str:
 def apply_feedback_csv(store, by_question: Dict[str, str], path: Path) -> int:
     """Fallback feedback ingestion (used when assets/ai/receipt_outcome_ingestion is not available): CSV -> store.record_outcome."""
     n = 0
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             rid = by_question.get(row["question"])
             if rid:

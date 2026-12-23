@@ -177,7 +177,7 @@ def test_legacy_singular_spelling_loads_through_the_real_resolver_yaml_path(tmp_
         f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "CheckpointComponent = mod.CheckpointComponent\n"
+        "CheckpointComponent = mod.CheckpointComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
     try:
@@ -192,7 +192,7 @@ def test_legacy_singular_spelling_loads_through_the_real_resolver_yaml_path(tmp_
                 "  upstream_asset_key: corpus\n"
                 "  gated_asset_key: agent_asset\n"
                 "  gated_tool_patterns: [run_query]\n"
-                f"  ledger: {ledger_dir.as_posix()}\n"
+                f"  ledger: {ledger_dir.as_posix()}\n", encoding="utf-8"
             )
             with sb.build_all_defs() as defs:
                 assert any(list(c.check_key.asset_key.path) == ["agent_asset"] for c in defs.asset_checks)

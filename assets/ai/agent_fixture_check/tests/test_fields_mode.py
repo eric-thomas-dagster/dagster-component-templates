@@ -28,7 +28,7 @@ _FIELD_FIXTURES = {
 
 def _write_fixtures(tmp_path, fixtures=None):
     p = tmp_path / "fixtures.json"
-    p.write_text(json.dumps(fixtures if fixtures is not None else _FIELD_FIXTURES))
+    p.write_text(json.dumps(fixtures if fixtures is not None else _FIELD_FIXTURES), encoding="utf-8")
     return p
 
 
@@ -122,7 +122,7 @@ def test_text_mode_is_unaffected_by_default(mod, tmp_path):
     """match_mode defaults to 'text' -- an AgentFixtureCheckComponent built without match_mode at
     all still runs the original free-text matcher."""
     fixtures_path = tmp_path / "fixtures.json"
-    fixtures_path.write_text(json.dumps({"fixtures": [{"id": "flaky_retry", "any": [["flaky", "retry"]]}]}))
+    fixtures_path.write_text(json.dumps({"fixtures": [{"id": "flaky_retry", "any": [["flaky", "retry"]]}]}), encoding="utf-8")
     component = mod.AgentFixtureCheckComponent(asset_key="my_outcome", fixtures_file=str(fixtures_path), min_recall=0.5)
     assert component.match_mode == "text"
 

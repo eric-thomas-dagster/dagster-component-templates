@@ -28,7 +28,7 @@ _FIXTURES = {
 
 def _write_fixtures(tmp_path, fixtures=None):
     p = tmp_path / "fixtures.json"
-    p.write_text(json.dumps(fixtures if fixtures is not None else _FIXTURES))
+    p.write_text(json.dumps(fixtures if fixtures is not None else _FIXTURES), encoding="utf-8")
     return p
 
 

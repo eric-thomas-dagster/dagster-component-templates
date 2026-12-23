@@ -587,7 +587,7 @@ class PrefectWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         deployments = await _enumerate_prefect_deployments(self.workspace.api_url, api_key)
         if self.deployment_selector is not None:
             deployments = [d for d in deployments if self.deployment_selector.matches(d["full_name"])]
-        state_path.write_text(json.dumps(deployments, indent=2))
+        state_path.write_text(json.dumps(deployments, indent=2), encoding="utf-8")
 
     @classmethod
     def get_form_config(cls):
@@ -599,7 +599,7 @@ class PrefectWorkspaceComponent(StateBackedComponent, Model, Resolvable):
     ) -> Definitions:
         if state_path is None or not state_path.exists():
             return Definitions()
-        deployments = json.loads(state_path.read_text())
+        deployments = json.loads(state_path.read_text(encoding="utf-8"))
         overrides = self.assets_by_name or {}
 
         # check_names requires stream_artifacts globally — that's the only

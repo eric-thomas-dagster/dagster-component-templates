@@ -23,12 +23,12 @@ def fake(monkeypatch):
 
 
 def triage_component(agentic, tmp_path):
-    text = EXAMPLE.read_text().replace("./evidence", str(tmp_path / "evidence")).replace("./proposals", str(tmp_path / "proposals"))
+    text = EXAMPLE.read_text(encoding="utf-8").replace("./evidence", str(tmp_path / "evidence")).replace("./proposals", str(tmp_path / "proposals"))
     return agentic.AgenticPipelineComponent(**yaml.safe_load(text)["attributes"])
 
 
 def test_example_validates_and_matches_the_component_contract(agentic, mod, tmp_path):
-    cfg = yaml.safe_load(EXAMPLE.read_text())["attributes"]
+    cfg = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))["attributes"]
     assets = list(triage_component(agentic, tmp_path).build_defs(None).assets)
     assert assets and {a.group_names_by_key[k] for a in assets for k in a.keys} == {"triage"}
     comp = mod.RunFailureRemediationComponent(evidence_dir="e", proposals_dir="p", approval_dir="a", results_dir="r",
@@ -58,12 +58,12 @@ def test_failure_to_evidence_to_triage_to_proposal_to_pending_to_retry(agentic, 
     ev = env.evidence(run.run_id)
     assert run.run_id in seen and ev["errors"][0]["error_class"] == "ConnectionError"     # the model saw OUR evidence
     assert "abc123secret" not in seen and "hunter2" not in seen
-    written = json.loads((tmp_path / "proposals" / f"{run.run_id}.json").read_text())
+    written = json.loads((tmp_path / "proposals" / f"{run.run_id}.json").read_text(encoding="utf-8"))
     assert written["extracted"]["actions"][0]["kind"] == "retry_run"                       # agentic_pipeline's json_sink shape
     env.tick_approval()
     p = env.pending(run.run_id)
     assert p["state"] == "new" and "retry_run" in p["summary"]
     agentic.approve_pending(str(env.dirs["approvals"]), run.run_id, approver="alice")
-    env.flag.write_text("fixed")
+    env.flag.write_text("fixed", encoding="utf-8")
     reqs = env.tick_approval().run_requests
     assert [r.run_key for r in reqs] == [f"{run.run_id}:0:retry_run"] and env.launch(reqs[0]).success

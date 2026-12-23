@@ -107,11 +107,11 @@ class Pipe:
 
     def archived(self):
         d = pathlib.Path(self.ap) / "checkpoints" / "archive"
-        return [json.loads(p.read_text()) for p in sorted(d.glob("*.json"))] if d.exists() else []
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))] if d.exists() else []
 
     def pending(self, key="k1"):
         p = pathlib.Path(self.ap) / "pending" / f"{key}.json"
-        return json.loads(p.read_text()) if p.exists() else None
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def err_text(result):
@@ -164,7 +164,7 @@ def test_a_parked_run_ends_immediately_materializes_only_what_is_final_and_write
 
     pend = p.pending()
     assert pend["parked"] is True and pend["checkpoint_id"] == p.ckpts()[0].stem and pend["fingerprint"]
-    ck = json.loads(p.ckpts()[0].read_text())
+    ck = json.loads(p.ckpts()[0].read_text(encoding="utf-8"))
     assert ck["version"] == 1 and ck["step"] == "gate" and ck["key"] == "k1" and ck["fingerprint"] == pend["fingerprint"]
     assert ck["resume_count"] == 0 and ck["run_id"] == r.run_id and ck["partition_key"] is None and ck["created_at"]
     assert ck["state"]["draft"]["text"] == "DRAFT-v1" and "gate" not in ck["state"] and ck["state"]["__emitted__"] == ["draft"]
@@ -182,7 +182,7 @@ def test_sensor_waits_for_approval_then_requests_exactly_one_resume_and_the_resu
     assert len(reqs) == 1
     rr = reqs[0]
     ckid = p.ckpts()[0].stem
-    assert rr.run_key == f"{ckid}:{json.loads(p.ckpts()[0].read_text())['fingerprint']}:0"
+    assert rr.run_key == f"{ckid}:{json.loads(p.ckpts()[0].read_text(encoding='utf-8'))['fingerprint']}:0"
     assert rr.tags["agentic/resume_checkpoint"] == ckid and rr.tags["agentic/resume_of_run"] == first.run_id
     assert [x.run_key for x in p.tick()[0]] == [rr.run_key]              # same key again: the daemon de-duplicates on it
 
@@ -315,7 +315,7 @@ def test_a_late_decision_beats_the_timeout(mod, fk, tmp_path, monkeypatch):
 def test_a_token_for_other_input_is_not_a_decision_and_says_why(mod, fk, tmp_path):
     p = Pipe(mod, tmp_path)
     p.run()
-    pathlib.Path(p.ap, "k1.json").write_text(json.dumps({"approved": True, "approver": "x", "fingerprint": "f" * 32, "approved_at": mod._now_iso()}))
+    pathlib.Path(p.ap, "k1.json").write_text(json.dumps({"approved": True, "approver": "x", "fingerprint": "f" * 32, "approved_at": mod._now_iso()}), encoding="utf-8")
     reqs, why = p.tick()
     assert reqs == [] and "input changed since approval" in why
     p.approve()                                                         # the real approval of THIS request goes through
@@ -327,13 +327,13 @@ def test_reuse_once_is_consumed_by_the_resume_and_expired_tokens_are_not_honoure
     p.run()
     old = (mod._park_now() - timedelta(hours=5)).isoformat()
     tok = p.approve()
-    pathlib.Path(p.ap, "k1.json").write_text(json.dumps({**tok, "approved_at": old}))
+    pathlib.Path(p.ap, "k1.json").write_text(json.dumps({**tok, "approved_at": old}), encoding="utf-8")
     reqs, why = p.tick()
     assert reqs == [] and "expired" in why
     p.approve()
     (rr,), _ = p.tick()
     assert p.resume(rr).success
-    assert json.loads(pathlib.Path(p.ap, "k1.json").read_text())["consumed_at"]
+    assert json.loads(pathlib.Path(p.ap, "k1.json").read_text(encoding="utf-8"))["consumed_at"]
 
 
 def test_changed_input_supersedes_the_old_checkpoint_so_it_can_never_time_out_into_an_approve(mod, fk, tmp_path):
@@ -344,7 +344,7 @@ def test_changed_input_supersedes_the_old_checkpoint_so_it_can_never_time_out_in
     p.run()
     assert not first.exists() and p.archived()[0]["outcome"] == "superseded"
     assert len(p.ckpts()) == 1 and p.ckpts()[0] != first
-    assert p.pending()["fingerprint"] == json.loads(p.ckpts()[0].read_text())["fingerprint"]
+    assert p.pending()["fingerprint"] == json.loads(p.ckpts()[0].read_text(encoding="utf-8"))["fingerprint"]
 
 
 # ── guards ────────────────────────────────────────────────────────────────────
@@ -433,7 +433,7 @@ def test_two_parked_partitions_resume_independently(mod, fk, tmp_path, per_step_
     p = Pipe(mod, tmp_path, per_step_ops, partitions="a,b")
     assert p.run("a").success and p.run("b").success
     assert len(p.ckpts()) == 2
-    cks = {json.loads(c.read_text())["partition_key"]: json.loads(c.read_text()) for c in p.ckpts()}
+    cks = {json.loads(c.read_text(encoding="utf-8"))["partition_key"]: json.loads(c.read_text(encoding="utf-8")) for c in p.ckpts()}
     assert set(cks) == {"a", "b"} and cks["a"]["key"] == "a"
 
     p.approve("b")
@@ -501,7 +501,7 @@ def test_per_run_caps_are_cumulative_across_the_park(mod, fk, tmp_path):
     p = Pipe(mod, tmp_path)
     _with_policy(p, {"budget": {"max_tokens": 15}})                     # each fake call uses 10 tokens
     assert p.run().success                                              # draft: 10 <= 15
-    assert json.loads(p.ckpts()[0].read_text())["state"]["__policy_usage__"]["tokens"] == 10
+    assert json.loads(p.ckpts()[0].read_text(encoding="utf-8"))["state"]["__policy_usage__"]["tokens"] == 10
     p.approve()
     (rr,), _ = p.tick()
     r2 = p.resume(rr, raise_on_error=False)
@@ -537,7 +537,7 @@ def test_a_failed_resume_stays_resumable_up_to_max_resumes(mod, fk, tmp_path, pe
         (rr,), _ = p.tick()
         keys.append(rr.run_key)
         assert not p.resume(rr, raise_on_error=False).success
-        assert json.loads(p.ckpts()[0].read_text())["resume_count"] == attempt
+        assert json.loads(p.ckpts()[0].read_text(encoding="utf-8"))["resume_count"] == attempt
     assert len(set(keys)) == 2 and keys[0].endswith(":0") and keys[1].endswith(":1")   # a retry is a NEW run_key, so it is not de-duplicated away
     reqs, why = p.tick()
     assert reqs == [] and "exhausted" in why and p.ckpts()                 # needs a person; the checkpoint is kept
@@ -552,7 +552,7 @@ def test_a_resume_whose_approval_vanished_does_not_proceed(mod, fk, tmp_path):
     ckid = p.ckpts()[0].stem
     r = p.run(tags={"agentic/resume_checkpoint": ckid}, raise_on_error=False)   # launched by hand, nothing approved, not expired
     assert not r.success and fk.n("Publish:") == 0
-    assert json.loads(p.ckpts()[0].read_text())["resume_count"] == 1
+    assert json.loads(p.ckpts()[0].read_text(encoding="utf-8"))["resume_count"] == 1
 
 
 def test_a_resume_is_not_duplicated_while_its_run_is_alive_and_is_retried_when_it_died(mod, fk, tmp_path):
@@ -563,8 +563,8 @@ def test_a_resume_is_not_duplicated_while_its_run_is_alive_and_is_retried_when_i
     live = p.inst.create_run_for_job(job_def=p.defs.resolve_job_def("p_approval_resume_job"))   # NOT_STARTED: still in flight
     store = mod._ApprovalStore(str(pathlib.Path(p.ap) / "checkpoints"))
     store.write_text(store.path(f"{ck.stem}.claim.1"), json.dumps({"run_id": live.run_id, "claimed_at": mod._now_iso()}))
-    data = json.loads(ck.read_text())
-    ck.write_text(json.dumps({**data, "resume_count": 1}))
+    data = json.loads(ck.read_text(encoding="utf-8"))
+    ck.write_text(json.dumps({**data, "resume_count": 1}), encoding="utf-8")
     reqs, why = p.tick()
     assert reqs == [] and "in flight" in why
     p.inst.report_run_failed(live)                                      # the claiming run died (OOM, node loss, ...)
@@ -610,7 +610,7 @@ def test_two_real_resume_runs_at_once_do_the_downstream_work_once(mod, fk, tmp_p
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert fk.n("Publish:") == 1 and sum(1 for r in out if r.success) == 1
-    assert json.loads(pathlib.Path(p.ap, "k1.json").read_text())["consumed_at"]   # `once` consumed by the single winner
+    assert json.loads(pathlib.Path(p.ap, "k1.json").read_text(encoding="utf-8"))["consumed_at"]   # `once` consumed by the single winner
 
 
 # ── invoke_component before a park gate (numpy/pandas types must checkpoint as real JSON) ──────────────────────────
@@ -646,7 +646,7 @@ def test_invoke_component_before_a_park_gate_checkpoints_real_numpy_pandas_typed
 
     ckpt_files = list((tmp_path / "approvals" / "checkpoints").glob("*.json"))
     assert len(ckpt_files) == 1, "the park gate must actually write a checkpoint -- confirms build_defs succeeding wasn't a fluke"
-    ckpt = json.loads(ckpt_files[0].read_text())  # must parse as real JSON -- this is what _to_jsonable would have rejected before the fix
+    ckpt = json.loads(ckpt_files[0].read_text(encoding="utf-8"))  # must parse as real JSON -- this is what _to_jsonable would have rejected before the fix
     assert ckpt["state"]["kept"]["items"][0]["item"]["id"] in (1, 3)
 
 

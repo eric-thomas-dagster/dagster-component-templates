@@ -31,10 +31,10 @@ def context_dir(tmp_path):
     (root / "tables").mkdir(parents=True)
     (root / "metrics").mkdir(parents=True)
     (root / "tables" / "notes.yaml").write_text(
-        "table: notes\nrequired_filter: \"owner_email = {caller} OR owner_email IS NULL\"\n")
-    (root / "tables" / "revenue.yaml").write_text("table: revenue\n")
+        "table: notes\nrequired_filter: \"owner_email = {caller} OR owner_email IS NULL\"\n", encoding="utf-8")
+    (root / "tables" / "revenue.yaml").write_text("table: revenue\n", encoding="utf-8")
     (root / "metrics" / "note_count.yaml").write_text(
-        "name: note_count\nkind: simple\ntable: notes\nexpression: COUNT(*)\n")
+        "name: note_count\nkind: simple\ntable: notes\nexpression: COUNT(*)\n", encoding="utf-8")
     return str(root)
 
 

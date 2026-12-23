@@ -39,7 +39,7 @@ class _Msg:
 
 def _materialize(monkeypatch, tmp_path, mcp_servers):
     script = tmp_path / "server.py"
-    script.write_text(SERVER)
+    script.write_text(SERVER, encoding="utf-8")
 
     async def acompletion(messages, **kw):
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=_Msg("done"))])

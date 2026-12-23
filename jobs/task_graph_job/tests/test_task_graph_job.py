@@ -67,8 +67,8 @@ def skip_me():
 
 def flaky(counter, succeed_on):
     path = pathlib.Path(counter)
-    n = int(path.read_text()) + 1 if path.exists() else 1
-    path.write_text(str(n))
+    n = int(path.read_text(encoding="utf-8")) + 1 if path.exists() else 1
+    path.write_text(str(n), encoding="utf-8")
     if n < succeed_on:
         raise RuntimeError(f"attempt {n} fails")
     return n
@@ -390,7 +390,7 @@ def test_retries_exhausted_in_mixed_mode_reports_failed_once(tmp_path):
     counter = str(tmp_path / "n")
     r = run([py("f", "flaky", kwargs={"counter": counter, "succeed_on": 99}, retries=1, retry_delay_seconds=0),
              cmd("after", "echo after", ["f"], trigger_rule="all_done")])
-    assert pathlib.Path(counter).read_text() == "2"
+    assert pathlib.Path(counter).read_text(encoding="utf-8") == "2"
     assert r.events["f"].count("STEP_OUTPUT") == 1 and r.state("f") == "failed"
     assert r.state("after") == "success"
 

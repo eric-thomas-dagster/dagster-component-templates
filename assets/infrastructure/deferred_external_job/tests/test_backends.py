@@ -122,7 +122,7 @@ def test_pipes_messages_written_after_the_submit_run_land_on_the_collect_run(ins
             return mod.JobState(mod.SUCCEEDED if done else mod.RUNNING, metadata={"job": "x"})
 
         def collect(self, context, handle, state):
-            lines = Path(handle["messages_path"]).read_text().splitlines()
+            lines = Path(handle["messages_path"]).read_text(encoding="utf-8").splitlines()
             return mod._merge_metadata(mod._replay_pipes_messages(context, lines), state.metadata)
 
     monkeypatch.setitem(mod._BACKENDS, "databricks", FilePipes)
@@ -977,7 +977,7 @@ def test_component_loads_through_yaml_type_string(tmp_path):
     """example.yaml parses and builds (the same check the manifest validator runs)."""
     import yaml
 
-    doc = yaml.safe_load((Path(mod.__file__).parent / "example.yaml").read_text())
+    doc = yaml.safe_load((Path(mod.__file__).parent / "example.yaml").read_text(encoding="utf-8"))
     component = mod.DeferredExternalJobComponent(**doc["attributes"])
     repo = component.build_defs(None).get_repository_def()
     assert dg.AssetKey(["analytics", "daily_trades"]) in repo.assets_defs_by_key
@@ -1012,7 +1012,7 @@ def test_nested_databricks_job_parameters_coerced_through_real_yaml_resolver(tmp
         f"spec = importlib.util.spec_from_file_location('{shim_name}_real', {str(comp_path)!r})\n"
         "mod = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(mod)\n"
-        "DeferredExternalJobComponent = mod.DeferredExternalJobComponent\n"
+        "DeferredExternalJobComponent = mod.DeferredExternalJobComponent\n", encoding="utf-8"
     )
     sys.path.insert(0, str(tmp_path))
 
@@ -1031,7 +1031,7 @@ def test_nested_databricks_job_parameters_coerced_through_real_yaml_resolver(tmp
                 "    job_id: 123\n"
                 "    job_parameters:\n"
                 "      retries: 3\n"
-                "      overwrite: true\n"
+                "      overwrite: true\n", encoding="utf-8"
             )
             # Without DatabricksConfig's own model_validator(mode="before") coercing `retries: 3`
             # and `overwrite: true` to strings first, Pydantic's Dict[str, str] field validation

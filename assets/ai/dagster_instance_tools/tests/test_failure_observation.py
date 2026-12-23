@@ -43,7 +43,7 @@ def env(ing, mod, tmp_path):
         return dg.materialize(c.build_defs(None).assets, resources={"context_receipts": store}, instance=inst, raise_on_error=False)
 
     def heal():
-        with open(path, "w", newline="") as f:
+        with open(path, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=["receipt_id", "reaction", "user"])
             w.writeheader()
             w.writerow({"receipt_id": rid, "reaction": "good", "user": "u1"})

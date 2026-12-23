@@ -1576,7 +1576,7 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
                 self.filter_by_name_pattern, self.exclude_name_pattern, self.filter_by_tags,
             )
 
-        state_path.write_text(json.dumps(state, indent=2))
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
     def get_adf_client(
         self,
@@ -1617,7 +1617,7 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
                 )
             return Definitions()
 
-        state = json.loads(state_path.read_text())
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         pipelines = state.get("pipelines", [])
         trigger_names = [
             t["name"] if isinstance(t, dict) else t

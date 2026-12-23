@@ -71,7 +71,7 @@ def _cache_is_complete(cache_dir: Path) -> bool:
 
 
 def _mark_cache_complete(cache_dir: Path) -> None:
-    (cache_dir / _CACHE_COMPLETE_MARKER).write_text("")
+    (cache_dir / _CACHE_COMPLETE_MARKER).write_text("", encoding="utf-8")
 
 
 def _git_checkout_cache_dir(git_url: str, git_ref: str) -> Path:
@@ -102,7 +102,7 @@ def _ensure_git_checkout(git_url: str, git_ref: str, git_token_env_var: Optional
     shutil.rmtree(partial_dir, ignore_errors=True)
     result = subprocess.run(
         ["git", *extra_args, "clone", "--depth", "1", "--branch", git_ref, "--single-branch", git_url, partial_dir],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0:
         shutil.rmtree(partial_dir, ignore_errors=True)
@@ -254,7 +254,7 @@ class SkillResource(dg.ConfigurableResource):
         once it has actually chosen to use the skill -- never inlined up front."""
         skill_dir = self._skill_dir()
         skill_md = skill_dir / "SKILL.md"
-        content = skill_md.read_text()
+        content = skill_md.read_text(encoding="utf-8")
         files = sorted(
             str(p.relative_to(skill_dir)) for p in skill_dir.rglob("*")
             if p.is_file() and p.name not in ("SKILL.md", _CACHE_COMPLETE_MARKER)
@@ -270,7 +270,7 @@ class SkillResource(dg.ConfigurableResource):
             raise ValueError(f"{relative_path!r} escapes the skill folder {skill_dir}")
         if not target.is_file():
             raise FileNotFoundError(f"No such file {relative_path!r} in skill folder {skill_dir}")
-        return target.read_text()
+        return target.read_text(encoding="utf-8")
 
 
 _CODE_EXTENSIONS = {".py", ".js", ".ts", ".sh", ".bash", ".rb", ".pl", ".go", ".rs", ".java", ".ipynb", ".ps1"}
@@ -298,7 +298,7 @@ def _classify_skill_dir(skill_dir: Path) -> Dict[str, Any]:
     run_hint = False
     skill_md = skill_dir / "SKILL.md"
     if skill_md.is_file():
-        _, body = _split_frontmatter(skill_md.read_text())
+        _, body = _split_frontmatter(skill_md.read_text(encoding="utf-8"))
         run_hint = bool(_RUN_HINT_PATTERN.search(body))
     if code_files or run_hint:
         return {"runnable_here": False, "needs_code_execution": True, "code_execution_files": sorted(code_files)}
@@ -347,7 +347,7 @@ def _load_anthropic_skills_registry() -> Dict[str, Dict[str, str]]:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -357,7 +357,7 @@ def _save_anthropic_skills_registry(registry: Dict[str, Dict[str, str]]) -> None
     with _ANTHROPIC_SKILLS_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(registry))
+        tmp.write_text(json.dumps(registry), encoding="utf-8")
         tmp.replace(path)
 
 
@@ -408,7 +408,7 @@ def _publish_custom_anthropic_skill(skill_dir: Path, name: str, api_key_env_var:
 
 def _read_skill_md_or_none(folder: Path) -> Optional[str]:
     skill_md = folder / "SKILL.md"
-    return skill_md.read_text() if skill_md.is_file() else None
+    return skill_md.read_text(encoding="utf-8") if skill_md.is_file() else None
 
 
 def _sanitize_skill_key(folder_name: str) -> str:
@@ -657,7 +657,7 @@ class SkillResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         if not skill_md.is_file():
             raise ValueError(f"SkillResourceComponent {self.resource_key!r}: no SKILL.md found at {skill_md} (source: {checked_path_desc}).")
 
-        frontmatter, _ = _split_frontmatter(skill_md.read_text())
+        frontmatter, _ = _split_frontmatter(skill_md.read_text(encoding="utf-8"))
 
         resolved_name = self.name or frontmatter.get("name") or self.resource_key
         resolved_description = self.description or frontmatter.get("description")

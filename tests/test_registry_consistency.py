@@ -20,7 +20,7 @@ INIT = ROOT / "dagster_community_components" / "__init__.py"
 
 
 def _registry() -> dict[str, str]:
-    src = INIT.read_text()
+    src = INIT.read_text(encoding="utf-8")
     m = re.search(r"_CLASS_PATHS[^=]*=\s*(\{.*?\n\})", src, re.S)
     assert m, "couldn't find _CLASS_PATHS in __init__.py"
     return ast.literal_eval(m.group(1))
@@ -44,7 +44,7 @@ def test_every_registered_class_exists_in_its_source_file():
         if not f.exists():
             problems.append(f"{name}: source file missing ({f.relative_to(ROOT)})")
             continue
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         if not re.search(rf"^\s*class {re.escape(name)}\b|^\s*{re.escape(name)}\s*=", text, re.M):
             problems.append(f"{name}: not defined in {f.relative_to(ROOT)}")
     assert not problems, "registry/source mismatch:\n  " + "\n  ".join(problems)

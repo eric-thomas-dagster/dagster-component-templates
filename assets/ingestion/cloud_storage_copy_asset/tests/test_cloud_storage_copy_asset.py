@@ -72,7 +72,7 @@ def test_dataframe_mode_auto_detects_source_format(mod, tmp_path):
     component = _make_component(mod, source_path=str(src), copy_mode="dataframe", sink_path=str(sink), sink_format="csv")
     result = _materialize(component)
     assert result.success
-    assert "a" in sink.read_text()
+    assert "a" in sink.read_text(encoding="utf-8")
 
 
 def test_sink_table_uses_the_real_duckdb_fast_path(mod, tmp_path):

@@ -37,7 +37,7 @@ def test_post_with_json_body_headers_and_query(mod, server, tmp_path):
         query_params={"day": "2026-01-03"}, dest_url=str(dest),
     )
     assert result.success
-    echoed = json.loads(dest.read_text())
+    echoed = json.loads(dest.read_text(encoding="utf-8"))
     assert echoed["method"] == "POST" and echoed["path"] == "/echo?day=2026-01-03"
     assert json.loads(echoed["body"]) == {"report": "cases"}
     assert seen[0]["headers"]["X-Client"] == "dagster" and seen[0]["headers"]["X-Num"] == "7"

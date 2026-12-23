@@ -48,7 +48,7 @@ def _materialize(comp, df, **kwargs):
 
 
 def _demo_metadatas(demo_path):
-    data = json.loads(demo_path.read_text())
+    data = json.loads(demo_path.read_text(encoding="utf-8"))
     vectors = data["indexes"]["idx"]["vectors"]
     return {key: v["metadata"] for key, v in vectors.items()}
 

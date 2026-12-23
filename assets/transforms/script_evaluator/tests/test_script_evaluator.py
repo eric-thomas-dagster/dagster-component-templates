@@ -191,7 +191,7 @@ def test_state_persists_across_runs_via_state_path(mod, tmp_path):
         r = mod._execute_isolated("jython", None, script, None, [{"a": 1}], {}, state, "record", "fail", 10, 64_000_000)
         mod._write_state(state_path, r["state"])
 
-    final = json.loads(open(state_path).read())
+    final = json.loads(open(state_path, encoding="utf-8").read())
     assert final["count"] == 3
 
 

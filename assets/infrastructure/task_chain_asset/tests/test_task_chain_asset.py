@@ -113,7 +113,7 @@ def test_two_command_steps_run_in_order(mod, tmp_path):
     ])
     result, asset_def = _materialize(component)
     assert result.success
-    assert marker.read_text() == "1\n2\n"
+    assert marker.read_text(encoding="utf-8") == "1\n2\n"
     results = _step_results(result, asset_def)
     assert [r["id"] for r in results] == ["first", "second"]
     assert all(r["status"] == "success" for r in results)

@@ -200,7 +200,7 @@ class SparkSubmitResource(dg.ConfigurableResource):
         proc = subprocess.Popen(
             cmd, env=merged_env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1,
+            text=True, bufsize=1, encoding="utf-8", errors="replace",
         )
 
         timed_out = {"flag": False}
@@ -288,7 +288,7 @@ class SparkSubmitResource(dg.ConfigurableResource):
             status_cmd = [self.spark_submit_binary, "--status", submission_id]
             if master:
                 status_cmd += ["--master", master]
-            proc = subprocess.run(status_cmd, capture_output=True, text=True)
+            proc = subprocess.run(status_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             output = (proc.stdout or "") + (proc.stderr or "")
             if log:
                 log.info(f"spark_submit_resource: polling status of {submission_id}: {output.strip()[:200]}")

@@ -127,10 +127,10 @@ def test_warehouse_reproduction_reaches_the_real_subprocess_warehouse_backend(tm
     monkeypatch.delenv("CP_TEST_MD_TOKEN", raising=False)
     context_dir = tmp_path / "context"
     (context_dir / "tables").mkdir(parents=True)
-    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n")
+    (context_dir / "tables" / "orders.yaml").write_text("table: orders\ndescription: orders\n", encoding="utf-8")
     (context_dir / "metrics").mkdir()
     (context_dir / "metrics" / "order_count.yaml").write_text(
-        "name: order_count\nkind: query\nsql: \"select count(*) as value from orders\"\n"
+        "name: order_count\nkind: query\nsql: \"select count(*) as value from orders\"\n", encoding="utf-8"
     )
     server = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "context_sql_tool_server" / "component.py")
     verdict, _ = mod._verify_numbers_reproduce(

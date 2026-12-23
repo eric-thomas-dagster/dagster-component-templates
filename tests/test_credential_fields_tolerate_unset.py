@@ -35,7 +35,7 @@ from validate_manifest import (  # noqa: E402
 
 
 def _password_fields(schema_path: Path) -> list[str]:
-    attrs = json.loads(schema_path.read_text()).get("attributes") or {}
+    attrs = json.loads(schema_path.read_text(encoding="utf-8")).get("attributes") or {}
     return [k for k, v in attrs.items() if isinstance(v, dict) and v.get("ui:widget") == "password"]
 
 
@@ -57,7 +57,7 @@ def test_found_a_reasonable_number_of_secret_bearing_components():
 
 @pytest.mark.parametrize("comp_dir,fields", CASES, ids=[str(c.relative_to(ROOT)) for c, _ in CASES])
 def test_credential_field_is_not_a_bare_required_str(comp_dir: Path, fields: list[str]):
-    src = (comp_dir / "component.py").read_text()
+    src = (comp_dir / "component.py").read_text(encoding="utf-8")
     bad = []
     for field in fields:
         import re
@@ -87,7 +87,7 @@ def test_build_defs_tolerates_the_credential_fields_being_unset(comp_dir: Path, 
     example_yaml = comp_dir / "example.yaml"
     if not example_yaml.exists():
         pytest.skip("no example.yaml")
-    with example_yaml.open() as f:
+    with example_yaml.open(encoding="utf-8") as f:
         docs = list(yaml.safe_load_all(f))
     primary = _pick_primary_yaml_doc(docs)
     if primary is None:

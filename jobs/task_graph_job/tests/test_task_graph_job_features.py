@@ -94,6 +94,12 @@ def dag_cb(ctx):
         fh.write(f"dag:{ctx['dag_id']}:{ctx['dag_run'].state}:{','.join(ctx['failed_tasks'])}:{ctx['run_id'] == ctx['dag_run'].run_id}\n")
 
 
+def dag_cb_ti(ctx):
+    with open(ctx["params"]["cb_log"], "a", encoding="utf-8") as fh:
+        states = ",".join(f"{k}={v.state}" for k, v in ctx["task_instances"].items())
+        fh.write(f"ti:{ctx['ti'].task_id}:{ctx['ti'].state}:{ctx['task_instance'] is ctx['ti']}:{states}\n")
+
+
 # ---- helpers ------------------------------------------------------------------------------------
 
 
@@ -451,6 +457,29 @@ def test_outputs_are_dagster_outputs_and_feed_inputs():
     assert r.value("c") == {"a": 1, "b": "two"} and r.value("from_cmd") == "two"
 
 
+def test_command_inputs_are_exported_under_their_own_name_too():
+    # example_bash_operator: Airflow passes two keyed XComs to a BashOperator as env={"DAG_FOLDER": ..., "FILE_COUNT": ...}
+    r = run([
+        cmd("describe", """printf '{"dag_folder": "/x/dags", "file_count": 2}\\n'""", multiple_outputs=True),
+        cmd("show", 'echo "found $FILE_COUNT under $DAG_FOLDER ($UPSTREAM_DAG_FOLDER)"',
+            inputs={"DAG_FOLDER": "describe.dag_folder", "FILE_COUNT": "describe.file_count"}),
+    ])
+    assert r.success
+    assert r.value("show") == "found 2 under /x/dags (/x/dags)"
+
+
+def test_env_is_rendered_with_render_template_only():
+    r = run([
+        py("up", "give", kwargs={"value": "upval"}),
+        cmd("t", 'echo "$DAY|$UP|$PLAIN"', ["up"], render_template=True,
+            env={"DAY": "{{ ds_nodash }}", "UP": "{{ ti.xcom_pull(task_ids='up') }}", "PLAIN": "p"}),
+        cmd("n", 'echo "$DAY"', env={"DAY": "{{ ds }}"}),
+    ], params={"logical_date": "2024-03-01"})
+    assert r.success
+    assert r.value("t") == "20240301|upval|p"
+    assert r.value("n") == "{{ ds }}"
+
+
 def test_outputs_in_trigger_rule_job():
     r = run([
         py("s", "stats", outputs=["total", "count"]),
@@ -611,6 +640,20 @@ def test_job_level_callbacks(tmp_path, executor):
             params={"cb_log": str(log)}, **attrs)
     assert not r.success
     assert log.read_text(encoding="utf-8").splitlines() == ["dag:tg:success::True", "dag:tg:failed:b:True"]
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_job_level_callbacks_get_a_task_instance(tmp_path, executor):
+    log = tmp_path / "cb.log"
+    attrs = {"on_success_callback": f"{HERE}.dag_cb_ti", "on_failure_callback": f"{HERE}.dag_cb_ti"}
+    assert run([py("a", "give", kwargs={"value": 1}), py("b", "give", ["a"], kwargs={"value": 2})], executor=executor,
+               params={"cb_log": str(log)}, **attrs).success
+    # on failure: the last FAILED step, even when another step finished after it
+    assert not run([py("bad", "boom"), py("ok", "give", kwargs={"value": 1}), cmd("after", "echo x", ["ok"])], executor=executor,
+                   params={"cb_log": str(log)}, **attrs).success
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "ti:b:success:True:a=success,b=success"
+    assert lines[1].startswith("ti:bad:failed:True:") and "bad=failed" in lines[1] and "after=success" in lines[1]
 
 
 def test_job_level_callbacks_with_trigger_rules_keep_the_forced_setting(tmp_path):

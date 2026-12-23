@@ -628,6 +628,9 @@ def _kill_process_tree(proc) -> None:
         pass
 
 
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, Any], context,
                  extra_env: Optional[Dict[str, str]] = None, actx=None) -> Optional[str]:
     """`bash -c` the step's command; returns the last non-empty stdout line (BashOperator XCom)."""
@@ -656,7 +659,10 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
         if value is not None:  # unset when the upstream produced no value
             env[f"UPSTREAM_{_safe(up_id).upper()}"] = _env_value(value)
     env.update(extra_env or {})
-    env.update(step.get("env") or {})
+    step_env = {k: str(v) for k, v in (step.get("env") or {}).items()}
+    if step.get("render_template"):                       # BashOperator renders `env` too (a template field)
+        step_env = {k: _render(v, actx(), step["id"]) for k, v in step_env.items()}
+    env.update(step_env)
 
     timeout = step.get("execution_timeout_seconds")
     tmp = None
@@ -910,7 +916,13 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         callbacks("on_execute_callback", "running")
         try:
             if step["type"] == "command":
-                extra = {f"UPSTREAM_{_safe(p).upper()}": _env_value(v) for p, v in (mapped or {}).items() if v is not None}
+                extra = {}
+                for p_, v_ in (mapped or {}).items():
+                    if v_ is None:
+                        continue
+                    extra[f"UPSTREAM_{_safe(p_).upper()}"] = _env_value(v_)
+                    if _ENV_NAME.match(p_):              # also under its own name: Airflow's env={"NAME": XComArg}
+                        extra[p_] = _env_value(v_)
                 if step.get("airflow_context_env"):
                     c = actx()
                     extra.update({
@@ -1189,17 +1201,21 @@ class _DagCallbackExecutor(dg.Executor):
 
     def execute(self, plan_context, execution_plan):
         failed: List[str] = []
+        finished: Dict[str, str] = {}                     # step key -> end state, in finishing order
         try:
             for event in self._inner.execute(plan_context, execution_plan):
-                if event.is_step_failure and event.step_key:
-                    failed.append(event.step_key)
+                if event.step_key and (event.is_step_failure or event.is_step_success):
+                    finished.pop(event.step_key, None)
+                    finished[event.step_key] = "failed" if event.is_step_failure else "success"
+                    if event.is_step_failure:
+                        failed.append(event.step_key)
                 yield event
         except Exception as e:
-            self._fire(plan_context, failed, e)
+            self._fire(plan_context, failed, e, finished)
             raise
-        self._fire(plan_context, failed, None)
+        self._fire(plan_context, failed, None, finished)
 
-    def _fire(self, plan_context, failed: List[str], exc: Optional[BaseException]) -> None:
+    def _fire(self, plan_context, failed: List[str], exc: Optional[BaseException], finished: Optional[Dict[str, str]] = None) -> None:
         ok = not failed and exc is None
         paths = self._on_success if ok else self._on_failure
         if not paths:
@@ -1220,6 +1236,13 @@ class _DagCallbackExecutor(dg.Executor):
             "failed_tasks": sorted(set(failed)),
             "exception": exc,
         }
+        finished = finished or {}
+        # Airflow passes DAG-level callbacks a task instance: the last failed task on failure, the last
+        # task to finish otherwise. Here: the step that finished last in that state (None if none ran).
+        pick = next((k for k in reversed(list(finished)) if ok or finished[k] == "failed"), None)
+        ti = None if pick is None else _Obj(pick, task_id=pick, dag_id=self._job_name, run_id=run_id, state=finished[pick])
+        ctx.update(ti=ti, task_instance=ti, task_instances={
+            k: _Obj(k, task_id=k, dag_id=self._job_name, run_id=run_id, state=v) for k, v in finished.items()})
         kind = "on_success_callback" if ok else "on_failure_callback"
         for path in paths:
             try:

@@ -48,6 +48,7 @@ attributes:
 | `@task.branch` / `BranchPythonOperator` | `branch: true` on a python step |
 | TaskFlow argument passing (`process(data=extract())`) | `inputs: {data: extract}` |
 | `@task(multiple_outputs=True)`, `XComArg["key"]` | `multiple_outputs: true` / `outputs: [...]`, `inputs: {x: step.key}` |
+| `BashOperator(env={"NAME": XComArg})` | `inputs: {NAME: step.key}` (exported as `$NAME`) |
 | Jinja in `bash_command` (`{{ ds }}`, `{{ params.x }}`, `{{ ti.xcom_pull(...) }}`) | `render_template: true` |
 | `AIRFLOW_CTX_*` env vars | `airflow_context_env: true` |
 | `on_execute_callback`, `on_success_callback`, `on_failure_callback`, `on_retry_callback` | same names on a step; `on_success_callback` / `on_failure_callback` on the job |
@@ -192,7 +193,12 @@ receives the value unchanged, without an adapter:
 - A list keeps the default names: `inputs: [transform]` passes only `transform` (as `transform`).
 - `step_id.key` passes one key of a step with `outputs` / `multiple_outputs` (next section).
 - Command steps get `UPSTREAM_<PARAM_NAME>` for each entry (`inputs: {data: transform}` ->
-  `$UPSTREAM_DATA`), in addition to the usual `UPSTREAM_<STEP_ID>` variables.
+  `$UPSTREAM_DATA`), in addition to the usual `UPSTREAM_<STEP_ID>` variables, and the value under the
+  entry's own name when that is a valid variable name. So Airflow's
+  `BashOperator(env={"DAG_FOLDER": describe["dag_folder"]})` is
+  `inputs: {DAG_FOLDER: describe.dag_folder}` and the command (`echo "$DAG_FOLDER"`) stays as written.
+- `env` on a command step sets fixed variables; with `render_template: true` its values are rendered
+  like the command (BashOperator's `env` is a template field).
 
 ## Multiple outputs
 
@@ -291,7 +297,15 @@ They run in the run process, once every step has finished: the component wraps t
 counts as failed when any step failed, as Dagster decides. This was chosen over run-status sensors
 (which run later in the daemon and need it running) and over a final op (which can't observe steps
 that a branch or a failure kept from running). `execute_in_process` bypasses the job's executor, so
-it doesn't call job-level callbacks; real runs (`dg dev`, the daemon, `execute_job`) do.
+it doesn't call job-level callbacks; real runs (`dg dev`, the daemon, `execute_job`) do. In a test,
+run the job with `dg.execute_job(dg.reconstructable(...), run_config={"execution": {"config": {"in_process": {}}}})`
+to see them.
+
+Besides the keys above, the context has `ti` / `task_instance`, as Airflow's DAG-level callbacks get:
+the last step that failed when the run failed, otherwise the last step to finish (`task_id`, `state`,
+`dag_id`, `run_id`; `None` when no step ran), and `task_instances`, every finished step by key, in
+finishing order. So a callback written for Airflow (`context["ti"].task_id`, `context["ti"].state`)
+runs unchanged.
 
 ## Params
 

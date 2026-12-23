@@ -1639,6 +1639,7 @@ _CLASS_PATHS: dict[str, str] = {
     "TalkdeskIngestionComponent": "assets/ingestion/talkdesk_ingestion/component.py",
     "TaskAssetComponent": "assets/infrastructure/task_asset/component.py",
     "TaskChainAssetComponent": "assets/infrastructure/task_chain_asset/component.py",
+    "TaskGraphJobComponent": "jobs/task_graph_job/component.py",
     "TavilyIngestionComponent": "assets/ingestion/tavily_ingestion/component.py",
     "TavilyToolServerComponent": "assets/ai/tavily_tool_server/component.py",
     "TealiumIngestionComponent": "assets/ingestion/tealium_ingestion/component.py",

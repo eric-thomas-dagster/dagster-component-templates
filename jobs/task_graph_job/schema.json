@@ -85,7 +85,7 @@
     "steps": {
       "type": "array",
       "label": "Steps",
-      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99, airflow_context_env), or callable_path 'module:function' (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, on_execute_callback, on_success_callback, on_failure_callback, on_retry_callback, description.",
+      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99, airflow_context_env), or callable_path 'module:function' (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, on_execute_callback, on_success_callback, on_failure_callback, on_retry_callback, description, inlets / outlets (asset keys, or {Airflow asset name or uri: asset key}), expand ({param: list | upstream id}), teardown.",
       "required": true,
       "items": {
         "type": "object",
@@ -261,6 +261,49 @@
               "type": "string"
             },
             "description": "Callback(s) after a failed attempt that will be retried (context has `exception`)."
+          },
+          "outlets": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Assets the step updates: a materialization of each when it succeeds, with outlet_events[asset].extra as metadata. A list of asset keys ('a/b'), or {Airflow asset name or uri: asset key}."
+          },
+          "inlets": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Assets the step reads: inlet_events[asset] lists their materializations (oldest first). A list of asset keys, or {Airflow asset name or uri: asset key}."
+          },
+          "expand": {
+            "type": "object",
+            "description": "Dynamic task mapping: {param: list | 'upstream_id' / 'upstream_id.key'}; one call per element (cross product for several), the value is the list of results. Command steps map command, env or an env var name."
+          },
+          "teardown": {
+            "type": "boolean",
+            "default": false,
+            "description": "A teardown task: trigger_rule defaults to all_done, and its failure doesn't fail the run (as in Airflow)."
           }
         }
       }

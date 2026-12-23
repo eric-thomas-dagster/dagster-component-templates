@@ -154,3 +154,20 @@ def test_condition_name_not_monitored_rejected():
 def test_condition_and_require_all_are_exclusive():
     with pytest.raises(ValueError, match="either condition or require_all"):
         _setup(condition="up/a & up/b", require_all=True)
+
+
+def test_run_request_tags_the_materializations_it_consumes():
+    """The `airflow/triggering_asset_events` tag lets the run read the events that triggered it (task_graph_job's
+    triggering_asset_events)."""
+    import json
+
+    defs, assets = _setup()
+    instance = dg.DagsterInstance.ephemeral()
+    _mat(assets, instance, "up/a", "up/b")
+    (rr,) = _tick(defs, instance).run_requests
+    tagged = json.loads(rr.tags[mod.TRIGGERING_EVENTS_TAG])
+    assert sorted(tagged) == ["up/a", "up/b"]
+    latest = {k: instance.get_latest_materialization_event(dg.AssetKey(k.split("/"))) for k in tagged}
+    for k, ids in tagged.items():
+        recs = instance.fetch_materializations(dg.AssetKey(k.split("/")), limit=1).records
+        assert ids == [recs[0].storage_id] and latest[k] is not None

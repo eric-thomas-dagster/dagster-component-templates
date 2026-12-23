@@ -47,7 +47,7 @@ The sensor keeps one queue of the monitored assets that updated since the last r
 
 ## Run keys
 
-Each run request's `run_key` names the materializations it consumes (`<sensor_name>:<storage ids>`). Before, the key came from the cursor as it was before the tick, so the first run was always `<sensor_name>_None`; after a cursor reset, or a sensor recreated with the same name, that key repeated and Dagster silently dropped the run.
+Each run request's `run_key` names the materializations it consumes (`<sensor_name>:<storage ids>`). The run also gets the tag `airflow/triggering_asset_events`, JSON `{asset key: [storage id]}` of those materializations, so the job can read what triggered it: `task_graph_job` gives its steps that as `triggering_asset_events` / `triggering_dataset_events`, like Airflow. Before, the key came from the cursor as it was before the tick, so the first run was always `<sensor_name>_None`; after a cursor reset, or a sensor recreated with the same name, that key repeated and Dagster silently dropped the run.
 
 The sensor declares `job_name` as its target, so Dagster accepts its `RunRequest` for a job defined anywhere in the same code location (before this, ticks failed with "RunRequest for a sensor lacking a specified target" even though `dg check defs` passed).
 

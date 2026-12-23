@@ -23,10 +23,15 @@ asset-key list, the full Dagster selection DSL via
 `"*"` for everything, or a bare fnmatch glob fallback -- resolved against
 sibling assets in the same defs folder.
 """
+import json
 from typing import Any, List, Optional, Union
 
 import dagster as dg
 from pydantic import Field
+
+# Run tag naming the materializations a run consumes: {asset key: [storage ids]} (read by task_graph_job's
+# triggering_asset_events / triggering_dataset_events).
+TRIGGERING_EVENTS_TAG = "airflow/triggering_asset_events"
 
 
 # BEGIN sibling defs (skip self)
@@ -348,6 +353,11 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 str(record.storage_id) for record in sorted(new_records.values(), key=lambda r: r.storage_id)
             )
             context.advance_all_cursors()
-            yield dg.RunRequest(run_key=run_key, job_name=job_name)
+            # The materializations this run consumes, for the run to read (task_graph_job's
+            # `triggering_asset_events`, Airflow's triggering_dataset_events).
+            triggering = {
+                key.to_user_string(): [record.storage_id] for key, record in sorted(new_records.items(), key=lambda kv: kv[1].storage_id)
+            }
+            yield dg.RunRequest(run_key=run_key, job_name=job_name, tags={TRIGGERING_EVENTS_TAG: json.dumps(triggering)})
 
         return dg.Definitions(sensors=[_sensor])

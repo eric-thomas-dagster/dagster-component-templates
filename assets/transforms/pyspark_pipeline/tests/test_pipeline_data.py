@@ -38,6 +38,19 @@ def test_parameter_reaches_spark_sql_as_a_literal(mod, orders_csv):
     assert len(injected.output_for_node("p", "result")) == 0          # quoted, so it matches nothing
 
 
+
+def test_backslash_in_a_parameter_cannot_escape_the_spark_literal(mod, tmp_path):
+    """Spark SQL reads a backslash as an escape, so \\' must not end the string: the value matches nothing (it would
+    have matched every row as 'OR 1=1'), and a real backslash in the data still matches exactly."""
+    path = tmp_path / "s.csv"
+    pd.DataFrame({"id": [1, 2], "status": ["a\\b", "paid"]}).to_csv(path, index=False)
+    c = _c(mod, parameters={"status": "paid"}, sinks=[{"from": "o", "kind": "none"}], steps=[
+        {"id": "o", "source": {"kind": "csv", "path": str(path)},
+         "operations": [{"op": "filter", "predicate": "status = @{pipeline().parameters.status}"}]}])
+    out = lambda value: run(c, run_config={"ops": {"p": {"config": {"status": value}}}}).output_for_node("p", "result")
+    assert len(out("\\' OR 1=1 --")) == 0
+    assert list(out("a\\b").id) == [1]
+
 def test_lookup_drives_a_foreach_with_per_iteration_filters(mod, orders_csv):
     c = _c(mod, variables={"totals": []}, steps=[
         {"id": "o", "source": {"kind": "csv", "path": orders_csv}},

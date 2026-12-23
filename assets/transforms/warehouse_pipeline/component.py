@@ -150,6 +150,11 @@ def _substitute_partition_key(obj, partition_key: Optional[str]):
 _SUPPORTED_DIALECTS = {"duckdb", "postgres", "postgresql", "snowflake", "bigquery",
                         "redshift", "databricks", "mssql", "mysql"}
 
+# How each dialect reads a quoted string (see _sql_literal): a backslash is ordinary in "standard" ones and an escape in
+# "backslash" ones; "safe" quoting cannot be escaped out of in either (Snowflake, MySQL and Redshift read it exactly).
+_DIALECT_STRING_STYLE = {"duckdb": "standard", "postgres": "standard", "postgresql": "standard", "mssql": "standard",
+                         "databricks": "backslash", "bigquery": "backslash"}
+
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
               "group_by", "sort", "limit", "top_n", "top_n_per_group",
               "dedup", "distinct", "union", "join", "sql",
@@ -1459,7 +1464,13 @@ def _check_px(value, where: str):
 
 # ---- SQL text --------------------------------------------------------------------------------------------------
 
-def _sql_literal(v) -> str:
+def _sql_literal(v, style: str = "safe") -> str:
+    """A value as a SQL literal. Strings are quoted for the engine's SQL dialect (`style`):
+    - "standard": '' for a quote (DuckDB, Postgres, SQL Server: a backslash is an ordinary character).
+    - "backslash": \\ and \' (Spark / Databricks SQL, BigQuery: a backslash escapes the next character).
+    - "safe" (the default, also for a database the engine cannot see): \\ and ''. It cannot be escaped out of in either
+      kind of dialect (Snowflake and MySQL read it exactly); a backslash in the value is doubled on a standard one.
+    Doubling quotes alone is not enough where a backslash escapes: \' would end the string early."""
     if v is None:
         return "NULL"
     if isinstance(v, bool):
@@ -1467,20 +1478,26 @@ def _sql_literal(v) -> str:
     if isinstance(v, (int, float)):
         return repr(v)
     if isinstance(v, (list, tuple)):
-        return ", ".join(_sql_literal(x) for x in v)          # for IN (@{...})
-    return "'" + str(v).replace("'", "''") + "'"
+        return ", ".join(_sql_literal(x, style) for x in v)   # for IN (@{...})
+    s = str(v)
+    if style == "standard":
+        return "'" + s.replace("'", "''") + "'"
+    s = s.replace("\\", "\\\\")
+    return "'" + (s.replace("'", "\\'") if style == "backslash" else s.replace("'", "''")) + "'"
 
 
-def _resolve_sql(value, run, scope):
+def _resolve_sql(value, run, scope, style=None):
     """Like _resolve, for fields that hold SQL text (a predicate, an expression, a query): each '@{...}' becomes a SQL
     literal ('O''Brien', 42, NULL, a list for IN (...)), so a parameter cannot inject SQL. A whole-field '@expr' is
-    evaluated as usual: that is SQL text you chose to compute."""
+    evaluated as usual: that is SQL text you chose to compute. Strings are quoted in the engine's style
+    (engine.sql_string_style, default "safe"; see _sql_literal)."""
+    style = style or getattr(run.engine, "sql_string_style", "safe")
     if isinstance(value, str) and "@{" in value and not value.startswith("@@"):
-        return "".join(t if k == "text" else _sql_literal(_px_eval(_px_compile(t), run, scope)) for k, t in _split_interp(value))
+        return "".join(t if k == "text" else _sql_literal(_px_eval(_px_compile(t), run, scope), style) for k, t in _split_interp(value))
     if isinstance(value, list):
-        return [_resolve_sql(v, run, scope) for v in value]
+        return [_resolve_sql(v, run, scope, style) for v in value]
     if isinstance(value, dict):
-        return {k: _resolve_sql(v, run, scope) for k, v in value.items()}
+        return {k: _resolve_sql(v, run, scope, style) for k, v in value.items()}
     return _resolve(value, run, scope)
 
 
@@ -1506,7 +1523,8 @@ def _resolve_source(src, run, scope):
     """Resolve a data source spec: SQL text in it ('query' / 'sql') gets SQL literals, everything else resolves as usual."""
     if not isinstance(src, dict):
         return _resolve(src, run, scope)
-    return {k: (_resolve_sql(v, run, scope) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
+    style = "safe" if src.get("resource_key") else None    # SQL for another database: its dialect is unknown here
+    return {k: (_resolve_sql(v, run, scope, style) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
 
 
 def _norm_deps(raw, where: str):
@@ -1941,7 +1959,8 @@ def _op_lookup(run, scope, st):
     if st.get("input"):
         frame = scope.dataset(_resolve(st["input"], run, scope))
     else:
-        spec = {k: (_resolve_sql(v, run, scope) if k == "query" else _resolve_source(v, run, scope) if k == "source" else _resolve(v, run, scope))
+        style = "safe" if st.get("resource_key") else None   # a query for another database: its dialect is unknown here
+        spec = {k: (_resolve_sql(v, run, scope, style) if k == "query" else _resolve_source(v, run, scope) if k == "source" else _resolve(v, run, scope))
                 for k, v in st.items() if not k.startswith("_") and k not in ("depends_on",)}
         frame = run.engine.read(spec, run)
     first_only = _truthy(st.get("first_row_only", True))
@@ -2262,6 +2281,7 @@ class _WarehouseStepEngine:
 
     def __init__(self, context, sa_engine, dialect: str, partition_key: Optional[str]):
         self.context, self.sa, self.dialect, self.partition_key = context, sa_engine, dialect, partition_key
+        self.sql_string_style = _DIALECT_STRING_STYLE.get(str(dialect).lower(), "safe")   # see _sql_literal
         self.sink_metadata: Dict[str, Any] = {}
         self.sql_log: List[str] = []
         self.scratch: List[str] = []

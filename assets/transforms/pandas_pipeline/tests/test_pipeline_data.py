@@ -58,6 +58,20 @@ def test_interpolation_in_sql_is_a_literal(mod, orders_csv):
     assert len(injected) == 0
 
 
+
+def test_sql_literals_cannot_be_escaped_out_of_with_a_backslash(mod, orders_csv):
+    """In dialects where a backslash escapes (Spark, Databricks, BigQuery, Snowflake, MySQL), doubling quotes alone lets
+    \\' end the string early. Each style keeps the whole value inside the literal."""
+    v = "\\' OR 1=1 --"
+    assert mod._sql_literal(v, "standard") == "'\\'' OR 1=1 --'"            # DuckDB / Postgres: \ is ordinary
+    assert mod._sql_literal(v, "backslash") == "'\\\\\\' OR 1=1 --'"     # Spark / Databricks / BigQuery
+    assert mod._sql_literal(v, "safe") == "'\\\\'' OR 1=1 --'"            # reads exactly on Snowflake / MySQL
+    assert mod._sql_literal(["a'b", "c\\d"], "backslash") == "'a\\'b', 'c\\\\d'"
+    c = _c(mod, parameters={"who": "x"}, steps=[
+        {"id": "f", "source": _src(orders_csv), "retry": 0,
+         "operations": [{"op": "filter", "predicate": "customer = @{pipeline().parameters.who}"}]}])
+    assert len(run(c, {"ops": {"p": {"config": {"who": v}}}}).output_for_node("p", "result")) == 0
+
 def test_python_expressions_are_never_resolved(mod, orders_csv):
     c = _c(mod, parameters={"p": "boom"}, steps=[
         {"id": "f", "source": _src(orders_csv), "retry": 0,

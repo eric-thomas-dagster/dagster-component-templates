@@ -8,10 +8,12 @@ run-time Jinja templating and callbacks are supported. Optionally a schedule.
 """
 
 import datetime
+import hashlib
 import importlib
 import inspect
 import itertools
 import json
+import math
 import os
 import re
 import subprocess
@@ -144,6 +146,40 @@ def _callback_paths(v) -> Optional[List[str]]:
     return paths or None
 
 
+AIRFLOW_MAX_RETRY_DELAY = 86400  # Airflow's [core] max_task_retry_delay default (24 h)
+
+
+def run_id_of(context) -> str:
+    try:
+        return str(context.run_id)
+    except Exception:
+        return ""
+
+
+def _airflow_retry_wait(step: dict, job_name: str, run_id: str, try_number: int) -> Optional[float]:
+    """Seconds before the next attempt, Airflow's way, or None to leave it to the step's RetryPolicy.
+
+    `exponential` is Airflow's retry_exponential_backoff: the wait after try N is between
+    retry_delay * 2**(N-1) and twice that (a deterministic jitter from a hash of dag, task, run and try),
+    at most 24 h and at most `max_retry_delay_seconds`. Dagster's own Backoff.EXPONENTIAL waits
+    (2**N - 1) * delay instead (60, 180, 420 s for a 60 s delay where Airflow waits about 60, 120, 240 s).
+    `max_retry_delay_seconds` also caps `fixed` and `linear` waits."""
+    backoff = step.get("retry_backoff") or "fixed"
+    cap = step.get("max_retry_delay_seconds")
+    if backoff != "exponential" and cap is None:
+        return None
+    delay = float(step["retry_delay_seconds"]) if step.get("retry_delay_seconds") is not None else 1.0
+    if backoff == "exponential":
+        min_backoff = max(1, math.ceil(delay * (2 ** (try_number - 1))))
+        h = int(hashlib.sha1(f"{job_name}#{step['id']}#{run_id}#{try_number}".encode("utf-8")).hexdigest(), 16)
+        wait = float(min(min_backoff + h % min_backoff, AIRFLOW_MAX_RETRY_DELAY))
+    elif backoff == "linear":
+        wait = delay * try_number
+    else:
+        wait = delay
+    return min(wait, float(cap)) if cap is not None else wait
+
+
 def _load_callable(path: str):
     """'module.path:function' or 'module.path.function' (attribute paths allowed after ':')."""
     path = str(path).strip()
@@ -173,6 +209,7 @@ class _StepSpec(BaseModel):
     # command
     command: Optional[str] = None
     command_file: Optional[str] = None
+    command_callable: Optional[str] = None
     env: Optional[Dict[str, Any]] = None
     cwd: Optional[str] = None
     skip_exit_code: Optional[int] = None
@@ -193,6 +230,7 @@ class _StepSpec(BaseModel):
     retries: int = 0
     retry_delay_seconds: Optional[float] = None
     retry_backoff: str = "fixed"
+    max_retry_delay_seconds: Optional[float] = None
     execution_timeout_seconds: Optional[float] = None
     op_tags: Optional[Dict[str, Any]] = None
     # callbacks
@@ -322,15 +360,17 @@ class _StepSpec(BaseModel):
 
     @model_validator(mode="after")
     def _check_type(self):
-        has_cmd = self.command is not None or self.command_file is not None
+        has_cmd = self.command is not None or self.command_file is not None or self.command_callable is not None
         has_py = self.callable_path is not None
         kind = (self.type or "").strip().lower() or ("python" if has_py and not has_cmd else "command")
         if kind not in ("command", "python"):
             raise ValueError(f"step {self.id!r}: type must be 'command' or 'python', got {self.type!r}")
         self.type = kind
         if kind == "command":
-            if (self.command is None) == (self.command_file is None):
-                raise ValueError(f"step {self.id!r}: a command step needs exactly one of `command` or `command_file`")
+            if sum(x is not None for x in (self.command, self.command_file, self.command_callable)) != 1:
+                raise ValueError(f"step {self.id!r}: a command step needs exactly one of `command`, `command_file` or `command_callable`")
+            if self.command_callable is not None and ":" not in self.command_callable and "." not in self.command_callable:
+                raise ValueError(f"step {self.id!r}: `command_callable` must be a dotted path: 'module:function'")
             if has_py or self.kwargs is not None:
                 raise ValueError(f"step {self.id!r}: `callable_path`/`kwargs` belong to python steps, not command steps")
             if self.branch:
@@ -340,7 +380,7 @@ class _StepSpec(BaseModel):
         else:
             if not self.callable_path or ":" not in self.callable_path:
                 raise ValueError(f"step {self.id!r}: a python step needs `callable_path: 'module.path:function'`")
-            bad = [k for k in ("command", "command_file", "env", "cwd", "skip_exit_code") if getattr(self, k) is not None]
+            bad = [k for k in ("command", "command_file", "command_callable", "env", "cwd", "skip_exit_code") if getattr(self, k) is not None]
             if self.airflow_context_env:
                 bad.append("airflow_context_env")
             if bad:
@@ -356,8 +396,8 @@ class _StepSpec(BaseModel):
                 if kind == "command":
                     if k not in ("command", "env") and not _ENV_NAME.match(k):
                         raise ValueError(f"step {self.id!r}: expand {k!r}: a command step maps `command`, `env` or an env var name")
-                    if k == "command" and self.command_file is not None:
-                        raise ValueError(f"step {self.id!r}: expand `command` needs `command`, not `command_file`")
+                    if k == "command" and self.command is None:
+                        raise ValueError(f"step {self.id!r}: expand `command` needs `command`, not `command_file` / `command_callable`")
                 elif not _IDENT.match(k):
                     raise ValueError(f"step {self.id!r}: expand {k!r} is not a valid parameter name")
                 if isinstance(val, list) and k == "env" and not all(isinstance(x, dict) for x in val):
@@ -645,7 +685,8 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
         "run_id": run_id,
         "dag": _Obj(job_name, dag_id=job_name),
         "task": _Obj(task_id, task_id=task_id),
-        "dag_run": _Obj(run_id, run_id=run_id, conf=dict(params), logical_date=dt),
+        "dag_run": _Obj(run_id, run_id=run_id, dag_id=job_name, conf=dict(params), logical_date=dt, run_after=dt,
+                        data_interval_start=dt, data_interval_end=dt, start_date=dt, run_type="manual"),
         "task_instance_key_str": f"{job_name}__{task_id}__{dt.strftime('%Y%m%d')}",
         "macros": types.SimpleNamespace(
             ds_add=_ds_add, ds_format=_ds_format, datetime=datetime.datetime, timedelta=datetime.timedelta,
@@ -885,6 +926,30 @@ def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Option
     return None
 
 
+def _command_from_callable(step: dict, actx) -> str:
+    """BashOperator(bash_command=<callable>): Airflow renders a callable template field as
+    `value(context=<task context>, jinja_env=<jinja Environment>)` and runs what it returns, not rendered again."""
+    import jinja2
+
+    sid = step["id"]
+    try:
+        fn = _load_callable(step["command_callable"])
+    except Exception as e:
+        raise dg.Failure(description=f"step {sid!r}: cannot import command_callable {step['command_callable']!r}: {type(e).__name__}: {e}") from e
+    ctx = actx() if actx is not None else {}
+    offer = {"context": ctx, "jinja_env": jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)}
+    try:
+        sig = inspect.signature(fn)
+        takes_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        kwargs = offer if takes_kw else {k: v for k, v in offer.items() if k in sig.parameters}
+    except (TypeError, ValueError):
+        kwargs = offer
+    command = fn(**kwargs)
+    if command is None:
+        raise dg.Failure(description=f"step {sid!r}: command_callable returned None (Airflow fails running a None bash_command)")
+    return str(command)
+
+
 def _render(text: str, ctx: dict, step_id: str) -> str:
     import jinja2
 
@@ -951,7 +1016,9 @@ _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, Any], context,
                  extra_env: Optional[Dict[str, str]] = None, actx=None) -> Optional[str]:
     """`bash -c` the step's command; returns the last non-empty stdout line (BashOperator XCom)."""
-    if step.get("command_file"):
+    if step.get("command_callable"):
+        command = _command_from_callable(step, actx)
+    elif step.get("command_file"):
         path = step["command_file"]
         if not os.path.isabs(path):
             path = os.path.join(base_dir, path)
@@ -962,7 +1029,7 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
             raise dg.Failure(description=f"step {step['id']!r}: cannot read command_file {path!r}: {e}") from e
     else:
         command = step["command"]
-    if step.get("render_template"):
+    if step.get("render_template") and not step.get("command_callable"):
         command = _render(command, actx(), step["id"])
     bash = _find_bash()
     if not bash:
@@ -1324,6 +1391,10 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         except Exception as e:
             if context.retry_number < step["retries"]:
                 callbacks("on_retry_callback", "up_for_retry", e)
+                wait = _airflow_retry_wait(step, job_name, run_id_of(context), context.retry_number + 1)
+                if wait is not None:
+                    context.log.info(f"[{sid}] up for retry in {wait:g} s (attempt {context.retry_number + 1} of {step['retries'] + 1})")
+                    raise dg.RetryRequested(max_retries=step["retries"], seconds_to_wait=wait) from e
             else:
                 callbacks("on_failure_callback", "failed", e)
             raise
@@ -1714,9 +1785,9 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     steps: List[Dict[str, Any]] = Field(
         description=(
             "The tasks. Each: id (dots = task groups), type command|python, command or "
-            "command_file (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path "
+            "command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path "
             "(+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, "
-            "trigger_rule, retries, retry_delay_seconds, retry_backoff, execution_timeout_seconds, "
+            "trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, "
             "op_tags, on_execute/on_success/on_failure/on_retry_callback, description."
         ),
     )

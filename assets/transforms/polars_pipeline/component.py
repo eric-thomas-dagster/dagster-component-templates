@@ -81,7 +81,7 @@ from pydantic import Field
 
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
               "explode", "to_datetime", "coalesce", "route",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
@@ -98,6 +98,7 @@ _OP_REQUIRED_FIELDS = {
     "rename": [("mapping", "name_expression")],
     "group_by": [("group_by",), ("aggregations",)],
     "sort": [("by",)],
+    "sample": [("n", "fraction")],
     "cast": [("mapping",)],
     "join": [("right",)],
     "lookup": [("right",)],
@@ -791,6 +792,29 @@ def _pl_agg(pl_module, src_col: str, out_col: str, func: str):
     return expr.alias(out_col)
 
 
+
+def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
+    """Row count and, for a random sample, the sorted row positions to keep (None = the first `count` rows).
+
+    Shared shape with the other pipeline engine: plain `random.Random(seed)` so the same seed picks the same rows
+    in pandas_pipeline and polars_pipeline. Rows keep their original order either way."""
+    import random as _random
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None:
+        if int(n) < 0:
+            raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+        count = min(int(n), height)
+    else:
+        if not 0 <= float(fraction) <= 1:
+            raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+        count = int(height * float(fraction))
+    if not op.get("random", True):
+        return count, None
+    return count, sorted(_random.Random(op.get("seed")).sample(range(height), count))
+
+
 def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
     """Apply one op to a polars LazyFrame; returns the updated LazyFrame.
 
@@ -1012,6 +1036,12 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return lf.head(op["n"])
     if kind == "tail":
         return lf.tail(op["n"])
+    if kind == "sample":
+        if not op.get("random", True) and op.get("n") is not None:
+            return lf.head(max(int(op["n"]), 0))
+        df = lf.collect()
+        count, positions = _sample_positions(df.height, op)
+        return (df.head(count) if positions is None else df[positions, :]).lazy()
     if kind == "head_per_group":
         return lf.group_by(op["group_by"], maintain_order=True).head(op["n"])
     if kind == "unique":
@@ -1596,7 +1626,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         value is the `primary_step`'s frame (default: last step).
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
-    sort, head/limit, tail, head_per_group, unique, drop_nulls, fill_null,
+    sort, head/limit, tail, head_per_group, sample, unique, drop_nulls, fill_null,
     cast, join, union, sql, explode, to_datetime, coalesce, route, pivot,
     lookup, window_calculation.
 

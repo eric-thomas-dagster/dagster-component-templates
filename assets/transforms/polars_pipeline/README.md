@@ -121,6 +121,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first) | Sort. `nulls_last` controls null ordering per-column (list) or overall (bool), passed straight through to polars' own `LazyFrame.sort(nulls_last=...)`. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
+| `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
 | `unique` | `subset: [cols]`, `keep: first/last/none` | Dedup |
 | `drop_nulls` | `subset: [cols]` (optional) | Drop rows with null in subset |
 | `fill_null` | `value: <any>` | Fill nulls |

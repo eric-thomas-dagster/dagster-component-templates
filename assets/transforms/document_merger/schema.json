@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DocumentMergerComponent",
-  "description": "Merge two document DataFrames on a key column, designed for document-style data with nested columns.",
+  "description": "Merge two sets of documents on a key column.",
   "summary": "Merge two document-style DataFrames on a key column, preserving nested fields.",
   "category": "transformation",
   "icon": "GitMerge",

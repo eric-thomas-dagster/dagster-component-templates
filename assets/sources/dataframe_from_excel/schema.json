@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeFromExcelComponent",
-  "description": "Read an Excel workbook (.xlsx/.xlsm/.xls) from the local filesystem and output it as a pandas DataFrame asset, with environment variable substitution in the file path.",
+  "description": "Read an Excel workbook (.xlsx, .xlsm, .xls) into a table.",
   "summary": "Read a local Excel workbook into a pandas DataFrame.",
   "category": "source",
   "icon": "Database",

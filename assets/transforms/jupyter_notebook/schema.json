@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.JupyterNotebookComponent",
-  "description": "Execute a Jupyter notebook (.ipynb) or inline Python code against an upstream DataFrame. Two backends: papermill (notebook-as-pipeline) or exec (inline body).",
+  "description": "Run a Jupyter notebook or Python code on incoming data.",
   "summary": "Run a Jupyter notebook or inline Python code against an upstream DataFrame.",
   "category": "transformation",
   "icon": "si:jupyter",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AutoFieldComponent",
-  "description": "Automatically optimize DataFrame column dtypes to reduce memory usage.",
+  "description": "Pick smaller column types automatically to save memory.",
   "summary": "Downcast DataFrame column dtypes automatically to shrink memory usage.",
   "category": "transformation",
   "icon": "Shuffle",

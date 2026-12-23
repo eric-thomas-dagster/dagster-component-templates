@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToDatabricksComponent",
-  "description": "Write a DataFrame to a Databricks Delta Lake table.",
+  "description": "Write a table to a Databricks Delta Lake table.",
   "summary": "Write a DataFrame to a Databricks Delta Lake table.",
   "category": "sink",
   "icon": "si:databricks",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AwsCloudwatchLogsInsightsQueryComponent",
-  "description": "Run a Logs Insights query against CloudWatch Logs and materialize the result as a DataFrame.",
+  "description": "Run a CloudWatch Logs Insights query and get the results as a table.",
   "summary": "Run a CloudWatch Logs Insights query and return matching log events as a DataFrame.",
   "category": "source",
   "icon": "Search",

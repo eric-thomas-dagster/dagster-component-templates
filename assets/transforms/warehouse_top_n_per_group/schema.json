@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.WarehouseTopNPerGroupComponent",
-  "description": "Top-N-per-group in the warehouse (ROW_NUMBER pushdown). No Python materialization.",
+  "description": "Keep the top N rows per group inside the warehouse, without pulling the data out.",
   "summary": "Keep the top N rows per group in the warehouse via ROW_NUMBER pushdown.",
   "category": "transformation",
   "icon": "BarChart",

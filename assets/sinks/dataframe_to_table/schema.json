@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToTableComponent",
-  "description": "Write a DataFrame to a database table (terminal sink).",
+  "description": "Write a table to a database.",
   "summary": "Write a DataFrame to a database table as the terminal step of a pipeline.",
   "category": "sink",
   "icon": "Table",

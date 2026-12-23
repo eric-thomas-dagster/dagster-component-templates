@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SampleComponent",
-  "description": "Sample rows from a DataFrame by count or fraction.",
+  "description": "Take a sample of rows by count or fraction.",
   "summary": "Sample a subset of rows from a DataFrame by count or fraction.",
   "category": "transformation",
   "icon": "Shuffle",

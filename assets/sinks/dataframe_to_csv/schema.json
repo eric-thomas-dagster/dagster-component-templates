@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToCsvComponent",
-  "description": "Write a DataFrame to a CSV file. source_table queries a warehouse table directly instead of requiring an upstream DataFrame asset; exports: lets one instance produce N files instead of one.",
+  "description": "Write a table to a CSV file.",
   "summary": "Write a DataFrame, or a warehouse table's rows, to one or more CSV files.",
   "category": "sink",
   "icon": "Table",

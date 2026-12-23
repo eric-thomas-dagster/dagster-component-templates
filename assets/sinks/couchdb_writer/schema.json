@@ -2,7 +2,7 @@
   "component_type": "dagster_community_components.CouchdbWriterComponent",
   "name": "CouchDB Writer",
   "category": "sink",
-  "description": "Write a DataFrame to an Apache CouchDB database with upsert or insert mode and optional custom document IDs",
+  "description": "Write rows to an Apache CouchDB database (insert or update).",
   "summary": "Write a DataFrame to an Apache CouchDB database, upserting or inserting documents.",
   "icon": "si:apachecouchdb",
   "x-dagster-io": {

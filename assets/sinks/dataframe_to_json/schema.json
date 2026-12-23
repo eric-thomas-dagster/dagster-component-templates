@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToJsonComponent",
-  "description": "Write a DataFrame to a JSON or JSON Lines file.",
+  "description": "Write a table to a JSON or JSON Lines file.",
   "summary": "Write a DataFrame to a JSON or JSON Lines file.",
   "category": "sink",
   "icon": "FileJson",

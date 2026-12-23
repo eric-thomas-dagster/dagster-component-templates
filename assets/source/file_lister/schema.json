@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FileListerComponent",
   "name": "File Lister",
-  "description": "List files matching a glob from any fsspec location (S3, GCS, ADLS, local) into a DataFrame of paths, optionally downloading each to a local cache.",
+  "description": "List files matching a pattern in S3, GCS, ADLS, or a local folder.",
   "summary": "List files matching a glob on any fsspec storage into a DataFrame of paths.",
   "category": "source",
   "vertical": "cloud-storage",

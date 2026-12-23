@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeFromYxdbComponent",
-  "description": "Read an Alteryx .yxdb file as a pandas DataFrame asset. Wraps the import-yxdb package (preferred — whole-file → DataFrame) with a fallback to the lower-level yxdb iterator.",
+  "description": "Read an Alteryx .yxdb file into a table.",
   "summary": "Read an Alteryx .yxdb file into a pandas DataFrame.",
   "category": "source",
   "icon": "Database",

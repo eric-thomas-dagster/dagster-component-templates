@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DremioIngestionComponent",
-  "description": "Run a SQL query against a Dremio cluster (REST or Apache Arrow Flight) and materialize the result as a Dagster asset.",
+  "description": "Run a SQL query on a Dremio cluster and get the results as a table.",
   "summary": "Run a SQL query against a Dremio cluster and load the results.",
   "category": "source",
 

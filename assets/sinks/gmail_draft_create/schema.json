@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GmailDraftCreateComponent",
-  "description": "GmailDraftCreateComponent — create a Gmail DRAFT (never sends) templated from an upstream asset's row.",
+  "description": "Create a Gmail draft from a row of data (never sends).",
   "summary": "Create a Gmail draft (never sent) templated from an upstream asset's row.",
   "category": "sink",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GongCallsIngestionComponent",
-  "description": "Ingest Gong call metadata and transcripts via Gong API v2 and return a pandas DataFrame.",
+  "description": "Pull Gong call details and transcripts into a table.",
   "summary": "Ingest Gong call metadata and transcripts.",
   "category": "source",
   "vertical": "crm-sales",

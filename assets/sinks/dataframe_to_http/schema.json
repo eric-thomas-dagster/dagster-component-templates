@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataframeToHttpComponent",
-  "description": "Sink — write a pandas DataFrame to an HTTP/REST endpoint via POST / PUT, per-record or batched.",
+  "description": "Send rows to a web API with POST or PUT, one at a time or in batches.",
   "summary": "Write a DataFrame to an HTTP/REST endpoint via POST or PUT, per-record or batched.",
   "category": "sink",
   "icon": "Globe",

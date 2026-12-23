@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SapHanaIngestionComponent",
-  "description": "Query SAP HANA (Cloud or on-premise) and return the result as a Dagster asset (pandas DataFrame).",
+  "description": "Run a query on SAP HANA (cloud or on-premise) and get the results as a table.",
   "summary": "Query data from SAP HANA, cloud or on-premise.",
   "category": "source",
 

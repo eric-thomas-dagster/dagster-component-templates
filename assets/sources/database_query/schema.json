@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DatabaseQueryComponent",
-  "description": "Execute a SQL query against any SQLAlchemy-compatible database and materialize the results as a Dagster asset.",
+  "description": "Run a SQL query on a database and keep the results as a table.",
   "summary": "Run a SQL query against any SQLAlchemy-compatible database and return the result as a DataFrame.",
   "category": "source",
   "icon": "Database",

@@ -2,7 +2,7 @@
   "component_type": "dagster_community_components.CosmosdbWriterComponent",
   "name": "CosmosDB Writer",
   "category": "sink",
-  "description": "Write a DataFrame to an Azure Cosmos DB container with upsert or insert mode",
+  "description": "Write rows to an Azure Cosmos DB container (insert or update).",
   "summary": "Write a DataFrame to an Azure Cosmos DB container, upserting or inserting rows.",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.Iso20022PaymentParserComponent",
-  "description": "Iso20022PaymentParserComponent — parse ISO 20022 payment XML messages to a DataFrame.",
+  "description": "Parse ISO 20022 payment XML messages into a table.",
   "summary": "Parse ISO 20022 payment XML messages into a DataFrame.",
   "category": "transformation",
   "x-dagster-io": {

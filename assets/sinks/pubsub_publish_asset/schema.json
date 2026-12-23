@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PubSubPublishAssetComponent",
-  "description": "Publish DataFrame rows as Pub/Sub messages — one message per row. Columns can be mapped into Pub/Sub message attributes for downstream filter routing on subscribers.",
+  "description": "Publish rows to Google Pub/Sub, one message per row.",
   "summary": "Publish DataFrame rows as Google Cloud Pub/Sub messages, one per row.",
   "category": "sink",
   "icon": "si:googlecloud",

@@ -1,7 +1,7 @@
 {
   "name": "Market Data Ingestion",
   "component_type": "dagster_community_components.MarketDataIngestionComponent",
-  "description": "Historical OHLCV price bars for a list of stock/ETF symbols from Yahoo Finance (no key) or Alpaca's Market Data API, as a partition-aware DataFrame asset.",
+  "description": "Fetch historical price bars for stocks and ETFs from Yahoo Finance or Alpaca.",
   "summary": "Daily or intraday stock price bars from Yahoo Finance or Alpaca.",
   "category": "ingestion",
   "vertical": "finance",

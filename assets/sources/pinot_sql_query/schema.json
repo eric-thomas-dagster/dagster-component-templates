@@ -3,7 +3,7 @@
   "name": "Pinot SQL Query",
   "category": "source",
   "icon": "si:apachepinot",
-  "description": "Execute a SQL query against an Apache Pinot broker's real-time OLAP SQL API and materialize the result as a Dagster asset.",
+  "description": "Run a SQL query on Apache Pinot and get the results as a table.",
   "summary": "Run a SQL query against an Apache Pinot broker and return the result as a DataFrame.",
   "version": "1.0.0",
   "author": "Dagster Community",

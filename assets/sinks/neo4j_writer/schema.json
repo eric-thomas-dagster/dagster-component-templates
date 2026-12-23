@@ -2,7 +2,7 @@
   "component_type": "dagster_community_components.Neo4jWriterComponent",
   "name": "Neo4j Writer",
   "category": "sink",
-  "description": "Write a DataFrame to Neo4j as graph nodes using MERGE or CREATE with efficient UNWIND batch processing",
+  "description": "Write rows to Neo4j as graph nodes.",
   "summary": "Write a DataFrame to Neo4j as graph nodes using batched MERGE or CREATE.",
   "icon": "si:neo4j",
   "x-dagster-io": {

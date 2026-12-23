@@ -3,9 +3,11 @@
 A Dagster job of several dependent ops declared in YAML -- the Airflow DAG of tasks that saves
 nothing (BashOperator / PythonOperator steps wired with `>>`). One op per step; `depends_on`
 orders the steps and passes each step's value downstream; Airflow trigger rules, the exit-99
-skip, retries, params and TaskGroups (dotted ids) are supported. Optionally a schedule.
+skip, retries, params, TaskGroups (dotted ids), branching, named inputs / multiple outputs,
+run-time Jinja templating and callbacks are supported. Optionally a schedule.
 """
 
+import datetime
 import importlib
 import inspect
 import json
@@ -15,10 +17,48 @@ import subprocess
 import sys
 import tempfile
 import threading
-from typing import Any, Dict, List, Optional, Union
+import types
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import dagster as dg
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
+    """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in lists:  # List[str]: "a" / "a, b" -> ["a", "b"]; strip + drop empties
+        v = out.get(k)
+        if isinstance(v, str):
+            v = v.split(",")
+        if isinstance(v, (list, tuple)):
+            out[k] = [x.strip() if isinstance(x, str) else x for x in v if not (isinstance(x, str) and not x.strip())]
+    for k in csv:  # comma-separated str given as a list -> "a,b"
+        v = out.get(k)
+        if isinstance(v, (list, tuple, set)):
+            out[k] = ",".join(str(x).strip() for x in v)
+    for k in tags:  # Dict[str, str]: scalars -> str, ["k=v"] / ["k:v"] -> {k: v}
+        v = out.get(k)
+        if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
+            v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
+        if isinstance(v, dict):
+            out[k] = {str(a).strip(): (str(b).lower() if isinstance(b, bool) else str(b)) for a, b in v.items() if b is not None}
+    for k in strs:  # str (or Dict[str, str]) fields: a numeric-looking YAML scalar resolves to int/float/bool
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            out[k] = str(v)
+        elif isinstance(v, dict):
+            out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
+    return out
+# END field-shape normalization
 
 
 TRIGGER_RULES = ("all_success", "all_done", "none_failed", "none_failed_min_one_success", "one_success")
@@ -35,6 +75,12 @@ PARAMS_RESOURCE_KEY = "params"
 # its own `class SkipStep(Exception)` (or raise Airflow's AirflowSkipException) without importing
 # this module -- the component file may be loaded under a different module name in a project.
 _SKIP_EXCEPTION_NAMES = ("SkipStep", "AirflowSkipException")
+
+STEP_CALLBACKS = ("on_execute_callback", "on_success_callback", "on_failure_callback", "on_retry_callback")
+
+# Output names a step's `outputs` keys can't take (they are the op's own outputs).
+_RESERVED_OUTPUTS = ("result", "state", "return_value")
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class SkipStep(Exception):
@@ -77,6 +123,39 @@ def _preview(value: Any, limit: int = 500) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+def _str_list(v, what: str) -> Optional[List[str]]:
+    """None | 'a' | 'a, b' | ['a', 'b'] -> list of non-empty stripped strings (None stays None)."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        v = v.split(",")
+    if not isinstance(v, (list, tuple)):
+        raise ValueError(f"{what} must be a string or a list of strings")
+    return [str(x).strip() for x in v if str(x).strip()]
+
+
+def _callback_paths(v) -> Optional[List[str]]:
+    """A callback field: one dotted path or a list of them (called in order)."""
+    paths = _str_list(v, "a callback")
+    for p in paths or []:
+        if ":" not in p and "." not in p:
+            raise ValueError(f"callback {p!r} must be a dotted path: 'module.function' or 'module:function'")
+    return paths or None
+
+
+def _load_callable(path: str):
+    """'module.path:function' or 'module.path.function' (attribute paths allowed after ':')."""
+    path = str(path).strip()
+    if ":" in path:
+        mod_path, attr = path.split(":", 1)
+    else:
+        mod_path, _, attr = path.rpartition(".")
+    obj = importlib.import_module(mod_path.strip())
+    for part in attr.strip().split("."):
+        obj = getattr(obj, part)
+    return obj
+
+
 # ---------------------------------------------------------------------------------------------
 # step spec
 # ---------------------------------------------------------------------------------------------
@@ -96,9 +175,16 @@ class _StepSpec(BaseModel):
     env: Optional[Dict[str, Any]] = None
     cwd: Optional[str] = None
     skip_exit_code: Optional[int] = None
+    airflow_context_env: bool = False
     # python
     callable_path: Optional[str] = None
     kwargs: Optional[Dict[str, Any]] = None
+    branch: bool = False
+    # both
+    render_template: bool = False
+    inputs: Optional[Dict[str, str]] = None
+    outputs: Optional[List[str]] = None
+    multiple_outputs: bool = False
     # wiring
     depends_on: List[str] = Field(default_factory=list)
     trigger_rule: str = "all_success"
@@ -108,6 +194,11 @@ class _StepSpec(BaseModel):
     retry_backoff: str = "fixed"
     execution_timeout_seconds: Optional[float] = None
     op_tags: Optional[Dict[str, Any]] = None
+    # callbacks
+    on_execute_callback: Optional[List[str]] = None
+    on_success_callback: Optional[List[str]] = None
+    on_failure_callback: Optional[List[str]] = None
+    on_retry_callback: Optional[List[str]] = None
 
     @field_validator("id", mode="before")
     @classmethod
@@ -161,6 +252,44 @@ class _StepSpec(BaseModel):
             raise ValueError("must be a mapping of name -> value")
         return {str(k): ("true" if b is True else "false" if b is False else str(b)) for k, b in v.items() if b is not None}
 
+    @field_validator("inputs", mode="before")
+    @classmethod
+    def _coerce_inputs(cls, v):
+        """{param: upstream ref}; a list of refs means each under its default kwarg name."""
+        if v is None:
+            return None
+        if isinstance(v, str):
+            v = [x for x in v.split(",")]
+        if isinstance(v, (list, tuple)):
+            v = {_safe(str(x).strip()): str(x).strip() for x in v if str(x).strip()}
+        if not isinstance(v, dict):
+            raise ValueError("inputs must be a mapping of parameter name -> upstream step id (or 'step_id.key')")
+        out = {}
+        for k, ref in v.items():
+            k = str(k).strip()
+            if not _IDENT.match(k):
+                raise ValueError(f"inputs: {k!r} is not a valid parameter name")
+            if ref is None or not str(ref).strip():
+                raise ValueError(f"inputs: {k!r} needs an upstream step id")
+            out[k] = str(ref).strip()
+        return out
+
+    @field_validator("outputs", mode="before")
+    @classmethod
+    def _coerce_outputs(cls, v):
+        names = _str_list(v, "outputs")
+        for n in names or []:
+            if not _IDENT.match(n) or n in _RESERVED_OUTPUTS:
+                raise ValueError(
+                    f"outputs: {n!r} must be a valid identifier and not one of {list(_RESERVED_OUTPUTS)}"
+                )
+        return list(dict.fromkeys(names)) if names is not None else None
+
+    @field_validator(*STEP_CALLBACKS, mode="before")
+    @classmethod
+    def _coerce_callbacks(cls, v):
+        return _callback_paths(v)
+
     @model_validator(mode="after")
     def _check_type(self):
         has_cmd = self.command is not None or self.command_file is not None
@@ -174,19 +303,289 @@ class _StepSpec(BaseModel):
                 raise ValueError(f"step {self.id!r}: a command step needs exactly one of `command` or `command_file`")
             if has_py or self.kwargs is not None:
                 raise ValueError(f"step {self.id!r}: `callable_path`/`kwargs` belong to python steps, not command steps")
+            if self.branch:
+                raise ValueError(f"step {self.id!r}: `branch` is for python steps (the callable returns the task id(s) to follow)")
             if self.skip_exit_code is None:
                 self.skip_exit_code = 99
         else:
             if not self.callable_path or ":" not in self.callable_path:
                 raise ValueError(f"step {self.id!r}: a python step needs `callable_path: 'module.path:function'`")
             bad = [k for k in ("command", "command_file", "env", "cwd", "skip_exit_code") if getattr(self, k) is not None]
+            if self.airflow_context_env:
+                bad.append("airflow_context_env")
             if bad:
                 raise ValueError(
                     f"step {self.id!r}: {bad} only apply to command steps (a python step skips by raising SkipStep)"
                 )
+        if self.branch and (self.outputs or self.multiple_outputs):
+            raise ValueError(f"step {self.id!r}: a branch step can't have `outputs` / `multiple_outputs`")
         if self.id in self.depends_on:
             raise ValueError(f"step {self.id!r} depends on itself")
         return self
+
+
+# ---------------------------------------------------------------------------------------------
+# graph plan: wiring of inputs / outputs, branches, fan-in
+# ---------------------------------------------------------------------------------------------
+
+
+def _resolve_ref(ref: str, ids) -> Tuple[str, Optional[str]]:
+    """'step_id' -> (step_id, None); 'step_id.key' -> (step_id, key). Whole ids win (dots are
+    also task groups)."""
+    if ref in ids:
+        return ref, None
+    head, _, key = ref.rpartition(".")
+    if head and head in ids:
+        return head, key
+    raise ValueError(f"unknown upstream {ref!r} (use a step id, or 'step_id.key' for one of its outputs)")
+
+
+def _plan(steps: List[dict], mixed: bool) -> dict:
+    """Wiring for every step. Raises ValueError for bad `inputs` / `outputs` / `branch` use.
+
+    Per step s, `wiring[s]` is a list of (input_name, [(upstream id, output name, key)], fan_in).
+    - a plain input carries one upstream output: `result` (the step's value), an `outputs` key, or
+      a branch's `to_<child>` output (only yielded when the branch follows that child);
+    - in a trigger-rule job, a `none_failed_min_one_success` / `one_success` / `all_done` /
+      `none_failed` step below a branch gets one fan-in input `upstreams` over its non-branch
+      upstreams: Dagster skips a fan-in only when every source is missing, which is exactly
+      "every upstream was skipped". `all_done` / `none_failed` (and steps that also have a branch
+      parent) add the branches' `skip_<child>` markers, so they always run.
+    """
+    by_id = {s["id"]: s for s in steps}
+    deps = {i: list(dict.fromkeys(s["depends_on"])) for i, s in by_id.items()}
+    consumers: Dict[str, List[str]] = {i: [] for i in by_id}
+    for s, ups in deps.items():
+        for u in ups:
+            consumers[u].append(s)
+    branches = {i for i, s in by_id.items() if s.get("branch")}
+
+    keys: Dict[str, List[str]] = {i: list(s.get("outputs") or []) for i, s in by_id.items()}
+    refs: Dict[str, Dict[str, Tuple[str, Optional[str]]]] = {}
+    for i, s in by_id.items():
+        if s.get("inputs") is None:
+            continue
+        r = {}
+        for param, ref in s["inputs"].items():
+            u, k = _resolve_ref(ref, by_id)
+            if u == i:
+                raise ValueError(f"step {i!r}: inputs refer to the step itself")
+            if k is not None:
+                us = by_id[u]
+                if u in branches:
+                    raise ValueError(f"step {i!r}: inputs {ref!r}: a branch step has no named outputs")
+                if not us.get("outputs") and not us.get("multiple_outputs"):
+                    raise ValueError(
+                        f"step {i!r}: inputs {ref!r}: step {u!r} declares no `outputs` (or `multiple_outputs: true`)"
+                    )
+                if us.get("outputs") and not us.get("multiple_outputs") and k not in us["outputs"]:
+                    raise ValueError(f"step {i!r}: inputs {ref!r}: {k!r} is not in step {u!r}'s outputs {us['outputs']}")
+                if not _IDENT.match(k) or k in _RESERVED_OUTPUTS:
+                    raise ValueError(f"step {i!r}: inputs {ref!r}: {k!r} can't be an output name")
+                if k not in keys[u]:
+                    keys[u].append(k)
+            r[param] = (u, k)
+        refs[i] = r
+
+    # descendants, for the branch markers
+    desc: Dict[str, set] = {}
+
+    def _desc(n):
+        if n not in desc:
+            out = set()
+            for c in consumers[n]:
+                out.add(c)
+                out |= _desc(c)
+            desc[n] = out
+        return desc[n]
+
+    markers: Dict[str, set] = {i: set() for i in by_id}
+    for b in branches:
+        for c in consumers[b]:
+            for n in {c} | _desc(c):
+                markers[n].add((b, c))
+
+    wiring: Dict[str, list] = {}
+    fan_in_sources: set = set()  # (step, key) whose outputs reach a fan-in input
+    for s, ups in deps.items():
+        rule = by_id[s]["trigger_rule"]
+        plain_ups = [u for u in ups if u not in branches]
+        key_refs = list(dict.fromkeys((u, k) for u, k in (refs.get(s) or {}).values() if k is not None))
+        fan_in = mixed and rule != "all_success" and any(markers[u] for u in plain_ups)
+        w = []
+        for u in ups:
+            if u in branches:
+                w.append((f"up_{_flat_name(u)}", [(u, f"to_{_flat_name(s)}", None)], False))
+            elif not fan_in:
+                w.append((f"up_{_flat_name(u)}", [(u, "result", None)], False))
+        if not fan_in:
+            for u, k in key_refs:
+                w.append((f"upk_{_flat_name(u)}__{k}", [(u, k, k)], False))
+        else:
+            sources = [(u, "result", None) for u in plain_ups] + [(u, k, k) for u, k in key_refs]
+            for u, _port, k in sources:
+                fan_in_sources.add((u, k))
+            if rule in ("all_done", "none_failed") or len(plain_ups) < len(ups):
+                for b, c in sorted(set().union(*(markers[u] for u in plain_ups))):
+                    sources.append((b, f"skip_{_flat_name(c)}", None))
+            w.append(("upstreams", sources, True))
+        wiring[s] = w
+
+    return {
+        "deps": deps,
+        "consumers": consumers,
+        "branches": branches,
+        "keys": keys,
+        "refs": refs,
+        "wiring": wiring,
+        "fan_in_sources": fan_in_sources,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Airflow-like template / callback context
+# ---------------------------------------------------------------------------------------------
+
+
+class _Obj:
+    """Attribute bag whose str() is a label: `{{ dag }}` renders the job name, `{{ dag.dag_id }}` too."""
+
+    def __init__(self, label, **attrs):
+        self._label = label
+        self.__dict__.update(attrs)
+
+    def __str__(self):
+        return str(self._label)
+
+    def __repr__(self):
+        return f"<{self._label}>"
+
+
+class _VarAccessor:
+    """`var.value.<name>` / `var.json.<name>` from env AIRFLOW_VAR_<NAME> (Airflow's env backend)."""
+
+    def __init__(self, as_json: bool):
+        self._as_json = as_json
+
+    def get(self, name, default_var=None):
+        raw = os.environ.get(f"AIRFLOW_VAR_{str(name).upper()}")
+        if raw is None:
+            return default_var
+        return json.loads(raw) if self._as_json else raw
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        missing = object()
+        value = self.get(name, missing)
+        if value is missing:
+            raise KeyError(f"Airflow variable {name!r} is not set (env AIRFLOW_VAR_{name.upper()})")
+        return value
+
+
+def _ds_add(ds: str, days: int) -> str:
+    return (datetime.datetime.strptime(str(ds), "%Y-%m-%d") + datetime.timedelta(days=int(days))).strftime("%Y-%m-%d")
+
+
+def _ds_format(ds: str, input_format: str, output_format: str) -> str:
+    return datetime.datetime.strptime(str(ds), input_format).strftime(output_format)
+
+
+def _parse_logical_date(v) -> datetime.datetime:
+    if isinstance(v, datetime.datetime):
+        dt = v
+    elif isinstance(v, datetime.date):
+        dt = datetime.datetime(v.year, v.month, v.day)
+    else:
+        dt = datetime.datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
+
+
+def _logical_date(context, params: dict) -> datetime.datetime:
+    """`logical_date` param if set, else the run's start time (UTC), else now."""
+    if params.get("logical_date") not in (None, ""):
+        return _parse_logical_date(params["logical_date"])
+    try:
+        rec = context.instance.get_run_record_by_id(context.run_id)
+        if rec is not None and rec.start_time:
+            return datetime.datetime.fromtimestamp(rec.start_time, tz=datetime.timezone.utc)
+    except Exception:
+        pass
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _airflow_context(context, step: dict, job_name: str, params: dict,
+                     values: Dict[str, Any], keyvals: Dict[tuple, Any]) -> dict:
+    """The template / callback context: params, ds, ts, logical_date, run_id, dag, task, ti, macros, var."""
+    dt = _logical_date(context, params)
+    ds = dt.strftime("%Y-%m-%d")
+    run_id = context.run_id
+    task_id = step["id"]
+    group = task_id.rpartition(".")[0]
+
+    def xcom_pull(task_ids=None, key="return_value", **_ignored):
+        def one(tid):
+            tid = str(tid)
+            if tid not in values and group and f"{group}.{tid}" in values:
+                tid = f"{group}.{tid}"
+            if key in (None, "return_value"):
+                return values.get(tid)
+            if (tid, key) in keyvals:
+                return keyvals[(tid, key)]
+            v = values.get(tid)
+            return v.get(key) if isinstance(v, dict) else None
+
+        if task_ids is None:
+            return None
+        if isinstance(task_ids, (list, tuple)):
+            return [one(t) for t in task_ids]
+        return one(task_ids)
+
+    try_number = int(getattr(context, "retry_number", 0) or 0) + 1
+    ti = _Obj(f"TaskInstance {job_name}.{task_id}", task_id=task_id, dag_id=job_name, run_id=run_id,
+              try_number=try_number, state="running", xcom_pull=xcom_pull)
+    return {
+        "params": dict(params),
+        "logical_date": dt,
+        "execution_date": dt,
+        "ds": ds,
+        "ds_nodash": dt.strftime("%Y%m%d"),
+        "ts": dt.isoformat(),
+        "ts_nodash": dt.strftime("%Y%m%dT%H%M%S"),
+        "run_id": run_id,
+        "dag": _Obj(job_name, dag_id=job_name),
+        "task": _Obj(task_id, task_id=task_id),
+        "dag_run": _Obj(run_id, run_id=run_id, conf=dict(params), logical_date=dt),
+        "task_instance_key_str": f"{job_name}__{task_id}__{dt.strftime('%Y%m%d')}",
+        "macros": types.SimpleNamespace(
+            ds_add=_ds_add, ds_format=_ds_format, datetime=datetime.datetime, timedelta=datetime.timedelta,
+        ),
+        "var": types.SimpleNamespace(value=_VarAccessor(False), json=_VarAccessor(True)),
+        "ti": ti,
+        "task_instance": ti,
+    }
+
+
+def _render(text: str, ctx: dict, step_id: str) -> str:
+    import jinja2
+
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+    try:
+        return env.from_string(text).render(**ctx)
+    except Exception as e:
+        raise dg.Failure(description=f"step {step_id!r}: render_template failed: {type(e).__name__}: {e}") from e
+
+
+def _render_deep(value: Any, ctx: dict, step_id: str) -> Any:
+    if isinstance(value, str):
+        return _render(value, ctx, step_id)
+    if isinstance(value, dict):
+        return {k: _render_deep(v, ctx, step_id) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_deep(v, ctx, step_id) for v in value]
+    return value
 
 
 # ---------------------------------------------------------------------------------------------
@@ -229,7 +628,8 @@ def _kill_process_tree(proc) -> None:
         pass
 
 
-def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, Any], context) -> Optional[str]:
+def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, Any], context,
+                 extra_env: Optional[Dict[str, str]] = None, actx=None) -> Optional[str]:
     """`bash -c` the step's command; returns the last non-empty stdout line (BashOperator XCom)."""
     if step.get("command_file"):
         path = step["command_file"]
@@ -242,6 +642,8 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
             raise dg.Failure(description=f"step {step['id']!r}: cannot read command_file {path!r}: {e}") from e
     else:
         command = step["command"]
+    if step.get("render_template"):
+        command = _render(command, actx(), step["id"])
     bash = _find_bash()
     if not bash:
         raise dg.Failure(description=f"step {step['id']!r}: bash was not found (on Windows, install Git for Windows).")
@@ -253,6 +655,7 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
     for up_id, value in upstream.items():
         if value is not None:  # unset when the upstream produced no value
             env[f"UPSTREAM_{_safe(up_id).upper()}"] = _env_value(value)
+    env.update(extra_env or {})
     env.update(step.get("env") or {})
 
     timeout = step.get("execution_timeout_seconds")
@@ -315,22 +718,27 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
     return non_empty[-1] if non_empty else None
 
 
-def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context) -> Any:
-    mod_path, fn_name = step["callable_path"].split(":", 1)
-    fn = getattr(importlib.import_module(mod_path.strip()), fn_name.strip())
+def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
+                mapped: Optional[Dict[str, Any]] = None, actx=None) -> Any:
+    fn = _load_callable(step["callable_path"])
     call_kwargs = dict(step.get("kwargs") or {})
+    if step.get("render_template"):
+        call_kwargs = _render_deep(call_kwargs, actx(), step["id"])
     try:
         sig = inspect.signature(fn).parameters
         var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.values())
         names = set(sig)
     except (TypeError, ValueError):  # builtins without a signature
         var_kw, names = False, set()
-    for up_id, value in upstream.items():
-        name = _safe(up_id)
-        if var_kw or name in names:
-            call_kwargs[name] = value
+    if mapped is not None:  # `inputs`: exactly the mapped upstreams, under the given names
+        call_kwargs.update(mapped)
+    else:
+        for up_id, value in upstream.items():
+            name = _safe(up_id)
+            if var_kw or name in names:
+                call_kwargs[name] = value
     if var_kw or "params" in names:
-        call_kwargs["params"] = dict(params or {})
+        call_kwargs.setdefault("params", dict(params or {}))
     if step.get("execution_timeout_seconds"):
         context.log.warning(
             f"[{step['id']}] execution_timeout_seconds is only enforced for command steps; not applied to a python step."
@@ -342,6 +750,52 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context) -> 
         if type(e).__name__ in _SKIP_EXCEPTION_NAMES:
             raise _Skipped(str(e) or type(e).__name__) from e
         raise
+
+
+def _normalize_branch(step: dict, ret: Any, children: List[str]) -> List[str]:
+    """A branch callable's return (task id, list of ids, or None) -> the followed child ids."""
+    if ret is None:
+        return []
+    if isinstance(ret, str):
+        chosen = [ret]
+    elif isinstance(ret, (list, tuple, set)):
+        chosen = list(ret)
+    else:
+        raise dg.Failure(
+            description=f"branch step {step['id']!r} must return a task id, a list of task ids or None; got {type(ret).__name__}"
+        )
+    group = step["id"].rpartition(".")[0]
+    out: List[str] = []
+    for x in chosen:
+        x = str(x).strip()
+        full = x if x in children else (f"{group}.{x}" if group and f"{group}.{x}" in children else None)
+        if full is None:
+            raise dg.Failure(
+                description=(
+                    f"branch step {step['id']!r} returned {x!r}, which is not one of its direct "
+                    f"downstream steps {children}"
+                )
+            )
+        if full not in out:
+            out.append(full)
+    return out
+
+
+def _as_mapping(step: dict, value: Any) -> dict:
+    """A step with `outputs` / `multiple_outputs`: its value must be a dict (a command's last stdout
+    line is parsed as a JSON object)."""
+    if step["type"] == "command" and isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError as e:
+            raise dg.Failure(
+                description=f"step {step['id']!r} has outputs, but its last stdout line is not JSON: {value[:200]!r}"
+            ) from e
+    if not isinstance(value, dict):
+        raise dg.Failure(
+            description=f"step {step['id']!r} has outputs, so it must return a dict; got {type(value).__name__}"
+        )
+    return value
 
 
 def _decide(rule: str, states: Dict[str, str]) -> str:
@@ -370,8 +824,17 @@ def _decide(rule: str, states: Dict[str, str]) -> str:
     raise ValueError(f"unknown trigger_rule {rule!r}")
 
 
-def _make_op(step: dict, def_name: str, upstream_ids: List[str], mixed: bool, base_dir: str):
-    """One op for `step`. Inputs: one per upstream step (`up_<flat id>`).
+def _fire_callbacks(context, step: dict, kind: str, cb_ctx: dict) -> None:
+    """Call each callback in order; one that raises is logged and doesn't change the step result."""
+    for path in step.get(kind) or []:
+        try:
+            _load_callable(path)(cb_ctx)
+        except Exception as e:
+            context.log.warning(f"[{step['id']}] {kind} {path} raised {type(e).__name__}: {e} (ignored)")
+
+
+def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, job_name: str):
+    """One op for `step`, with inputs / outputs as `_plan` wired them.
 
     default mode (every rule all_success): inputs are the upstream values themselves, so a
     skipped upstream (no value) makes Dagster skip this step, a failed one keeps it from running.
@@ -379,8 +842,16 @@ def _make_op(step: dict, def_name: str, upstream_ids: List[str], mixed: bool, ba
     `_mixed_executor`): every op yields an outcome envelope {state, value} as its last act, also
     when it fails (on its final attempt), and evaluates its own trigger rule from its upstreams'.
     """
-    in_names = {u: f"up_{_flat_name(u)}" for u in upstream_ids}
-    ins = {name: dg.In(dg.Any) for name in in_names.values()}
+    sid = step["id"]
+    wiring = plan["wiring"][sid]
+    deps = plan["deps"][sid]
+    keys = plan["keys"][sid]
+    is_branch = sid in plan["branches"]
+    children = plan["consumers"][sid] if is_branch else []
+    refs = plan["refs"].get(sid)
+    tag_envelopes = any(src[0] == sid for src in plan["fan_in_sources"])  # feeds a fan-in: say who we are
+
+    ins = {name: dg.In(dg.Any) for name, _srcs, _fan in wiring}
     if mixed:
         outs = {"result": dg.Out(dg.Any, is_required=False, description="Outcome {state, value}")}
     else:
@@ -388,6 +859,14 @@ def _make_op(step: dict, def_name: str, upstream_ids: List[str], mixed: bool, ba
             "result": dg.Out(dg.Any, is_required=False, description="The step's value"),
             "state": dg.Out(dg.Nothing, is_required=False, description="Emitted when the step skips"),
         }
+    for k in keys:
+        outs[k] = dg.Out(dg.Any, is_required=False, description=f"Key {k!r} of the returned dict")
+    for c in children:
+        outs[f"to_{_flat_name(c)}"] = dg.Out(dg.Any, is_required=False, description=f"Emitted when the branch follows {c}")
+        if mixed:
+            outs[f"skip_{_flat_name(c)}"] = dg.Out(
+                dg.Any, is_required=False, description=f"Emitted when the branch does not follow {c}"
+            )
     retry_policy = None
     if step["retries"]:
         retry_policy = dg.RetryPolicy(
@@ -395,13 +874,84 @@ def _make_op(step: dict, def_name: str, upstream_ids: List[str], mixed: bool, ba
             delay=step["retry_delay_seconds"] if step.get("retry_delay_seconds") is not None else 1,
             backoff=_RETRY_BACKOFFS[step["retry_backoff"]],
         )
-    tags = {"airflow/task_id": step["id"], "airflow/trigger_rule": step["trigger_rule"], **(step.get("op_tags") or {})}
+    tags = {"airflow/task_id": sid, "airflow/trigger_rule": step["trigger_rule"], **(step.get("op_tags") or {})}
+    if is_branch:
+        tags["airflow/branch"] = "true"
+    if any(fan for _n, _s, fan in wiring):
+        tags[FAN_IN_TAG] = "true"
 
-    def _execute(context, upstream_values: Dict[str, Any]):
+    def _execute(context, values: Dict[str, Any], keyvals: Dict[tuple, Any]):
         params = getattr(context.resources, PARAMS_RESOURCE_KEY, None) or {}
-        if step["type"] == "command":
-            return _run_command(step, base_dir, params, upstream_values, context)
-        return _run_python(step, params, upstream_values, context)
+        cache: Dict[str, dict] = {}
+
+        def actx() -> dict:
+            if "ctx" not in cache:
+                cache["ctx"] = _airflow_context(context, step, job_name, params, values, keyvals)
+            return cache["ctx"]
+
+        def callbacks(kind: str, state: str, exc: Optional[BaseException] = None):
+            if not step.get(kind):
+                return
+            ctx = dict(actx())
+            base_ti = ctx["ti"]
+            ti = _Obj(str(base_ti), **{k: v for k, v in vars(base_ti).items() if not k.startswith("_")})
+            ti.state = state
+            ctx["ti"] = ctx["task_instance"] = ti
+            if exc is not None:
+                ctx["exception"] = exc
+            _fire_callbacks(context, step, kind, ctx)
+
+        mapped = None
+        if refs is not None:
+            mapped = {p: (keyvals.get((u, k)) if k else values.get(u)) for p, (u, k) in refs.items()}
+
+        callbacks("on_execute_callback", "running")
+        try:
+            if step["type"] == "command":
+                extra = {f"UPSTREAM_{_safe(p).upper()}": _env_value(v) for p, v in (mapped or {}).items() if v is not None}
+                if step.get("airflow_context_env"):
+                    c = actx()
+                    extra.update({
+                        "AIRFLOW_CTX_DAG_ID": job_name,
+                        "AIRFLOW_CTX_TASK_ID": sid,
+                        "AIRFLOW_CTX_LOGICAL_DATE": c["ts"],
+                        "AIRFLOW_CTX_TRY_NUMBER": str(c["ti"].try_number),
+                        "AIRFLOW_CTX_DAG_RUN_ID": str(context.run_id),
+                    })
+                value = _run_command(step, base_dir, params, values, context, extra, actx)
+            else:
+                value = _run_python(step, params, values, context, mapped, actx)
+            if is_branch:
+                value = _normalize_branch(step, value, children)
+            elif keys or step.get("outputs") or step.get("multiple_outputs"):
+                value = _as_mapping(step, value)
+                missing = [k for k in keys if k not in value]
+                if missing:
+                    raise dg.Failure(description=f"step {sid!r}: the returned dict has no key(s) {missing}")
+        except _Skipped:
+            raise
+        except Exception as e:
+            if context.retry_number < step["retries"]:
+                callbacks("on_retry_callback", "up_for_retry", e)
+            else:
+                callbacks("on_failure_callback", "failed", e)
+            raise
+        callbacks("on_success_callback", "success")
+        return value
+
+    def _envelope(state: str, value: Any = None, key: Optional[str] = None, **extra) -> dict:
+        env = {"state": state, "value": value, **extra}
+        if tag_envelopes:
+            env["id"] = sid
+            if key is not None:
+                env["key"] = key
+        return env
+
+    def _success_metadata(value):
+        md = {"airflow/state": "success", "value": _preview(value)}
+        if is_branch:
+            md["airflow/followed"] = dg.MetadataValue.json(value)
+        return md
 
     @dg.op(
         name=def_name,
@@ -409,64 +959,142 @@ def _make_op(step: dict, def_name: str, upstream_ids: List[str], mixed: bool, ba
         out=outs,
         retry_policy=retry_policy,
         tags=tags,
-        description=step.get("description") or f"Airflow task {step['id']}",
+        description=step.get("description") or f"Airflow task {sid}",
         required_resource_keys={PARAMS_RESOURCE_KEY},
     )
     def _step_op(context, **inputs):
         if not mixed:
-            values = {u: inputs[name] for u, name in in_names.items()}
+            values: Dict[str, Any] = {}
+            keyvals: Dict[tuple, Any] = {}
+            for name, srcs, _fan in wiring:
+                u, _port, k = srcs[0]
+                if k is None:
+                    values[u] = inputs[name]
+                else:
+                    keyvals[(u, k)] = inputs[name]
             try:
-                value = _execute(context, values)
+                value = _execute(context, values, keyvals)
             except _Skipped as s:
-                context.log.info(f"[{step['id']}] skipped: {s}")
+                context.log.info(f"[{sid}] skipped: {s}")
                 yield dg.Output(None, "state", metadata={"airflow/state": "skipped", "reason": str(s), **s.metadata})
                 return
-            yield dg.Output(value, "result", metadata={"airflow/state": "success", "value": _preview(value)})
+            if is_branch:
+                for c in value:
+                    yield dg.Output(value, f"to_{_flat_name(c)}")
+            for k in keys:
+                yield dg.Output(value[k], k)
+            yield dg.Output(value, "result", metadata=_success_metadata(value))
             return
 
-        envelopes = {u: (inputs[name] or {}) for u, name in in_names.items()}
-        states = {u: env.get("state", "failed") for u, env in envelopes.items()}
+        envs: Dict[tuple, dict] = {}
+        fan_in_ids = set()
+        for name, srcs, fan in wiring:
+            if fan:
+                fan_in_ids |= {u for u, _p, k in srcs if k is None and not _p.startswith("skip_")}
+                for env in inputs[name] or []:
+                    if isinstance(env, dict) and "id" in env and not env.get("marker"):
+                        envs[(env["id"], env.get("key"))] = env
+            else:
+                u, _port, k = srcs[0]
+                envs[(u, k)] = inputs[name] or {}
+        # a fan-in upstream that is missing was skipped by Dagster (a branch didn't follow it)
+        states = {
+            u: (envs[(u, None)].get("state", "failed") if (u, None) in envs else ("skipped" if u in fan_in_ids else "failed"))
+            for u in deps
+        }
+
+        def _all_outputs(state: str, md: dict, **extra):
+            for c in children:
+                yield dg.Output(_envelope(state, None, **extra), f"to_{_flat_name(c)}")
+            for k in keys:
+                yield dg.Output(_envelope(state, None, key=k, **extra), k)
+            yield dg.Output(_envelope(state, None, **extra), "result", metadata=md)
+
         decision = _decide(step["trigger_rule"], states)
         if decision != "run":
-            context.log.info(f"[{step['id']}] not run ({decision}); trigger_rule={step['trigger_rule']}, upstream={states}")
-            yield dg.Output(
-                {"state": decision, "value": None}, "result",
-                metadata={"airflow/state": decision, "upstream_states": dg.MetadataValue.json(states)},
-            )
+            context.log.info(f"[{sid}] not run ({decision}); trigger_rule={step['trigger_rule']}, upstream={states}")
+            yield from _all_outputs(decision, {"airflow/state": decision, "upstream_states": dg.MetadataValue.json(states)})
             return
         # upstreams that produced no value (skipped / failed / not run) pass None
-        values = {u: (env.get("value") if env.get("state") == "success" else None) for u, env in envelopes.items()}
+        values = {u: (envs.get((u, None), {}).get("value") if states[u] == "success" else None) for u in deps}
+        keyvals = {
+            (u, k): (env.get("value") if env.get("state") == "success" else None)
+            for (u, k), env in envs.items() if k is not None
+        }
         try:
-            value = _execute(context, values)
+            value = _execute(context, values, keyvals)
         except _Skipped as s:
-            context.log.info(f"[{step['id']}] skipped: {s}")
-            yield dg.Output(
-                {"state": "skipped", "value": None}, "result",
-                metadata={"airflow/state": "skipped", "reason": str(s), **s.metadata},
-            )
+            context.log.info(f"[{sid}] skipped: {s}")
+            yield from _all_outputs("skipped", {"airflow/state": "skipped", "reason": str(s), **s.metadata})
             return
         except Exception as e:
             # Only the final attempt reports `failed` downstream; earlier attempts just retry.
             if context.retry_number >= step["retries"]:
-                yield dg.Output(
-                    {"state": "failed", "value": None, "error": str(e)[:2000]}, "result",
-                    metadata={"airflow/state": "failed", "error": str(e)[:2000]},
-                )
+                err = str(e)[:2000]
+                yield from _all_outputs("failed", {"airflow/state": "failed", "error": err}, error=err)
             raise
-        yield dg.Output(
-            {"state": "success", "value": value}, "result",
-            metadata={"airflow/state": "success", "value": _preview(value)},
-        )
+        if is_branch:
+            for c in children:
+                if c in value:
+                    yield dg.Output(_envelope("success", value), f"to_{_flat_name(c)}")
+                else:
+                    yield dg.Output({"state": "skipped", "value": None, "marker": True}, f"skip_{_flat_name(c)}")
+        for k in keys:
+            yield dg.Output(_envelope("success", value[k], key=k), k)
+        yield dg.Output(_envelope("success", value), "result", metadata=_success_metadata(value))
 
     return _step_op
 
 
-def _mixed_executor():
+# ---------------------------------------------------------------------------------------------
+# executors
+# ---------------------------------------------------------------------------------------------
+
+
+FAN_IN_TAG = "task_graph_job/fan_in"
+
+
+def _ensure_fan_in_readiness() -> None:
+    """Let a partial fan-in run under require_upstream_step_success=false.
+
+    In that mode Dagster starts a step only when every upstream output exists, and skips a fan-in
+    step only when every source is missing -- a fan-in with some sources skipped is never started
+    (the run waits forever). For steps tagged FAN_IN_TAG only (a trigger-rule join below a branch),
+    a fan-in source also counts as ready once its step has finished (succeeded without yielding
+    it, or was skipped). Every other step keeps Dagster's own rule.
+    """
+    from dagster._core.execution.plan.active import ActiveExecution
+    from dagster._core.execution.plan.inputs import FromMultipleSources
+
+    if getattr(ActiveExecution, "_task_graph_job_fan_in", False):
+        return
+    original = ActiveExecution._all_upstream_outputs_produced
+
+    def _all_upstream_outputs_produced(self, step_key):
+        step = self.get_step_by_key(step_key)
+        if (getattr(step, "tags", None) or {}).get(FAN_IN_TAG) != "true":
+            return original(self, step_key)
+        finished = self._success | self._skipped
+        for step_input in step.step_inputs:
+            fan_in = isinstance(step_input.source, FromMultipleSources)
+            for handle in step_input.get_step_output_handle_dependencies():
+                if self._has_produced_output(handle):
+                    continue
+                if fan_in and handle.step_key in finished:
+                    continue
+                return False
+        return True
+
+    ActiveExecution._all_upstream_outputs_produced = _all_upstream_outputs_produced
+    ActiveExecution._task_graph_job_fan_in = True
+
+
+def _mixed_executor(base=None):
     """The default executor (multiprocess, or in_process when selected) with
     step_dependency_config.require_upstream_step_success = false: a step runs once its inputs
     exist even if the upstream step failed afterwards -- which is how all_done / none_failed
     steps run after a failure (the failing op yields its outcome before it raises)."""
-    base = dg.multi_or_in_process_executor
+    base = base or dg.multi_or_in_process_executor
 
     def _force(cfg):
         cfg = dict(cfg or {"multiprocess": {}})
@@ -480,6 +1108,82 @@ def _mixed_executor():
     return base.configured(_force, config_schema=base.config_schema.as_field())
 
 
+class _DagCallbackExecutor(dg.Executor):
+    """Wraps the job's executor and, in the run process once every step has finished, calls the
+    job-level (Airflow DAG-level) on_success_callback / on_failure_callback."""
+
+    def __init__(self, inner, job_name: str, on_success: List[str], on_failure: List[str], defaults: dict):
+        self._inner = inner
+        self._job_name = job_name
+        self._on_success = on_success or []
+        self._on_failure = on_failure or []
+        self._defaults = defaults
+
+    @property
+    def retries(self):
+        return self._inner.retries
+
+    @property
+    def step_dependency_config(self):
+        return self._inner.step_dependency_config
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, plan_context, execution_plan):
+        failed: List[str] = []
+        try:
+            for event in self._inner.execute(plan_context, execution_plan):
+                if event.is_step_failure and event.step_key:
+                    failed.append(event.step_key)
+                yield event
+        except Exception as e:
+            self._fire(plan_context, failed, e)
+            raise
+        self._fire(plan_context, failed, None)
+
+    def _fire(self, plan_context, failed: List[str], exc: Optional[BaseException]) -> None:
+        ok = not failed and exc is None
+        paths = self._on_success if ok else self._on_failure
+        if not paths:
+            return
+        run_id = plan_context.run_id
+        run_config = getattr(plan_context, "run_config", None) or {}
+        overrides = (((run_config.get("resources") or {}).get(PARAMS_RESOURCE_KEY) or {}).get("config")) or {}
+        params = {**self._defaults, **overrides}
+        state = "success" if ok else "failed"
+        reason = None if ok else (f"task failed: {sorted(set(failed))}" if failed else f"{type(exc).__name__}: {exc}")
+        ctx = {
+            "dag_id": self._job_name,
+            "run_id": run_id,
+            "dag": _Obj(self._job_name, dag_id=self._job_name),
+            "dag_run": _Obj(run_id, run_id=run_id, dag_id=self._job_name, state=state, conf=params),
+            "params": params,
+            "reason": reason,
+            "failed_tasks": sorted(set(failed)),
+            "exception": exc,
+        }
+        kind = "on_success_callback" if ok else "on_failure_callback"
+        for path in paths:
+            try:
+                _load_callable(path)(ctx)
+            except Exception as e:
+                plan_context.log.warning(f"[{self._job_name}] {kind} {path} raised {type(e).__name__}: {e} (ignored)")
+
+
+def _dag_callback_executor(base, job_name: str, on_success, on_failure, defaults: dict):
+    def _create(init_context):
+        return _DagCallbackExecutor(base.executor_creation_fn(init_context), job_name, on_success, on_failure, defaults)
+
+    return dg.ExecutorDefinition(
+        name=base.name,
+        config_schema=base.config_schema.as_field(),
+        requirements=base.get_requirements,
+        executor_creation_fn=_create,
+        description="The default executor, calling the job-level callbacks when the run finishes.",
+    )
+
+
 # ---------------------------------------------------------------------------------------------
 # component
 # ---------------------------------------------------------------------------------------------
@@ -490,7 +1194,9 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     job_name: str = Field(description="Dagster job name (e.g. the Airflow dag_id).")
     description: Optional[str] = Field(default=None, description="Job description.")
-    tags: Optional[Dict[str, str]] = Field(default=None, description="Dagster job tags.")
+    tags: Optional[Union[Dict[str, str], List[str]]] = Field(
+        default=None, description="Dagster job tags: a mapping, or a list of 'key=value' strings."
+    )
     cron_schedule: Optional[str] = Field(default=None, description="Cron schedule for the job. Unset: no schedule.")
     execution_timezone: str = Field(default="UTC", description="Timezone the cron schedule runs in.")
     default_schedule_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
@@ -503,14 +1209,31 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             "PARAMS_JSON); python steps as the `params` kwarg when they declare it (or **kwargs)."
         ),
     )
+    on_success_callback: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description=(
+            "Job-level (DAG-level) callback(s), 'module.function' paths called with a context dict "
+            "when the run succeeds; run in the run process after the last step."
+        ),
+    )
+    on_failure_callback: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Job-level (DAG-level) callback(s) called with a context dict when the run fails.",
+    )
     steps: List[Dict[str, Any]] = Field(
         description=(
             "The tasks. Each: id (dots = task groups), type command|python, command or "
-            "command_file (+ env, cwd, skip_exit_code) or callable_path (+ kwargs), depends_on, "
+            "command_file (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path "
+            "(+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, "
             "trigger_rule, retries, retry_delay_seconds, retry_backoff, execution_timeout_seconds, "
-            "op_tags, description."
+            "op_tags, on_execute/on_success/on_failure/on_retry_callback, description."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_field_shapes(cls, data):
+        return coerce_field_shapes(data, lists=(), csv=(), tags=('tags',))
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -520,6 +1243,11 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         if isinstance(v, (list, tuple)):
             v = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
         return {str(a): ("true" if b is True else "false" if b is False else str(b)) for a, b in v.items() if b is not None}
+
+    @field_validator("on_success_callback", "on_failure_callback", mode="before")
+    @classmethod
+    def _coerce_job_callbacks(cls, v):
+        return _callback_paths(v)
 
     @field_validator("default_schedule_status", mode="before")
     @classmethod
@@ -569,6 +1297,14 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             missing = [d for d in s["depends_on"] if d not in seen]
             if missing:
                 raise ValueError(f"step {s['id']!r} depends_on unknown step(s) {missing}")
+            # an upstream named in `inputs` is a dependency even when depends_on omits it
+            for ref in (s.get("inputs") or {}).values():
+                try:
+                    u, _k = _resolve_ref(ref, seen)
+                except ValueError as e:
+                    raise ValueError(f"step {s['id']!r}: inputs: {e}") from None
+                if u != s["id"] and u not in s["depends_on"]:
+                    s["depends_on"].append(u)
         # cycles (Kahn)
         indeg = {s["id"]: len(set(s["depends_on"])) for s in self.steps}
         children: Dict[str, List[str]] = {i: [] for i in ids}
@@ -586,6 +1322,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     ready.append(c)
         if done != len(ids):
             raise ValueError(f"steps have a dependency cycle among {sorted(i for i, n in indeg.items() if n > 0)}")
+        _plan(self.steps, self.uses_non_default_rules)  # bad inputs / outputs / branch use
         return self
 
     @classmethod
@@ -601,8 +1338,15 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def task_groups_nested(self) -> bool:
         """True when the task groups can be nested graphs: no cycle between sibling nodes at any
-        level (Airflow allows g1.a >> g2.b >> g1.c; Dagster graphs can't express g1 <-> g2)."""
+        level (Airflow allows g1.a >> g2.b >> g1.c; Dagster graphs can't express g1 <-> g2), and
+        every fan-in input (trigger-rule steps below a branch) has its sources in its own group."""
         deps = {s["id"]: list(dict.fromkeys(s["depends_on"])) for s in self.steps}
+        plan = _plan(self.steps, self.uses_non_default_rules)
+        for s, w in plan["wiring"].items():
+            parent = s.split(".")[:-1]
+            for _name, srcs, fan in w:
+                if fan and any(u.split(".")[:-1] != parent for u, _p, _k in srcs):
+                    return False
         groups = {()}
         for i in deps:
             parts = tuple(i.split("."))
@@ -639,11 +1383,10 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         mixed = self.uses_non_default_rules
         nested = self.task_groups_nested()
         steps = {s["id"]: s for s in self.steps}
-        deps = {i: list(dict.fromkeys(s["depends_on"])) for i, s in steps.items()}
-        consumers: Dict[str, List[str]] = {i: [] for i in steps}
-        for s, ups in deps.items():
-            for u in ups:
-                consumers[u].append(s)
+        plan = _plan(self.steps, mixed)
+        wiring = plan["wiring"]
+        if any(fan for w in wiring.values() for _n, _s, fan in w):
+            _ensure_fan_in_readiness()
 
         def path_of(i: str):
             return tuple(i.split(".")) if nested else (_flat_name(i),)
@@ -658,12 +1401,39 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         def child_is_leaf(i: str, g: tuple) -> bool:
             return len(path_of(i)) == len(g) + 1
 
-        # ports: the output / input name on the node directly under group g that carries an edge
-        def out_port(u: str, g: tuple) -> str:
-            return "result" if child_is_leaf(u, g) else f"out_{_flat_name(u)}"
+        # Graph input / output names, unique across the job (memoized so every level agrees).
+        names_taken: Dict[str, tuple] = {}
+        names_of: Dict[tuple, str] = {}
 
-        def in_port(s: str, u: str, g: tuple) -> str:
-            return f"up_{_flat_name(u)}" if child_is_leaf(s, g) else f"in_{_flat_name(s)}__{_flat_name(u)}"
+        def unique(kind: str, base: str, ident: tuple) -> str:
+            key = (kind,) + ident
+            if key not in names_of:
+                name, n = base, 2
+                while name in names_taken and names_taken[name] != key:
+                    name, n = f"{base}_{n}", n + 1
+                names_taken[name] = key
+                names_of[key] = name
+            return names_of[key]
+
+        def graph_out(u: str, port: str) -> str:
+            base = f"out_{_flat_name(u)}" if port == "result" else f"out_{_flat_name(u)}__{port}"
+            return unique("out", base, (u, port))
+
+        def graph_in(s: str, in_name: str) -> str:
+            base = f"in_{_flat_name(s)}__{in_name[3:]}" if in_name.startswith("up_") else f"in_{_flat_name(s)}__{in_name}"
+            return unique("in", base, (s, in_name))
+
+        # the output name on the node directly under group g that carries u's `port`
+        def src_port(u: str, port: str, g: tuple) -> str:
+            return port if child_is_leaf(u, g) else graph_out(u, port)
+
+        def dst_port(s: str, in_name: str, g: tuple) -> str:
+            return in_name if child_is_leaf(s, g) else graph_in(s, in_name)
+
+        plain_edges = [
+            (s, in_name, srcs[0][0], srcs[0][1])
+            for s, w in wiring.items() for in_name, srcs, fan in w if not fan
+        ]
 
         def build_graph(g: tuple) -> dg.GraphDefinition:
             members = [i for i in steps if under(i, g)]
@@ -673,7 +1443,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             for c in child_names:
                 leaf = next((i for i in members if child(i, g) == c and child_is_leaf(i, g)), None)
                 if leaf is not None:
-                    d = _make_op(steps[leaf], _flat_name(leaf), deps[leaf], mixed, base_dir)
+                    d = _make_op(steps[leaf], _flat_name(leaf), plan, mixed, base_dir, self.job_name)
                 else:
                     d = build_graph(g + (c,))
                 node_defs.append(d)
@@ -683,30 +1453,43 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             input_mappings, output_mappings = [], []
             for s in members:
                 cs = child(s, g)
-                for u in deps[s]:
+                for in_name, srcs, fan in wiring[s]:
+                    if fan:
+                        # every source is a sibling of s (task_groups_nested checks it; flat: all are)
+                        if child_is_leaf(s, g):
+                            dependencies[invocations[cs]][in_name] = dg.MultiDependencyDefinition(
+                                [dg.DependencyDefinition(node=_safe(child(u, g)), output=port) for u, port, _k in srcs]
+                            )
+                        continue
+                    u, port, _k = srcs[0]
                     if under(u, g):
                         cu = child(u, g)
                         if cu == cs:
                             continue  # wired inside that child graph
-                        dependencies[invocations[cs]][in_port(s, u, g)] = dg.DependencyDefinition(
-                            node=_safe(cu), output=out_port(u, g)
+                        dependencies[invocations[cs]][dst_port(s, in_name, g)] = dg.DependencyDefinition(
+                            node=_safe(cu), output=src_port(u, port, g)
                         )
                     else:
                         input_mappings.append(
                             dg.InputMapping(
-                                graph_input_name=f"in_{_flat_name(s)}__{_flat_name(u)}",
+                                graph_input_name=graph_in(s, in_name),
                                 mapped_node_name=_safe(cs),
-                                mapped_node_input_name=in_port(s, u, g),
+                                mapped_node_input_name=dst_port(s, in_name, g),
                             )
                         )
             if g:
-                for u in members:
-                    if any(not under(c, g) for c in consumers[u]):
+                mapped_outs = set()
+                for s, _in_name, u, port in plain_edges:
+                    if under(u, g) and not under(s, g):
+                        name = graph_out(u, port)
+                        if name in mapped_outs:
+                            continue
+                        mapped_outs.add(name)
                         output_mappings.append(
                             dg.OutputMapping(
-                                graph_output_name=f"out_{_flat_name(u)}",
+                                graph_output_name=name,
                                 mapped_node_name=_safe(child(u, g)),
-                                mapped_node_output_name=out_port(u, g),
+                                mapped_node_output_name=src_port(u, port, g),
                             )
                         )
             return dg.GraphDefinition(
@@ -725,8 +1508,16 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             description="Run-time params (Airflow params / dag_run.conf); override in run config.",
         )
         job_kwargs: Dict[str, Any] = {}
+        executor = None
+        if self.on_success_callback or self.on_failure_callback:
+            executor = _dag_callback_executor(
+                dg.multi_or_in_process_executor, self.job_name,
+                self.on_success_callback, self.on_failure_callback, defaults,
+            )
         if mixed:
-            job_kwargs["executor_def"] = _mixed_executor()
+            executor = _mixed_executor(executor)
+        if executor is not None:
+            job_kwargs["executor_def"] = executor
         return build_graph(()).to_job(
             name=self.job_name,
             description=self.description,

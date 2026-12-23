@@ -1423,6 +1423,7 @@ class _DatabricksEngine:
         self.sink_metadata: Dict[str, Any] = {}
         self.statements: List[Dict[str, Any]] = []
         self.runs: List[Dict[str, Any]] = []
+        self.last_types: Dict[str, str] = {}
         self._ids = itertools.count()
         self._lock = threading.Lock()
         self._counts: Dict[int, Tuple[Any, int]] = {}
@@ -1505,6 +1506,7 @@ class _DatabricksEngine:
             affected = rows[0]["num_affected_rows"]
         elif resp.manifest is not None and resp.manifest.total_row_count is not None:
             affected = resp.manifest.total_row_count
+        self.last_types = dict(zip(names, types))
         if log:
             self.statements.append({"sql": sql[:2000], "statement_id": sid})
             self.context.log.info(f"databricks sql: {sql[:300]}  [{sid}]")
@@ -1596,7 +1598,35 @@ class _DatabricksEngine:
         out["tableRowCount"] = int(next(iter(row.values()))) if row else 0
         out["rowsWritten"] = out["tableRowCount"] if mode == "replace" else int(inserted or 0)
         self.sink_metadata[f"databricks/write/{table}/row_count"] = MetadataValue.int(out["tableRowCount"])
+        try:                                              # column schema: no rows, just the result manifest
+            names, _, _, _ = self.execute(f"SELECT * FROM {table} LIMIT 0", log=False)
+            out["columns"] = [{"name": n, "type": (self.last_types.get(n) or "").lower()} for n in names]
+        except Exception:                                 # noqa: BLE001 - metadata must never fail a write
+            pass
+        out["sql"] = f.sql[:4000]
         return out
+
+    # -- persist_variables: a table in the workspace (Delta by default) --
+    def _state_table(self, cfg):
+        table = _db_name(cfg["table"], "persist_variables.table")
+        self.execute(f"CREATE TABLE IF NOT EXISTS {table} (pipeline_key STRING, name STRING, value STRING, updated_at STRING)", log=False)
+        return table
+
+    def load_state(self, cfg, key):
+        table = self._state_table(cfg)
+        _, rows, _, _ = self.execute(f"SELECT name, value FROM {table} WHERE pipeline_key = :__p0", {"__p0": key}, log=False)
+        return {r["name"]: json.loads(r["value"]) for r in rows}
+
+    def save_state(self, cfg, key, values):
+        table = self._state_table(cfg)
+        self.execute(f"DELETE FROM {table} WHERE pipeline_key = :__p0", {"__p0": key}, log=False)
+        if values:
+            params: Dict[str, Any] = {"__p0": key, "__p1": datetime.now(timezone.utc).isoformat()}
+            rows = []
+            for i, (n, v) in enumerate(values.items()):
+                params[f"__p{2 + 2 * i}"], params[f"__p{3 + 2 * i}"] = n, json.dumps(v)
+                rows.append(f"(:__p0, :__p{2 + 2 * i}, :__p{3 + 2 * i}, :__p1)")
+            self.execute(f"INSERT INTO {table} VALUES {', '.join(rows)}", params, log=False)
 
     # -- jobs and pipelines --
     def wait_run(self, run_id, label, poll, max_wait, fetch_output=True):
@@ -1633,6 +1663,24 @@ class _DatabricksEngine:
             raise RuntimeError(f"{label} run {run_id} {result or life}: {out['stateMessage'] or 'no message'}"
                                + (f" ({r.run_page_url})" if r.run_page_url else ""))
         return out
+
+
+def _db_write_metadata(done: list, engine) -> Dict[str, Any]:
+    """A write asset's materialization: rows, table, row count, column schema and the SELECT that produced it."""
+    last = done[-1]
+    md: Dict[str, Any] = {
+        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
+        "writes": MetadataValue.int(len(done)),
+        "targets": MetadataValue.json([w.get("table") for w in done][:100]),
+        "dagster/table_name": MetadataValue.text(str(last.get("table"))),
+    }
+    if last.get("tableRowCount") is not None:
+        md["dagster/row_count"] = MetadataValue.int(int(last["tableRowCount"]))
+    if last.get("columns"):
+        md["dagster/column_schema"] = dg.TableSchema(columns=[dg.TableColumn(c["name"], c["type"] or "unknown") for c in last["columns"]])
+    if last.get("sql"):
+        md["databricks/sql"] = MetadataValue.md(f"```sql\n{last['sql']}\n```")
+    return md
 
 
 def _wait_args(run, scope, st):
@@ -1758,6 +1806,134 @@ for _name, (_fn, _required) in DATABRICKS_OPS.items():   # extend the shared int
 OPS["lookup"] = _op_db_lookup
 
 
+# BEGIN pipeline-engine checks and persisted variables (keep identical in pyspark_pipeline and databricks_pipeline)
+
+_CHECK_IF_NOT_RUN = ("warn", "pass", "fail")
+_CHECK_ON_FAIL = ("continue", "fail_step")
+
+
+def _op_check(run, scope, st):
+    """op: check -- evaluate `condition` and record the result for the asset check this step declares. A failed check
+    lets the pipeline go on (on_fail: continue) unless on_fail: fail_step, which fails this step like any other (so
+    depends_on [Failed] steps and the leaf rule apply). Inside a foreach every iteration is one evaluation."""
+    passed = _truthy(_resolve(st["condition"], run, scope))
+    meta = {str(k): _jsonable(_resolve(v, run, scope)) for k, v in (st.get("metadata") or {}).items()}
+    with run.lock:
+        run.__dict__.setdefault("checks", {}).setdefault(st["name"], []).append(
+            {"passed": passed, "step": scope.path + st["name"], "metadata": meta})
+    run.log(f"{scope.path}{st['name']}: check {'passed' if passed else 'FAILED'}")
+    if not passed and str(st.get("on_fail") or "continue").lower() == "fail_step":
+        raise PipelineFail(f"check {st['name']} failed: {st['condition']}", "CheckFailed")
+    return {"passed": passed, **meta}
+
+
+OPS["check"], _REQUIRED["check"] = _op_check, ("condition",)
+CONTROL_OPS.add("check")
+
+
+def _md_value(v):
+    if isinstance(v, (dict, list)):
+        return MetadataValue.json(v)
+    if v is None:
+        return MetadataValue.text("null")
+    return v if isinstance(v, (str, int, float, bool)) else MetadataValue.text(str(v))
+
+
+def pipeline_check_specs(every: list, default_asset: str, allowed_assets) -> list:
+    """[(check step, AssetCheckSpec)] for every op: check step anywhere in the pipeline (child pipelines included)."""
+    specs, seen = [], set()
+    for st in _collect(every, "op"):
+        if st["op"] != "check":
+            continue
+        name = re.sub(r"\W", "_", str(st.get("check_name") or st["name"]))
+        asset = str(st.get("asset_key") or default_asset)
+        if asset not in allowed_assets:
+            raise ValueError(f"check {st['name']!r}: asset_key {asset!r} is not this pipeline's asset or one of its write asset_keys "
+                             f"({sorted(allowed_assets)})")
+        if (asset, name) in seen:
+            raise ValueError(f"check {st['name']!r}: two checks named {name!r} on {asset!r}")
+        seen.add((asset, name))
+        for field, allowed in (("severity", ("ERROR", "WARN")), ("if_not_run", _CHECK_IF_NOT_RUN), ("on_fail", _CHECK_ON_FAIL)):
+            value = st.get(field)
+            if value is not None and (str(value).upper() if field == "severity" else str(value).lower()) not in allowed:
+                raise ValueError(f"check {st['name']!r}: {field} must be one of {list(allowed)}, got {value!r}")
+        specs.append((st, dg.AssetCheckSpec(
+            name, asset=dg.AssetKey.from_user_string(asset), blocking=_truthy(st.get("blocking", False)),
+            description=str(st.get("description") or f"pipeline check {st['name']}: {st['condition']}"))))
+    return specs
+
+
+def pipeline_check_results(specs: list, run) -> list:
+    """One AssetCheckResult per declared check: passed when every evaluation passed. A check whose step never ran (a
+    branch not taken, a step skipped, or the run failed first) reports what its if_not_run says: warn (default; a
+    WARN-severity failure saying it was not evaluated), pass, or fail."""
+    results, evaluated = [], run.__dict__.get("checks", {})
+    for st, spec in specs:
+        evals = evaluated.get(st["name"], [])
+        severity = dg.AssetCheckSeverity.WARN if str(st.get("severity") or "ERROR").upper() == "WARN" else dg.AssetCheckSeverity.ERROR
+        if not evals:
+            mode = str(st.get("if_not_run") or "warn").lower()
+            passed = mode == "pass"
+            if mode == "warn":
+                severity = dg.AssetCheckSeverity.WARN
+            metadata = {"evaluated": False, "condition": str(st["condition"])}
+        else:
+            failed = [e for e in evals if not e["passed"]]
+            passed = not failed
+            metadata = {"evaluated": True, "evaluations": len(evals), "failed": len(failed), "condition": str(st["condition"])}
+            if len(evals) == 1:
+                metadata.update(evals[0]["metadata"])
+            else:
+                metadata["results"] = [{"step": e["step"], "passed": e["passed"], **e["metadata"]} for e in (failed or evals)[:50]]
+        results.append(dg.AssetCheckResult(check_name=spec.name, asset_key=spec.asset_key, passed=passed, severity=severity,
+                                           metadata={k: _md_value(v) for k, v in metadata.items()}))
+    return results
+
+
+def persist_config(cfg, variables: dict) -> Optional[dict]:
+    """Validate persist_variables: {variables?: [names] (default: all), per_partition?: bool, path | table}."""
+    if not cfg:
+        return None
+    cfg = dict(cfg)
+    if not (cfg.get("path") or cfg.get("table")) or (cfg.get("path") and cfg.get("table")):
+        raise ValueError("persist_variables needs exactly one of path (a JSON file) or table")
+    names = cfg.get("variables") or list(variables)
+    if isinstance(names, str):
+        names = [names]
+    unknown = [n for n in names if _ci_key(variables, n) not in variables]
+    if unknown or not names:
+        raise ValueError(f"persist_variables.variables {unknown or names} must name declared variables ({sorted(variables)})")
+    cfg["variables"] = [_ci_key(variables, n) for n in names]
+    return cfg
+
+
+def persist_key(name: str, cfg: dict, partition_key) -> str:
+    return f"{name}|{partition_key}" if _truthy(cfg.get("per_partition", False)) and partition_key is not None else str(name)
+
+
+def load_persisted_variables(run, cfg: Optional[dict], key: str) -> dict:
+    """Before the steps: a value saved by an earlier successful run replaces the variable's default."""
+    if not cfg:
+        return {}
+    saved = run.engine.load_state(cfg, key) or {}
+    loaded = {n: saved[n] for n in cfg["variables"] if n in saved}
+    run.vars.update(loaded)
+    if loaded:
+        run.log(f"persist_variables: loaded {sorted(loaded)} from {cfg.get('path') or cfg.get('table')}")
+    return loaded
+
+
+def save_persisted_variables(run, cfg: Optional[dict], key: str) -> dict:
+    """After a successful run: save the variables' final values for the next run."""
+    if not cfg:
+        return {}
+    values = {n: _jsonable(run.vars.get(n)) for n in cfg["variables"]}
+    run.engine.save_state(cfg, key, values)
+    return values
+
+# END pipeline-engine checks and persisted variables
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -1862,6 +2038,15 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
     statement_timeout_seconds: int = Field(default=3600, description="Longest a SQL statement may run before it is cancelled.")
 
     # Asset ------------------------------------------------------------------------------------------------------
+    persist_variables: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Keep variables between runs (a watermark, a last-processed id): {variables?: [names] (default all), "
+            "table: <catalog.schema.table>, per_partition?: bool}. The table (pipeline_key, name, value, updated_at) is "
+            "created if missing. Values saved by the last successful run replace the variables' defaults at the start "
+            "of the next."
+        ),
+    )
     group_name: Optional[str] = Field(default=None)
     description: Optional[str] = Field(default=None)
     owners: Optional[List[str]] = Field(default=None)
@@ -1986,12 +2171,19 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
             outs[out_names[k]] = dg.AssetOut(key=dg.AssetKey.from_user_string(k), description=f"Written by pipeline {self.asset_name}",
                                              group_name=self.group_name, owners=self.owners or None, kinds=set(kinds), is_required=False)
         config_schema = {name: _config_field(d) for name, d in params.items()}
+        persist = persist_config(self.persist_variables, variables)
+        if persist and persist.get("path"):
+            raise ValueError("databricks_pipeline: persist_variables takes table: (a workspace table), not path:")
+        if persist and not (self.warehouse_id or self.warehouse_id_env_var):
+            raise ValueError("databricks_pipeline: persist_variables keeps values in a table: set warehouse_id or warehouse_id_env_var")
+        check_specs = pipeline_check_specs(every, self.asset_name, {self.asset_name, *write_keys})
 
         @dg.multi_asset(
             name=re.sub(r"\W", "_", self.asset_name),
             outs=outs, deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])], can_subset=False,
             config_schema=config_schema or None, required_resource_keys=resource_keys or None,
             partitions_def=partitions_def, backfill_policy=backfill_policy, retry_policy=self._retry_policy(),
+            check_specs=[s for _, s in check_specs] or None,
         )
         def _pipeline(context: AssetExecutionContext):
             import contextlib
@@ -2020,11 +2212,14 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
                 partition_map = dict(context.partition_key.keys_by_dimension) if context.has_partition_key and hasattr(context.partition_key, "keys_by_dimension") else {}
                 run.extra = {"partitionKey": str(partition_key), "partition": partition_map}
             top = Scope()
-            error, outputs = None, {}
+            error, outputs, saved = None, {}, {}
+            state_key = persist_key(component.asset_name, persist, partition_key) if persist else ""
             t0 = time.monotonic()
             try:
+                load_persisted_variables(run, persist, state_key)
                 run_steps(run, top, run_top)
                 outputs = {k: _resolve(v, run, top) for k, v in (component.outputs or {}).items()}
+                saved = save_persisted_variables(run, persist, state_key)
             except Exception as e:                          # noqa: BLE001 - reported with the step log below
                 error = e
             finally:
@@ -2044,15 +2239,14 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
                 "databricks/runs": MetadataValue.json(_jsonable(engine.runs[:200])),
                 "databricks/datasets": MetadataValue.json(sorted(top.datasets)),
             }
+            if persist:
+                metadata["databricks/persisted_variables"] = MetadataValue.json(_jsonable(saved))
             metadata.update(engine.sink_metadata)
             for key in write_keys:                          # every write target that was written materializes, even on failure
                 done = [w for w in run.writes if w.get("asset_key") == key]
                 if done:
-                    yield dg.Output(None, output_name=out_names[key], metadata={
-                        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
-                        "writes": MetadataValue.int(len(done)),
-                        "targets": MetadataValue.json([w.get("table") for w in done][:100]),
-                    })
+                    yield dg.Output(None, output_name=out_names[key], metadata=_db_write_metadata(done, engine))
+            yield from pipeline_check_results(check_specs, run)
             if error is not None:
                 raise dg.Failure(description=f"pipeline {component.asset_name} failed: {error}", metadata=metadata)
             yield dg.Output(None, output_name=main_out, metadata=metadata)

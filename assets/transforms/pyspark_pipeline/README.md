@@ -68,6 +68,10 @@ For small frames or single-machine work, `polars_pipeline` is lighter weight. Fo
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
+| `spark_remote` | `str` | — | Spark Connect URL (sc://host:port/;token=...) to run on a remote Spark cluster instead of a local session. Use spark_remote_env_var to keep it out of YAML. |
+| `spark_remote_env_var` | `str` | — | Environment variable holding the Spark Connect URL. |
+| `databricks_connect` | `Dict[str, Any]` | — | Run on Databricks compute through Databricks Connect (pip install databricks-connect): {profile} for a .databrickscfg profile, or {host_env_var, token_env_var \| client_id_env_var + client_secret_env_var, cluster_id_env_… _(full docs in schema.json + component README)_ |
+| `persist_variables` | `Dict[str, Any]` | — | Pipeline mode: keep variables between runs (a watermark, a last-processed id). {variables?: [names] (default all), path: <JSON file, local or fsspec URL> \| table: <Spark table>, per_partition?: bool}. Values saved by th… _(full docs in schema.json + component README)_ |
 | `checkpoint_dir` | `str` | — | Directory (relative to project root, or absolute) where `type: checkpoint` steps persist named values across runs. Default `checkpoints/` under the project root. On each run, `checkpoints/<asset_name>.json` is loaded and… _(full docs in schema.json + component README)_ |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
@@ -308,9 +312,80 @@ The interpreter is the same engine-neutral block that `pandas_pipeline`, `polars
 `pyspark_pipeline` and `snowpark_pipeline` carry (between `BEGIN/END pipeline-engine interpreter` markers in
 `component.py`); `polars_pipeline/tests/test_interpreter_in_sync.py` fails if the copies drift.
 
+### Checks: `op: check` becomes a Dagster asset check
+
+```yaml
+    - name: no_negative_amounts
+      op: check
+      condition: "@equals(activity('neg').output.firstRow.n, 0)"
+      severity: WARN                     # ERROR (default) or WARN
+      metadata: {negative_rows: "@activity('neg').output.firstRow.n"}
+    - name: table_has_rows
+      op: check
+      asset_key: orders_clean            # default: the pipeline's own asset; or any write step's asset_key
+      blocking: true                     # hold downstream assets until it passes
+      condition: "@greater(activity('save').output.tableRowCount, 0)"
+```
+
+- **Asset checks.** Every `check` step, wherever it sits (inside `foreach` / `if` / child pipelines too), is declared as an asset check. It then shows up as a pass/fail badge in the Dagster UI, and `blocking: true` holds downstream assets until it passes.
+- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and ADF's leaf rule applies.
+- **Inside a `foreach`.** Each iteration counts as one evaluation. The check passes only when all of them pass, and its metadata lists the failures.
+- **When the step never runs** (a branch not taken, a skipped step, an earlier failure), the check still reports, as set by `if_not_run`:
+  - `warn` (default): a WARN saying it was not evaluated
+  - `pass`
+  - `fail`
+- `check_name` renames the check (default: the step name). `metadata` values are expressions.
+
+### Variables that persist between runs (`persist_variables`)
+
+```yaml
+  variables: {watermark: 0}
+  persist_variables: {variables: [watermark], path: state/orders.json}
+```
+
+- **Load and save.** Values saved by the last successful run replace the variables' defaults when the next run starts. A failed run saves nothing.
+- **Incremental loads.** This gives an incremental load in two steps: read `@variables('watermark')` in the SQL, then `set_variable` it to the new high-water mark.
+- **Per partition.** `per_partition: true` keeps separate values for each partition.
+- **Metadata.** The saved values are recorded as `pyspark/persisted_variables` metadata.
+
+`path:` is a JSON file (local, or any fsspec URL such as `s3://...` with its fsspec backend installed); `table:` is a Spark table (`pipeline_key, name, value, updated_at`), e.g. a Unity Catalog table under `databricks_connect`.
+
+### Write metadata
+
+A `write` step with an `asset_key` counts its rows before writing (`count_rows: false` skips that Spark job; `count_rows: true` counts writes without an asset too). Its asset gets `dagster/row_count`, `dagster/column_schema` (from the DataFrame's schema, free) and `dagster/table_name` or `dagster/uri`.
+
 ## Local vs cluster
 
 For local development, set `spark.master: "local[*]"`. For a real cluster, point `spark.master` at the cluster URL (`spark://`, `yarn`, `k8s://...`) and add cluster-specific configs to `spark_config:`.
+
+**Spark Connect.** `spark_remote: sc://host:15002` (or `spark_remote_env_var`) runs on a remote Spark cluster through
+Spark Connect. The Dagster process only sends plans.
+
+**Databricks Connect.** `databricks_connect` runs on Databricks compute (`pip install databricks-connect`, matching the
+cluster's runtime version):
+
+```yaml
+  databricks_connect:
+    host_env_var: DATABRICKS_HOST
+    token_env_var: DATABRICKS_TOKEN        # or client_id_env_var + client_secret_env_var (service principal)
+    cluster_id_env_var: DATABRICKS_CLUSTER_ID
+    # serverless: true                     # serverless compute instead of a cluster
+    # profile: prod                        # or a ~/.databrickscfg profile instead of the env vars
+```
+
+- **What runs remotely.** Sources, ops, SQL, writes and sinks all run in the workspace. `kind: table` reads and writes
+  Unity Catalog tables by name (`catalog.schema.table`).
+- **Same YAML, two places.** The same YAML runs locally during development and on a Databricks cluster in production.
+  Only the session changes.
+- **`databricks_pipeline` is for a different job.** It orchestrates jobs, notebooks, DLT pipelines and SQL warehouse
+  statements. `pyspark_pipeline` with `databricks_connect` runs your own DataFrame logic on the cluster.
+
+**Windows.** A *local* Spark session cannot write files on Windows without Hadoop's native helpers: `winutils.exe` and
+`hadoop.dll` in `%HADOOP_HOME%\bin`. Spark doesn't ship them, so a write there fails. The component catches that
+failure and says what is missing.
+- Reads, and `kind: none` results, work without them.
+- Linux, macOS and Docker don't need them.
+- With `spark_remote` or `databricks_connect`, the write runs on the cluster, so they aren't needed either.
 
 ## Running this component's tests locally
 

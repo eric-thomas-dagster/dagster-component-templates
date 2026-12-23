@@ -220,6 +220,12 @@
       "type": "string",
       "label": "Retry Policy Backoff",
       "default": "fixed"
+    },
+    "persist_variables": {
+      "type": "object",
+      "label": "Persist Variables",
+      "description": "Keep variables between runs (a watermark, a last-processed id): {variables?: [names] (default all), table: <catalog.schema.table>, per_partition?: bool}. The table (pipeline_key, name, value, updated_at) is created if missing. Values saved by the last successful run replace the variables' defaults at the start of the next.",
+      "required": false
     }
   },
   "tags": [

@@ -704,6 +704,53 @@ def _apply_op(spark, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
     raise ValueError(f"pyspark_pipeline: unsupported op {kind!r}. Valid: {sorted(_VALID_OPS)}")
 
 
+def _get_spark(app_name: str, spark_config: Dict[str, Any], spark_remote: Optional[str] = None,
+               databricks_connect: Optional[Dict[str, Any]] = None):
+    """The SparkSession the pipeline runs on: local / cluster (the default builder), Spark Connect (spark_remote:
+    sc://host:port), or Databricks Connect (databricks_connect: a cluster or serverless compute in a workspace)."""
+    if databricks_connect is not None:
+        try:
+            from databricks.connect import DatabricksSession
+        except ImportError as e:
+            raise ImportError("databricks_connect needs `pip install databricks-connect` (matching the cluster's DBR version)") from e
+        dbc = dict(databricks_connect)
+        builder = DatabricksSession.builder
+        if dbc.get("profile"):
+            builder = builder.profile(str(dbc["profile"]))
+        else:
+            from databricks.sdk.core import Config
+            kwargs: Dict[str, Any] = {}
+            for field in ("host", "token", "client_id", "client_secret", "cluster_id"):
+                env = dbc.get(f"{field}_env_var")
+                if env:
+                    value = os.environ.get(env)
+                    if not value:
+                        raise ValueError(f"databricks_connect.{field}_env_var: environment variable {env!r} is not set")
+                    kwargs[field] = value
+                elif dbc.get(field) and field in ("host", "cluster_id"):
+                    kwargs[field] = str(dbc[field])
+            builder = builder.sdkConfig(Config(**kwargs))
+        if _truthy(dbc.get("serverless", False)):
+            builder = builder.serverless()
+        return builder.getOrCreate()
+    from pyspark.sql import SparkSession
+    builder = SparkSession.builder.appName(app_name)
+    if spark_remote:
+        builder = builder.remote(spark_remote)
+    for k, v in (spark_config or {}).items():
+        builder = builder.config(k, str(v))
+    return builder.getOrCreate()
+
+
+def _spark_schema_metadata(df) -> Dict[str, Any]:
+    """dagster/column_schema from a Spark DataFrame's schema (no Spark job)."""
+    try:
+        return {"dagster/column_schema": dg.TableSchema(columns=[
+            dg.TableColumn(f.name, f.dataType.simpleString()) for f in df.schema.fields])}
+    except Exception:                                       # noqa: BLE001 - metadata must never fail a write
+        return {}
+
+
 def _read_source(spark, source: Dict[str, Any]):
     kind = source["kind"].lower()
     if kind == "parquet":
@@ -728,7 +775,35 @@ def _read_source(spark, source: Dict[str, Any]):
     raise ValueError(f"Unknown source kind {kind!r}")
 
 
+_WINDOWS_HADOOP_SIGNS = ("HADOOP_HOME and hadoop.home.dir are unset", "winutils", "NativeIO$Windows", "hadoop.dll")
+
+
+def _windows_hadoop_hint(err: BaseException) -> Optional[str]:
+    """Local Spark on Windows cannot write files without Hadoop's native helpers (winutils.exe + hadoop.dll under
+    %HADOOP_HOME%\\bin). Spark does not ship them, so the JVM error is a long stack trace; say what is missing."""
+    if os.name != "nt":
+        return None
+    text = str(err)
+    if not any(sign in text for sign in _WINDOWS_HADOOP_SIGNS):
+        return None
+    return ("Spark cannot write files on Windows without Hadoop's native helpers: winutils.exe and hadoop.dll for the "
+            "Hadoop version your Spark was built with, in %HADOOP_HOME%\\bin, with HADOOP_HOME set and %HADOOP_HOME%\\bin "
+            "on PATH (see https://cwiki.apache.org/confluence/display/HADOOP2/WindowsProblems). This only affects a local "
+            "session on Windows: Linux / macOS / Docker are fine, and spark_remote (Spark Connect) or databricks_connect "
+            "run the write on the cluster instead.")
+
+
 def _write_sink(df, sink: Dict[str, Any]):
+    try:
+        return _write_sink_inner(df, sink)
+    except Exception as e:                                  # noqa: BLE001 - re-raised, with a hint when it is the Windows gap
+        hint = _windows_hadoop_hint(e)
+        if hint:
+            raise RuntimeError(f"{hint}\n\nOriginal error: {str(e).splitlines()[0] if str(e) else type(e).__name__}") from e
+        raise
+
+
+def _write_sink_inner(df, sink: Dict[str, Any]):
     kind = sink["kind"].lower()
     mode = sink.get("mode", "overwrite")
     if kind == "parquet":
@@ -1954,12 +2029,58 @@ _SQL_OP_FIELDS = {"filter": ("predicate",), "with_columns": ("expressions",), "s
 # Setting any of these runs steps: through the pipeline interpreter. `variables` is not one: this component already
 # had feed-level `variables:` for the legacy `type: condition | checkpoint | for_each` steps, so it only becomes the
 # pipeline's variables once something else turns pipeline mode on.
-_ENGINE_FIELDS = ("parameters", "outputs", "pipelines", "global_parameters")
+_ENGINE_FIELDS = ("parameters", "outputs", "pipelines", "global_parameters", "persist_variables")
 _ENVELOPE_KEYS = ("op", "depends_on", "retry", "retry_interval_seconds", "timeout_seconds", "state", "inactive", "on_inactive_mark_as")
 
 
 def _is_spark_frame(v) -> bool:
     return type(v).__module__.startswith("pyspark.") and hasattr(v, "columns") and hasattr(v, "count")
+
+
+def _read_state_file(path: str) -> dict:
+    if "://" in path:
+        import fsspec
+        try:
+            with fsspec.open(path, "r") as fh:
+                return json.load(fh)
+        except FileNotFoundError:
+            return {}
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _write_state_file(path: str, doc: dict) -> None:
+    text = json.dumps(doc, indent=2, sort_keys=True, default=str)
+    if "://" in path:
+        import fsspec
+        with fsspec.open(path, "w") as fh:
+            fh.write(text)
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def _write_asset_metadata(done: list, engine) -> Dict[str, Any]:
+    """A write asset's materialization: rows, target, and (from the last write) row count and column schema."""
+    md: Dict[str, Any] = {
+        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
+        "writes": MetadataValue.int(len(done)),
+        "targets": MetadataValue.json([w.get("path") or w.get("table") or w.get("dbtable") for w in done][:100]),
+    }
+    last = done[-1]
+    if last.get("rowsWritten") is not None:
+        md["dagster/row_count"] = MetadataValue.int(int(last["rowsWritten"]))
+    if last.get("table") or last.get("dbtable"):
+        md["dagster/table_name"] = MetadataValue.text(str(last.get("table") or last.get("dbtable")))
+    elif last.get("path"):
+        md["dagster/uri"] = MetadataValue.path(str(last["path"]))
+    md.update(engine.schemas.get(id(last), {}))
+    return md
 
 
 class _SparkStepEngine:
@@ -1975,6 +2096,7 @@ class _SparkStepEngine:
         # analyzed (eagerly, in spark.sql), so holding a lock across that call keeps a parallel foreach correct.
         self._sql_lock = threading.Lock()
         self._counts: Dict[int, Tuple[Any, int]] = {}
+        self.schemas: Dict[int, Dict[str, Any]] = {}        # id(write output) -> dagster/column_schema
 
     def is_frame(self, v):
         return _is_spark_frame(v) or type(v).__name__ == "DataFrame"
@@ -2056,14 +2178,175 @@ class _SparkStepEngine:
         kind = str(spec.get("kind") or "").lower()
         if kind in ("", "none"):
             raise PipelineExprError("a write step needs a sink kind: parquet, csv, json, delta, table or jdbc")
+        count = _truthy(spec.get("count_rows", bool(spec.get("asset_key"))))
+        rows = self.count(f) if count else None              # before the write: the plan is the one being written
         _write_sink(f, spec)
         target_key = next((k for k in ("path", "table", "dbtable") if spec.get(k)), None)
         target = str(spec.get(target_key)) if target_key else kind
         self.sink_metadata[f"pyspark/write/{target}/kind"] = MetadataValue.text(kind)
-        out = {"kind": kind, "mode": spec.get("mode", "overwrite")}
+        out = {"kind": kind, "mode": spec.get("mode", "overwrite"), "columns": self.columns(f)}
         if target_key:
             out[target_key] = target
+        if rows is not None:
+            out["rowsWritten"] = rows
+            self.sink_metadata[f"pyspark/write/{target}/row_count"] = MetadataValue.int(rows)
+        self.schemas[id(out)] = _spark_schema_metadata(f)
         return out
+
+    # -- persist_variables: a JSON file (local, or any fsspec URL) or a Spark table --
+    def load_state(self, cfg, key):
+        if cfg.get("path"):
+            doc = _read_state_file(cfg["path"])
+            return doc.get(key) or {}
+        table = cfg["table"]
+        if not self.spark.catalog.tableExists(table):
+            return {}
+        rows = self.spark.read.table(table).where(f"pipeline_key = {_sql_literal(key, 'backslash')}").collect()
+        return {r["name"]: json.loads(r["value"]) for r in rows}
+
+    def save_state(self, cfg, key, values):
+        stamp = datetime.now(timezone.utc).isoformat()
+        if cfg.get("path"):
+            doc = _read_state_file(cfg["path"])
+            doc[key] = values
+            _write_state_file(cfg["path"], doc)
+            return
+        table = cfg["table"]
+        keep = []
+        if self.spark.catalog.tableExists(table):
+            keep = [tuple(r) for r in self.spark.read.table(table).select("pipeline_key", "name", "value", "updated_at").collect()
+                    if r["pipeline_key"] != key]
+        rows = keep + [(key, n, json.dumps(v), stamp) for n, v in values.items()]
+        df = self.spark.createDataFrame(rows, "pipeline_key string, name string, value string, updated_at string")
+        _write_sink(df, {"kind": "table", "table": table, "mode": "overwrite"})
+
+
+# BEGIN pipeline-engine checks and persisted variables (keep identical in pyspark_pipeline and databricks_pipeline)
+
+_CHECK_IF_NOT_RUN = ("warn", "pass", "fail")
+_CHECK_ON_FAIL = ("continue", "fail_step")
+
+
+def _op_check(run, scope, st):
+    """op: check -- evaluate `condition` and record the result for the asset check this step declares. A failed check
+    lets the pipeline go on (on_fail: continue) unless on_fail: fail_step, which fails this step like any other (so
+    depends_on [Failed] steps and the leaf rule apply). Inside a foreach every iteration is one evaluation."""
+    passed = _truthy(_resolve(st["condition"], run, scope))
+    meta = {str(k): _jsonable(_resolve(v, run, scope)) for k, v in (st.get("metadata") or {}).items()}
+    with run.lock:
+        run.__dict__.setdefault("checks", {}).setdefault(st["name"], []).append(
+            {"passed": passed, "step": scope.path + st["name"], "metadata": meta})
+    run.log(f"{scope.path}{st['name']}: check {'passed' if passed else 'FAILED'}")
+    if not passed and str(st.get("on_fail") or "continue").lower() == "fail_step":
+        raise PipelineFail(f"check {st['name']} failed: {st['condition']}", "CheckFailed")
+    return {"passed": passed, **meta}
+
+
+OPS["check"], _REQUIRED["check"] = _op_check, ("condition",)
+CONTROL_OPS.add("check")
+
+
+def _md_value(v):
+    if isinstance(v, (dict, list)):
+        return MetadataValue.json(v)
+    if v is None:
+        return MetadataValue.text("null")
+    return v if isinstance(v, (str, int, float, bool)) else MetadataValue.text(str(v))
+
+
+def pipeline_check_specs(every: list, default_asset: str, allowed_assets) -> list:
+    """[(check step, AssetCheckSpec)] for every op: check step anywhere in the pipeline (child pipelines included)."""
+    specs, seen = [], set()
+    for st in _collect(every, "op"):
+        if st["op"] != "check":
+            continue
+        name = re.sub(r"\W", "_", str(st.get("check_name") or st["name"]))
+        asset = str(st.get("asset_key") or default_asset)
+        if asset not in allowed_assets:
+            raise ValueError(f"check {st['name']!r}: asset_key {asset!r} is not this pipeline's asset or one of its write asset_keys "
+                             f"({sorted(allowed_assets)})")
+        if (asset, name) in seen:
+            raise ValueError(f"check {st['name']!r}: two checks named {name!r} on {asset!r}")
+        seen.add((asset, name))
+        for field, allowed in (("severity", ("ERROR", "WARN")), ("if_not_run", _CHECK_IF_NOT_RUN), ("on_fail", _CHECK_ON_FAIL)):
+            value = st.get(field)
+            if value is not None and (str(value).upper() if field == "severity" else str(value).lower()) not in allowed:
+                raise ValueError(f"check {st['name']!r}: {field} must be one of {list(allowed)}, got {value!r}")
+        specs.append((st, dg.AssetCheckSpec(
+            name, asset=dg.AssetKey.from_user_string(asset), blocking=_truthy(st.get("blocking", False)),
+            description=str(st.get("description") or f"pipeline check {st['name']}: {st['condition']}"))))
+    return specs
+
+
+def pipeline_check_results(specs: list, run) -> list:
+    """One AssetCheckResult per declared check: passed when every evaluation passed. A check whose step never ran (a
+    branch not taken, a step skipped, or the run failed first) reports what its if_not_run says: warn (default; a
+    WARN-severity failure saying it was not evaluated), pass, or fail."""
+    results, evaluated = [], run.__dict__.get("checks", {})
+    for st, spec in specs:
+        evals = evaluated.get(st["name"], [])
+        severity = dg.AssetCheckSeverity.WARN if str(st.get("severity") or "ERROR").upper() == "WARN" else dg.AssetCheckSeverity.ERROR
+        if not evals:
+            mode = str(st.get("if_not_run") or "warn").lower()
+            passed = mode == "pass"
+            if mode == "warn":
+                severity = dg.AssetCheckSeverity.WARN
+            metadata = {"evaluated": False, "condition": str(st["condition"])}
+        else:
+            failed = [e for e in evals if not e["passed"]]
+            passed = not failed
+            metadata = {"evaluated": True, "evaluations": len(evals), "failed": len(failed), "condition": str(st["condition"])}
+            if len(evals) == 1:
+                metadata.update(evals[0]["metadata"])
+            else:
+                metadata["results"] = [{"step": e["step"], "passed": e["passed"], **e["metadata"]} for e in (failed or evals)[:50]]
+        results.append(dg.AssetCheckResult(check_name=spec.name, asset_key=spec.asset_key, passed=passed, severity=severity,
+                                           metadata={k: _md_value(v) for k, v in metadata.items()}))
+    return results
+
+
+def persist_config(cfg, variables: dict) -> Optional[dict]:
+    """Validate persist_variables: {variables?: [names] (default: all), per_partition?: bool, path | table}."""
+    if not cfg:
+        return None
+    cfg = dict(cfg)
+    if not (cfg.get("path") or cfg.get("table")) or (cfg.get("path") and cfg.get("table")):
+        raise ValueError("persist_variables needs exactly one of path (a JSON file) or table")
+    names = cfg.get("variables") or list(variables)
+    if isinstance(names, str):
+        names = [names]
+    unknown = [n for n in names if _ci_key(variables, n) not in variables]
+    if unknown or not names:
+        raise ValueError(f"persist_variables.variables {unknown or names} must name declared variables ({sorted(variables)})")
+    cfg["variables"] = [_ci_key(variables, n) for n in names]
+    return cfg
+
+
+def persist_key(name: str, cfg: dict, partition_key) -> str:
+    return f"{name}|{partition_key}" if _truthy(cfg.get("per_partition", False)) and partition_key is not None else str(name)
+
+
+def load_persisted_variables(run, cfg: Optional[dict], key: str) -> dict:
+    """Before the steps: a value saved by an earlier successful run replaces the variable's default."""
+    if not cfg:
+        return {}
+    saved = run.engine.load_state(cfg, key) or {}
+    loaded = {n: saved[n] for n in cfg["variables"] if n in saved}
+    run.vars.update(loaded)
+    if loaded:
+        run.log(f"persist_variables: loaded {sorted(loaded)} from {cfg.get('path') or cfg.get('table')}")
+    return loaded
+
+
+def save_persisted_variables(run, cfg: Optional[dict], key: str) -> dict:
+    """After a successful run: save the variables' final values for the next run."""
+    if not cfg:
+        return {}
+    values = {n: _jsonable(run.vars.get(n)) for n in cfg["variables"]}
+    run.engine.save_state(cfg, key, values)
+    return values
+
+# END pipeline-engine checks and persisted variables
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -2246,6 +2529,29 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
         default=None,
         description="Factory-wide values, read as @pipeline().globalParameters.<name>.",
     )
+    spark_remote: Optional[str] = Field(
+        default=None,
+        description="Spark Connect URL (sc://host:port/;token=...) to run on a remote Spark cluster instead of a local session. "
+                    "Use spark_remote_env_var to keep it out of YAML.",
+    )
+    spark_remote_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Spark Connect URL.")
+    databricks_connect: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Run on Databricks compute through Databricks Connect (pip install databricks-connect): {profile} for a "
+            ".databrickscfg profile, or {host_env_var, token_env_var | client_id_env_var + client_secret_env_var, "
+            "cluster_id_env_var}; add serverless: true for serverless compute instead of a cluster. Reads, ops, SQL, "
+            "writes and table / delta sinks then run in the workspace (Unity Catalog tables by name)."
+        ),
+    )
+    persist_variables: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Pipeline mode: keep variables between runs (a watermark, a last-processed id). {variables?: [names] "
+            "(default all), path: <JSON file, local or fsspec URL> | table: <Spark table>, per_partition?: bool}. "
+            "Values saved by the last successful run replace the variables' defaults at the start of the next."
+        ),
+    )
     checkpoint_dir: Optional[str] = Field(
         default=None,
         description=(
@@ -2427,6 +2733,18 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
         return compile_pipeline("pyspark_pipeline", self.asset_name, steps, self.parameters, self.variables,
                                 self.pipelines, self.outputs)
 
+    def _remote(self) -> Optional[str]:
+        if self.spark_remote and self.spark_remote_env_var:
+            raise ValueError("pyspark_pipeline: set spark_remote or spark_remote_env_var, not both")
+        if (self.spark_remote or self.spark_remote_env_var) and self.databricks_connect:
+            raise ValueError("pyspark_pipeline: spark_remote and databricks_connect are two ways to reach remote compute; set one")
+        if self.spark_remote_env_var:
+            value = os.environ.get(self.spark_remote_env_var)
+            if not value:
+                raise ValueError(f"pyspark_pipeline: environment variable {self.spark_remote_env_var!r} is not set")
+            return value
+        return self.spark_remote
+
     def _build_pipeline_defs(self) -> Definitions:
         """Control-flow mode: `steps:` run through the pipeline interpreter (ADF semantics), data steps with this
         component's own sources, ops and sinks, as lazy Spark DataFrames on one SparkSession."""
@@ -2501,19 +2819,18 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
                                              group_name=self.group_name, owners=self.owners or None, kinds=set(kinds), is_required=False)
         config_schema = {name: _config_field(d) for name, d in params.items()}
         spark_config, spark_app_name = dict(self.spark_config or {}), self.spark_app_name
+        spark_remote, databricks_connect = self._remote(), self.databricks_connect
+        persist = persist_config(self.persist_variables, variables)
+        check_specs = pipeline_check_specs(every, self.asset_name, {self.asset_name, *write_keys})
 
         @dg.multi_asset(
             name=re.sub(r"\W", "_", self.asset_name),
             outs=outs, ins=ins, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])], can_subset=False,
             config_schema=config_schema or None, required_resource_keys=resource_keys or None,
-            partitions_def=partitions_def, backfill_policy=backfill_policy,
+            partitions_def=partitions_def, backfill_policy=backfill_policy, check_specs=[s for _, s in check_specs] or None,
         )
         def _pipeline(context: AssetExecutionContext, **upstreams: Any):
-            from pyspark.sql import SparkSession
-            builder = SparkSession.builder.appName(spark_app_name)
-            for k, v in spark_config.items():
-                builder = builder.config(k, str(v))
-            spark = builder.getOrCreate()
+            spark = _get_spark(spark_app_name, spark_config, spark_remote, databricks_connect)
             tokens = _partition_vars(context)              # {partition_*} in sources, SQL and sink paths, as before
             run_top, run_children, run_sinks = (_substitute_partition(x, tokens) for x in (steps, children, sinks))
             cfg = dict(context.op_execution_context.op_config or {})
@@ -2527,9 +2844,11 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
                                  if k not in ("partition_key", "partition_date", "partition_start", "partition_end")}
                 run.extra = {"partitionKey": tokens["partition_key"], "partition": partition_map}
             top = Scope()
-            error, outputs, result_df = None, {}, None
+            error, outputs, result_df, saved = None, {}, None, {}
+            state_key = persist_key(component.asset_name, persist, tokens.get("partition_key")) if persist else ""
             t0 = time.monotonic()
             try:
+                load_persisted_variables(run, persist, state_key)
                 run_steps(run, top, run_top)
                 outputs = {k: _resolve(v, run, top) for k, v in (component.outputs or {}).items()}
                 for sink in run_sinks:                      # top-level sinks, as in the step form; kind: none returns the data
@@ -2543,6 +2862,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
                     for k in ("path", "table", "dbtable"):
                         if sink.get(k):
                             engine.sink_metadata[f"pyspark/sink/{sink['from']}/{k}"] = MetadataValue.text(str(sink[k]))
+                saved = save_persisted_variables(run, persist, state_key)
             except Exception as e:                          # noqa: BLE001 - reported with the step log below
                 error = e
             counts = {s: sum(1 for r in run.records if r["status"].split(" ")[0] == s) for s in ("Succeeded", "Failed", "Skipped")}
@@ -2559,15 +2879,14 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
                 "pyspark/writes": MetadataValue.json(_jsonable(run.writes[:200])),
                 "pyspark/datasets": MetadataValue.json(sorted(top.datasets)),
             }
+            if persist:
+                metadata["pyspark/persisted_variables"] = MetadataValue.json(_jsonable(saved))
             metadata.update(engine.sink_metadata)
             for key in write_keys:                          # every write target that was written materializes, even on failure
                 done = [w for w in run.writes if w.get("asset_key") == key]
                 if done:
-                    yield dg.Output(None, output_name=out_names[key], metadata={
-                        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
-                        "writes": MetadataValue.int(len(done)),
-                        "targets": MetadataValue.json([w.get("path") or w.get("table") or w.get("dbtable") for w in done][:100]),
-                    })
+                    yield dg.Output(None, output_name=out_names[key], metadata=_write_asset_metadata(done, engine))
+            yield from pipeline_check_results(check_specs, run)
             if error is not None:
                 raise dg.Failure(description=f"pipeline {component.asset_name} failed: {error}", metadata=metadata)
             if result_df is not None:
@@ -2598,6 +2917,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
 
         steps, sinks, upstream_keys = self._normalize()
         spark_config = dict(self.spark_config or {})
+        spark_remote, databricks_connect = self._remote(), self.databricks_connect
         spark_app_name = self.spark_app_name
         asset_name = self.asset_name
 
@@ -2651,7 +2971,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
             return _execute(context, spark_config, spark_app_name, _substitute_partition(steps, _tokens), _substitute_partition(sinks, _tokens),
                              upstream_arg_names, upstreams,
                              variables=_substitute_partition(variables, _tokens), checkpoint_dir=checkpoint_dir,
-                             asset_name=asset_name)
+                             asset_name=asset_name, spark_remote=spark_remote, databricks_connect=databricks_connect)
 
         return Definitions(assets=[_pyspark_pipeline_asset])
 
@@ -2660,14 +2980,11 @@ def _execute(context, spark_config, spark_app_name, steps, sinks,
               upstream_arg_names, upstreams,
               variables: Optional[Dict[str, Any]] = None,
               checkpoint_dir: Optional[str] = None,
-              asset_name: str = ""):
-    from pyspark.sql import SparkSession
+              asset_name: str = "", spark_remote: Optional[str] = None,
+              databricks_connect: Optional[Dict[str, Any]] = None):
     from pathlib import Path
 
-    builder = SparkSession.builder.appName(spark_app_name)
-    for k, v in (spark_config or {}).items():
-        builder = builder.config(k, str(v))
-    spark = builder.getOrCreate()
+    spark = _get_spark(spark_app_name, spark_config, spark_remote, databricks_connect)
 
     step_outputs: Dict[str, Any] = {}
     # `meta` is a parallel map keyed by step id → _Info wrapper for

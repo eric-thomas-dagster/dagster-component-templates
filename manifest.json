@@ -21109,7 +21109,7 @@
       "id": "databricks_pipeline",
       "name": "Databricks Pipeline",
       "category": "integration",
-      "description": "Chain Databricks jobs, notebooks, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse in one asset, waiting for each run, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
+      "description": "Chain Databricks jobs, notebooks, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse in one asset, waiting for each run, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts. Check steps become Dagster asset checks, persist_variables keeps watermarks in a workspace table between runs, and write assets carry row count, column schema and their SELECT.",
       "path": "assets/data-warehouse/databricks_pipeline",
       "tags": [
         "databricks",
@@ -21159,7 +21159,11 @@
         "control flow",
         "foreach",
         "adf",
-        "parameters"
+        "parameters",
+        "asset checks",
+        "watermark",
+        "incremental",
+        "persist variables"
       ],
       "produces": [
         "asset"
@@ -66743,7 +66747,7 @@
       "component_type": "dagster_community_components.PySparkPipelineComponent",
       "name": "PySpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Spark.",
+      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Spark. Runs on a local session, Spark Connect (spark_remote) or Databricks compute (databricks_connect). Pipeline mode adds check steps that become Dagster asset checks and persist_variables for watermarks kept between runs.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pyspark_pipeline",
@@ -66784,7 +66788,12 @@
         "control flow",
         "foreach",
         "adf",
-        "parameters"
+        "parameters",
+        "databricks connect",
+        "spark connect",
+        "asset checks",
+        "watermark",
+        "incremental"
       ],
       "featured": true,
       "icon": "si:apachespark",

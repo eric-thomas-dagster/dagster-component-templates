@@ -55,6 +55,48 @@ This component fits when **Dagster is the orchestrator**:
 - Each launch takes typed run-config parameters, with partitions and backfills.
 - The step log, each run's page URL and every statement id land in the asset's metadata.
 
+## Checks: `op: check` becomes a Dagster asset check
+
+```yaml
+    - name: no_negative_amounts
+      op: check
+      condition: "@equals(activity('neg').output.firstRow.n, 0)"
+      severity: WARN                     # ERROR (default) or WARN
+      metadata: {negative_rows: "@activity('neg').output.firstRow.n"}
+    - name: table_has_rows
+      op: check
+      asset_key: orders_clean            # default: the pipeline's own asset; or any write step's asset_key
+      blocking: true                     # hold downstream assets until it passes
+      condition: "@greater(activity('save').output.tableRowCount, 0)"
+```
+
+- **Asset checks.** Every `check` step, wherever it sits (inside `foreach` / `if` / child pipelines too), is declared as an asset check. It then shows up as a pass/fail badge in the Dagster UI, and `blocking: true` holds downstream assets until it passes.
+- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and ADF's leaf rule applies.
+- **Inside a `foreach`.** Each iteration counts as one evaluation. The check passes only when all of them pass, and its metadata lists the failures.
+- **When the step never runs** (a branch not taken, a skipped step, an earlier failure), the check still reports, as set by `if_not_run`:
+  - `warn` (default): a WARN saying it was not evaluated
+  - `pass`
+  - `fail`
+- `check_name` renames the check (default: the step name). `metadata` values are expressions.
+
+## Variables that persist between runs (`persist_variables`)
+
+```yaml
+  variables: {watermark: 0}
+  persist_variables: {variables: [watermark], table: main.ops.pipeline_state}
+```
+
+- **Load and save.** Values saved by the last successful run replace the variables' defaults when the next run starts. A failed run saves nothing.
+- **Incremental loads.** This gives an incremental load in two steps: read `@variables('watermark')` in the SQL, then `set_variable` it to the new high-water mark.
+- **Per partition.** `per_partition: true` keeps separate values for each partition.
+- **Metadata.** The saved values are recorded as `databricks/persisted_variables` metadata.
+
+The table (`pipeline_key, name, value, updated_at`) is created if missing, on the SQL warehouse (so `persist_variables` needs `warehouse_id`).
+
+## Write metadata
+
+A `write` step's asset gets `dagster/row_count`, `dagster/table_name`, `dagster/column_schema` (from the table's result manifest, no rows read) and `databricks/sql`, the SELECT that produced it.
+
 ## Connection
 
 Set `resource_key` to a resource that gives a `WorkspaceClient`: dagster-databricks' `DatabricksClientResource`, or this registry's `databricks_jobs_resource`. Or use the auth fields, which are built the same way as `databricks_jobs_resource`: `workspace_host` with `workspace_token_env_var`, or `auth_profile`, or a service principal (`client_id_env_var` and `client_secret_env_var`). With none of them, databricks-sdk unified auth applies (`DATABRICKS_HOST`, `DATABRICKS_TOKEN`, a profile, …).
@@ -146,6 +188,7 @@ Tested against a stand-in `WorkspaceClient` that returns the databricks-sdk's ow
 | `warehouse_id_env_var` | `str` | — | Env var holding the SQL warehouse id (instead of warehouse_id). |
 | `cluster_id` | `str` | — | Default existing cluster for run_notebook steps. Unset: the notebook runs on serverless jobs compute. |
 | `statement_timeout_seconds` | `int` | `3600` | Longest a SQL statement may run before it is cancelled. |
+| `persist_variables` | `Dict[str, Any]` | — | Keep variables between runs (a watermark, a last-processed id): {variables?: [names] (default all), table: <catalog.schema.table>, per_partition?: bool}. The table (pipeline_key, name, value, updated_at) is created if mi… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name of the DynamicPartitionsDefinition (partition_type='dynamic'). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run': maximum partitions per run. |
 

@@ -60,10 +60,40 @@ dagster_community_components = "dagster_community_components"
 # `component_type` field) rather than this file -- it's a generated index,
 # not hand-maintained.
 
+# `sources` maps each folder into the package. Not `force-include`: that ignores `exclude`, and the wheel shipped every
+# component's tests -- over 4,000 files each new project had to install, which on Windows is most of the wait.
 [tool.hatch.build.targets.wheel]
-packages = ["dagster_community_components"]
+only-include = [
+    "dagster_community_components",
+    "assets",
+    "resources",
+    "io_managers",
+    "sensors",
+    "observations",
+    "external_assets",
+    "integrations",
+    "asset_checks",
+    "compute_log_managers",
+    "log_redaction",
+    "jobs",
+    "sinks",
+    "transforms",
+    "pipelines",
+    "schedules",
+    "vendors",
+    "core",
+    "ingestion",
+    # manifest.json is mapped below: `sources` renames folders, not single files.
+]
+exclude = [
+    "**/tests/**",
+    "/pipelines/*.py",  # one-off maintenance scripts, never part of the package
+]
 
 [tool.hatch.build.targets.wheel.force-include]
+"manifest.json" = "dagster_community_components/manifest.json"
+
+[tool.hatch.build.targets.wheel.sources]
 "assets" = "dagster_community_components/assets"
 "resources" = "dagster_community_components/resources"
 "io_managers" = "dagster_community_components/io_managers"
@@ -82,7 +112,6 @@ packages = ["dagster_community_components"]
 "vendors" = "dagster_community_components/vendors"
 "core" = "dagster_community_components/core"
 "ingestion" = "dagster_community_components/ingestion"
-"manifest.json" = "dagster_community_components/manifest.json"
 
 [tool.hatch.build.targets.sdist]
 include = [

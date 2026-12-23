@@ -26,12 +26,17 @@ def _load(rel: str):
     return mod
 
 
+def _is_component_class(v) -> bool:
+    # On Python 3.10 a parameterized alias such as collections.abc.Callable[[AssetSpec, T], AssetSpec] passes
+    # isinstance(v, type) but makes issubclass raise TypeError; it is not a component either way.
+    try:
+        return isinstance(v, type) and issubclass(v, dg.Component) and v is not dg.Component
+    except TypeError:
+        return False
+
+
 def _component_cls(mod):
-    return next(
-        v for v in vars(mod).values()
-        if isinstance(v, type) and issubclass(v, dg.Component) and v is not dg.Component
-        and v.__module__ == mod.__name__
-    )
+    return next(v for v in vars(mod).values() if _is_component_class(v) and v.__module__ == mod.__name__)
 
 
 def _example_attrs(rel: str) -> dict:

@@ -138275,10 +138275,68 @@
     }
   },
   "DatabricksAssetBundleComponent": {
-    "deps_missing": true,
-    "doc": "Component for creating Dagster assets from Databricks Asset Bundle configurations.\n\nReads a databricks.yml bundle configuration file and creates a Dagster asset for each\ntask defined in the bundle. Tasks are executed through the Databricks workspace when\nmaterialized.\n\nExample:\n    ```yaml\n    type: dagster_community_components.DatabricksAssetBundleComponent\n    attributes:\n      databricks_config_path: databricks.yml\n      workspace_host: https://dbc-abc123.cloud.databricks.com\n      workspace_token: \"{{ env('DATABRICKS_TOKEN') }}\"\n      asset_key_prefix: my_bundle\n    ```",
+    "deps_missing": false,
+    "doc": "Component for creating Dagster assets from Databricks Asset Bundle configurations.\n\n    Reads a databricks.yml bundle configuration file and creates a Dagster asset for each\n    task defined in the bundle. Tasks are executed through the Databricks workspace when\n    materialized.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DatabricksAssetBundleComponent\n        attributes:\n          databricks_config_path: databricks.yml\n          workspace_host: https://dbc-abc123.cloud.databricks.com\n          workspace_token: \"{{ env('DATABRICKS_TOKEN') }}\"\n          asset_key_prefix: my_bundle\n        ```\n    ",
     "module": "dagster_community_components.integrations.databricks_asset_bundle.component",
-    "schema": null,
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Key Prefix"
+        },
+        "databricks_config_path": {
+          "description": "Path to databricks.yml bundle configuration file (relative to project root)",
+          "title": "Databricks Config Path",
+          "type": "string"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "databricks_bundle",
+          "title": "Group Name"
+        },
+        "workspace_host": {
+          "description": "Databricks workspace URL",
+          "title": "Workspace Host",
+          "type": "string"
+        },
+        "workspace_token": {
+          "description": "Databricks personal access token",
+          "title": "Workspace Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "databricks_config_path",
+        "workspace_host",
+        "workspace_token"
+      ],
+      "title": "Databricks Asset Bundle",
+      "type": "object",
+      "ui:order": [
+        "databricks_config_path",
+        "workspace_host",
+        "workspace_token",
+        "asset_key_prefix",
+        "group_name"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -139363,6 +139421,593 @@
       "tags": []
     }
   },
+  "DatabricksPipelineComponent": {
+    "deps_missing": false,
+    "doc": "Chain Databricks work in one asset with ADF-style control flow: `run_job`, `run_notebook`, `run_pipeline`\n    (each waits for its run) and `sql` steps, plus data steps (SQL relations on a SQL warehouse), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
+    "module": "dagster_community_components.assets.data-warehouse.databricks_pipeline.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Asset key of the pipeline asset (the step log, variables and outputs are its metadata).",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "auth_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auth Profile"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "catalog": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Catalog"
+        },
+        "client_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret Env Var",
+          "ui:widget": "env_var"
+        },
+        "cluster_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cluster Id"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        },
+        "statement_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3600,
+          "title": "Statement Timeout Seconds"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "The pipeline, in order. Databricks steps: {name, op: run_job, job_id | job_name, job_parameters, notebook_params, python_params, python_named_params, sql_params, only, wait, poll_interval_seconds, max_wait_seconds}, {name, op: run_notebook, notebook_path, parameters, cluster_id, run_name, wait, ...}, {name, op: run_pipeline, pipeline_id | pipeline_name, full_refresh, refresh_selection, full_refresh_selection, wait, ...}, {name, op: sql, statement} (one statement or a list). Data steps: {id, source: {kind: table | sql | ref, ...}} (a SQL relation on the SQL warehouse; <<step_id>> in sql reads an earlier one). Control steps: filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python. Any step takes depends_on, retry, retry_interval_seconds, timeout_seconds and state: inactive. Fields take @expressions; @{...} inside SQL text is sent as a named statement parameter.",
+          "title": "Steps"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
+        },
+        "warehouse_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warehouse Id"
+        },
+        "warehouse_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warehouse Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "workspace_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Host"
+        },
+        "workspace_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Token Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "asset_name",
+        "steps"
+      ],
+      "title": "Databricks Pipeline",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "steps",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
+        "resource_key",
+        "workspace_host",
+        "workspace_token_env_var",
+        "auth_profile",
+        "client_id_env_var",
+        "client_secret_env_var",
+        "warehouse_id",
+        "warehouse_id_env_var",
+        "catalog",
+        "schema_name",
+        "cluster_id",
+        "statement_timeout_seconds",
+        "group_name",
+        "description",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "deps",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "DatabricksResourceComponent": {
     "deps_missing": false,
     "doc": "Register a Databricks resource for use by other components.\n\n    Compatible with Azure Databricks via the standard host URL pattern.\n    Supports both PAT (token_env_var) and Entra OAuth (env-var-driven).\n    ",
@@ -139630,7 +140275,7 @@
     }
   },
   "DatabricksWorkspaceResource": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": "Resource for interacting with Databricks workspace.",
     "module": "dagster_community_components.integrations.databricks_asset_bundle.component",
     "schema": null,
@@ -375069,10 +375714,29 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Feature columns for training + prediction.",
+          "default": null,
           "title": "Feature Columns"
+        },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
         },
         "group_name": {
           "anyOf": [
@@ -375112,9 +375776,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [{from: <step_id>, path: <path>}]}. `assets:` step outputs become first-class Dagster assets; `csv_sinks:` writes side-outputs to disk without creating assets.",
+          "default": null,
           "title": "Outputs"
         },
         "owners": {
@@ -375134,6 +375801,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -375244,6 +375927,41 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Outputs"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
+        },
         "source": {
           "anyOf": [
             {
@@ -375252,9 +375970,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Data source. Shapes: {kind: url, url: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} | {kind: file, path: '...', delimiter: ',', header?, quotechar?, dtype_overrides?} | {kind: upstream_asset, upstream_asset_key: '...'} (CSV-only read options on kind: url|file -- `header`: pandas' own read_csv `header=` row-index, default 0, set null for a headerless file; `quotechar`: pandas' own read_csv `quotechar=`, only passed when set; `dtype_overrides`: {column: pandas dtype name e.g. 'object'/'string'/'Int64'/'float64'} -- pins a column's type instead of letting pandas' own schema inference guess, e.g. a zero-padded code column like '001' silently becoming the integer 1; only the listed columns are pinned, every other column is still inferred normally)",
+          "default": null,
           "title": "Source"
         },
         "steps": {
@@ -375296,18 +376017,37 @@
           "title": "Tags"
         },
         "target_column": {
-          "description": "Column to predict.",
-          "title": "Target Column",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Column"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
         }
       },
       "required": [
         "asset_name_prefix",
-        "source",
-        "target_column",
-        "feature_columns",
-        "steps",
-        "outputs"
+        "steps"
       ],
       "title": "ML Pipeline",
       "type": "object",
@@ -375318,6 +376058,11 @@
         "feature_columns",
         "steps",
         "outputs",
+        "parameters",
+        "variables",
+        "pipelines",
+        "global_parameters",
+        "pipeline_outputs",
         "experiment_tracking",
         "group_name",
         "kinds",
@@ -386560,9 +387305,9 @@
           "anyOf": [
             {
               "enum": [
-                "replace",
+                "merge",
                 "append",
-                "merge"
+                "replace"
               ],
               "type": "string"
             },
@@ -400268,9 +401013,9 @@
           "anyOf": [
             {
               "enum": [
-                "replace",
+                "merge",
                 "append",
-                "merge"
+                "replace"
               ],
               "type": "string"
             },
@@ -416174,9 +416919,9 @@
           "anyOf": [
             {
               "enum": [
-                "replace",
+                "merge",
                 "append",
-                "merge"
+                "replace"
               ],
               "type": "string"
             },
@@ -417779,9 +418524,9 @@
           "anyOf": [
             {
               "enum": [
-                "replace",
+                "merge",
                 "append",
-                "merge"
+                "replace"
               ],
               "type": "string"
             },
@@ -442088,6 +442833,22 @@
           "default": null,
           "title": "Encryption Context"
         },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -442193,6 +442954,22 @@
           "default": null,
           "title": "Operations"
         },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
         "owners": {
           "anyOf": [
             {
@@ -442210,6 +442987,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -442314,6 +443107,25 @@
           ],
           "default": null,
           "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
         },
         "preview_rows": {
           "anyOf": [
@@ -442427,6 +443239,22 @@
           ],
           "default": null,
           "title": "Upstream Asset Key"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
         }
       },
       "required": [
@@ -442442,6 +443270,11 @@
         "steps",
         "sinks",
         "primary_step",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
         "key_source",
         "raw_key_env_var",
         "kms_key_ids",
@@ -465312,6 +466145,22 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -465394,6 +466243,22 @@
           "title": "Output Type",
           "type": "string"
         },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
         "owners": {
           "anyOf": [
             {
@@ -465411,6 +466276,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -465515,6 +466396,25 @@
           ],
           "default": null,
           "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
         },
         "preview_rows": {
           "anyOf": [
@@ -465627,6 +466527,22 @@
           ],
           "default": null,
           "title": "Upstream Asset Key"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
         }
       },
       "required": [
@@ -465642,6 +466558,11 @@
         "steps",
         "sinks",
         "primary_step",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
         "partition_type",
         "partition_cron_schedule",
         "partition_cron_fmt",
@@ -481894,6 +482815,22 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -481943,6 +482880,22 @@
           "default": null,
           "title": "Operations"
         },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
         "owners": {
           "anyOf": [
             {
@@ -481960,6 +482913,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -482069,6 +483038,25 @@
           ],
           "default": null,
           "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
         },
         "sink": {
           "anyOf": [
@@ -482212,6 +483200,10 @@
         "steps",
         "sinks",
         "variables",
+        "parameters",
+        "outputs",
+        "pipelines",
+        "global_parameters",
         "checkpoint_dir",
         "group_name",
         "partition_type",
@@ -564745,6 +565737,584 @@
       "tags": []
     }
   },
+  "SnowflakePipelineComponent": {
+    "deps_missing": false,
+    "doc": "Chain Snowflake work in one asset with ADF-style control flow: `sql`, `call_procedure`, `execute_task` (waits\n    for the run), `refresh_dynamic_table` and `copy_into` steps, plus data steps (SQL relations), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
+    "module": "dagster_community_components.assets.data-warehouse.snowflake_pipeline.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "account_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Asset key of the pipeline asset (the step log, variables and outputs are its metadata).",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "pat_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pat Env Var",
+          "ui:widget": "env_var"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
+        },
+        "private_key_passphrase_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Private Key Passphrase Env Var",
+          "ui:widget": "env_var"
+        },
+        "private_key_path_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Private Key Path Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "role_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role Env Var",
+          "ui:widget": "env_var"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "The pipeline, in order. Snowflake steps: {name, op: sql, statement} (one statement or a list), {name, op: call_procedure, procedure, args}, {name, op: execute_task, task, wait, retry_last, poll_interval_seconds, max_wait_seconds}, {name, op: refresh_dynamic_table, table}, {name, op: copy_into, table, stage (written without its leading @, e.g. db.schema.stage/path/), file_format, pattern, options}. Data steps: {id, source: {kind: table | sql | ref, ...}} (a SQL relation; <<step_id>> in sql reads an earlier one). Control steps: filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python. Any step takes depends_on, retry, retry_interval_seconds, timeout_seconds and state: inactive. Fields take @expressions; @{...} inside SQL text becomes a SQL literal.",
+          "title": "Steps"
+        },
+        "user_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Env Var",
+          "ui:widget": "env_var"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
+        },
+        "warehouse_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warehouse Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "asset_name",
+        "steps"
+      ],
+      "title": "Snowflake Pipeline",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "steps",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
+        "resource_key",
+        "account_env_var",
+        "user_env_var",
+        "password_env_var",
+        "pat_env_var",
+        "private_key_path_env_var",
+        "private_key_passphrase_env_var",
+        "warehouse_env_var",
+        "role_env_var",
+        "database",
+        "schema_name",
+        "group_name",
+        "description",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "deps",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "SnowflakePolarsIOManagerComponent": {
     "deps_missing": false,
     "doc": "Wrap dagster-snowflake-polars so polars.DataFrame assets persist to Snowflake.",
@@ -569177,6 +570747,22 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -569226,6 +570812,22 @@
           "default": null,
           "title": "Operations"
         },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
         "owners": {
           "anyOf": [
             {
@@ -569243,6 +570845,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -569333,6 +570951,25 @@
           ],
           "default": null,
           "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
         },
         "retry_policy_backoff": {
           "default": "fixed",
@@ -569438,6 +571075,22 @@
           ],
           "default": null,
           "title": "Steps"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
         }
       },
       "required": [
@@ -569454,6 +571107,11 @@
         "sink",
         "steps",
         "sinks",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
         "group_name",
         "description",
         "asset_tags",
@@ -661587,6 +663245,22 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "global_parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global Parameters"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -661672,6 +663346,22 @@
           "default": null,
           "title": "Output Table"
         },
+        "outputs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputs"
+        },
         "owners": {
           "anyOf": [
             {
@@ -661689,6 +663379,22 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
         },
         "partition_cron_fmt": {
           "anyOf": [
@@ -661779,6 +663485,25 @@
           ],
           "default": null,
           "title": "Partition Values"
+        },
+        "pipelines": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipelines"
         },
         "preview_rows": {
           "anyOf": [
@@ -661896,6 +663621,22 @@
           ],
           "default": null,
           "title": "Steps"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variables"
         }
       },
       "required": [
@@ -661938,6 +663679,11 @@
         "include_preview_metadata",
         "preview_rows",
         "dry_run",
+        "parameters",
+        "variables",
+        "outputs",
+        "pipelines",
+        "global_parameters",
         "return_dataframe"
       ],
       "x-app-managed": true

@@ -12,7 +12,8 @@ ALLOWED = {"assets/ai/agentic_pipeline/component.py", "assets/transforms/pandas_
            "assets/transforms/polars_pipeline/component.py", "assets/transforms/warehouse_pipeline/component.py",
            "assets/transforms/pyspark_pipeline/component.py", "assets/transforms/snowpark_pipeline/component.py",
            "assets/data-warehouse/snowflake_pipeline/component.py",
-           "assets/data-warehouse/databricks_pipeline/component.py"}  # all have invoke_component
+           "assets/data-warehouse/databricks_pipeline/component.py",
+           "assets/analytics/ml_pipeline/component.py"}  # all have invoke_component
 
 
 def _components():

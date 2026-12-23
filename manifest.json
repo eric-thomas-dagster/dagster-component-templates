@@ -54587,7 +54587,7 @@
       "category": "analytics",
       "author": "Eric Thomas",
       "version": "1.2.0",
-      "description": "Standardized end-to-end ML pipeline in one YAML \u2014 source + steps + outputs. 36 ops covering feature engineering, hyperparameter tuning (grid / random / **bayesian** via Optuna), evaluation, interpretability, and model persistence. Any sklearn / XGBoost / LightGBM estimator via `sklearn_class:` escape hatch. Opt-in `experiment_tracking:` block auto-logs params / metrics / model artifacts to MLflow and/or Weights & Biases from every train / evaluate / *_search / cross_validate step. Rich per-step metadata (elapsed_seconds, model_class, hyperparams, CV mean/std, evaluate metrics, top feature) surfaces as `MetadataValue` on emitted assets \u2014 promote to Dagster+ Insights for training-cost / accuracy dashboards. Warehouse-connected via any Dagster resource. Partition-aware.",
+      "description": "Standardized end-to-end ML pipeline in one YAML \u2014 source + steps + outputs. 36 ops covering feature engineering, hyperparameter tuning (grid / random / **bayesian** via Optuna), evaluation, interpretability, and model persistence. Any sklearn / XGBoost / LightGBM estimator via `sklearn_class:` escape hatch. Opt-in `experiment_tracking:` block auto-logs params / metrics / model artifacts to MLflow and/or Weights & Biases from every train / evaluate / *_search / cross_validate step. Rich per-step metadata (elapsed_seconds, model_class, hyperparams, CV mean/std, evaluate metrics, top feature) surfaces as `MetadataValue` on emitted assets \u2014 promote to Dagster+ Insights for training-cost / accuracy dashboards. Warehouse-connected via any Dagster resource. Partition-aware. Optional pipeline mode: run-config parameters and ADF-style control flow (foreach / if / switch / until, depends_on, retries) around the ML ops, e.g. a quality gate on evaluate's metrics or one model per segment.",
       "tags": [],
       "produces": [
         "multi_asset"
@@ -54637,7 +54637,12 @@
         "model-registry",
         "train-once-predict-often",
         "register_model",
-        "load_model"
+        "load_model",
+        "control flow",
+        "foreach",
+        "quality gate",
+        "parameters",
+        "adf"
       ],
       "emitted_assets": {
         "pattern": "One Dagster asset per step listed in `outputs.assets`. Asset key = `{asset_name_prefix}_{asset_id}`.",

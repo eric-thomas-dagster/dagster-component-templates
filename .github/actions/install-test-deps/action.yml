@@ -22,6 +22,6 @@ runs:
       # best effort per package: a wheel that is unavailable for this Python must not fail the job, the matching contract tests just skip
       shell: bash
       run: |
-        for pkg in dagster-gcp snowflake-connector-python databricks-sql-connector psycopg2-binary pymysql mcp graphql-core; do
+        for pkg in dagster-gcp snowflake-connector-python databricks-sql-connector databricks-sdk psycopg2-binary pymysql mcp graphql-core; do
           pip install "$pkg" || echo "::warning::could not install $pkg; its contract tests will skip"
         done

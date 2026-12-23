@@ -57,6 +57,7 @@ env:
     assets/transforms/warehouse_pipeline/tests/test_pipeline_data.py
     assets/transforms/warehouse_pipeline/tests/test_validation.py
     assets/data-warehouse/snowflake_pipeline/tests
+    assets/data-warehouse/databricks_pipeline/tests
 
 jobs:
   checks:

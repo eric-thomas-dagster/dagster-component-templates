@@ -1,0 +1,236 @@
+{
+  "component_type": "dagster_community_components.DatabricksPipelineComponent",
+  "description": "Chain Databricks jobs, notebooks, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse in one asset, waiting for each run, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
+  "summary": "Orchestrate Databricks jobs, notebooks, pipeline updates and SQL as one pipeline asset.",
+  "category": "integration",
+  "icon": "si:databricks",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "None",
+      "description": "Step log, variables, outputs, job / pipeline runs and the SQL statements run, as metadata; write steps with asset_key are their own assets"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "description": "Asset key of the pipeline asset (the step log, variables and outputs are its metadata).",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "steps": {
+      "description": "The pipeline, in order. Databricks steps: {name, op: run_job, job_id | job_name, job_parameters, notebook_params, python_params, python_named_params, sql_params, only, wait, poll_interval_seconds, max_wait_seconds}, {name, op: run_notebook, notebook_path, parameters, cluster_id, run_name, wait, ...}, {name, op: run_pipeline, pipeline_id | pipeline_name, full_refresh, refresh_selection, full_refresh_selection, wait, ...}, {name, op: sql, statement} (one statement or a list). Data steps: {id, source: {kind: table | sql | ref, ...}} (a SQL relation on the SQL warehouse; <<step_id>> in sql reads an earlier one). Control steps: filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python. Any step takes depends_on, retry, retry_interval_seconds, timeout_seconds and state: inactive. Fields take @expressions; @{...} inside SQL text is sent as a named statement parameter.",
+      "type": "array",
+      "label": "Steps",
+      "required": true
+    },
+    "parameters": {
+      "description": "Pipeline parameters: {name: {type, default, description}} or {name: default}. They become the asset's run config (the Launchpad shows the defaults); one with no default is required. Read them as @pipeline().parameters.<name>.",
+      "type": "object",
+      "label": "Parameters"
+    },
+    "variables": {
+      "description": "Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>').",
+      "type": "object",
+      "label": "Variables"
+    },
+    "outputs": {
+      "description": "Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+      "type": "object",
+      "label": "Outputs"
+    },
+    "pipelines": {
+      "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
+      "type": "object",
+      "label": "Pipelines"
+    },
+    "global_parameters": {
+      "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
+      "type": "object",
+      "label": "Global Parameters"
+    },
+    "resource_key": {
+      "description": "Key of a resource that gives a WorkspaceClient: dagster-databricks' DatabricksClientResource, or this registry's databricks_jobs_resource. When set, the workspace_* / auth fields are ignored.",
+      "type": "string",
+      "label": "Resource Key"
+    },
+    "workspace_host": {
+      "description": "Workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth (DATABRICKS_HOST, a profile, ...).",
+      "type": "string",
+      "label": "Workspace Host"
+    },
+    "workspace_token_env_var": {
+      "description": "Env var holding a personal access token. Unset: databricks-sdk unified auth resolves credentials.",
+      "type": "string",
+      "label": "Workspace Token Env Var",
+      "ui:widget": "env_var"
+    },
+    "auth_profile": {
+      "description": "databricks-sdk config profile from ~/.databrickscfg. Ignored when workspace_token_env_var is set.",
+      "type": "string",
+      "label": "Auth Profile"
+    },
+    "client_id_env_var": {
+      "description": "OAuth M2M (service principal): env var with the client id.",
+      "type": "string",
+      "label": "Client Id Env Var",
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "description": "OAuth M2M (service principal): env var with the client secret.",
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "ui:widget": "env_var"
+    },
+    "warehouse_id": {
+      "description": "SQL warehouse id for sql steps, data steps, lookups and writes.",
+      "type": "string",
+      "label": "Warehouse Id"
+    },
+    "warehouse_id_env_var": {
+      "description": "Env var holding the SQL warehouse id (instead of warehouse_id).",
+      "type": "string",
+      "label": "Warehouse Id Env Var",
+      "ui:widget": "env_var"
+    },
+    "catalog": {
+      "description": "Default Unity Catalog catalog for SQL.",
+      "type": "string",
+      "label": "Catalog"
+    },
+    "schema": {
+      "description": "Default schema for SQL.",
+      "type": "string",
+      "label": "Schema"
+    },
+    "cluster_id": {
+      "description": "Default existing cluster for run_notebook steps. Unset: the notebook runs on serverless jobs compute.",
+      "type": "string",
+      "label": "Cluster Id"
+    },
+    "statement_timeout_seconds": {
+      "description": "Longest a SQL statement may run before it is cancelled.",
+      "type": "integer",
+      "label": "Statement Timeout Seconds",
+      "default": 3600
+    },
+    "group_name": {
+      "description": "",
+      "type": "string",
+      "label": "Group Name"
+    },
+    "description": {
+      "description": "",
+      "type": "string",
+      "label": "Description"
+    },
+    "owners": {
+      "description": "",
+      "type": "array",
+      "label": "Owners"
+    },
+    "asset_tags": {
+      "description": "",
+      "type": [
+        "object",
+        "array"
+      ],
+      "label": "Asset Tags"
+    },
+    "kinds": {
+      "description": "Asset kinds (default: databricks).",
+      "type": "array",
+      "label": "Kinds"
+    },
+    "deps": {
+      "description": "Upstream asset keys (ordering only).",
+      "type": "array",
+      "label": "Deps"
+    },
+    "partition_type": {
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', or None. The key is @pipeline().partitionKey and <<partition_key>> in any string.",
+      "type": "string",
+      "label": "Partition Type"
+    },
+    "partition_start": {
+      "description": "Partition start date (ISO), for time-based partitions.",
+      "type": "string",
+      "label": "Partition Start"
+    },
+    "partition_values": {
+      "description": "Comma-separated values for static partitions.",
+      "type": [
+        "string",
+        "array"
+      ],
+      "label": "Partition Values"
+    },
+    "dynamic_partition_name": {
+      "description": "Name of the DynamicPartitionsDefinition (partition_type='dynamic').",
+      "type": "string",
+      "label": "Dynamic Partition Name"
+    },
+    "partition_cron_schedule": {
+      "description": "Cron expression for partition_type='cron'.",
+      "type": "string",
+      "label": "Partition Cron Schedule"
+    },
+    "partition_cron_fmt": {
+      "description": "strftime format for partition_type='cron' keys.",
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "description": "Include the current, in-progress window when 1.",
+      "type": "integer",
+      "label": "Partition End Offset",
+      "default": 0
+    },
+    "partition_timezone": {
+      "description": "IANA timezone for time partitions (default UTC).",
+      "type": "string",
+      "label": "Partition Timezone"
+    },
+    "backfill_policy": {
+      "description": "Backfill execution strategy for a partitioned asset.",
+      "type": "string",
+      "label": "Backfill Policy",
+      "enum": [
+        "single_run",
+        "multi_run"
+      ]
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "description": "For backfill_policy='multi_run': maximum partitions per run.",
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run"
+    },
+    "retry_policy_max_retries": {
+      "description": "Retries of the whole asset on failure (per-step retry is the step's own `retry:`).",
+      "type": "integer",
+      "label": "Retry Policy Max Retries"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between asset retries (default 1).",
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds"
+    },
+    "retry_policy_backoff": {
+      "description": "Asset retry backoff: 'fixed', 'linear' or 'exponential'.",
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "default": "fixed"
+    }
+  },
+  "tags": [
+    "databricks",
+    "pipeline",
+    "orchestration",
+    "jobs",
+    "notebook",
+    "dlt",
+    "lakeflow",
+    "control-flow"
+  ],
+  "name": "Databricks Pipeline"
+}

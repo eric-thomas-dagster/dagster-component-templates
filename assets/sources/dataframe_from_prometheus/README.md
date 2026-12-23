@@ -1,4 +1,4 @@
-# Prometheus PromQL Query
+# Prometheus Metrics (`dataframe_from_prometheus`)
 
 Run a PromQL query against any Prometheus-compatible server's HTTP API and return results as a DataFrame. Works against open-source Prometheus, Cortex, Thanos, Mimir, VictoriaMetrics, Azure Managed Prometheus, Grafana Cloud.
 

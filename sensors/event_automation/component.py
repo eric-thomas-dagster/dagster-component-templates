@@ -2759,6 +2759,60 @@ def _run_actions(
 
 # ── Trigger → Dagster primitive dispatch ───────────────────────────────────
 
+def _sensor_target_kwargs(actions: List[Action], name: str, *, multi_asset: bool = False) -> Dict[str, Any]:
+    """What this trigger's sensor targets, from the RunRequest-producing actions (materialize /
+    launch_job). Without a target Dagster refuses every RunRequest at tick time ("RunRequest for a
+    sensor lacking a specified target") even though the definitions load fine.
+
+    - materialize only  -> asset_selection (request_assets on a multi_asset_sensor): the union of keys
+    - launch_job only, one job -> job_name (resolved against that job anywhere in the code location)
+    - neither -> no target (side-effect-only actions; unchanged)
+    - a launch_job next to a materialize, or two different jobs: a Dagster sensor can't target that
+      by name (an asset_selection sensor rewrites a job RunRequest into its own asset job), so no
+      target is set and a warning names the problem; split such actions across two automations.
+    """
+    asset_keys: List[str] = []
+    job_names: List[str] = []
+    for action in actions or []:
+        if isinstance(action, MaterializeAction):
+            asset_keys.extend(k for k in action.asset_keys if k not in asset_keys)
+        elif isinstance(action, LaunchJobAction) and action.job_name not in job_names:
+            job_names.append(action.job_name)
+    if asset_keys and not job_names:
+        selection = dg.AssetSelection.assets(*[dg.AssetKey.from_user_string(k) for k in asset_keys])
+        return {"request_assets": selection} if multi_asset else {"asset_selection": selection}
+    if len(job_names) == 1 and not asset_keys:
+        return {"job_name": job_names[0]}
+    if job_names:
+        import logging as _logging
+
+        _logging.getLogger(__name__).warning(
+            f"event_automation sensor {name!r}: its actions launch job(s) {job_names}"
+            + (f" and materialize {asset_keys}" if asset_keys else "")
+            + " -- a Dagster sensor can target one job by name, or assets, not both; its RunRequests "
+            "will be refused. Split these actions across separate event_automation components."
+        )
+    return {}
+
+
+def _run_status_target_kwargs(actions: List[Action], name: str) -> Dict[str, Any]:
+    """Target for a run_status_sensor, which only accepts job definitions (no job_name string, no
+    asset selection): materialize-only actions get an asset job over their keys; a launch_job can't
+    be targeted by name here, so it gets a warning (see _sensor_target_kwargs)."""
+    target = _sensor_target_kwargs(actions, name)
+    if "asset_selection" in target:
+        return {"request_job": dg.define_asset_job(name=f"{name}__materialize", selection=target["asset_selection"])}
+    if "job_name" in target:
+        import logging as _logging
+
+        _logging.getLogger(__name__).warning(
+            f"event_automation sensor {name!r}: a run-status trigger can't launch job "
+            f"{target['job_name']!r} by name (Dagster's run_status_sensor needs the job definition); "
+            "its RunRequests will be refused. Use a materialize action, or trigger the job from another sensor."
+        )
+    return {}
+
+
 def _build_run_status_sensor(
     name: str, trigger: RunStatusTrigger, actions: List[Action], default_status: dg.DefaultSensorStatus
 ) -> dg.SensorDefinition:
@@ -2769,6 +2823,7 @@ def _build_run_status_sensor(
         "run_status": status_enum,
         "default_status": default_status,
         **_monitor_kwargs(trigger),
+        **_run_status_target_kwargs(actions, name),
     }
 
     @dg.run_status_sensor(**decorator_kwargs)
@@ -2799,7 +2854,10 @@ def _build_asset_materialized_sensor(
 ) -> dg.SensorDefinition:
     asset_keys = [dg.AssetKey.from_user_string(k) for k in trigger.asset_keys]
 
-    @dg.multi_asset_sensor(monitored_assets=asset_keys, name=name, default_status=default_status)
+    @dg.multi_asset_sensor(
+        monitored_assets=asset_keys, name=name, default_status=default_status,
+        **_sensor_target_kwargs(actions, name, multi_asset=True),
+    )
     def _sensor(context: dg.MultiAssetSensorEvaluationContext):
         materialized = context.latest_materialization_records_by_key()
         fired = False
@@ -2872,6 +2930,7 @@ def _build_schedule_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=30,
@@ -2896,6 +2955,7 @@ def _build_on_load_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=30,
@@ -2951,6 +3011,7 @@ def _build_http_poll_sensor(
         return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -2989,6 +3050,7 @@ def _build_freshness_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3002,8 +3064,9 @@ def _build_run_duration_sensor(
     # Watch both SUCCESS + FAILURE terminal states; filter in the fn.
     terminal_statuses = [dg.DagsterRunStatus.SUCCESS, dg.DagsterRunStatus.FAILURE]
 
-    success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger)}
-    fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status, **_monitor_kwargs(trigger)}
+    _target = _run_status_target_kwargs(actions, name)  # one asset job object shared by both sensors
+    success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
+    fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
 
     @dg.run_status_sensor(**success_kwargs)
     def _on_success(context: dg.RunStatusSensorContext):
@@ -3102,6 +3165,7 @@ def _build_run_stuck_sensor(
         return dg.SkipReason("no stuck runs")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3170,6 +3234,7 @@ def _build_asset_check_failed_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no new failures")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3245,6 +3310,7 @@ def _build_metric_threshold_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no threshold crossings")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3298,6 +3364,7 @@ def _build_absence_sensor(
         return dg.SkipReason("no absences")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3414,6 +3481,7 @@ def _build_log_pattern_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matches")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -3481,6 +3549,7 @@ def _build_generic_event_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matches")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=minimum_interval_seconds,
@@ -3622,6 +3691,7 @@ def _build_run_reexecution_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no reexecutions")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
     )
@@ -3686,6 +3756,7 @@ def _build_config_override_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no overrides")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
     )
@@ -3727,6 +3798,7 @@ def _build_tag_set_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching tags")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
     )
@@ -4026,6 +4098,7 @@ def _build_insights_metric_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
     )
@@ -4128,6 +4201,7 @@ def _build_dagster_plus_audit_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching audit entries")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
     )
@@ -4204,6 +4278,7 @@ def _build_code_location_status_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("all locations healthy")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4267,6 +4342,7 @@ def _build_run_startup_slow_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no slow startups")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4319,6 +4395,7 @@ def _build_asset_observation_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no observations")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4441,6 +4518,7 @@ def _build_step_error_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no step errors")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4525,6 +4603,7 @@ def _build_metadata_match_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no metadata matches")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4578,6 +4657,7 @@ def _build_daemon_heartbeat_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("all daemons healthy")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4659,6 +4739,7 @@ def _build_asset_value_change_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4705,6 +4786,7 @@ def _build_backfill_status_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching backfill events")
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4755,6 +4837,7 @@ def _build_sensor_failing_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4807,6 +4890,7 @@ def _build_concurrency_hit_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4854,6 +4938,7 @@ def _build_sqs_poll_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,
@@ -4906,6 +4991,7 @@ def _build_compound_sensor(
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+        **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds,

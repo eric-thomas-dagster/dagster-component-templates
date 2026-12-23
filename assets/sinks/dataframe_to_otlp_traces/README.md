@@ -1,4 +1,4 @@
-# DataFrame → OTLP Traces
+# Write to OTLP Traces (`dataframe_to_otlp_traces`)
 
 Push DataFrame rows as OpenTelemetry spans via OTLP/HTTP. Emit synthetic spans for batch jobs / ETL stages so they show up in tracing UIs alongside live application traces.
 

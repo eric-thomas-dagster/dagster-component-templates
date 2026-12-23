@@ -1,4 +1,4 @@
-# dataframe_to_victoriametrics
+# Write to VictoriaMetrics (`dataframe_to_victoriametrics`)
 
 ## Purpose
 

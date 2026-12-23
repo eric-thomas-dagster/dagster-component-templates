@@ -346,5 +346,5 @@
     "dataframe",
     "parquet"
   ],
-  "name": "DataFrame to Parquet"
+  "name": "Write to Parquet File"
 }

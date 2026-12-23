@@ -1,4 +1,4 @@
-# Dataframe → Iceberg Table Sink
+# Write to Iceberg Table (`dataframe_to_iceberg_table`)
 
 Write a pandas DataFrame to an **existing** Apache Iceberg table — one shared across engines (Snowflake / Trino / Spark / Flink / Databricks / etc.). Reverse direction of [`iceberg_ingestion`](../../ingestion/iceberg_ingestion/).
 

@@ -159,12 +159,15 @@ For errors NEITHER `http_status` NOR `exception_class` rules matched, optionally
 
 ```yaml
 llm_fallback:
-  model: gpt-4o-mini
-  api_key_env_var: OPENAI_API_KEY
+  model: anthropic/claude-haiku-5-5   # required: any LiteLLM model string
+  # api_key_env_var: MY_KEY_VAR       # optional; default is the provider's standard env var
+  # api_base: https://my-proxy/v1     # optional; self-hosted or proxy endpoint
   timeout_seconds: 10
 ```
 
-Live-validated: `TimeoutError('connection timed out')` → classified `transient`; `ValueError('missing required field')` → classified `permanent`. Uses `openai` package (`pip install openai`).
+`model` takes any [LiteLLM](https://docs.litellm.ai/docs/providers) model string, so any provider works: `anthropic/...`, `openai/...`, `bedrock/...`, `vertex_ai/...`, `azure/<deployment>`, or a local `ollama/...`. Credentials come from the provider's standard env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AWS_*` and so on) unless `api_key_env_var` names another. Leaving out `model` fails at load.
+
+Live-validated: `TimeoutError('connection timed out')` → classified `transient`; `ValueError('missing required field')` → classified `permanent`. Uses the `litellm` package (`pip install litellm`).
 
 ### Sliding-window rate limiting
 
@@ -222,8 +225,7 @@ attributes:
 
   # Day-1 advanced features (all opt-in)
   llm_fallback:
-    model: gpt-4o-mini
-    api_key_env_var: OPENAI_API_KEY
+    model: anthropic/claude-haiku-5-5
 
   rate_limit:
     max_events: 3
@@ -333,7 +335,7 @@ curl -fsSL https://raw.githubusercontent.com/eric-thomas-dagster/dagster-communi
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Optional upstream asset the compute callable receives as second arg. |
 | `compute` | `Dict[str, Any]` | — | How to run the actual work. Shape: `{kind: python\|shell\|http, ...kind-specific fields}`. python: `python: 'mod.path:func'`. shell: `cmd: '...'` or `cmd: [list]` + optional `timeout_seconds`. http: `method, url, headers… _(full docs in schema.json + component README)_ |
 | `wraps` | `Dict[str, Any]` | — | Wrap another DCC component's assets with smart_retry logic instead of defining new compute. Shape: `{type: 'dagster_community_components.<Component>', attributes: {...}}`. Mutually exclusive with `compute`. |
-| `llm_fallback` | `Dict[str, Any]` | — | OPTIONAL. LLM classification for unclassified errors — one API call per un-rule-matched exception. Shape: `{model: 'gpt-4o-mini', api_key_env_var: 'OPENAI_API_KEY', timeout_seconds: 10}`. Omit to skip LLM fallback (uncla… _(full docs in schema.json + component README)_ |
+| `llm_fallback` | `Dict[str, Any]` | — | OPTIONAL. LLM classification for unclassified errors — one API call per un-rule-matched exception. Shape: `{model: '<any LiteLLM model>', api_key_env_var: null, api_base: null, timeout_seconds: 10}`; `model` is required. Omit to skip LLM fallback (uncla… _(full docs in schema.json + component README)_ |
 | `rate_limit` | `Dict[str, Any]` | — | OPTIONAL. Sliding-window rate limit ON RETRIES. Prevents runaway retry loops. Shape: `{max_events: 3, window_seconds: 60, mode: fail\|wait, key: null}`. `key` defaults to `asset_name`; set explicitly to share a limit acr… _(full docs in schema.json + component README)_ |
 | `circuit_breaker` | `Dict[str, Any]` | — | OPTIONAL. Cross-materialization circuit breaker. After `threshold` failures in `observation_window_seconds`, opens the circuit for `cooldown_seconds` — any new attempt during that window fails IMMEDIATELY without touchin… _(full docs in schema.json + component README)_ |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

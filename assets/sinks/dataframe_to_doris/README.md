@@ -1,4 +1,4 @@
-# dataframe_to_doris
+# Write to Doris (`dataframe_to_doris`)
 
 ## Purpose
 

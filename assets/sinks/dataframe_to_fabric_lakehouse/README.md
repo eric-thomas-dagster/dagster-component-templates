@@ -1,4 +1,4 @@
-# DataFrame → Microsoft Fabric Lakehouse
+# Write to Fabric Lakehouse (`dataframe_to_fabric_lakehouse`)
 
 Write a DataFrame to a Microsoft Fabric Lakehouse table as Delta on
 OneLake. Tables auto-register in the Fabric SQL endpoint, so once written

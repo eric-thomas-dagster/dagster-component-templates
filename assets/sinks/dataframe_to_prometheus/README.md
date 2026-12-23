@@ -1,4 +1,4 @@
-# DataFrame → Prometheus
+# Write to Prometheus (`dataframe_to_prometheus`)
 
 Push DataFrame rows as Prometheus metrics via a pushgateway. Each row becomes a metric sample with labels from configured columns. Useful for batch-job metrics that surface in operational dashboards.
 

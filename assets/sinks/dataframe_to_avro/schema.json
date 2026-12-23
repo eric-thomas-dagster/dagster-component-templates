@@ -205,5 +205,5 @@
     "gcs",
     "adls"
   ],
-  "name": "Dataframe to Avro"
+  "name": "Write to Avro File"
 }

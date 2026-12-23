@@ -232,3 +232,45 @@ def test_escalation_fires_once_tracked_via_cursor_not_a_sidecar(mod, monkeypatch
     ctx2 = dg.build_sensor_context(cursor=out1.cursor)
     watcher(ctx2)
     assert len(channel.messages[mid]["replies"]) == 1, "escalation must fire exactly once, not every tick"
+
+
+# ---- the watcher declares its RunRequest target, so Dagster accepts the request at tick time ----
+
+@pytest.mark.parametrize("mode", ["job", "asset_selection"])
+def test_target_run_request_is_accepted_by_evaluate_tick(mod, monkeypatch, tmp_path, mode):
+    channel = _FakeTeamsChannel()
+    _patch_graph(monkeypatch, mod, channel)
+    overrides = (
+        {"run_request_mode": "job", "run_request_job_name": "resume_job"}
+        if mode == "job" else
+        {"run_request_mode": "asset_selection", "run_request_asset_selection": ["downstream_asset"]}
+    )
+    comp, defs, _ = _post(mod, monkeypatch, tmp_path, channel, target="run_request", approval_dir=None, **overrides)
+    [mid] = channel.messages.keys()
+    channel.vote(mid, "like", "alice-guid")
+
+    @dg.asset(name="downstream_asset")
+    def downstream_asset():
+        return 1
+
+    @dg.op
+    def _resume():
+        return None
+
+    @dg.job(name="resume_job")
+    def resume_job():
+        _resume()
+
+    full = dg.Definitions(
+        assets=[*defs.assets, _upstream(), downstream_asset], jobs=[resume_job], sensors=list(defs.sensors),
+    )
+    repo = full.get_repository_def()
+    watcher = repo.get_sensor_def("gate_watcher")
+    # evaluate_tick resolves RunRequests against the sensor's targets; before the fix this raised
+    # "RunRequest for a sensor lacking a specified target".
+    out = watcher.evaluate_tick(dg.build_sensor_context(repository_def=repo, instance=dg.DagsterInstance.ephemeral()))
+    [rr] = out.run_requests
+    if mode == "job":
+        assert rr.job_name == "resume_job"
+    else:
+        assert rr.asset_selection == [dg.AssetKey("downstream_asset")]

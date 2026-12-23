@@ -284,5 +284,5 @@
     "pyiceberg",
     "external-table"
   ],
-  "name": "Dataframe → Iceberg Table"
+  "name": "Write to Iceberg Table"
 }

@@ -1,4 +1,4 @@
-# DataFrame → Azure Service Bus
+# Write to Azure Service Bus (`dataframe_to_servicebus`)
 
 Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message. Mirrors dataframe_to_eventhub for SB workloads — completes the registry's existing servicebus_monitor + servicebus_to_database_asset (consumer) pair.
 

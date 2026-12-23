@@ -1,4 +1,4 @@
-# DataFrame Transformer Asset
+# Transform Table (`dataframe_transformer`)
 
 Transform DataFrames from upstream assets using Dagster's IO manager pattern. Works seamlessly with visual dependency drawing - just connect DataFrame-producing assets!
 

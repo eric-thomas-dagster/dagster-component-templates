@@ -57,6 +57,21 @@ def test_with_columns_sql_and_python(mod):
     assert df["tripled"].tolist() == [300.0, 150.0, 600.0, 30.0]
 
 
+def test_with_columns_sql_replaces_an_existing_column(mod):
+    """`expressions: {amount: round(amount / 3, 2)}` rewrites `amount` in place -- no `amount_1` copy."""
+    comp = mod.PandasPipelineComponent(
+        asset_name="rounded_amounts",
+        upstream_asset_key="raw_orders",
+        operations=[
+            {"op": "with_columns", "expressions": {"amount": "round(amount / 3, 2)", "half": "amount / 2"}},
+        ],
+    )
+    df = _materialize_single(mod, comp, [raw_orders])
+    assert list(df.columns) == ["customer_id", "amount", "status", "half"]
+    assert df["amount"].tolist() == [33.33, 16.67, 66.67, 3.33]
+    assert df["half"].tolist() == [50.0, 25.0, 100.0, 5.0]  # computed from the original amount, as in one SELECT
+
+
 def test_select_drop_rename(mod):
     comp = mod.PandasPipelineComponent(
         asset_name="renamed",

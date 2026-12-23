@@ -1,4 +1,4 @@
-# DLT DataFrame Writer Component
+# DLT Table Writer (`dlt_dataframe_writer`)
 
 Write pandas DataFrames to any database using [dlt (data load tool)](https://dlthub.com/) with automatic schema evolution and credential management.
 

@@ -1,4 +1,4 @@
-# Inline DataFrame
+# Inline Table (`inline_dataframe`)
 
 Materialize a literal pandas DataFrame straight from `defs.yaml` — no CSV, no external file.
 

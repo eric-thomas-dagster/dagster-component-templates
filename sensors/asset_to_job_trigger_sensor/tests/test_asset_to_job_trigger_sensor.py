@@ -125,3 +125,86 @@ def test_explicit_list_selection_skips_sibling_discovery():
     comp = _component()
     defs = comp.build_defs(context=_ExplosiveLoadContext())
     assert defs.sensors
+
+
+# ---- the sensor targets its job (Dagster accepts the RunRequest at tick time) ----
+
+def _two_asset_setup(**overrides):
+    @dg.asset(key=dg.AssetKey(["upstream", "a"]))
+    def upstream_a():
+        return 1
+
+    @dg.asset(key=dg.AssetKey(["upstream", "b"]))
+    def upstream_b():
+        return 2
+
+    @dg.op
+    def do_work():
+        return None
+
+    # The job lives elsewhere in the same Definitions -- the sensor only knows its name.
+    @dg.job(name="downstream_job")
+    def downstream_job():
+        do_work()
+
+    comp = _component(monitored_selection=["upstream/a", "upstream/b"], **overrides)
+    (sensor,) = comp.build_defs(context=None).sensors
+    defs = dg.Definitions(assets=[upstream_a, upstream_b], jobs=[downstream_job], sensors=[sensor])
+    return defs, upstream_a, upstream_b
+
+
+def _tick(defs, instance, cursor=None):
+    """Evaluate the sensor the way the sensor daemon does (evaluate_tick resolves RunRequests
+    against the sensor's targets -- calling the sensor directly skips that check)."""
+    sensor = defs.get_repository_def().get_sensor_def("test_trigger_sensor")
+    ctx = dg.build_multi_asset_sensor_context(
+        monitored_assets=[dg.AssetKey(["upstream", "a"]), dg.AssetKey(["upstream", "b"])],
+        instance=instance, definitions=defs, cursor=cursor,
+    )
+    return sensor.evaluate_tick(ctx)
+
+
+def test_sensor_declares_its_job_as_target():
+    comp = _component()
+    (sensor,) = comp.build_defs(context=None).sensors
+    assert [t.job_name for t in sensor.targets] == ["downstream_job"]
+
+
+def test_evaluate_tick_accepts_run_request_for_job_defined_elsewhere():
+    defs, upstream_a, _ = _two_asset_setup()
+    instance = dg.DagsterInstance.ephemeral()
+    assert _tick(defs, instance).run_requests == []
+    dg.materialize([upstream_a], instance=instance)
+    result = _tick(defs, instance)  # raised "lacking a specified target" before the fix
+    assert len(result.run_requests) == 1
+    assert result.run_requests[0].job_name == "downstream_job"
+    # The job really resolves and runs.
+    job = defs.get_job_def("downstream_job")
+    assert job.execute_in_process(instance=instance).success
+
+
+def test_require_all_false_fires_on_any_asset():
+    defs, upstream_a, _ = _two_asset_setup()
+    instance = dg.DagsterInstance.ephemeral()
+    dg.materialize([upstream_a], instance=instance)
+    assert len(_tick(defs, instance).run_requests) == 1
+
+
+def test_require_all_waits_for_every_asset():
+    defs, upstream_a, upstream_b = _two_asset_setup(require_all=True)
+    instance = dg.DagsterInstance.ephemeral()
+
+    dg.materialize([upstream_a], instance=instance)
+    first = _tick(defs, instance)
+    assert first.run_requests == []
+    assert "waiting on upstream/b" in (first.skip_message or "")
+
+    dg.materialize([upstream_b], instance=instance)
+    second = _tick(defs, instance, cursor=first.cursor)
+    assert len(second.run_requests) == 1
+    assert second.run_requests[0].job_name == "downstream_job"
+
+    # Cursors advanced: one more materialization of only one asset doesn't fire again.
+    dg.materialize([upstream_a], instance=instance)
+    third = _tick(defs, instance, cursor=second.cursor)
+    assert third.run_requests == []

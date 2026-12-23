@@ -702,11 +702,27 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(cursor=new_cursor, skip_reason="; ".join(notes) or "No authorized matches this poll.")
             return dg.SensorResult(run_requests=run_requests, cursor=new_cursor)
 
+        # The sensor must declare what its RunRequests target, or Dagster refuses them at tick time
+        # ("RunRequest for a sensor lacking a specified target"). Asset triggers -> asset_selection;
+        # job triggers -> job_name, which Dagster allows for a single job only.
+        trigger_job_names = sorted({tr["job_name"] for tr in resolved_triggers if tr["mode"] == "job"})
+        sensor_target: Dict[str, Any] = {"asset_selection": sensor_asset_selection}
+        if trigger_job_names and sensor_asset_selection is None and len(trigger_job_names) == 1:
+            sensor_target = {"job_name": trigger_job_names[0]}
+        elif trigger_job_names:
+            import logging as _logging
+
+            _logging.getLogger(__name__).warning(
+                f"TeamsRunRequestSensorComponent {sensor_name!r}: job triggers {trigger_job_names} cannot be targeted by name "
+                "alongside asset triggers or another job (Dagster sensors accept one job_name); those "
+                "RunRequests will not launch the named job. Use one sensor per job, or asset_selection triggers."
+            )
+
         sensor = dg.sensor(
             name=sensor_name,
             minimum_interval_seconds=self.minimum_interval_seconds,
             default_status=default_status,
-            asset_selection=sensor_asset_selection,
+            **sensor_target,
         )(sensor_fn)
 
         return dg.Definitions(sensors=[sensor])

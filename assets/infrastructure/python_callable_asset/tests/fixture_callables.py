@@ -71,3 +71,36 @@ def pulls_undeclared_xcom(ti):
 def reports_try_number(ti):
     CALLS["try_number"] = ti.try_number
     return ti.try_number
+
+
+def returns_output(**_):
+    import dagster as dg
+
+    return dg.Output({"rows": 3}, metadata={"row_count": 3, "source": "api"})
+
+
+def returns_materialize_result(**_):
+    import dagster as dg
+
+    return dg.MaterializeResult(metadata={"row_count": 7})
+
+
+def pushes_xcoms(ti):
+    ti.xcom_push(key="row_count", value=42)
+    ti.xcom_push(key="summary", value={"ok": True, "tables": ["a", "b"]})
+    ti.xcom_push(key="when", value=object())  # not JSON-serialisable -> repr
+    CALLS["pulled"] = ti.xcom_pull(key="row_count")
+    CALLS["pulled_explicit"] = ti.xcom_pull(task_ids=ti.task_id, key="summary")
+    return "done"
+
+
+def pushes_and_returns_output(ti):
+    import dagster as dg
+
+    ti.xcom_push(key="extra", value=1)
+    return dg.Output("v", metadata={"own": "yes"})
+
+
+def reads_row_count(row_count):
+    CALLS["row_count"] = row_count
+    return row_count

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
 def _build_partitions_def(
@@ -261,13 +261,25 @@ class _AirflowS3Hook:
 class _AirflowTaskInstance:
     """Mirrors Airflow's `ti` -- `xcom_pull(task_ids=...)` resolves from this run's `inputs` values
     (the only upstreams this component loads a value for); `try_number` mirrors Dagster's 0-indexed
-    `context.retry_number` as Airflow's 1-indexed convention."""
+    `context.retry_number` as Airflow's 1-indexed convention. `xcom_push(key, value)` records a keyed
+    XCom for this task: it can be read back with `xcom_pull(key=...)` in the same callable and is
+    recorded on the materialization as metadata `xcom/<key>`."""
 
-    def __init__(self, upstream_values: Dict[str, Any], retry_number: int):
+    def __init__(self, upstream_values: Dict[str, Any], retry_number: int, task_id: Optional[str] = None):
         self._upstream_values = upstream_values
         self.try_number = retry_number + 1
+        self.task_id = task_id
+        self.pushed_xcoms: Dict[str, Any] = {}
+
+    def xcom_push(self, key: str, value: Any) -> None:
+        if not isinstance(key, str) or not key:
+            raise ValueError(f"ti.xcom_push: key must be a non-empty string, got {key!r}.")
+        self.pushed_xcoms[key] = value
 
     def xcom_pull(self, task_ids: Optional[str] = None, key: str = "return_value") -> Any:
+        own_task = task_ids is None or (self.task_id is not None and task_ids == self.task_id)
+        if own_task and key in self.pushed_xcoms:
+            return self.pushed_xcoms[key]
         if task_ids is None:
             return None
         if task_ids not in self._upstream_values:
@@ -277,6 +289,41 @@ class _AirflowTaskInstance:
                 "to load its value, or use `deps` only if you don't need the value."
             )
         return self._upstream_values[task_ids]
+
+
+def _xcom_metadata(pushed: Dict[str, Any]) -> Dict[str, Any]:
+    """`xcom/<key>` metadata for keys pushed with ti.xcom_push: JSON-serialisable values as-is
+    (dicts/lists become JSON metadata), anything else as its repr."""
+    out: Dict[str, Any] = {}
+    for key, value in pushed.items():
+        try:
+            json.dumps(value)
+        except (TypeError, ValueError):
+            out[f"xcom/{key}"] = dg.MetadataValue.text(repr(value))
+            continue
+        if value is None:
+            out[f"xcom/{key}"] = dg.MetadataValue.null()
+        elif isinstance(value, (dict, list)):
+            out[f"xcom/{key}"] = dg.MetadataValue.json(value)
+        else:
+            out[f"xcom/{key}"] = value
+    return out
+
+
+def _with_extra_metadata(result: Any, extra: Dict[str, Any]) -> Any:
+    """Attach `extra` metadata to the callable's result: merged into a returned dg.Output /
+    dg.MaterializeResult (the callable's own keys win), or a plain value wrapped in dg.Output."""
+    if not extra:
+        return result
+    if isinstance(result, dg.Output):
+        return result.with_metadata({**extra, **(result.metadata or {})})
+    if isinstance(result, dg.MaterializeResult):
+        return dg.MaterializeResult(
+            asset_key=result.asset_key, metadata={**extra, **(result.metadata or {})},
+            check_results=result.check_results, data_version=result.data_version,
+            tags=result.tags, value=result.value,
+        )
+    return dg.Output(result, metadata=extra)
 
 
 class _AirflowDagRun:
@@ -503,6 +550,17 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_key: str = Field(description="Dagster asset key, slash-delimited (e.g. 'mydag/mytask').")
+    op_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of the op that computes the asset (letters, digits and underscores). Unset "
+            "(default): Dagster names it after the asset key (e.g. 'mydag__mytask'), as before. Set it "
+            "when a job (or another op) in the same code location already has that name -- e.g. an "
+            "Airflow 3 `@asset` DAG, whose task id equals the DAG id, converted to this asset plus a "
+            "job of the same name -- which otherwise fails with 'Op/Graph definition names must be "
+            "unique'."
+        ),
+    )
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.tasks:extract').")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
@@ -627,6 +685,16 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
 
+    @field_validator("op_name")
+    @classmethod
+    def _validate_op_name(cls, v):
+        if v is not None and not re.fullmatch(r"[A-Za-z0-9_]+", v):
+            raise ValueError(
+                f"op_name {v!r} is not a valid Dagster name: use only letters, digits and underscores "
+                "(e.g. replace '-' and '.' in an Airflow task_id with '_')."
+            )
+        return v
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -718,22 +786,39 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         all_deps = asset_deps + [k for k in metadata_input_deps if k not in ins_keys and k not in asset_deps]
         timeout_seconds = component.timeout_seconds
 
-        @dg.asset(
-            key=dg.AssetKey(component.asset_key.split("/")),
+        _asset_key_obj = dg.AssetKey(component.asset_key.split("/"))
+        _common = dict(
             ins=ins or None,
             deps=all_deps,
             group_name=component.group_name,
-            description=component.description,
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
+            pool=component.pool,
+        )
+        _spec_kwargs = dict(
+            description=component.description,
             freshness_policy=_freshness_policy_obj,
             owners=component.owners or [],
             tags=component.asset_tags or None,
             kinds=set(component.kinds) if component.kinds else None,
-            pool=component.pool,
         )
-        def _the_asset(context: dg.AssetExecutionContext, **upstream_kwargs) -> Any:
+        if component.op_name:
+            # @dg.asset can't name its op when key= is given, so a one-output multi_asset carries the
+            # chosen op name. The output keeps @dg.asset's own name ('result'), so a returned
+            # dg.Output / dg.MaterializeResult behaves the same.
+            _asset_decorator = dg.multi_asset(
+                name=component.op_name,
+                outs={"result": dg.AssetOut(key=_asset_key_obj, **_spec_kwargs)},
+                **_common,
+            )
+        else:
+            _asset_decorator = dg.asset(key=_asset_key_obj, **_common, **_spec_kwargs)
+
+        @_asset_decorator
+        # No return annotation on purpose: `-> Any` made Dagster reject a returned dg.Output
+        # ("received Output object for output 'result' which does not have an Output annotation").
+        def _the_asset(context: dg.AssetExecutionContext, **upstream_kwargs):
             fn = _resolve_callable(component.callable_path)
             sig_params = inspect.signature(fn).parameters
             has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
@@ -759,6 +844,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             call_kwargs: Dict[str, Any] = dict(component.kwargs or {})
             call_args: List[Any] = list(component.args or [])
+            airflow_ti = None
 
             if component.context_mode == "airflow":
                 logical_date = None
@@ -835,6 +921,9 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 except ValueError as exc:
                     raise dg.Failure(description=f"{component.asset_key}: {exc}") from None
 
+                airflow_ti = _AirflowTaskInstance(
+                    upstream_kwargs, context.retry_number, task_id=context.asset_key.to_python_identifier(),
+                )
                 airflow_ctx: Dict[str, Any] = {
                     "ds": logical_date.strftime("%Y-%m-%d"),
                     "ds_nodash": logical_date.strftime("%Y%m%d"),
@@ -845,7 +934,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "run_id": context.run.run_id,
                     "params": effective_params,
                     "dag_run": _AirflowDagRun(dag_run_conf),
-                    "ti": _AirflowTaskInstance(upstream_kwargs, context.retry_number),
+                    "ti": airflow_ti,
                     "Variable": _AirflowVariable,
                     "S3Hook": _AirflowS3Hook,
                 }
@@ -870,7 +959,11 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"calling {component.callable_path}(args={call_args}, kwargs={list(call_kwargs)})")
             result = _run_with_timeout(fn, timeout_seconds, *call_args, **call_kwargs)
             context.log.info(f"{component.callable_path} returned: {result!r}"[:500])
-            return result
+            # A returned dg.Output (value + metadata) or dg.MaterializeResult (metadata) passes
+            # straight through -- also under timeout_seconds, where the callable runs on a worker
+            # thread and can't reach the asset context. Keys pushed with ti.xcom_push are added
+            # as `xcom/<key>` metadata.
+            return _with_extra_metadata(result, _xcom_metadata(airflow_ti.pushed_xcoms) if airflow_ti else {})
 
         return dg.Definitions(assets=[_the_asset])
 

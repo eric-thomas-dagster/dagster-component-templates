@@ -125,6 +125,7 @@ attributes:
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` |
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first, matching ADF's own Sort transform default) |
 | `limit` | `n: int` |
+| `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true). Random rows via `ORDER BY RANDOM()` (`RAND()` on BigQuery/Databricks/MySQL, `NEWID()` with `TOP` on SQL Server); a fraction is an exact count. `seed` is ignored (no portable seeded random in SQL); MySQL and Redshift support `n` only. Same fields as `pandas_pipeline`/`polars_pipeline` |
 | `top_n` | Global top N: `sort_by`, `n`, `ascending` |
 | `top_n_per_group` | Top N per partition: `group_by`, `sort_by`, `n`, `ascending` |
 | `dedup` | `subset` + optional `order_by` + `descending` |

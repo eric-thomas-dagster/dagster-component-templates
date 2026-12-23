@@ -115,6 +115,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `sort` | `by: [cols]`, `descending: bool`, `na_position: first/last` (default `last`), `na_position_per_column: [first/last, ...]` | Sort. `na_position_per_column` (ADF Sort's per-condition null-handling flag) overrides `na_position` when set — one value per `by` column, sorted one key at a time from last to first with a stable sort to combine them. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
+| `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
 | `unique` | `subset: [cols]`, `keep: first/last` | Dedup (`drop_duplicates`) |
 | `drop_nulls` | `subset: [cols]` (optional) | Drop rows with null in subset |
 | `fill_null` | `value: <any>` | Fill nulls |

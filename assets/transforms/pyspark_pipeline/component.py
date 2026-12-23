@@ -101,7 +101,7 @@ from pydantic import Field
 
 
 _VALID_OPS = {"filter", "select", "drop", "rename", "with_columns",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample",
               "distinct", "unique", "drop_nulls", "fill_null", "cast",
               "join", "union", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
@@ -255,6 +255,18 @@ def _save_checkpoint(path, state: Dict[str, Any]) -> None:
     p.write_text(json.dumps(state, indent=2, default=str))
 
 
+def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
+    """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None and int(n) < 0:
+        raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+    if fraction is not None and not 0 <= float(fraction) <= 1:
+        raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+    return (None if n is None else int(n)), (None if fraction is None else float(fraction)), bool(op.get("random", True))
+
+
 def _apply_op(spark, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
     """Apply one op to a Spark DataFrame; returns the new DataFrame.
 
@@ -304,6 +316,13 @@ def _apply_op(spark, df, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return df.orderBy(*cols)
     if kind == "head" or kind == "limit":
         return df.limit(op["n"])
+    if kind == "sample":
+        # Exact counts (not Spark's approximate df.sample(fraction)): order by a seeded rand() and take the rows.
+        n, fraction, rand = _sample_settings(op)
+        count = n if n is not None else int(df.count() * fraction)
+        if rand:
+            df = df.orderBy(F.rand(op.get("seed")) if op.get("seed") is not None else F.rand())
+        return df.limit(count)
     if kind == "tail":
         # Spark has no distributed "last N rows" -- DataFrame.tail(n) collects to
         # the driver (same cost class as .collect(), just truncated), unlike
@@ -794,7 +813,7 @@ class PySparkPipelineComponent(Component, Model, Resolvable):
       * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:` (list).
 
     Supported ops: filter, select, drop, rename, with_columns, group_by,
-    sort, head, tail, head_per_group, limit, distinct, unique, drop_nulls,
+    sort, head, tail, head_per_group, limit, sample, distinct, unique, drop_nulls,
     fill_null, cast, join, union, sql, pivot, lookup, window_calculation,
     unpivot, rank.
 

@@ -139,7 +139,7 @@ _SUPPORTED_DIALECTS = {"duckdb", "postgres", "postgresql", "snowflake", "bigquer
                         "redshift", "databricks", "mssql", "mysql"}
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "limit", "top_n", "top_n_per_group",
+              "group_by", "sort", "limit", "sample", "top_n", "top_n_per_group",
               "dedup", "distinct", "union", "join", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
@@ -312,6 +312,51 @@ def _resolve_sql_template(sql: str, prev_ref: str, step_refs: Dict[str, str], di
     return out
 
 
+def _sample_settings(op: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], bool]:
+    """(n, fraction, random) for a `sample` op: exactly one of n / fraction, fraction in 0..1."""
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None and int(n) < 0:
+        raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+    if fraction is not None and not 0 <= float(fraction) <= 1:
+        raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+    return (None if n is None else int(n)), (None if fraction is None else float(fraction)), bool(op.get("random", True))
+
+
+# Random-number function per dialect, for ORDER BY in the `sample` op. mssql's NEWID() is the usual shuffle there.
+_RANDOM_ORDER_FN = {"bigquery": "RAND()", "databricks": "RAND()", "mysql": "RAND()", "mssql": "NEWID()"}
+
+
+def _sample_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    """`sample`: N rows or a fraction of rows, random (ORDER BY the dialect's random function) or the first rows.
+    A fraction is an exact count (a window count, or a scalar subquery where LIMIT allows one). SQL has no portable seeded random, so `seed` is
+    ignored here."""
+    n, fraction, rand = _sample_settings(op)
+    order = f" ORDER BY {_RANDOM_ORDER_FN.get(dialect, 'RANDOM()')}" if rand else ""
+    if n is not None:
+        count = str(n)
+    else:
+        if dialect in _EXCLUDE_COLUMNS_KEYWORD:
+            # LIMIT must be a constant on these, so number the rows (in random order if asked) and keep the first
+            # fraction of them; the helper columns are dropped with the dialect's column-exclusion wildcard.
+            # The random key is computed in an inner query: DuckDB rejects a volatile ORDER BY inside a window.
+            rn, cnt, key = (_quote(c, dialect) for c in ("_sample_rn", "_sample_cnt", "_sample_key"))
+            rand_fn = _RANDOM_ORDER_FN.get(dialect, "RANDOM()") if rand else "0"
+            return (
+                f"SELECT * {_EXCLUDE_COLUMNS_KEYWORD[dialect]} ({rn}, {cnt}, {key}) FROM "
+                f"(SELECT *, ROW_NUMBER() OVER ({'ORDER BY ' + key if rand else ''}) AS {rn}, COUNT(*) OVER () AS {cnt} "
+                f"FROM (SELECT *, {rand_fn} AS {key} FROM {prev}) AS _s) AS _t "
+                f"WHERE {rn} <= CAST({cnt} * {fraction!r} AS INTEGER)"
+            )
+        if dialect in ("mysql", "redshift"):
+            raise ValueError(f"sample op: {dialect} can't LIMIT by a computed row count; use 'n' instead of 'fraction'")
+        count = f"(SELECT CAST(COUNT(*) * {fraction!r} AS INTEGER) FROM {prev})"
+    if dialect == "mssql":
+        return f"SELECT TOP ({count}) * FROM {prev}{order}"
+    return f"SELECT * FROM {prev}{order} LIMIT {count}"
+
+
 def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
                   step_refs: Dict[str, str]) -> str:
     """Build the SELECT body for ONE op, given the name of the previous CTE."""
@@ -386,6 +431,8 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
         return f"SELECT * FROM {prev} ORDER BY {order_clause}"
     if kind == "limit":
         return f"SELECT * FROM {prev} LIMIT {int(op['n'])}"
+    if kind == "sample":
+        return _sample_sql(prev, op, dialect)
     if kind == "top_n":
         sort_by = op["sort_by"]
         ascending = op.get("ascending", False)
@@ -1084,7 +1131,7 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
       multiple sink tables from one asset.
 
     Supported ops (in any step): filter / with_columns / select / drop /
-    group_by / sort / limit / top_n / top_n_per_group / dedup / distinct /
+    group_by / sort / limit / sample / top_n / top_n_per_group / dedup / distinct /
     union / join / sql / pivot / lookup / window_calculation.
 
     The `op: sql` body may reference `<<self>>` (previous CTE in this

@@ -66906,6 +66906,44 @@
       "summary": "Run an arbitrary Python callable as a Dagster job."
     },
     {
+      "id": "task_graph_job",
+      "component_type": "dagster_community_components.TaskGraphJobComponent",
+      "name": "Task Graph Job",
+      "category": "jobs",
+      "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "jobs/task_graph_job",
+      "tags": [],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/requirements.txt",
+      "produces": [
+        "job",
+        "schedule"
+      ],
+      "agent_hints": {
+        "outputs": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing."
+      },
+      "keywords": [
+        "job",
+        "airflow dag",
+        "task graph",
+        "trigger rule",
+        "task group",
+        "bash operator",
+        "python operator"
+      ],
+      "icon": "Workflow",
+      "first_added": "2026-12-23T01:52:43+00:00",
+      "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks)."
+    },
+    {
       "id": "python_sensor",
       "component_type": "dagster_community_components.PythonSensorComponent",
       "name": "Python Sensor",
@@ -93506,5 +93544,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1639
+  "total": 1640
 }

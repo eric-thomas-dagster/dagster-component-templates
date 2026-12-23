@@ -1,0 +1,27 @@
+type: dagster_community_components.TaskGraphJobComponent
+attributes:
+  job_name: nightly_maintenance
+  description: Airflow DAG nightly_maintenance, migrated
+  cron_schedule: "0 3 * * *"
+  execution_timezone: America/New_York
+  params:
+    region: us
+    keep_days: 30
+  steps:
+    - id: check_source
+      command: test -s /data/incoming/latest.csv || exit 99   # nothing new -> skip downstream
+    - id: cleanup.purge_tmp
+      command: find /data/tmp -mtime +$PARAM_KEEP_DAYS -delete && echo done
+      depends_on: [check_source]
+      retries: 2
+      retry_delay_seconds: 60
+      execution_timeout_seconds: 600
+    - id: cleanup.vacuum
+      type: python
+      callable_path: mypkg.maintenance:vacuum
+      kwargs: {full: false}
+      depends_on: [cleanup.purge_tmp]
+    - id: notify
+      command_file: scripts/notify.sh      # read at run time: literal {{ }} survive
+      depends_on: [cleanup.vacuum]
+      trigger_rule: all_done

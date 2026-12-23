@@ -1,0 +1,159 @@
+{
+  "component_type": "dagster_community_components.TaskGraphJobComponent",
+  "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing.",
+  "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks).",
+  "category": "jobs",
+  "icon": "Workflow",
+  "attributes": {
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Dagster job name (e.g. the Airflow dag_id).",
+      "required": true
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Job description.",
+      "required": false
+    },
+    "tags": {
+      "type": "object",
+      "label": "Tags",
+      "description": "Dagster job tags.",
+      "required": false
+    },
+    "cron_schedule": {
+      "type": "string",
+      "label": "Cron Schedule",
+      "description": "Cron schedule for the job. Unset: no schedule.",
+      "required": false,
+      "x-dagster-widget": "cron"
+    },
+    "execution_timezone": {
+      "type": "string",
+      "label": "Execution Timezone",
+      "description": "Timezone the cron schedule runs in.",
+      "required": false,
+      "default": "UTC"
+    },
+    "default_schedule_status": {
+      "type": "string",
+      "label": "Default Schedule Status",
+      "description": "One of: STOPPED / RUNNING.",
+      "required": false,
+      "default": "STOPPED",
+      "enum": [
+        "STOPPED",
+        "RUNNING"
+      ],
+      "ui:widget": "select"
+    },
+    "params": {
+      "type": "object",
+      "label": "Params",
+      "description": "Run-time parameters (Airflow params / dag_run.conf) with defaults. Override per run with run config `resources: {params: {config: {...}}}`. Commands get PARAM_<NAME> env vars (and PARAMS_JSON); python steps the `params` kwarg when they declare it or **kwargs.",
+      "required": false
+    },
+    "steps": {
+      "type": "array",
+      "label": "Steps",
+      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99), or callable_path 'module:function' (+ kwargs), depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, description.",
+      "required": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Airflow task_id; dots nest task groups ('group1.task1' -> step key group1.task1)."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "command",
+              "python"
+            ],
+            "description": "Inferred from callable_path / command when omitted."
+          },
+          "description": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "Run with `bash -c`; the last non-empty stdout line is the step's value. Component templating renders {{ }} at load -- use command_file for literal braces."
+          },
+          "command_file": {
+            "type": "string",
+            "description": "Path to a script (relative to the component's directory) read at run time; literal {{ }} survive."
+          },
+          "env": {
+            "type": "object",
+            "description": "Extra env vars for the command."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working directory. Unset: a fresh temp dir per run."
+          },
+          "skip_exit_code": {
+            "type": "integer",
+            "default": 99,
+            "description": "Exit code that skips the step (Airflow's 99)."
+          },
+          "callable_path": {
+            "type": "string",
+            "description": "'module.path:function' for a python step."
+          },
+          "kwargs": {
+            "type": "object",
+            "description": "Keyword arguments for the callable."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Upstream step ids (ordering + value passing)."
+          },
+          "trigger_rule": {
+            "type": "string",
+            "default": "all_success",
+            "enum": [
+              "all_success",
+              "all_done",
+              "none_failed",
+              "none_failed_min_one_success",
+              "one_success"
+            ]
+          },
+          "retries": {
+            "type": "integer",
+            "default": 0
+          },
+          "retry_delay_seconds": {
+            "type": "number",
+            "description": "Default 1."
+          },
+          "retry_backoff": {
+            "type": "string",
+            "default": "fixed",
+            "enum": [
+              "fixed",
+              "linear",
+              "exponential"
+            ]
+          },
+          "execution_timeout_seconds": {
+            "type": "number",
+            "description": "Command steps only: the process is killed and the step fails."
+          },
+          "op_tags": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

@@ -66996,7 +66996,7 @@
       "component_type": "dagster_community_components.TaskGraphJobComponent",
       "name": "Task Graph Job",
       "category": "jobs",
-      "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing.",
+      "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "jobs/task_graph_job",
@@ -67014,7 +67014,7 @@
         "schedule"
       ],
       "agent_hints": {
-        "outputs": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing."
+        "outputs": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing."
       },
       "keywords": [
         "job",
@@ -67023,7 +67023,9 @@
         "trigger rule",
         "task group",
         "bash operator",
-        "python operator"
+        "python operator",
+        "branch operator",
+        "callbacks"
       ],
       "icon": "Workflow",
       "first_added": "2026-12-23T01:52:43+00:00",

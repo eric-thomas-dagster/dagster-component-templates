@@ -7,6 +7,7 @@ attributes:
   params:
     region: us
     keep_days: 30
+  on_failure_callback: mypkg.alerts:dag_failed   # DAG-level callback, runs in the run process
   steps:
     - id: check_source
       command: test -s /data/incoming/latest.csv || exit 99   # nothing new -> skip downstream
@@ -21,7 +22,12 @@ attributes:
       callable_path: mypkg.maintenance:vacuum
       kwargs: {full: false}
       depends_on: [cleanup.purge_tmp]
+    - id: export
+      render_template: true                # Jinja at run time; {% raw %} keeps Dagster's load-time templating off it
+      command: "{% raw %}./export.sh --day {{ ds }} --region {{ params.region }}{% endraw %}"
+      depends_on: [cleanup.vacuum]
     - id: notify
       command_file: scripts/notify.sh      # read at run time: literal {{ }} survive
-      depends_on: [cleanup.vacuum]
+      depends_on: [export]
       trigger_rule: all_done
+      on_failure_callback: mypkg.alerts:task_failed

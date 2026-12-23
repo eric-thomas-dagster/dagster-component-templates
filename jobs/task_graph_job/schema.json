@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TaskGraphJobComponent",
-  "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip) that saves nothing.",
+  "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing.",
   "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks).",
   "category": "jobs",
   "icon": "Workflow",
@@ -18,9 +18,12 @@
       "required": false
     },
     "tags": {
-      "type": "object",
+      "type": [
+        "object",
+        "array"
+      ],
       "label": "Tags",
-      "description": "Dagster job tags.",
+      "description": "Dagster job tags: a mapping (non-string values become strings), or a list of 'key=value' strings.",
       "required": false
     },
     "cron_schedule": {
@@ -55,10 +58,34 @@
       "description": "Run-time parameters (Airflow params / dag_run.conf) with defaults. Override per run with run config `resources: {params: {config: {...}}}`. Commands get PARAM_<NAME> env vars (and PARAMS_JSON); python steps the `params` kwarg when they declare it or **kwargs.",
       "required": false
     },
+    "on_success_callback": {
+      "label": "On Success Callback",
+      "required": false,
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Job-level (DAG-level) callback: a 'module.function' path, or a list called in order, with a context dict (dag_id, run_id, dag_run, params, reason, failed_tasks, exception). Runs in the run process once every step finished."
+    },
+    "on_failure_callback": {
+      "label": "On Failure Callback",
+      "required": false,
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Job-level (DAG-level) callback(s) for a failed run; same context, with reason / failed_tasks / exception."
+    },
     "steps": {
       "type": "array",
       "label": "Steps",
-      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99), or callable_path 'module:function' (+ kwargs), depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, description.",
+      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99, airflow_context_env), or callable_path 'module:function' (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, on_execute_callback, on_success_callback, on_failure_callback, on_retry_callback, description.",
       "required": true,
       "items": {
         "type": "object",
@@ -83,7 +110,7 @@
           },
           "command": {
             "type": "string",
-            "description": "Run with `bash -c`; the last non-empty stdout line is the step's value. Component templating renders {{ }} at load -- use command_file for literal braces."
+            "description": "Run with `bash -c`; the last non-empty stdout line is the step's value. Component templating renders {{ }} at load -- wrap run-time Jinja in {% raw %}...{% endraw %} (with render_template) or use command_file."
           },
           "command_file": {
             "type": "string",
@@ -102,6 +129,11 @@
             "default": 99,
             "description": "Exit code that skips the step (Airflow's 99)."
           },
+          "airflow_context_env": {
+            "type": "boolean",
+            "default": false,
+            "description": "Command steps: export AIRFLOW_CTX_DAG_ID, AIRFLOW_CTX_TASK_ID, AIRFLOW_CTX_LOGICAL_DATE, AIRFLOW_CTX_TRY_NUMBER, AIRFLOW_CTX_DAG_RUN_ID."
+          },
           "callable_path": {
             "type": "string",
             "description": "'module.path:function' for a python step."
@@ -109,6 +141,44 @@
           "kwargs": {
             "type": "object",
             "description": "Keyword arguments for the callable."
+          },
+          "branch": {
+            "type": "boolean",
+            "default": false,
+            "description": "Python steps: the callable returns the downstream task id(s) to follow (a str, a list, or None), like @task.branch. The other direct downstream steps are skipped."
+          },
+          "render_template": {
+            "type": "boolean",
+            "default": false,
+            "description": "Render the command (or command_file contents) -- for python steps the string kwargs -- with Jinja at run time: params, ds, ds_nodash, ts, logical_date, run_id, dag, task, task_instance_key_str, macros, ti.xcom_pull, var.value."
+          },
+          "inputs": {
+            "type": [
+              "object",
+              "array"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "items": {
+              "type": "string"
+            },
+            "description": "{param_name: upstream_step_id | 'step_id.key'}: pass those upstream values under those names (only these are passed; other depends_on stay ordering-only). Command steps also get UPSTREAM_<PARAM_NAME>. A listed id is a dependency."
+          },
+          "outputs": {
+            "type": [
+              "array",
+              "string"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys of the returned dict (a command: JSON object on its last stdout line) that become their own Dagster outputs; downstream `inputs` refer to 'step_id.key'."
+          },
+          "multiple_outputs": {
+            "type": "boolean",
+            "default": false,
+            "description": "Like TaskFlow multiple_outputs: the step returns a dict and any 'step_id.key' a downstream `inputs` names becomes an output."
           },
           "depends_on": {
             "type": "array",
@@ -151,6 +221,46 @@
           },
           "op_tags": {
             "type": "object"
+          },
+          "on_execute_callback": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "'module.function' path(s) called with an Airflow-like context dict at the start of every attempt."
+          },
+          "on_success_callback": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Callback(s) after the step succeeds."
+          },
+          "on_failure_callback": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Callback(s) once, after the last attempt fails (context has `exception`)."
+          },
+          "on_retry_callback": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Callback(s) after a failed attempt that will be retried (context has `exception`)."
           }
         }
       }

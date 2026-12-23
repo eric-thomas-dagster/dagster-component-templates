@@ -612901,6 +612901,42 @@
           "title": "Job Name",
           "type": "string"
         },
+        "on_failure_callback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Failure Callback"
+        },
+        "on_success_callback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Success Callback"
+        },
         "params": {
           "anyOf": [
             {
@@ -612930,7 +612966,7 @@
               "type": "string"
             }
           ],
-          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file (+ env, cwd, skip_exit_code) or callable_path (+ kwargs), depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, execution_timeout_seconds, op_tags, description.",
+          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
           "title": "Steps"
         },
         "tags": {
@@ -612940,6 +612976,12 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             {
               "type": "string"
@@ -612966,6 +613008,8 @@
         "execution_timezone",
         "default_schedule_status",
         "params",
+        "on_success_callback",
+        "on_failure_callback",
         "steps"
       ],
       "x-app-managed": true

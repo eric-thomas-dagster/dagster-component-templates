@@ -1,0 +1,527 @@
+"""task_graph_job: branching, named inputs, multiple outputs, run-time templating, callbacks.
+
+Same approach as test_task_graph_job.py: real runs of a reconstructable job via dg.execute_job, so
+the trigger-rule executor setting (and the job-level callback executor) are in effect.
+"""
+import json
+import pathlib
+import sys
+
+import dagster as dg
+import pytest
+from pydantic import ValidationError
+
+TESTS_DIR = pathlib.Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+import test_task_graph_job as base  # noqa: E402  (component loader + build_job_from_json)
+
+mod = base.mod
+HERE = "test_task_graph_job_features"
+
+
+# ---- callables ----------------------------------------------------------------------------------
+
+
+def give(value):
+    return value
+
+
+def pick(params, which="pick"):
+    return params.get(which)
+
+
+def collect(**kwargs):
+    return {k: kwargs[k] for k in sorted(kwargs)}
+
+
+def stats():
+    return {"total": 10, "count": 4, "extra": "x"}
+
+
+def ratio(total, count):
+    return total / count
+
+
+def not_a_dict():
+    return [1, 2]
+
+
+def boom():
+    raise RuntimeError("boom")
+
+
+def flaky(counter, succeed_on):
+    path = pathlib.Path(counter)
+    n = int(path.read_text(encoding="utf-8")) + 1 if path.exists() else 1
+    path.write_text(str(n), encoding="utf-8")
+    if n < succeed_on:
+        raise RuntimeError(f"attempt {n} fails")
+    return n
+
+
+def _log(ctx, kind):
+    ti = ctx["ti"]
+    line = f"{kind}:{ti.task_id}:{ti.state}:{ti.try_number}:{type(ctx.get('exception')).__name__}"
+    with open(ctx["params"]["cb_log"], "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+
+
+def cb_execute(ctx):
+    _log(ctx, "execute")
+
+
+def cb_success(ctx):
+    _log(ctx, "success")
+
+
+def cb_failure(ctx):
+    _log(ctx, "failure")
+
+
+def cb_retry(ctx):
+    _log(ctx, "retry")
+
+
+def cb_raises(ctx):
+    raise ValueError("callback bug")
+
+
+def dag_cb(ctx):
+    with open(ctx["params"]["cb_log"], "a", encoding="utf-8") as fh:
+        fh.write(f"dag:{ctx['dag_id']}:{ctx['dag_run'].state}:{','.join(ctx['failed_tasks'])}:{ctx['run_id'] == ctx['dag_run'].run_id}\n")
+
+
+# ---- helpers ------------------------------------------------------------------------------------
+
+
+class Run:
+    def __init__(self, success, events, outputs, metadata):
+        self.success = success
+        self.events = events  # step_key -> [event types]
+        self.outputs = outputs  # (step_key, output name) -> value
+        self.metadata = metadata  # (step_key, output name) -> {key: value}
+
+    def status(self, key):
+        evs = self.events.get(key, [])
+        for t in ("STEP_FAILURE", "STEP_SKIPPED", "STEP_SUCCESS"):
+            if t in evs:
+                return t
+        return None
+
+    def ran(self, key):
+        return "STEP_START" in self.events.get(key, [])
+
+    def value(self, key, output="result"):
+        return self.outputs.get((key, output))
+
+    def airflow_state(self, key):
+        """Dagster-skipped -> 'skipped'; otherwise the state the step recorded."""
+        if self.status(key) == "STEP_SKIPPED":
+            return "skipped"
+        if self.status(key) == "STEP_FAILURE" and (key, "result") not in self.metadata:
+            return "failed"
+        md = self.metadata.get((key, "result")) or self.metadata.get((key, "state")) or {}
+        return md.get("airflow/state")
+
+
+def run(steps, executor="in_process", run_config=None, **attrs):
+    attrs = {"job_name": "tg", "steps": steps, **attrs}
+    recon = dg.build_reconstructable_job(
+        base.MODULE, "build_job_from_json",
+        reconstructable_args=(json.dumps(attrs),),
+        reconstructor_working_directory=str(TESTS_DIR),
+    )
+    rc = {"execution": {"config": {executor: {}}}, **(run_config or {})}
+    with dg.instance_for_test() as instance:
+        with dg.execute_job(recon, instance=instance, run_config=rc) as result:
+            events, outputs, metadata = {}, {}, {}
+            for e in result.all_events:
+                if e.step_key:
+                    events.setdefault(e.step_key, []).append(e.event_type_value)
+                if e.event_type_value == "STEP_OUTPUT":
+                    name = e.event_specific_data.step_output_handle.output_name
+                    metadata[(e.step_key, name)] = {k: v.value for k, v in e.event_specific_data.metadata.items()}
+                    if name != "state":
+                        outputs[(e.step_key, name)] = result.output_for_node(e.step_key, name)
+            return Run(result.success, events, outputs, metadata)
+
+
+def py(id, fn, depends_on=None, **extra):
+    return {"id": id, "type": "python", "callable_path": f"{HERE}:{fn}", "depends_on": depends_on or [], **extra}
+
+
+def cmd(id, command, depends_on=None, **extra):
+    return {"id": id, "type": "command", "command": command, "depends_on": depends_on or [], **extra}
+
+
+def component(steps, **attrs):
+    return mod.TaskGraphJobComponent(job_name="tg", steps=steps, **attrs)
+
+
+# ---- branching ----------------------------------------------------------------------------------
+
+NFMOS = {"trigger_rule": "none_failed_min_one_success"}
+
+
+def nested_branch_steps():
+    """Airflow's example_nested_branch_dag shape:
+    branch_1 -> [true_1, false_1]; true_1 -> join_1; false_1 -> branch_2 -> [true_2, false_2] -> join_2 -> join_1
+    """
+    return [
+        py("branch_1", "pick", branch=True, kwargs={"which": "pick1"}),
+        py("true_1", "give", ["branch_1"], kwargs={"value": "t1"}),
+        py("false_1", "give", ["branch_1"], kwargs={"value": "f1"}),
+        py("branch_2", "pick", ["false_1"], branch=True, kwargs={"which": "pick2"}),
+        py("true_2", "give", ["branch_2"], kwargs={"value": "t2"}),
+        py("false_2", "give", ["branch_2"], kwargs={"value": "f2"}),
+        py("join_2", "give", ["true_2", "false_2"], kwargs={"value": "j2"}, **NFMOS),
+        py("join_1", "give", ["true_1", "join_2"], kwargs={"value": "j1"}, **NFMOS),
+    ]
+
+
+ALL = ["branch_1", "true_1", "false_1", "branch_2", "true_2", "false_2", "join_2", "join_1"]
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_nested_branch_follow_true_1(executor):
+    r = run(nested_branch_steps(), executor=executor, params={"pick1": "true_1", "pick2": "true_2"})
+    assert r.success
+    assert {k: r.status(k) for k in ALL} == {
+        "branch_1": "STEP_SUCCESS", "true_1": "STEP_SUCCESS",
+        "false_1": "STEP_SKIPPED", "branch_2": "STEP_SKIPPED",
+        "true_2": "STEP_SKIPPED", "false_2": "STEP_SKIPPED",
+        "join_2": "STEP_SKIPPED",  # every upstream skipped
+        "join_1": "STEP_SUCCESS",  # true_1 ran
+    }
+    assert not any(r.ran(k) for k in ("false_1", "branch_2", "true_2", "false_2", "join_2"))
+    assert r.metadata[("branch_1", "result")]["airflow/followed"] == ["true_1"]
+    assert r.value("branch_1") == {"state": "success", "value": ["true_1"]}
+    assert r.airflow_state("join_1") == "success"
+
+
+@pytest.mark.parametrize("pick2", ["true_2", "false_2"])
+def test_nested_branch_follow_false_1(pick2):
+    r = run(nested_branch_steps(), params={"pick1": "false_1", "pick2": pick2})
+    other = "false_2" if pick2 == "true_2" else "true_2"
+    assert r.success
+    assert {k: r.status(k) for k in ALL} == {
+        "branch_1": "STEP_SUCCESS", "true_1": "STEP_SKIPPED",
+        "false_1": "STEP_SUCCESS", "branch_2": "STEP_SUCCESS",
+        pick2: "STEP_SUCCESS", other: "STEP_SKIPPED",
+        "join_2": "STEP_SUCCESS", "join_1": "STEP_SUCCESS",
+    }
+    assert r.metadata[("branch_2", "result")]["airflow/followed"] == [pick2]
+    assert r.value("join_1")["value"] == "j1" and r.airflow_state("join_2") == "success"
+
+
+def test_branch_in_plain_job_bare_ids_lists_none_and_value():
+    steps = [
+        py("g.br", "pick", branch=True),
+        py("g.a", "give", ["g.br"], kwargs={"value": "a"}),
+        py("g.b", "collect", ["g.br"]),
+        py("after_b", "give", ["g.b"], kwargs={"value": "ab"}),
+    ]
+    r = run(steps, params={"pick": "a"})  # bare id inside the same group
+    assert r.success
+    assert r.status("g.a") == "STEP_SUCCESS"
+    assert r.status("g.b") == "STEP_SKIPPED" and r.status("after_b") == "STEP_SKIPPED"
+    assert r.metadata[("g.br", "result")]["airflow/followed"] == ["g.a"]
+
+    r = run(steps, params={"pick": ["g.a", "b"]})  # a list, full and bare ids
+    assert r.status("g.a") == r.status("g.b") == r.status("after_b") == "STEP_SUCCESS"
+    assert r.value("g.b")["g_br"] == ["g.a", "g.b"]  # the branch's value is the followed ids
+
+    r = run(steps, params={"pick": None})  # None: follow nothing
+    assert r.success and r.status("g.a") == r.status("g.b") == "STEP_SKIPPED"
+
+
+def test_branch_returning_a_non_child_fails_clearly():
+    r = run([py("br", "pick", branch=True), py("a", "give", ["br"], kwargs={"value": 1}),
+             py("other", "give", kwargs={"value": 2})], params={"pick": "other"})
+    assert not r.success and r.status("br") == "STEP_FAILURE" and not r.ran("a")
+
+
+def test_branch_failure_message():
+    job = component([py("br", "pick", branch=True), py("a", "give", ["br"], kwargs={"value": 1})],
+                    params={"pick": "zzz"}).build_job()
+    result = job.execute_in_process(raise_on_error=False)
+    (failure,) = [e for e in result.all_events if e.event_type_value == "STEP_FAILURE"]
+    msg = failure.event_specific_data.error.message
+    assert "returned 'zzz', which is not one of its direct downstream steps ['a']" in msg
+
+
+def test_all_done_and_none_failed_still_run_when_their_branch_path_was_not_followed():
+    r = run([
+        py("br", "pick", branch=True),
+        py("a", "give", ["br"], kwargs={"value": "a"}),
+        py("b", "give", ["br"], kwargs={"value": "b"}),
+        py("a2", "give", ["a"], kwargs={"value": "a2"}),
+        py("cleanup", "collect", ["a2"], trigger_rule="all_done"),
+        py("lenient", "collect", ["a2", "b"], trigger_rule="none_failed"),
+        py("strict", "collect", ["a2", "b"]),
+    ], params={"pick": "b"})
+    assert r.success
+    assert r.status("a") == r.status("a2") == "STEP_SKIPPED"
+    assert r.status("cleanup") == "STEP_SUCCESS" and r.value("cleanup")["value"] == {"a2": None, "params": {"pick": "b"}}
+    assert r.value("lenient")["value"]["b"] == "b" and r.value("lenient")["value"]["a2"] is None
+    assert r.status("strict") == "STEP_SKIPPED"
+
+
+def test_branch_child_with_trigger_rule_and_another_upstream():
+    """join depends on the branch directly and on a step the branch skipped: Airflow runs it."""
+    r = run([
+        py("br", "pick", branch=True),
+        py("a", "give", ["br"], kwargs={"value": "a"}),
+        py("join", "collect", ["br", "a"], **NFMOS),
+    ], params={"pick": "join"})
+    assert r.success and r.status("a") == "STEP_SKIPPED"
+    assert r.value("join")["value"] == {"a": None, "br": ["join"], "params": {"pick": "join"}}
+
+
+def test_branch_across_task_groups_stays_nested():
+    steps = [
+        py("g.br", "pick", branch=True),
+        py("g.a", "give", ["g.br"], kwargs={"value": "a"}),
+        py("h.b", "give", ["g.br"], kwargs={"value": "b"}),
+        py("h.c", "give", ["h.b"], kwargs={"value": "c"}),
+    ]
+    assert component(steps).task_groups_nested()
+    r = run(steps, params={"pick": "h.b"})
+    assert r.status("g.a") == "STEP_SKIPPED" and r.status("h.c") == "STEP_SUCCESS"
+
+
+def test_fan_in_across_groups_falls_back_to_flat():
+    steps = [
+        py("br", "pick", branch=True),
+        py("g.a", "give", ["br"], kwargs={"value": "a"}),
+        py("g.b", "give", ["br"], kwargs={"value": "b"}),
+        py("join", "collect", ["g.a", "g.b"], **NFMOS),
+    ]
+    assert not component(steps).task_groups_nested()
+    r = run(steps, params={"pick": "g.b"})
+    assert r.status("g__a") == "STEP_SKIPPED" and r.value("join")["value"]["g_b"] == "b"
+
+
+# ---- inputs -------------------------------------------------------------------------------------
+
+
+def test_inputs_map_upstreams_to_parameter_names():
+    r = run([
+        py("producer", "give", kwargs={"value": 21}),
+        py("other", "give", kwargs={"value": 1}),
+        py("consumer", "give", ["other"], inputs={"value": "producer"}),  # producer added as a dependency
+        py("only_mapped", "collect", ["producer", "other"], inputs={"data": "producer"}),
+        py("listed", "collect", ["producer", "other"], inputs=["producer"]),
+        cmd("shell", 'echo "$UPSTREAM_VALUE/$UPSTREAM_PRODUCER"', inputs={"value": "producer"}),
+    ])
+    assert r.success
+    assert r.value("consumer") == 21
+    assert r.value("only_mapped") == {"data": 21, "params": {}}
+    assert r.value("listed") == {"params": {}, "producer": 21}
+    assert r.value("shell") == "21/21"
+
+
+# ---- multiple outputs ---------------------------------------------------------------------------
+
+
+def test_outputs_are_dagster_outputs_and_feed_inputs():
+    r = run([
+        py("s", "stats", outputs=["total", "count"]),
+        py("r", "ratio", inputs={"total": "s.total", "count": "s.count"}),
+        py("m", "stats", multiple_outputs=True),
+        py("whole", "give", inputs={"value": "m"}),
+        py("one", "give", inputs={"value": "m.extra"}),
+        cmd("c", """echo '{"a": 1, "b": "two"}'""", outputs="a, b"),
+        py("from_cmd", "give", inputs={"value": "c.b"}),
+    ])
+    assert r.success
+    assert r.value("s", "total") == 10 and r.value("s", "count") == 4
+    assert r.value("s") == {"total": 10, "count": 4, "extra": "x"}
+    assert r.value("r") == 2.5
+    assert r.value("m", "extra") == "x" and ("m", "total") not in r.outputs  # only referenced keys
+    assert r.value("whole") == {"total": 10, "count": 4, "extra": "x"} and r.value("one") == "x"
+    assert r.value("c") == {"a": 1, "b": "two"} and r.value("from_cmd") == "two"
+
+
+def test_outputs_in_trigger_rule_job():
+    r = run([
+        py("s", "stats", outputs=["total", "count"]),
+        py("bad", "boom"),
+        py("r", "ratio", ["bad"], inputs={"total": "s.total", "count": "s.count"}, trigger_rule="all_done"),
+    ])
+    assert r.value("s", "total") == {"state": "success", "value": 10}
+    assert r.value("r") == {"state": "success", "value": 2.5}
+
+
+def test_outputs_need_a_dict():
+    r = run([py("s", "not_a_dict", outputs=["a"])])
+    assert not r.success and r.status("s") == "STEP_FAILURE"
+
+
+@pytest.mark.parametrize(
+    "steps, match",
+    [
+        ([py("a", "give"), py("b", "give", inputs={"value": "nope"})], "unknown upstream"),
+        ([py("a", "give"), py("b", "give", inputs={"value": "a.k"})], "declares no `outputs`"),
+        ([py("a", "stats", outputs=["total"]), py("b", "give", inputs={"value": "a.count"})], "not in step"),
+        ([py("a", "give", outputs=["result"])], "not one of"),
+        ([py("a", "give", inputs={"not valid": "a"})], "not a valid parameter name"),
+        ([cmd("a", "echo a", branch=True)], "`branch` is for python steps"),
+        ([py("a", "give", branch=True, outputs=["x"])], "branch step can't have"),
+        ([py("a", "give", airflow_context_env=True)], "only apply to command steps"),
+        ([py("a", "give", on_success_callback="nodots")], "dotted path"),
+    ],
+)
+def test_new_fields_validated_at_load(steps, match):
+    with pytest.raises(ValidationError, match=match):
+        component(steps)
+
+
+# ---- run-time templating ------------------------------------------------------------------------
+
+
+def test_render_template_command(monkeypatch):
+    monkeypatch.setenv("AIRFLOW_VAR_BUCKET", "my-bucket")
+    template = (
+        'echo "{{ ds }}|{{ ds_nodash }}|{{ ts }}|{{ params.region }}|{{ dag }}|{{ task }}|'
+        "{{ task_instance_key_str }}|{{ macros.ds_add(ds, 5) }}|"
+        "{{ macros.ds_format(ds, '%Y-%m-%d', '%d/%m/%Y') }}|{{ ti.xcom_pull(task_ids='up') }}|"
+        "{{ var.value.bucket }}|{{ run_id == dag_run.run_id }}\""
+    )
+    r = run([
+        py("up", "give", kwargs={"value": "upval"}),
+        cmd("t", template, ["up"], render_template=True),
+        cmd("ctx", 'echo "$AIRFLOW_CTX_DAG_ID $AIRFLOW_CTX_TASK_ID $AIRFLOW_CTX_LOGICAL_DATE $AIRFLOW_CTX_TRY_NUMBER ${#AIRFLOW_CTX_DAG_RUN_ID}"',
+            airflow_context_env=True),
+        cmd("raw", "echo '{{ ds }}'"),  # not rendered without render_template
+    ], params={"region": "eu", "logical_date": "2024-03-01"})
+    assert r.success
+    assert r.value("t") == (
+        "2024-03-01|20240301|2024-03-01T00:00:00+00:00|eu|tg|t|tg__t__20240301|2024-03-06|01/03/2024|upval|my-bucket|True"
+    )
+    assert r.value("ctx") == "tg ctx 2024-03-01T00:00:00+00:00 1 36"
+    assert r.value("raw") == "{{ ds }}"
+
+
+def test_render_template_defaults_to_run_start_and_python_kwargs():
+    r = run([py("p", "collect", kwargs={"day": "{{ ds }}", "nested": ["{{ task.task_id }}"], "n": 3},
+                render_template=True)])
+    import datetime
+
+    assert r.success
+    day = r.value("p")["day"]
+    assert abs((datetime.date.fromisoformat(day) - datetime.datetime.now(datetime.timezone.utc).date()).days) <= 1
+    assert r.value("p")["nested"] == ["p"] and r.value("p")["n"] == 3
+
+
+def test_render_template_undefined_fails_the_step():
+    r = run([cmd("t", "echo {{ nope }}", render_template=True)])
+    assert not r.success and r.status("t") == "STEP_FAILURE"
+
+
+def test_raw_block_keeps_braces_through_component_yaml_loading(tmp_path, monkeypatch):
+    """Dagster renders {{ }} in component YAML at load; {% raw %} hands the template to run time."""
+    import yaml
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    sys.modules["_tgj_under_test"] = mod
+    (tmp_path / "tgj_shim.py").write_text(
+        "import sys\nTaskGraphJobComponent = sys.modules['_tgj_under_test'].TaskGraphJobComponent\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    attrs = {
+        "job_name": "raw_job",
+        "params": {"logical_date": "2024-03-01"},
+        "steps": [{"id": "t", "command": "{% raw %}echo {{ ds_nodash }}{% endraw %}", "render_template": True}],
+    }
+    with create_defs_folder_sandbox() as sb:
+        d = sb.defs_folder_path / "tgj"
+        d.mkdir()
+        (d / "defs.yaml").write_text(yaml.safe_dump({"type": "tgj_shim.TaskGraphJobComponent", "attributes": attrs}),
+                                     encoding="utf-8")
+        with sb.load_component_and_build_defs(defs_path=d) as (c, defs):
+            assert c.steps[0]["command"] == "echo {{ ds_nodash }}"
+            result = defs.resolve_job_def("raw_job").execute_in_process()
+            assert result.output_for_node("t") == "20240301"
+
+
+# ---- callbacks ----------------------------------------------------------------------------------
+
+CBS = {
+    "on_execute_callback": f"{HERE}.cb_execute",
+    "on_success_callback": [f"{HERE}:cb_raises", f"{HERE}.cb_success"],  # a raising one is ignored
+    "on_failure_callback": f"{HERE}.cb_failure",
+    "on_retry_callback": f"{HERE}.cb_retry",
+}
+
+
+def test_step_callbacks_success_retry_failure(tmp_path):
+    log = tmp_path / "cb.log"
+    r = run([
+        py("ok", "give", kwargs={"value": 1}, **CBS),
+        py("flaky", "flaky", kwargs={"counter": str(tmp_path / "n1"), "succeed_on": 2},
+           retries=1, retry_delay_seconds=0, **CBS),
+        py("dead", "flaky", kwargs={"counter": str(tmp_path / "n2"), "succeed_on": 99},
+           retries=1, retry_delay_seconds=0, **CBS),
+    ], params={"cb_log": str(log)})
+    assert not r.success
+    assert r.status("ok") == "STEP_SUCCESS" and r.status("flaky") == "STEP_SUCCESS"
+    lines = log.read_text(encoding="utf-8").splitlines()
+
+    def of(task):
+        return [ln for ln in lines if ln.split(":")[1] == task]
+
+    assert of("ok") == ["execute:ok:running:1:NoneType", "success:ok:success:1:NoneType"]
+    assert of("flaky") == [
+        "execute:flaky:running:1:NoneType", "retry:flaky:up_for_retry:1:RuntimeError",
+        "execute:flaky:running:2:NoneType", "success:flaky:success:2:NoneType",
+    ]
+    assert of("dead") == [
+        "execute:dead:running:1:NoneType", "retry:dead:up_for_retry:1:RuntimeError",
+        "execute:dead:running:2:NoneType", "failure:dead:failed:2:RuntimeError",
+    ]
+
+
+def test_step_callbacks_in_trigger_rule_job(tmp_path):
+    log = tmp_path / "cb.log"
+    r = run([py("bad", "boom", **CBS), cmd("after", "echo after", ["bad"], trigger_rule="all_done", **CBS)],
+            params={"cb_log": str(log)})
+    assert r.value("after", "result") == {"state": "success", "value": "after"}
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        "execute:bad:running:1:NoneType", "failure:bad:failed:1:RuntimeError",
+        "execute:after:running:1:NoneType", "success:after:success:1:NoneType",
+    ]
+
+
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_job_level_callbacks(tmp_path, executor):
+    log = tmp_path / "cb.log"
+    attrs = {"on_success_callback": f"{HERE}.dag_cb", "on_failure_callback": [f"{HERE}.cb_raises", f"{HERE}.dag_cb"]}
+    r = run([py("a", "give", kwargs={"value": 1})], executor=executor, params={"cb_log": str(log)}, **attrs)
+    assert r.success
+    r = run([py("a", "give", kwargs={"value": 1}), py("b", "boom", ["a"])], executor=executor,
+            params={"cb_log": str(log)}, **attrs)
+    assert not r.success
+    assert log.read_text(encoding="utf-8").splitlines() == ["dag:tg:success::True", "dag:tg:failed:b:True"]
+
+
+def test_job_level_callbacks_with_trigger_rules_keep_the_forced_setting(tmp_path):
+    job = component([cmd("a", "true"), cmd("b", "true", ["a"], trigger_rule="all_done")],
+                    on_failure_callback=f"{HERE}.dag_cb").build_job()
+    cfg = job.executor_def.apply_config_mapping({"config": {"in_process": {}}}).value["config"]
+    assert cfg["in_process"]["step_dependency_config"] == {"require_upstream_step_success": False}
+    log = tmp_path / "cb.log"
+    r = run([py("bad", "boom"), cmd("after", "echo after", ["bad"], trigger_rule="all_done")],
+            params={"cb_log": str(log)}, on_failure_callback=f"{HERE}.dag_cb")
+    assert r.value("after")["state"] == "success"
+    assert log.read_text(encoding="utf-8").splitlines() == ["dag:tg:failed:bad:True"]
+
+
+# ---- field shapes -------------------------------------------------------------------------------
+
+
+def test_tags_accept_loose_shapes():
+    assert component([cmd("a", "true")], tags=["team=data", "tier: gold"]).tags == {"team": "data", "tier": "gold"}
+    assert component([cmd("a", "true")], tags={"n": 1, "ok": True}).tags == {"n": "1", "ok": "true"}

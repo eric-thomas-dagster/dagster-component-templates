@@ -36,11 +36,12 @@ attributes:
 |---|---|
 | `dag_id`, `schedule`, `timezone` | `job_name`, `cron_schedule`, `execution_timezone` (default UTC); the schedule starts `STOPPED` unless `default_schedule_status: RUNNING` |
 | `BashOperator` / `@task.bash` | a `command` step (`command` or `command_file`, `env`, `cwd`) |
+| `BashOperator(bash_command=<callable>)` (called with `context`, `jinja_env`) | `command_callable: module:function` on a command step: called the same way, its return value is run (not rendered again); `None` fails |
 | `PythonOperator` / `@task` | a `python` step (`callable_path: module:function`, `kwargs`) |
 | `a >> b`, `chain(a, b, c)`, `[a, b] >> c` | `depends_on` on the downstream step |
 | XCom return value | the step's value: a command's last non-empty stdout line, a callable's return value |
 | `trigger_rule=` | `trigger_rule`: `all_success` (default), `all_done`, `none_failed`, `none_failed_min_one_success`, `one_success` |
-| `retries`, `retry_delay`, `retry_exponential_backoff` | `retries`, `retry_delay_seconds` (default 1), `retry_backoff` (`fixed` default, `linear`, `exponential`), as in `python_callable_job` |
+| `retries`, `retry_delay`, `retry_exponential_backoff`, `max_retry_delay` | `retries`, `retry_delay_seconds` (default 1), `retry_backoff` (`fixed` default, `linear`, `exponential`), `max_retry_delay_seconds`. `exponential` waits as Airflow does: between `retry_delay * 2**(try-1)` and twice that (deterministic jitter), at most 24 h; Dagster's own exponential backoff would wait `(2**try - 1) * delay` (60, 180, 420 s instead of about 60, 120, 240 s for a 60 s delay) |
 | `execution_timeout` | `execution_timeout_seconds` (command steps) |
 | `params` / `dag_run.conf` | `params` defaults, overridden per run (below) |
 | `TaskGroup("group1")` | dotted ids: `group1.task1` |

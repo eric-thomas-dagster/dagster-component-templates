@@ -85,7 +85,7 @@
     "steps": {
       "type": "array",
       "label": "Steps",
-      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command or command_file (+ env, cwd, skip_exit_code default 99, airflow_context_env), or callable_path 'module:function' (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential), execution_timeout_seconds (command steps), op_tags, on_execute_callback, on_success_callback, on_failure_callback, on_retry_callback, description, inlets / outlets (asset keys, or {Airflow asset name or uri: asset key}), expand ({param: list | upstream id}), teardown.",
+      "description": "The tasks, one op each. Per step: id (required; the Airflow task_id, dots = TaskGroups, e.g. 'group1.task1'), type (command | python; inferred when omitted), command, command_file or command_callable (+ env, cwd, skip_exit_code default 99, airflow_context_env), or callable_path 'module:function' (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on (list of ids), trigger_rule (all_success | all_done | none_failed | none_failed_min_one_success | one_success), retries, retry_delay_seconds (default 1), retry_backoff (fixed | linear | exponential; exponential as Airflow), max_retry_delay_seconds, execution_timeout_seconds (command steps), op_tags, on_execute_callback, on_success_callback, on_failure_callback, on_retry_callback, description, inlets / outlets (asset keys, or {Airflow asset name or uri: asset key}), expand ({param: list | upstream id}), teardown.",
       "required": true,
       "items": {
         "type": "object",
@@ -115,6 +115,10 @@
           "command_file": {
             "type": "string",
             "description": "Path to a script (relative to the component's directory) read at run time; literal {{ }} survive."
+          },
+          "command_callable": {
+            "type": "string",
+            "description": "Command steps: 'module:function' standing for BashOperator(bash_command=<callable>): called with context and jinja_env, its return value is the command (not rendered again)."
           },
           "env": {
             "type": "object",
@@ -213,7 +217,12 @@
               "fixed",
               "linear",
               "exponential"
-            ]
+            ],
+            "description": "exponential waits as Airflow's retry_exponential_backoff: between retry_delay * 2**(try-1) and twice that, at most 24 h."
+          },
+          "max_retry_delay_seconds": {
+            "type": "number",
+            "description": "Airflow max_retry_delay: the longest wait between attempts (caps fixed, linear and exponential)."
           },
           "execution_timeout_seconds": {
             "type": "number",

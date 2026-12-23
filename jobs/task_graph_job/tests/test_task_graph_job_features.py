@@ -942,3 +942,62 @@ def test_teardown_defaults_to_all_done_and_runs_after_a_failure():
     r = run([py("work", "boom"), py("cleanup", "give", ["work"], kwargs={"value": 3}, teardown=True)])
     assert not r.success                                   # the work failed; the teardown ran anyway
     assert r.airflow_state("cleanup") == "success"
+
+
+
+# ---- bench12 gaps: Airflow retry waits, callable bash_command, dag_run.run_after ---------------------
+
+def test_exponential_retry_wait_is_airflows_not_dagsters():
+    step = {"id": "t", "retry_backoff": "exponential", "retry_delay_seconds": 60}
+    waits = [mod._airflow_retry_wait(step, "tg", "run1", n) for n in (1, 2, 3)]
+    for n, w in zip((1, 2, 3), waits):
+        assert 60 * 2 ** (n - 1) <= w < 60 * 2 ** n          # Dagster's Backoff.EXPONENTIAL would be 60, 180, 420
+    assert waits == [mod._airflow_retry_wait(step, "tg", "run1", n) for n in (1, 2, 3)]  # deterministic jitter
+    assert mod._airflow_retry_wait({**step, "max_retry_delay_seconds": 90}, "tg", "run1", 3) == 90
+    assert mod._airflow_retry_wait({"id": "t", "retry_backoff": "fixed", "retry_delay_seconds": 5}, "tg", "r", 1) is None
+    assert mod._airflow_retry_wait({"id": "t", "retry_backoff": "linear", "retry_delay_seconds": 5, "max_retry_delay_seconds": 8}, "tg", "r", 2) == 8
+
+
+def test_exponential_retry_requests_the_airflow_wait(tmp_path):
+    r = run([py("flaky", "flaky", kwargs={"counter": str(tmp_path / "n"), "succeed_on": 2},
+                retries=2, retry_delay_seconds=0.01, retry_backoff="exponential")])
+    assert r.success and r.status("flaky") == "STEP_SUCCESS"
+    assert "STEP_UP_FOR_RETRY" in r.events["flaky"]
+
+
+def bash_from_context(context, jinja_env):
+    return f"echo {context['params']['n']} {type(jinja_env).__name__}"
+
+
+def bash_from_kwargs(**kw):
+    return "echo " + ",".join(sorted(kw))
+
+
+def bash_none(context, jinja_env):
+    return None
+
+
+def test_command_callable_is_called_like_airflows_callable_bash_command():
+    r = run([
+        {"id": "a", "type": "command", "command_callable": f"{HERE}:bash_from_context", "depends_on": []},
+        {"id": "b", "command_callable": f"{HERE}.bash_from_kwargs", "depends_on": []},
+        {"id": "c", "command_callable": f"{HERE}:bash_none", "depends_on": []},
+    ], params={"n": 7})
+    assert r.value("a") == "7 Environment" and r.value("b") == "context,jinja_env"
+    assert r.airflow_state("c") == "failed" and not r.success
+
+
+def test_command_callable_validation():
+    with pytest.raises(Exception, match="exactly one of"):
+        component([{"id": "a", "command": "true", "command_callable": f"{HERE}:bash_none"}])
+    with pytest.raises(Exception, match="only apply to command steps"):
+        component([{"id": "a", "type": "python", "callable_path": f"{HERE}:give", "command_callable": f"{HERE}:bash_none"}])
+
+
+def dag_run_fields(**context):
+    dr = context["dag_run"]
+    return [dr.run_after == dr.logical_date, dr.dag_id, dr.run_type]
+
+
+def test_dag_run_has_run_after():
+    assert run([py("t", "dag_run_fields")]).value("t") == [True, "tg", "manual"]

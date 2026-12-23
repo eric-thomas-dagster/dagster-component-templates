@@ -55,7 +55,7 @@ def test_persist_variables_in_a_json_file(mod, spark, tmp_path):
         {"name": "note", "op": "append_variable", "variable": "seen", "value": "@activity('hi').output.count", "depends_on": "hi"}])
     first = metadata(run(c))
     assert first["persisted_variables"] == {"watermark": 3}
-    assert json.loads(state.read_text())["p"] == {"watermark": 3}
+    assert json.loads(state.read_text(encoding="utf-8"))["p"] == {"watermark": 3}
     second = metadata(run(c))
     assert second["variables"] == {"watermark": 3, "seen": [0]}       # nothing newer than 3; seen is not persisted
 
@@ -68,7 +68,7 @@ def test_persist_variables_per_partition_and_validation(mod, spark, tmp_path):
     assets = c.build_defs(None).assets
     for key in ("a", "a", "b"):
         dg.materialize(assets, partition_key=key, resources={"io_manager": dg.InMemoryIOManager()})
-    assert json.loads(state.read_text()) == {"p|a": {"n": 2}, "p|b": {"n": 1}}
+    assert json.loads(state.read_text(encoding="utf-8")) == {"p|a": {"n": 2}, "p|b": {"n": 1}}
     with pytest.raises(ValueError, match="exactly one of path"):
         _c(mod, variables={"n": 0}, persist_variables={"variables": ["n"]}, steps=[{"name": "s", "op": "wait", "seconds": 0}]).build_defs(None)
 

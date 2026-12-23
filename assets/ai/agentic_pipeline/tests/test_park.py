@@ -182,7 +182,7 @@ def test_sensor_waits_for_approval_then_requests_exactly_one_resume_and_the_resu
     assert len(reqs) == 1
     rr = reqs[0]
     ckid = p.ckpts()[0].stem
-    assert rr.run_key == f"{ckid}:{json.loads(p.ckpts()[0].read_text(encoding="utf-8"))['fingerprint']}:0"
+    assert rr.run_key == f"{ckid}:{json.loads(p.ckpts()[0].read_text(encoding='utf-8'))['fingerprint']}:0"
     assert rr.tags["agentic/resume_checkpoint"] == ckid and rr.tags["agentic/resume_of_run"] == first.run_id
     assert [x.run_key for x in p.tick()[0]] == [rr.run_key]              # same key again: the daemon de-duplicates on it
 

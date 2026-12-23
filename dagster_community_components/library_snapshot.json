@@ -14305,7 +14305,7 @@
         "asset_name",
         "upstream_asset_key"
       ],
-      "title": "Agent Result To DataFrame",
+      "title": "Agent Result to Table",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -42253,6 +42253,18 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "condition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Condition"
+        },
         "default_status": {
           "default": "stopped",
           "title": "Default Status",
@@ -42290,6 +42302,18 @@
           "description": "Asset selection to monitor: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*' for everything, or a bare fnmatch glob. Resolved against sibling assets in the same defs folder.",
           "title": "Monitored Selection"
         },
+        "require_all": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Require All"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -42308,7 +42332,9 @@
         "monitored_selection",
         "job_name",
         "minimum_interval_seconds",
-        "default_status"
+        "default_status",
+        "require_all",
+        "condition"
       ],
       "x-app-managed": true
     },
@@ -79983,7 +80009,7 @@
       "required": [
         "asset_name"
       ],
-      "title": "CDC Events to DataFrame",
+      "title": "Change Events (CDC) to Table",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -112593,7 +112619,7 @@
     }
   },
   "CosmosDBResource": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": null,
     "module": "dagster_community_components.resources.cosmosdb_resource.component",
     "schema": null,
@@ -112606,10 +112632,48 @@
     }
   },
   "CosmosDBResourceComponent": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": "Register an Azure Cosmos DB resource for use by other components.",
     "module": "dagster_community_components.resources.cosmosdb_resource.component",
-    "schema": null,
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "database_name": {
+          "default": "",
+          "title": "Database Name",
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "Cosmos DB account endpoint, e.g. 'https://my-account.documents.azure.com:443/'",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "key_env_var": {
+          "description": "Environment variable holding the Cosmos DB account key",
+          "title": "Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "cosmosdb_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "key_env_var"
+      ],
+      "title": "Cosmos DB Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "endpoint",
+        "key_env_var",
+        "database_name"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -142527,6 +142591,25 @@
           "default": 0,
           "title": "Sheet Name"
         },
+        "sinks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sinks"
+        },
         "skiprows": {
           "anyOf": [
             {
@@ -142591,6 +142674,7 @@
         "parse_dates",
         "file_name_field",
         "file_name_format",
+        "sinks",
         "group_name",
         "partition_type",
         "partition_cron_schedule",
@@ -143015,7 +143099,7 @@
         "asset_name",
         "upstream_asset_key"
       ],
-      "title": "Dataframe From File List",
+      "title": "Files From a List",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -145724,6 +145808,25 @@
           ],
           "default": null,
           "title": "Retry Policy Max Retries"
+        },
+        "sinks": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sinks"
         }
       },
       "required": [
@@ -145739,6 +145842,7 @@
         "if_missing",
         "file_name_field",
         "file_name_format",
+        "sinks",
         "group_name",
         "partition_type",
         "partition_cron_schedule",
@@ -165273,7 +165377,7 @@
         "resource_key",
         "table"
       ],
-      "title": "Dataframe To TimescaleDB",
+      "title": "Write to TimescaleDB",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -166001,7 +166105,7 @@
         "upstream_asset_key",
         "steps"
       ],
-      "title": "DataFrame Transform Chain",
+      "title": "Transform Chain",
       "type": "object",
       "ui:order": [
         "asset_name",
@@ -441858,7 +441962,7 @@
   },
   "PandasPipelineComponent": {
     "deps_missing": false,
-    "doc": "Multi-step pandas DataFrame pipeline in a single Dagster asset.\n\n    The pandas-engine sibling to `PolarsPipelineComponent` \u2014 same YAML\n    shape, same op menu, same source/sink kinds, same partitioning\n    (`partition_dimensions` builds a `MultiPartitionsDefinition` exactly\n    like its sibling), so a `(bank, batch_day)`-style multi-dimensional\n    partition works identically in either component. Pick `polars_pipeline`\n    when the lazy-query-plan-fusion / parallel-execution story matters;\n    pick this one when your team already standardizes on pandas, or wants\n    simpler, more linear step-by-step debugging (each op runs eagerly).\n\n    Two shapes:\n      * Flat shape: `upstream_asset_key` + `operations`.\n      * Multi-step: `steps:` (each with `source`/`operations`) plus optional\n        `sinks:` for side-output parquet/csv/ndjson/table/encrypted_file\n        writes. The asset's return value is the `primary_step`'s frame\n        (default: last step).\n\n    Supported ops: filter, with_columns, select, drop, rename, group_by,\n    sort, head/limit, tail, head_per_group, unique, join, union,\n    drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation.\n\n    **Expression syntax is SQL, not Python** for `filter.predicate`,\n    `with_columns.expressions.<col>`, and `op: sql` \u2014 evaluated via an\n    in-memory DuckDB connection with the current frame registered as\n    `self` and every prior step's frame registered by its step id\n    (DuckDB reads a pandas DataFrame natively via `.register()`, zero-copy\n    \u2014 this is the same \"SQL expression, not Python\" ergonomics\n    `polars_pipeline` uses via its own SQLContext, just backed by DuckDB\n    instead of polars' SQL engine).\n\n    **Escape hatch: `python_expressions:` on `with_columns`.** For anything\n    DuckDB's SQL dialect can't express \u2014 use the Python/pandas API instead:\n\n        operations:\n          - op: with_columns\n            expressions:                        # SQL \u2014 DuckDB\n              total: \"amount * quantity\"\n            python_expressions:                 # Python \u2014 pandas API, vectorized\n              ingest_ts: \"pd.Timestamp.utcnow()\"\n              commission: \"df['amount'] * 0.15\"\n\n    Namespace exposes `pd` + `df` (the frame so far) + `datetime` /\n    `timezone` / `date` / `timedelta`. Both blocks may co-exist; SQL runs\n    first, then Python (so Python expressions can reference SQL-created\n    columns).\n\n    **Format parity with `polars_pipeline`**: `file`/`url` source kinds\n    support csv/json/ndjson/parquet \u2014 NOT ipc/avro (polars' arrow-native\n    formats aren't a natural pandas fit; use `polars_pipeline` if you need\n    those two). CSV reads additionally take `has_header`/`quote_char`/\n    `dtype_overrides` declared-type options (pandas' own kwarg names/dtype\n    strings \u2014 see `_read_file_source`'s docstring). `sinks:` additionally\n    support `kind: ndjson` (pandas' native `to_json(orient=\"records\",\n    lines=True)` / `read_json(..., lines=True)`), with `mode: overwrite|\n    append`.\n\n    **`encrypted_file` source/sink**: file-level AWS Encryption SDK\n    encrypt/decrypt (raw-key or KMS), same mechanism as\n    `transforms/field_encryption`'s cell-level encryption but operating on\n    a whole file's bytes before/after it becomes a DataFrame. See that\n    component's module docstring for the same StreamSets-ciphertext-\n    interop caveat \u2014 it applies here too (this component's own ciphertext\n    round-trips correctly; reading ciphertext another tool already\n    produced is a different, unverified claim).\n    ",
+    "doc": "Multi-step pandas DataFrame pipeline in a single Dagster asset.\n\n    The pandas-engine sibling to `PolarsPipelineComponent` \u2014 same YAML\n    shape, same op menu, same source/sink kinds, same partitioning\n    (`partition_dimensions` builds a `MultiPartitionsDefinition` exactly\n    like its sibling), so a `(bank, batch_day)`-style multi-dimensional\n    partition works identically in either component. Pick `polars_pipeline`\n    when the lazy-query-plan-fusion / parallel-execution story matters;\n    pick this one when your team already standardizes on pandas, or wants\n    simpler, more linear step-by-step debugging (each op runs eagerly).\n\n    Two shapes:\n      * Flat shape: `upstream_asset_key` + `operations`.\n      * Multi-step: `steps:` (each with `source`/`operations`) plus optional\n        `sinks:` for side-output parquet/csv/ndjson/table/encrypted_file\n        writes. The asset's return value is the `primary_step`'s frame\n        (default: last step).\n\n    Supported ops: filter, with_columns, select, drop, rename, group_by,\n    sort, head/limit, tail, head_per_group, sample, unique, join, union,\n    drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation.\n\n    **Expression syntax is SQL, not Python** for `filter.predicate`,\n    `with_columns.expressions.<col>`, and `op: sql` \u2014 evaluated via an\n    in-memory DuckDB connection with the current frame registered as\n    `self` and every prior step's frame registered by its step id\n    (DuckDB reads a pandas DataFrame natively via `.register()`, zero-copy\n    \u2014 this is the same \"SQL expression, not Python\" ergonomics\n    `polars_pipeline` uses via its own SQLContext, just backed by DuckDB\n    instead of polars' SQL engine).\n\n    **Escape hatch: `python_expressions:` on `with_columns`.** For anything\n    DuckDB's SQL dialect can't express \u2014 use the Python/pandas API instead:\n\n        operations:\n          - op: with_columns\n            expressions:                        # SQL \u2014 DuckDB\n              total: \"amount * quantity\"\n            python_expressions:                 # Python \u2014 pandas API, vectorized\n              ingest_ts: \"pd.Timestamp.utcnow()\"\n              commission: \"df['amount'] * 0.15\"\n\n    Namespace exposes `pd` + `df` (the frame so far) + `datetime` /\n    `timezone` / `date` / `timedelta`. Both blocks may co-exist; SQL runs\n    first, then Python (so Python expressions can reference SQL-created\n    columns).\n\n    **Format parity with `polars_pipeline`**: `file`/`url` source kinds\n    support csv/json/ndjson/parquet \u2014 NOT ipc/avro (polars' arrow-native\n    formats aren't a natural pandas fit; use `polars_pipeline` if you need\n    those two). CSV reads additionally take `has_header`/`quote_char`/\n    `dtype_overrides` declared-type options (pandas' own kwarg names/dtype\n    strings \u2014 see `_read_file_source`'s docstring). `sinks:` additionally\n    support `kind: ndjson` (pandas' native `to_json(orient=\"records\",\n    lines=True)` / `read_json(..., lines=True)`), with `mode: overwrite|\n    append`.\n\n    **`encrypted_file` source/sink**: file-level AWS Encryption SDK\n    encrypt/decrypt (raw-key or KMS), same mechanism as\n    `transforms/field_encryption`'s cell-level encryption but operating on\n    a whole file's bytes before/after it becomes a DataFrame. See that\n    component's module docstring for the same StreamSets-ciphertext-\n    interop caveat \u2014 it applies here too (this component's own ciphertext\n    round-trips correctly; reading ciphertext another tool already\n    produced is a different, unverified claim).\n    ",
     "module": "dagster_community_components.assets.transforms.pandas_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -465100,7 +465204,7 @@
   },
   "PolarsPipelineComponent": {
     "deps_missing": false,
-    "doc": "Multi-step polars LazyFrame pipeline in a single Dagster asset.\n\n    Two shapes:\n      * Flat shape: `upstream_asset_key` + `operations`.\n      * Multi-step: `steps:` (each with `source`/`operations`) plus optional\n        `sinks:` for side-output parquet/csv writes. The asset's return\n        value is the `primary_step`'s frame (default: last step).\n\n    Supported ops: filter, with_columns, select, drop, rename, group_by,\n    sort, head/limit, tail, head_per_group, unique, drop_nulls, fill_null,\n    cast, join, union, sql, explode, to_datetime, coalesce, route, pivot,\n    lookup, window_calculation.\n\n    **Converting a Spark/StreamSets Transformer pipeline:**\n      - `select`/`rename` accept a StreamSets-style nested field path\n        (`/a/b` or `a.b`) in addition to plain column names \u2014 `select`\n        extracts + flattens a nested struct field to a new top-level column;\n        `drop`/`rename` only work on top-level columns (select the fields\n        you want instead for a nested rename/drop).\n      - `explode: {columns: [...]}` explodes a list/array column into rows.\n      - `to_datetime: {column, pattern, output_column?, pattern_style?}`\n        parses a string column into a datetime. `pattern` is a JAVA\n        SimpleDateFormat/DateTimeFormatter string by default (e.g.\n        `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`) \u2014 translated to polars' own format\n        automatically. Pass `pattern_style: polars` to use a native\n        polars/chrono format string as-is. **Known limitation:** chrono's\n        `%z` (what Java's X/Z tokens translate to) requires an explicit\n        numeric offset (`+0000`) \u2014 a bare ISO-8601 `Z` (Zulu/UTC) literal in\n        the input string will fail to parse; strip/replace a trailing `Z`\n        with `+0000` upstream (e.g. in a `with_columns.python_expressions:`\n        step) if your source data uses it.\n      - `coalesce: {columns: [...], output_column}` \u2014 first non-null across\n        several columns (`pl.coalesce`).\n      - `route: {routes: [{name, predicate}, ...], default?}` fans one step\n        out into several named lanes by predicate (same polars-SQL dialect\n        as `filter`), with an optional `default` catch-all lane for rows\n        matching no predicate. Each lane is referenceable as\n        `source: {kind: ref, ref: \"<step_id>.<lane_name>\"}` from a later\n        step, or as a sink's `from:`; if `default` is set, the bare step id\n        also resolves to that lane.\n      - `join` accepts `suffix:` (default `_right`, polars' own default) for\n        disambiguating overlapping non-join column names. `how: semi`/\n        `how: anti` are ADF's \"Exists\" transform -- semi keeps left rows\n        WITH a match (no right-side columns in the output), anti keeps left\n        rows WITHOUT one.\n      - `sort` accepts `nulls_last: bool | [bool, ...]` (default `False` --\n        nulls first, matching ADF's Sort transform default) for per-column\n        null-ordering control, passed straight through to polars'\n        `LazyFrame.sort(nulls_last=...)`.\n      - `pivot` (ADF's Pivot transform): `{op: pivot, index: [col, ...],\n        pivot_column: col, value_columns: [col, ...], agg_func: sum,\n        pivot_values: [v1, v2, ...]?, fill_value: 0?}`. Multiple `index`\n        columns group by all of them; multiple `value_columns` each get\n        their own set of pivoted columns (named `<value_col>_<pivot_value>`\n        when there's more than one value column, a bare `<pivot_value>` when\n        there's just one). `pivot_values`, when set, restricts the output to\n        exactly those pivot_column values becoming columns -- ADF's\n        declared-schema Pivot behavior -- and a value in the list absent\n        from the data still produces a column filled with `fill_value`\n        (or null if `fill_value` is unset).\n      - `lookup` (ADF's Lookup transform): `{op: lookup, right: {ref:\n        <step_id>}, on_columns: [...] | left_on/right_on, match_sort_by:\n        [...]?, match_sort_ascending: true | [...]?, output_mode:\n        columns|is_match, output_column: <name>}`. Same `right: {ref: ...}`\n        shape as `join`. `output_mode: columns` (default) behaves like a\n        left join. `output_mode: is_match` instead produces a single boolean\n        `output_column` (existence check only, every other right-side\n        column dropped). When `match_sort_by` is set, multiple right-side\n        rows sharing a key are resolved to exactly one match by sorting the\n        right side (direction via `match_sort_ascending`) and keeping the\n        first row per key before the join -- a true 1:1 lookup regardless of\n        how many right rows share a key.\n      - `window_calculation` (ADF's Window transform, scoped to its\n        statistical functions NOT already covered by `sort`/`group_by`/the\n        standalone `rank` component): `{op: window_calculation, function:\n        ntile|cume_dist, order_by: [...], group_by: [...]?, n: <int>\n        (ntile only), output_column: <name>}`. `ntile` buckets each\n        `group_by` partition (or the whole frame if unset) into `n` roughly\n        equal groups ordered by `order_by` (standard SQL NTILE semantics:\n        extra rows go to the earliest buckets). `cume_dist` computes each\n        row's cumulative distribution (fraction of rows in its partition\n        with an `order_by` value <= its own, standard SQL CUME_DIST\n        semantics).\n      - Spark-SQL-function compatibility, for converting `with_columns`/\n        `filter` expressions: most string/math/date functions have a direct\n        polars-SQL equivalent (see the SQL reference link below). Functions\n        with NO equivalent \u2014 use `python_expressions:` instead, or note the\n        gap: `monotonically_increasing_id()` has no polars equivalent (no\n        built-in monotonic-row-id concept); emulate it with `pl.int_range()`\n        in a `python_expressions:` block if row numbering is all you need.\n\n    **Expression syntax is SQL, not Python.** Every string value under\n    `filter.predicate`, `with_columns.expressions.<col>`, and `sort.by`\n    is parsed via `polars.sql_expr()` \u2014 you write `\"amount - tax\"` or\n    `\"COALESCE(status, 'unknown')\"`, NOT `pl.col('amount') - pl.col('tax')`.\n    See the polars SQL reference:\n      https://docs.pola.rs/api/python/stable/reference/sql.html\n    for the supported function catalog. `CAST(x AS INT)`, `CASE WHEN`,\n    `LIKE`, string / substring / concat / regex functions all work.\n\n    **Escape hatch: `python_expressions:` on `with_columns`.** When the\n    polars-SQL subset is too narrow \u2014 e.g. `NOW()` isn't in polars-SQL \u2014\n    use the Python API instead:\n\n        operations:\n          - op: with_columns\n            expressions:                        # SQL \u2014 polars.sql_expr\n              total: \"amount * quantity\"\n            python_expressions:                 # Python \u2014 pl.* API\n              ingest_ts: \"pl.lit(datetime.utcnow())\"\n              partition_col: \"pl.lit(context.partition_key)\"\n\n    Namespace exposes `pl` + `datetime` / `timezone` / `date` /\n    `timedelta`. Both blocks may co-exist; SQL runs first, then Python\n    (so Python expressions can reference SQL-created columns).\n\n    `op: sql` uses polars's SQLContext where the current chain is available\n    as `self` and earlier step outputs are available by id.\n\n    **Encrypted file I/O.** `source: {kind: encrypted_file, ...}` and\n    `sinks: [{kind: encrypted_file, ...}]` decrypt/encrypt a whole file's\n    bytes via the real AWS Encryption SDK (same mechanism as\n    `FieldEncryptionComponent`, file-level instead of per-cell) \u2014 lets one\n    asset do decrypt -> transform (via the ops above) -> re-encrypt ->\n    stage in a single materialization. See the module docstring for a\n    worked example.\n    ",
+    "doc": "Multi-step polars LazyFrame pipeline in a single Dagster asset.\n\n    Two shapes:\n      * Flat shape: `upstream_asset_key` + `operations`.\n      * Multi-step: `steps:` (each with `source`/`operations`) plus optional\n        `sinks:` for side-output parquet/csv writes. The asset's return\n        value is the `primary_step`'s frame (default: last step).\n\n    Supported ops: filter, with_columns, select, drop, rename, group_by,\n    sort, head/limit, tail, head_per_group, sample, unique, drop_nulls, fill_null,\n    cast, join, union, sql, explode, to_datetime, coalesce, route, pivot,\n    lookup, window_calculation.\n\n    **Converting a Spark/StreamSets Transformer pipeline:**\n      - `select`/`rename` accept a StreamSets-style nested field path\n        (`/a/b` or `a.b`) in addition to plain column names \u2014 `select`\n        extracts + flattens a nested struct field to a new top-level column;\n        `drop`/`rename` only work on top-level columns (select the fields\n        you want instead for a nested rename/drop).\n      - `explode: {columns: [...]}` explodes a list/array column into rows.\n      - `to_datetime: {column, pattern, output_column?, pattern_style?}`\n        parses a string column into a datetime. `pattern` is a JAVA\n        SimpleDateFormat/DateTimeFormatter string by default (e.g.\n        `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`) \u2014 translated to polars' own format\n        automatically. Pass `pattern_style: polars` to use a native\n        polars/chrono format string as-is. **Known limitation:** chrono's\n        `%z` (what Java's X/Z tokens translate to) requires an explicit\n        numeric offset (`+0000`) \u2014 a bare ISO-8601 `Z` (Zulu/UTC) literal in\n        the input string will fail to parse; strip/replace a trailing `Z`\n        with `+0000` upstream (e.g. in a `with_columns.python_expressions:`\n        step) if your source data uses it.\n      - `coalesce: {columns: [...], output_column}` \u2014 first non-null across\n        several columns (`pl.coalesce`).\n      - `route: {routes: [{name, predicate}, ...], default?}` fans one step\n        out into several named lanes by predicate (same polars-SQL dialect\n        as `filter`), with an optional `default` catch-all lane for rows\n        matching no predicate. Each lane is referenceable as\n        `source: {kind: ref, ref: \"<step_id>.<lane_name>\"}` from a later\n        step, or as a sink's `from:`; if `default` is set, the bare step id\n        also resolves to that lane.\n      - `join` accepts `suffix:` (default `_right`, polars' own default) for\n        disambiguating overlapping non-join column names. `how: semi`/\n        `how: anti` are ADF's \"Exists\" transform -- semi keeps left rows\n        WITH a match (no right-side columns in the output), anti keeps left\n        rows WITHOUT one.\n      - `sort` accepts `nulls_last: bool | [bool, ...]` (default `False` --\n        nulls first, matching ADF's Sort transform default) for per-column\n        null-ordering control, passed straight through to polars'\n        `LazyFrame.sort(nulls_last=...)`.\n      - `pivot` (ADF's Pivot transform): `{op: pivot, index: [col, ...],\n        pivot_column: col, value_columns: [col, ...], agg_func: sum,\n        pivot_values: [v1, v2, ...]?, fill_value: 0?}`. Multiple `index`\n        columns group by all of them; multiple `value_columns` each get\n        their own set of pivoted columns (named `<value_col>_<pivot_value>`\n        when there's more than one value column, a bare `<pivot_value>` when\n        there's just one). `pivot_values`, when set, restricts the output to\n        exactly those pivot_column values becoming columns -- ADF's\n        declared-schema Pivot behavior -- and a value in the list absent\n        from the data still produces a column filled with `fill_value`\n        (or null if `fill_value` is unset).\n      - `lookup` (ADF's Lookup transform): `{op: lookup, right: {ref:\n        <step_id>}, on_columns: [...] | left_on/right_on, match_sort_by:\n        [...]?, match_sort_ascending: true | [...]?, output_mode:\n        columns|is_match, output_column: <name>}`. Same `right: {ref: ...}`\n        shape as `join`. `output_mode: columns` (default) behaves like a\n        left join. `output_mode: is_match` instead produces a single boolean\n        `output_column` (existence check only, every other right-side\n        column dropped). When `match_sort_by` is set, multiple right-side\n        rows sharing a key are resolved to exactly one match by sorting the\n        right side (direction via `match_sort_ascending`) and keeping the\n        first row per key before the join -- a true 1:1 lookup regardless of\n        how many right rows share a key.\n      - `window_calculation` (ADF's Window transform, scoped to its\n        statistical functions NOT already covered by `sort`/`group_by`/the\n        standalone `rank` component): `{op: window_calculation, function:\n        ntile|cume_dist, order_by: [...], group_by: [...]?, n: <int>\n        (ntile only), output_column: <name>}`. `ntile` buckets each\n        `group_by` partition (or the whole frame if unset) into `n` roughly\n        equal groups ordered by `order_by` (standard SQL NTILE semantics:\n        extra rows go to the earliest buckets). `cume_dist` computes each\n        row's cumulative distribution (fraction of rows in its partition\n        with an `order_by` value <= its own, standard SQL CUME_DIST\n        semantics).\n      - Spark-SQL-function compatibility, for converting `with_columns`/\n        `filter` expressions: most string/math/date functions have a direct\n        polars-SQL equivalent (see the SQL reference link below). Functions\n        with NO equivalent \u2014 use `python_expressions:` instead, or note the\n        gap: `monotonically_increasing_id()` has no polars equivalent (no\n        built-in monotonic-row-id concept); emulate it with `pl.int_range()`\n        in a `python_expressions:` block if row numbering is all you need.\n\n    **Expression syntax is SQL, not Python.** Every string value under\n    `filter.predicate`, `with_columns.expressions.<col>`, and `sort.by`\n    is parsed via `polars.sql_expr()` \u2014 you write `\"amount - tax\"` or\n    `\"COALESCE(status, 'unknown')\"`, NOT `pl.col('amount') - pl.col('tax')`.\n    See the polars SQL reference:\n      https://docs.pola.rs/api/python/stable/reference/sql.html\n    for the supported function catalog. `CAST(x AS INT)`, `CASE WHEN`,\n    `LIKE`, string / substring / concat / regex functions all work.\n\n    **Escape hatch: `python_expressions:` on `with_columns`.** When the\n    polars-SQL subset is too narrow \u2014 e.g. `NOW()` isn't in polars-SQL \u2014\n    use the Python API instead:\n\n        operations:\n          - op: with_columns\n            expressions:                        # SQL \u2014 polars.sql_expr\n              total: \"amount * quantity\"\n            python_expressions:                 # Python \u2014 pl.* API\n              ingest_ts: \"pl.lit(datetime.utcnow())\"\n              partition_col: \"pl.lit(context.partition_key)\"\n\n    Namespace exposes `pl` + `datetime` / `timezone` / `date` /\n    `timedelta`. Both blocks may co-exist; SQL runs first, then Python\n    (so Python expressions can reference SQL-created columns).\n\n    `op: sql` uses polars's SQLContext where the current chain is available\n    as `self` and earlier step outputs are available by id.\n\n    **Encrypted file I/O.** `source: {kind: encrypted_file, ...}` and\n    `sinks: [{kind: encrypted_file, ...}]` decrypt/encrypt a whole file's\n    bytes via the real AWS Encryption SDK (same mechanism as\n    `FieldEncryptionComponent`, file-level instead of per-cell) \u2014 lets one\n    asset do decrypt -> transform (via the ops above) -> re-encrypt ->\n    stage in a single materialization. See the module docstring for a\n    worked example.\n    ",
     "module": "dagster_community_components.assets.transforms.polars_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -481670,7 +481774,7 @@
   },
   "PySparkPipelineComponent": {
     "deps_missing": false,
-    "doc": "Multi-step PySpark DataFrame pipeline in a single Dagster asset.\n\n    Two shapes:\n      * Flat shape: top-level `source` + `operations` + `sink`.\n      * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:` (list).\n\n    Supported ops: filter, select, drop, rename, with_columns, group_by,\n    sort, head, tail, head_per_group, limit, distinct, unique, drop_nulls,\n    fill_null, cast, join, union, sql, pivot, lookup, window_calculation,\n    unpivot, rank.\n\n    `op: sql` registers the current chain as `self` and every prior step\n    output by its id, then runs `spark.sql(...)`.\n    ",
+    "doc": "Multi-step PySpark DataFrame pipeline in a single Dagster asset.\n\n    Two shapes:\n      * Flat shape: top-level `source` + `operations` + `sink`.\n      * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:` (list).\n\n    Supported ops: filter, select, drop, rename, with_columns, group_by,\n    sort, head, tail, head_per_group, limit, sample, distinct, unique, drop_nulls,\n    fill_null, cast, join, union, sql, pivot, lookup, window_calculation,\n    unpivot, rank.\n\n    `op: sql` registers the current chain as `self` and every prior step\n    output by its id, then runs `spark.sql(...)`.\n    ",
     "module": "dagster_community_components.assets.transforms.pyspark_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -482699,6 +482803,18 @@
           "default": "warn",
           "title": "On Missing Date"
         },
+        "op_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Op Name"
+        },
         "owners": {
           "anyOf": [
             {
@@ -482936,6 +483052,7 @@
       "type": "object",
       "ui:order": [
         "asset_key",
+        "op_name",
         "callable_path",
         "args",
         "kwargs",
@@ -483021,6 +483138,81 @@
           "default": null,
           "title": "Kwargs"
         },
+        "op_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Op Name"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Params"
+        },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_jitter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Jitter"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -483068,7 +483260,13 @@
         "default_status",
         "tags",
         "callable_path",
-        "kwargs"
+        "kwargs",
+        "op_name",
+        "params",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "retry_policy_jitter"
       ],
       "x-app-managed": true
     },
@@ -544860,6 +545058,22 @@
           "default": null,
           "title": "Kinds"
         },
+        "on_skip_exit_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip_downstream",
+                "continue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "continue",
+          "title": "On Skip Exit Code"
+        },
         "on_window_closed": {
           "anyOf": [
             {
@@ -545323,6 +545537,7 @@
         "env_vars",
         "template_vars",
         "skip_on_exit_code",
+        "on_skip_exit_code",
         "timeout_seconds",
         "success_exit_codes",
         "fail_on_output_pattern",
@@ -545430,6 +545645,53 @@
           "title": "Job Name",
           "type": "string"
         },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_jitter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Jitter"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -545504,7 +545766,11 @@
         "working_dir",
         "env_vars",
         "timeout_seconds",
-        "fail_on_nonzero"
+        "fail_on_nonzero",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "retry_policy_jitter"
       ],
       "x-app-managed": true
     },
@@ -568790,7 +569056,7 @@
   },
   "SnowparkPipelineComponent": {
     "deps_missing": false,
-    "doc": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake.\n\n    Two shapes:\n      * Flat shape: top-level `source` + `operations` + `sink`.\n      * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:`.\n\n    Supported ops: filter, select, drop, rename, with_columns, group_by,\n    sort, limit, distinct, drop_nulls, join, union, sql.\n\n    `op: sql` registers the current chain as `self` and every prior step\n    output by its id (as temp views), then runs `session.sql(...)`.\n    ",
+    "doc": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake.\n\n    Two shapes:\n      * Flat shape: top-level `source` + `operations` + `sink`.\n      * Multi-step: `steps:` (each with `source`/`operations`) + `sinks:`.\n\n    Supported ops: filter, select, drop, rename, with_columns, group_by,\n    sort, limit, sample, distinct, drop_nulls, join, union, sql.\n\n    `op: sql` registers the current chain as `self` and every prior step\n    output by its id (as temp views), then runs `session.sql(...)`.\n    ",
     "module": "dagster_community_components.assets.transforms.snowpark_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -661035,7 +661301,7 @@
   },
   "WarehousePipelineComponent": {
     "deps_missing": false,
-    "doc": "Multi-step warehouse-native pipeline compiled to ONE plan per sink.\n\n    Two equivalent shapes are accepted:\n\n    * **Flat shape (one source, one ops chain, one sink)** \u2014 top-level `source` + `operations` +\n      `output_table` + `mode`. Compiles to one anonymous step + one anonymous\n      sink. Use this for the common case of one input \u2192 one output.\n\n    * **Multi-step `steps:` form** \u2014 list of named steps (each with its own\n      `source` and `operations`) plus a `sinks:` list. Use this when you\n      need multiple sources, inter-step joins/unions via `{ref: <id>}`, an\n      `op: sql` escape hatch for ad-hoc SQL the DSL doesn't model, or\n      multiple sink tables from one asset.\n\n    Supported ops (in any step): filter / with_columns / select / drop /\n    group_by / sort / limit / top_n / top_n_per_group / dedup / distinct /\n    union / join / sql / pivot / lookup / window_calculation.\n\n    The `op: sql` body may reference `<<self>>` (previous CTE in this\n    step) or `<<step_id>>` (any earlier step's output).\n    ",
+    "doc": "Multi-step warehouse-native pipeline compiled to ONE plan per sink.\n\n    Two equivalent shapes are accepted:\n\n    * **Flat shape (one source, one ops chain, one sink)** \u2014 top-level `source` + `operations` +\n      `output_table` + `mode`. Compiles to one anonymous step + one anonymous\n      sink. Use this for the common case of one input \u2192 one output.\n\n    * **Multi-step `steps:` form** \u2014 list of named steps (each with its own\n      `source` and `operations`) plus a `sinks:` list. Use this when you\n      need multiple sources, inter-step joins/unions via `{ref: <id>}`, an\n      `op: sql` escape hatch for ad-hoc SQL the DSL doesn't model, or\n      multiple sink tables from one asset.\n\n    Supported ops (in any step): filter / with_columns / select / drop /\n    group_by / sort / limit / sample / top_n / top_n_per_group / dedup / distinct /\n    union / join / sql / pivot / lookup / window_calculation.\n\n    The `op: sql` body may reference `<<self>>` (previous CTE in this\n    step) or `<<step_id>>` (any earlier step's output).\n    ",
     "module": "dagster_community_components.assets.transforms.warehouse_pipeline.component",
     "schema": {
       "additionalProperties": false,

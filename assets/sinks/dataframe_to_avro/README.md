@@ -1,4 +1,4 @@
-# Dataframe → Avro sink
+# Write to Avro File (`dataframe_to_avro`)
 
 Write a pandas DataFrame as Avro to a local path or any fsspec-supported URI (`s3://`, `gs://`, `abfss://`, `gs://`, `file://`). Companion to `dataframe_to_parquet`.
 

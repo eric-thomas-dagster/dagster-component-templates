@@ -609,7 +609,7 @@ class DataframeTransformChainComponent(dg.Component, dg.Model, dg.Resolvable):
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
-        return ComponentFormConfig(label="DataFrame Transform Chain", editable=True)
+        return ComponentFormConfig(label="Transform Chain", editable=True)
 
     def _validate(self):
         for i, st in enumerate(self.steps):

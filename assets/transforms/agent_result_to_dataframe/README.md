@@ -1,4 +1,4 @@
-# AgentResultToDataFrameComponent
+# Agent Result to Table (`agent_result_to_dataframe`)
 
 Turn an agent asset's dict result into a DataFrame so the existing
 `dataframe_to_*` sinks (table, csv, parquet, s3, gcs, duckdb, snowflake, ...)

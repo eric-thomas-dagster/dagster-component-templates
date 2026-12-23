@@ -192,6 +192,10 @@ The recommended pattern is a single `alerts_location` code location that observe
        job_name: downstream_job
    ```
 
+   Caveat: Dagster's run-status sensors can only launch a job they hold the definition of, so this
+   `launch_job` is refused at tick time (a warning at load says so); use a `materialize` action, or
+   an `asset_materialized` trigger, to launch the downstream work.
+
 2. **Asset-selection *strings* only resolve against sibling assets** in the same defs folder. In a dedicated alerts location with no sibling assets, `asset_keys: "group:marts"` won't find anything. Options:
    - Use explicit lists: `asset_keys: [marts/orders, marts/customers]` — works cross-location because the event-log lookup is by raw key.
    - Or drop `external_asset` stubs in the alerts location so selectors have something to resolve against.
@@ -881,6 +885,15 @@ Every action gets template tokens: `{event_type}`, `{run_id}`, `{job_name}`, `{a
 `partition_key` values run through template rendering. The trigger tokens include `{partition_key}` (the whole key as a string) plus per-dimension tokens like `{partition_date}` / `{partition_region}` when the source event was on a `MultiPartitionsDefinition`.
 
 **`launch_job`** — launch a job.
+
+Each trigger's sensor declares what its RunRequests target (Dagster refuses a RunRequest from a
+sensor with no target at tick time, even though the definitions load): `materialize` actions make
+it target their assets, and a single `launch_job` makes it target that job by name -- so the job
+must exist in the same code location, and a misspelled `job_name` now fails at load instead of on
+every tick. A Dagster sensor can't target two different jobs by name, or a job next to assets, and a
+`run_status` / `run_duration` trigger can't target a job by name at all; those combinations log a
+warning at load -- split the actions across separate event_automation components, or use a
+`materialize` action.
 
 ```yaml
 - type: launch_job

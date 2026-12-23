@@ -370,5 +370,5 @@
     "dynamics365",
     "msgraph"
   ],
-  "name": "Dataframe → OData"
+  "name": "Write to OData"
 }

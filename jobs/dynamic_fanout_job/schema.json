@@ -94,9 +94,15 @@
     "retry_backoff": {
       "type": "string",
       "label": "Retry Backoff",
-      "description": "Retry Backoff",
+      "description": "Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other value is rejected at load time.",
       "required": false,
-      "default": "exponential"
+      "default": "exponential",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "ui:widget": "select"
     },
     "fail_on_empty": {
       "type": "boolean",

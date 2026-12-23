@@ -16,7 +16,7 @@
     "source":             {"label": "Source", "type": "object",
                            "description": "Top-level single-source shape: {kind: parquet|csv|json|orc|delta|table|jdbc|upstream, ...}"},
     "operations":         {"label": "Operations", "type": "array", "items": {"type": "object"},
-                           "description": "Flat shape: PySpark DataFrame ops. Supported: filter, select, drop, rename, with_columns, group_by, sort, limit, distinct, drop_nulls, join, union, sql."},
+                           "description": "Flat shape: PySpark DataFrame ops. Supported: filter, select, drop, rename, with_columns, group_by, sort, limit, sample, text_case, distinct, drop_nulls, join, union, sql."},
     "sink":               {"label": "Sink", "type": "object",
                            "description": "Top-level single-sink shape: {kind: parquet|csv|json|delta|table|jdbc|none, ...}"},
     "upstream_asset_key": {"label": "Upstream Asset Key", "type": "string", "description": "Flat shape: when source.kind='upstream'"},

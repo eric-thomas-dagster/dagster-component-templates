@@ -1,4 +1,4 @@
-# Dataframe → OData sink
+# Write to OData (`dataframe_to_odata`)
 
 Write rows from a pandas DataFrame to an OData v2/v4 entity set via POST / PATCH / DELETE. Reverse direction of [`odata_ingestion`](../../ingestion/odata_ingestion/).
 

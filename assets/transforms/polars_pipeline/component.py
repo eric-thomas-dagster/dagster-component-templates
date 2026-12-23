@@ -91,10 +91,65 @@ from pydantic import Field
 
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
               "explode", "to_datetime", "coalesce", "route",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
+
+
+# Fields each op cannot run without: every entry is a group of alternatives, at least one of which must be set.
+# Checked when the project loads, so a wrong field name fails `dg check defs` (and an AI plan's Apply) instead of
+# only failing later, mid-run. Only ops whose requirements are certain are listed.
+_OP_REQUIRED_FIELDS = {
+    "filter": [("predicate",)],
+    "with_columns": [("expressions", "python_expressions", "bulk_python_expressions")],
+    "select": [("columns",)],
+    "drop": [("columns",)],
+    "rename": [("mapping", "name_expression")],
+    "group_by": [("group_by",), ("aggregations",)],
+    "sort": [("by",)],
+    "sample": [("n", "fraction")],
+    "text_case": [("columns",), ("case",)],
+    "cast": [("mapping",)],
+    "join": [("right",)],
+    "lookup": [("right",)],
+    "pivot": [("index",), ("pivot_column",), ("value_columns",)],
+    "to_datetime": [("column",)],
+    "coalesce": [("columns",), ("output_column",)],
+    "route": [("routes",)],
+    "sql": [("sql",)],
+}
+
+# Common wrong names for an op's fields (often from AI-written plans) -> the real field. Applied only when the real
+# field is absent and the value has the expected shape, so a correct config is never touched.
+_OP_FIELD_ALIASES = {
+    "filter": {"condition": "predicate", "where": "predicate", "expression": "predicate"},
+    "with_columns": {"columns": "expressions", "exprs": "expressions", "new_columns": "expressions"},
+    "rename": {"columns": "mapping", "renames": "mapping"},
+    "group_by": {"by": "group_by", "keys": "group_by", "aggs": "aggregations", "agg": "aggregations"},
+    "sort": {"columns": "by", "sort_by": "by"},
+    "cast": {"columns": "mapping", "types": "mapping", "dtypes": "mapping"},
+    "sql": {"query": "sql"},
+}
+# Aliases that only make sense for a {name: value} mapping (with_columns `columns: [a, b]` is a mistake we can't fix).
+_MAPPING_ONLY_ALIASES = {("with_columns", "columns"), ("rename", "columns"), ("cast", "columns")}
+
+
+def _fix_and_check_op(step_id, index: int, op: dict) -> None:
+    """Rewrite well-known wrong field names in place, then fail early when a required field is still missing."""
+    kind = op["op"].lower()
+    for wrong, right in _OP_FIELD_ALIASES.get(kind, {}).items():
+        if wrong in op and right not in op:
+            if (kind, wrong) in _MAPPING_ONLY_ALIASES and not isinstance(op[wrong], dict):
+                continue
+            op[right] = op.pop(wrong)
+    for alternatives in _OP_REQUIRED_FIELDS.get(kind, []):
+        if not any(op.get(f) not in (None, "", [], {}) for f in alternatives):
+            need = " or ".join(f"`{f}:`" for f in alternatives)
+            got = sorted(k for k in op if k != "op")
+            raise ValueError(
+                f"step {step_id!r} op #{index + 1} ({kind}) needs {need}; it has {got or 'no other fields'}."
+            )
 
 
 # Java SimpleDateFormat/DateTimeFormatter -> polars (Rust chrono) strptime token
@@ -748,6 +803,42 @@ def _pl_agg(pl_module, src_col: str, out_col: str, func: str):
     return expr.alias(out_col)
 
 
+
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
+def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
+    """Row count and, for a random sample, the sorted row positions to keep (None = the first `count` rows).
+
+    Shared shape with the other pipeline engine: plain `random.Random(seed)` so the same seed picks the same rows
+    in pandas_pipeline and polars_pipeline. Rows keep their original order either way."""
+    import random as _random
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None:
+        if int(n) < 0:
+            raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+        count = min(int(n), height)
+    else:
+        if not 0 <= float(fraction) <= 1:
+            raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+        count = int(height * float(fraction))
+    if not op.get("random", True):
+        return count, None
+    return count, sorted(_random.Random(op.get("seed")).sample(range(height), count))
+
+
 def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
     """Apply one op to a polars LazyFrame; returns the updated LazyFrame.
 
@@ -969,6 +1060,27 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return lf.head(op["n"])
     if kind == "tail":
         return lf.tail(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        exprs = []
+        for c in cols:
+            s = pl.col(c).cast(pl.String)
+            if case == "upper":
+                e = s.str.to_uppercase()
+            elif case == "lower":
+                e = s.str.to_lowercase()
+            elif case == "title":
+                e = s.str.to_titlecase()
+            else:
+                e = pl.concat_str([s.str.slice(0, 1).str.to_uppercase(), s.str.slice(1).str.to_lowercase()])
+            exprs.append(e.alias(c + suffix))
+        return lf.with_columns(exprs)
+    if kind == "sample":
+        if not op.get("random", True) and op.get("n") is not None:
+            return lf.head(max(int(op["n"]), 0))
+        df = lf.collect()
+        count, positions = _sample_positions(df.height, op)
+        return (df.head(count) if positions is None else df[positions, :]).lazy()
     if kind == "head_per_group":
         return lf.group_by(op["group_by"], maintain_order=True).head(op["n"])
     if kind == "unique":
@@ -1450,11 +1562,6 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         return out.drop("__rank_pos__", "__rank_isnew__", "__rank_dense__")
     raise ValueError(f"polars_pipeline op={kind!r} not supported. Valid: {sorted(_VALID_OPS)}")
 
-
-
-# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
-from typing import List, Optional, Union  # noqa: E402,F401
-from pydantic import model_validator  # noqa: E402,F401
 
 
 def _upstream_to_lazy(pl, obj: Any):
@@ -3055,6 +3162,11 @@ class _PolarsStepEngine:
         return {**target, "rowsWritten": int(f.height)}
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
 def normalize_upstream_keys(single, plural=None) -> List[str]:
     """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
 
@@ -3151,7 +3263,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         value is the `primary_step`'s frame (default: last step).
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
-    sort, head/limit, tail, head_per_group, unique, drop_nulls, fill_null,
+    sort, head/limit, tail, head_per_group, sample, text_case, unique, drop_nulls, fill_null,
     cast, join, union, sql, explode, to_datetime, coalesce, route, pivot,
     lookup, window_calculation.
 
@@ -3535,7 +3647,14 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                 "polars_pipeline: provide either `steps:` OR top-level "
                 "`operations:` (with `upstream_asset_key` OR `source:`)."
             )
-        flat_sinks = list(self.sinks or [])
+        # Flat shape: the one step is named "_default", which nobody writing YAML can guess. Let a sink leave
+        # `from` out or name the step after the asset (what AI planners write) and point it at that step.
+        flat_sinks = []
+        for _sink in list(self.sinks or []):
+            _sink = dict(_sink)
+            if not _sink.get("from") or _sink.get("from") in (self.asset_name, "default", "main"):
+                _sink["from"] = "_default"
+            flat_sinks.append(_sink)
         if flat_upstream:
             flat_step = {
                 "id": "_default",
@@ -3735,6 +3854,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                         f"step {s.get('id')!r} op #{i + 1}: op={op['op']!r} not supported. "
                         f"Valid: {sorted(_VALID_OPS)}"
                     )
+                _fix_and_check_op(s.get("id"), i, op)
 
         asset_name = self.asset_name
         output_type = self.output_type.lower()
@@ -3879,7 +3999,10 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             for sink in sinks:
                 from_id = sink.get("from") or ""
                 if from_id not in step_outputs:
-                    raise ValueError(f"sink.from={from_id!r} doesn't match any step id")
+                    raise ValueError(
+                        f"sink.from={from_id!r} doesn't match any step id (step ids: {sorted(step_outputs)}); "
+                        "with top-level `operations:` leave `from` out"
+                    )
                 df = step_outputs[from_id].collect()  # materialize side-output
                 sink_metadata.update(_write_sink(pl, context, sink, df, from_id, partition_key, partition_map))
 

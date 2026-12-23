@@ -1,4 +1,4 @@
-# DataFrame to Databricks
+# Write to Databricks (`dataframe_to_databricks`)
 
 Write a pandas DataFrame to a Databricks Delta Lake table using the Databricks SQL Connector.
 

@@ -478,5 +478,5 @@
     "dataframe",
     "transformer"
   ],
-  "name": "DataFrame Transformer"
+  "name": "Transform Table"
 }

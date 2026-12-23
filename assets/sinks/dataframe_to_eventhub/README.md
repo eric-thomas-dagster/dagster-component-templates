@@ -1,4 +1,4 @@
-# DataFrame → Azure Event Hubs
+# Write to Azure Event Hubs (`dataframe_to_eventhub`)
 
 Send each row of an upstream DataFrame to an Azure Event Hub as a JSON
 event. Use case: inject synthetic / replay events into a queue from any

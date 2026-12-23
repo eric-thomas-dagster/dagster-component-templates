@@ -136,7 +136,7 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 |---|---|---|---|
 | `retry_max_retries` | `int` | — | Per-item retry max. |
 | `retry_delay_seconds` | `int` | — | — |
-| `retry_backoff` | `str` | `"exponential"` | — |
+| `retry_backoff` | `str` | `"exponential"` | Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other value is rejected at load time. |
 
 ### Other
 

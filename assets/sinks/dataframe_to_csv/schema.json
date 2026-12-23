@@ -379,5 +379,5 @@
     "dataframe",
     "csv"
   ],
-  "name": "DataFrame to CSV"
+  "name": "Write to CSV File"
 }

@@ -1,4 +1,4 @@
-# dataframe_transform_chain
+# Transform Chain (`dataframe_transform_chain`)
 
 Run an ordered list of transform steps on one upstream DataFrame, in memory, inside one asset. This is an SSIS data flow (Derived Column, Conditional Split, Multicast, Data Conversion, Row Count, Sort, Lookup, Union All, Aggregate) as one asset. Wiring `formula`, `router`, `lookup`, `sort`, ... together instead gives one asset per transform, with an IO manager round trip between each. Conditional split and multicast outputs can be emitted as extra assets of the same `multi_asset`.
 

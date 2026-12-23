@@ -17,6 +17,12 @@
       "label": "Asset Key",
       "required": true
     },
+    "op_name": {
+      "type": "string",
+      "label": "Op Name",
+      "description": "Name of the op that computes the asset (letters, digits and underscores). Unset (default): Dagster names it after the asset key (e.g. 'mydag__mytask'), as before. Set it when a job (or another op) in the same code location already has that name -- e.g. an Airflow 3 `@asset` DAG, whose task id equals the DAG id, converted to this asset plus a job of the same name -- which otherwise fails with 'Op/Graph definition names must be unique'.",
+      "required": false
+    },
     "callable_path": {
       "description": "'module.path:function_name' (e.g. 'mypkg.tasks:extract').",
       "type": "string",

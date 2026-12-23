@@ -1,4 +1,4 @@
-# DataframeUnion
+# Stack Tables (Union) (`dataframe_union`)
 
 Stack two or more upstream DataFrame assets vertically, equivalent to SQL UNION ALL. Supports any number of inputs via a list of asset keys, with configurable index behavior and column alignment strategy.
 

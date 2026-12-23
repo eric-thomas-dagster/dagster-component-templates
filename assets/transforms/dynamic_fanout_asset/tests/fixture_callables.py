@@ -35,3 +35,12 @@ def greet(guest, greeting="hi"):
 def count(results):
     CALLS["collect_calls"] = CALLS.get("collect_calls", 0) + 1
     return len(results)
+
+
+def flaky_double(item, **kwargs):
+    """Fails the first attempt for each item, then succeeds -- exercises the retry policy."""
+    attempts = CALLS.setdefault("attempts", {})
+    attempts[item] = attempts.get(item, 0) + 1
+    if attempts[item] == 1:
+        raise RuntimeError(f"transient failure for {item}")
+    return item * 2

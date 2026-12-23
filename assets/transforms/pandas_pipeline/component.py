@@ -79,7 +79,7 @@ from pydantic import Field, model_validator
 
 
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
-              "group_by", "sort", "head", "tail", "head_per_group", "limit",
+              "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
               "pivot", "lookup", "window_calculation", "unpivot", "rank"}
 
@@ -517,6 +517,42 @@ def _ntile_rank(
     return _ntile_block(df)
 
 
+
+def _text_case_settings(op: Dict[str, Any]) -> Tuple[List[str], str, str]:
+    """(columns, case, suffix) for a `text_case` op. case: upper | lower | title | sentence. Empty suffix = in place."""
+    cols = op.get("columns")
+    if isinstance(cols, str):
+        cols = [cols]
+    if not cols:
+        raise ValueError("text_case op: 'columns' must list at least one column")
+    case = str(op.get("case", "")).lower()
+    if case not in ("upper", "lower", "title", "sentence"):
+        raise ValueError(f"text_case op: case must be upper, lower, title or sentence, got {op.get('case')!r}")
+    return list(cols), case, str(op.get("suffix") or "")
+
+
+def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
+    """Row count and, for a random sample, the sorted row positions to keep (None = the first `count` rows).
+
+    Shared shape with the other pipeline engine: plain `random.Random(seed)` so the same seed picks the same rows
+    in pandas_pipeline and polars_pipeline. Rows keep their original order either way."""
+    import random as _random
+    n, fraction = op.get("n"), op.get("fraction")
+    if (n is None) == (fraction is None):
+        raise ValueError("sample op: set exactly one of 'n' (a row count) or 'fraction' (0 to 1)")
+    if n is not None:
+        if int(n) < 0:
+            raise ValueError(f"sample op: n must be 0 or more, got {n!r}")
+        count = min(int(n), height)
+    else:
+        if not 0 <= float(fraction) <= 1:
+            raise ValueError(f"sample op: fraction must be between 0 and 1, got {fraction!r}")
+        count = int(height * float(fraction))
+    if not op.get("random", True):
+        return count, None
+    return count, sorted(_random.Random(op.get("seed")).sample(range(height), count))
+
+
 def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Apply one op to a pandas DataFrame; returns the updated DataFrame.
 
@@ -542,10 +578,18 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
                 "over the whole DataFrame)."
             )
         if exprs:
-            select_cols = ["*"] + [f"({e}) AS {name}" for name, e in exprs.items()]
+            # A name that's already a column REPLACES it (like polars' with_columns). Plain `SELECT *, (e) AS revenue`
+            # kept the old `revenue` and DuckDB renamed the new one `revenue_1`.
+            def _q(n):
+                return '"' + str(n).replace('"', '""') + '"'
+            existing = set(map(str, df.columns))
+            replaced = [f"({e}) AS {_q(n)}" for n, e in exprs.items() if str(n) in existing]
+            added = [f"({e}) AS {_q(n)}" for n, e in exprs.items() if str(n) not in existing]
+            star = f"* REPLACE ({', '.join(replaced)})" if replaced else "*"
+            select_sql = ", ".join([star] + added)
             conn = _duckdb_conn_with(df, step_outputs)
             try:
-                df = conn.execute(f"SELECT {', '.join(select_cols)} FROM self").fetchdf()
+                df = conn.execute(f"SELECT {select_sql} FROM self").fetchdf()
             except Exception as e:  # noqa: BLE001
                 raise ValueError(
                     f"with_columns.expressions failed at SQL parse (DuckDB SQL, not "
@@ -614,6 +658,24 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         return df.head(op["n"])
     if kind == "tail":
         return df.tail(op["n"])
+    if kind == "text_case":
+        cols, case, suffix = _text_case_settings(op)
+        df = df.copy()
+        for c in cols:
+            s = df[c].astype("string")
+            if case == "upper":
+                out = s.str.upper()
+            elif case == "lower":
+                out = s.str.lower()
+            elif case == "title":
+                out = s.str.title()
+            else:
+                out = s.str[:1].str.upper() + s.str[1:].str.lower()
+            df[c + suffix] = out
+        return df
+    if kind == "sample":
+        count, positions = _sample_positions(len(df), op)
+        return df.head(count) if positions is None else df.iloc[positions]
     if kind == "head_per_group":
         return df.groupby(op["group_by"], sort=False, group_keys=False).head(op["n"])
     if kind == "unique":
@@ -985,11 +1047,6 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
             )
         return df
     raise ValueError(f"pandas_pipeline op={kind!r} not supported. Valid: {sorted(_VALID_OPS)}")
-
-
-# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
-from typing import List, Optional, Union  # noqa: E402,F401
-from pydantic import model_validator  # noqa: E402,F401
 
 
 def _upstream_to_pandas(obj: Any) -> pd.DataFrame:
@@ -2503,6 +2560,11 @@ class _PandasStepEngine:
         return {**target, "rowsWritten": int(len(f))}
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
 def normalize_upstream_keys(single, plural=None) -> List[str]:
     """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
 
@@ -2608,7 +2670,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         (default: last step).
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
-    sort, head/limit, tail, head_per_group, unique, join, union,
+    sort, head/limit, tail, head_per_group, sample, text_case, unique, join, union,
     drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation.
 
     **Expression syntax is SQL, not Python** for `filter.predicate`,

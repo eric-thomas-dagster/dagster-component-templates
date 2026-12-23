@@ -396,3 +396,29 @@ def test_skip_in_branch_deployments_false_still_runs(monkeypatch):
     monkeypatch.setenv("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", "1")
     result = sensor_def(dg.build_sensor_context(cursor="2026-01-01T00:00:00.0000000Z"))
     assert result.cursor == "2026-01-01T00:00:01.0000000Z"
+
+
+# --- the sensor declares its job as target, so Dagster accepts the RunRequest at tick time ----
+
+def test_single_job_trigger_is_the_sensor_target_and_evaluate_tick_accepts_it(monkeypatch):
+    comp = _component()
+    sensor_def = comp.build_defs(context=None).sensors[0]
+    assert [t.job_name for t in sensor_def.targets] == ["nightly_etl_job"]
+
+    @dg.op
+    def _etl():
+        return None
+
+    @dg.job(name="nightly_etl_job")
+    def nightly_etl_job():
+        _etl()
+
+    repo = dg.Definitions(jobs=[nightly_etl_job], sensors=[sensor_def]).get_repository_def()
+    _install_fakes(monkeypatch, messages=[_msg("m1", "2026-01-01T00:00:01.0000000Z", "run nightly etl", "aad-owner")],
+                   email_by_aad_id={"aad-owner": "owner@co.com"})
+    # evaluate_tick resolves RunRequests against the sensor's targets; before the fix this raised
+    # "RunRequest for a sensor lacking a specified target".
+    result = repo.get_sensor_def("teams_runner").evaluate_tick(dg.build_sensor_context(
+        cursor="2026-01-01T00:00:00.0000000Z", repository_def=repo, instance=dg.DagsterInstance.ephemeral(),
+    ))
+    assert [r.job_name for r in result.run_requests] == ["nightly_etl_job"]

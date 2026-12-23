@@ -1,4 +1,4 @@
-# DataFrame to Redshift
+# Write to Redshift (`dataframe_to_redshift`)
 
 Write a pandas DataFrame to an Amazon Redshift table using SQLAlchemy and psycopg2.
 

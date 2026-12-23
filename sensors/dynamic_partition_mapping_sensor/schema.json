@@ -32,9 +32,9 @@
     },
     "mapping_mode": {
       "type": "string",
-      "enum": ["identity", "product", "allowed_keys", "fan_out", "rollup", "custom"],
+      "enum": ["identity", "product", "allowed_keys", "fan_out", "rollup", "custom", "segments"],
       "label": "Mapping Mode",
-      "description": "identity: keys pass through unchanged. product: cross product of 2+ upstream defs. allowed_keys: filter by an allow-list. fan_out: one upstream key -> many downstream keys via expand_callable_path. rollup: many upstream keys -> fewer downstream keys via rollup_callable_path (fan-in/reduce). custom: full escape hatch via mapping_callable_path.",
+      "description": "identity: keys pass through unchanged. product: cross product of 2+ upstream defs. allowed_keys: filter by an allow-list. fan_out: one upstream key -> many downstream keys via expand_callable_path. rollup: many upstream keys -> fewer downstream keys via rollup_callable_path (fan-in/reduce). custom: full escape hatch via mapping_callable_path. segments: split each composite key on segment_separator and map each segment with segment_mappers (Airflow ProductMapper), e.g. 'us|2026-06-14T03:00:00' -> 'us|2026-06-14'.",
       "required": false,
       "default": "identity"
     },
@@ -74,6 +74,32 @@
       "type": "string",
       "label": "Mapping Callable Path",
       "description": "mapping_mode='custom' (required): 'module.path:function_name', Callable[[Sequence[Sequence[str]]], Sequence[str]] -- one key-list per upstream_partitions_def_names entry, in order; returns the full downstream key list.",
+      "required": false
+    },
+    "segment_separator": {
+      "type": "string",
+      "label": "Segment Separator",
+      "description": "mapping_mode='segments' only: the character that separates a composite key's segments (Airflow ProductMapper's delimiter, default '|').",
+      "required": false,
+      "default": "|"
+    },
+    "segment_mappers": {
+      "type": "array",
+      "items": { "type": ["string", "object"] },
+      "label": "Segment Mappers",
+      "description": "mapping_mode='segments' (required): one mapper per key segment, in order (Airflow ProductMapper's child mappers). Each is 'identity'; a time truncation 'start_of_hour' | 'start_of_day' | 'start_of_week' (Monday) | 'start_of_month' | 'start_of_quarter' | 'start_of_year' (the segment is parsed as ISO-8601, or with `input_format`; output uses Airflow's default format, e.g. start_of_day -> '%Y-%m-%d', or `output_format`); or 'regex:<pattern>' (keeps capture group 1, else the whole match; or `replacement`, e.g. '\\1-\\2'). Use the dict form to pass options: {type: start_of_day, input_format: '%Y-%m-%dT%H:%M:%S', output_format: '%Y%m%d'} / {type: regex, pattern: '^(\\w+)-', replacement: '\\1'}. A key whose segment count doesn't match, or whose segment a mapper can't parse, is skipped with a warning.",
+      "required": false
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Optional: also launch this (partitioned) job for mapped keys. Needs `upstream_asset_key` and a per-key mapping_mode (identity / allowed_keys / fan_out / rollup / segments). Each tick, every NEW materialization of the upstream asset (tracked in the sensor cursor) has its partition key mapped; one RunRequest per distinct downstream key is launched with that partition key (the key is added to downstream_partitions_def_name first if new). Airflow's PartitionedAssetTimetable: one downstream run per upstream partition event.",
+      "required": false
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "With `job_name` (required then): slash-delimited key of the upstream asset whose partition materializations trigger runs. Its partition keys go through the same mapping_mode as the dynamic partition keys.",
       "required": false
     },
     "minimum_interval_seconds": {

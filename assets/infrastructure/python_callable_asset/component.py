@@ -189,6 +189,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _bare_tags_to_pairs(data, field="asset_tags"):
+    """A list-form tag with no '=' / ':' (e.g. `asset_tags: [pii, team=data]`) is a bare tag: it
+    becomes "<tag>=" so coerce_field_shapes turns the list into {"pii": "", "team": "data"}
+    (Dagster's own convention for value-less tags, as kinds use)."""
+    if isinstance(data, dict) and isinstance(data.get(field), (list, tuple)):
+        data = dict(data)
+        data[field] = [
+            f"{x.strip()}=" if isinstance(x, str) and "=" not in x and ":" not in x else x
+            for x in data[field] if not (isinstance(x, str) and not x.strip())
+        ]
+    return data
+
+
 # BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
 def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
     """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
@@ -329,6 +342,157 @@ def _with_extra_metadata(result: Any, extra: Dict[str, Any]) -> Any:
 class _AirflowDagRun:
     def __init__(self, conf: Dict[str, Any]):
         self.conf = conf
+
+
+# --- outlet_events / previous_metadata / asset_state_store -------------------------------------
+# This component materializes ONE asset, so whichever Airflow Asset/Dataset the callable indexes
+# these accessors with (an object with .uri/.name, or a plain string) they all address this
+# asset: `.extra` becomes this materialization's metadata, the state store lives on this asset.
+
+def _asset_ref_name(asset: Any) -> str:
+    for attr in ("uri", "name", "key"):
+        val = getattr(asset, attr, None)
+        if val:
+            return str(val)
+    return str(asset)
+
+
+class _OutletEventAccessor:
+    """Airflow's `outlet_events[asset]`: `.extra` is a dict the task fills in (assign it whole or
+    set keys); it's recorded as metadata on this asset's materialization."""
+
+    def __init__(self, asset: Any):
+        self.asset = asset
+        self._extra: Dict[str, Any] = {}
+
+    @property
+    def extra(self) -> Dict[str, Any]:
+        return self._extra
+
+    @extra.setter
+    def extra(self, value: Dict[str, Any]) -> None:
+        if not isinstance(value, dict):
+            raise TypeError(f"outlet_events[...].extra must be a dict, got {type(value).__name__}")
+        self._extra = dict(value)
+
+    def add_partitions(self, *keys: Any) -> None:
+        raise NotImplementedError(
+            "outlet_events[...].add_partitions(...) records partition keys chosen at run time: use "
+            "RuntimePartitionAssetComponent (key_source='callable_return', return the list of keys)."
+        )
+
+
+class _OutletEventAccessors:
+    """Airflow's `outlet_events` mapping: `outlet_events[asset].extra = {...}` /
+    `outlet_events[asset].extra["k"] = v`, asset being an Asset/Dataset or a string."""
+
+    def __init__(self):
+        self._by_name: Dict[str, _OutletEventAccessor] = {}
+
+    def __getitem__(self, asset: Any) -> _OutletEventAccessor:
+        name = _asset_ref_name(asset)
+        if name not in self._by_name:
+            self._by_name[name] = _OutletEventAccessor(asset)
+        return self._by_name[name]
+
+    def __contains__(self, asset: Any) -> bool:
+        return _asset_ref_name(asset) in self._by_name
+
+    def extra_metadata(self) -> Dict[str, Any]:
+        merged: Dict[str, Any] = {}
+        for accessor in self._by_name.values():
+            merged.update(accessor.extra)
+        return merged
+
+
+_STATE_PREFIX = "state/"
+
+
+class _AssetState:
+    """One asset's state: `get(key, default=None)` / `set(key, value)` / `delete(key)` /
+    `clear()`. Reads see the previous materialization's `state/<key>` metadata plus anything set
+    in this run; every key is written back as `state/<key>` metadata, so state carries from run
+    to run until deleted."""
+
+    def __init__(self, previous: Dict[str, Any]):
+        self._values: Dict[str, Any] = {
+            k[len(_STATE_PREFIX):]: v for k, v in previous.items() if k.startswith(_STATE_PREFIX)
+        }
+        self._touched = False
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._values.get(key, default)
+
+    def set(self, key: str, value: Any) -> None:
+        self._values[key] = value
+        self._touched = True
+
+    def delete(self, key: str) -> None:
+        self._values.pop(key, None)
+        self._touched = True
+
+    def clear(self) -> None:
+        self._values.clear()
+        self._touched = True
+
+    def as_metadata(self) -> Dict[str, Any]:
+        return {f"{_STATE_PREFIX}{k}": v for k, v in self._values.items()}
+
+
+class _AssetStateStore:
+    """Airflow 3's `asset_state_store[asset]` (AIP-103), backed by this asset's materialization
+    metadata instead of a separate store."""
+
+    def __init__(self, previous: Dict[str, Any]):
+        self._state = _AssetState(previous)
+
+    def __getitem__(self, asset: Any) -> _AssetState:
+        return self._state
+
+    def metadata(self) -> Dict[str, Any]:
+        return self._state.as_metadata()
+
+
+def _metadata_entries_to_plain(metadata: Dict[str, Any]) -> Dict[str, Any]:
+    """Materialization metadata {key: MetadataValue} -> {key: plain Python value}."""
+    out: Dict[str, Any] = {}
+    for key, entry in (metadata or {}).items():
+        out[key] = getattr(entry, "value", entry)
+    return out
+
+
+def _previous_metadata(context: "dg.AssetExecutionContext", asset_key: "dg.AssetKey") -> Dict[str, Any]:
+    """Metadata of this asset's latest materialization before this run (any partition), as plain
+    values; {} if it has never been materialized."""
+    record = context.instance.get_latest_materialization_event(asset_key)
+    if record is None or record.run_id == context.run.run_id:
+        return {}
+    mat = record.asset_materialization
+    return _metadata_entries_to_plain(mat.metadata if mat else {})
+
+
+def _plain_values_metadata(values: Dict[str, Any]) -> Dict[str, Any]:
+    """Plain values -> metadata: dicts/lists as JSON, None as null, other JSON scalars as-is,
+    anything else as its repr."""
+    out: Dict[str, Any] = {}
+    for key, value in values.items():
+        try:
+            json.dumps(value)
+        except (TypeError, ValueError):
+            out[str(key)] = dg.MetadataValue.text(repr(value))
+            continue
+        if value is None:
+            out[str(key)] = dg.MetadataValue.null()
+        elif isinstance(value, (dict, list)):
+            out[str(key)] = dg.MetadataValue.json(value)
+        else:
+            out[str(key)] = value
+    return out
+
+
+# Names injected into any callable that declares them (whatever context_mode), and into the
+# Airflow context dict for `**kwargs` callables under context_mode='airflow'.
+_ASSET_EVENT_KWARGS = ("outlet_events", "previous_metadata", "asset_state_store")
 
 
 # Jinja: exactly these root identifiers are supported; anything else raises at load time, not at run time.
@@ -543,7 +707,8 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     `context_mode: airflow` injects an Airflow-compatible execution context (`ds`, `ds_nodash`, `ts`,
     `logical_date`, `data_interval_start`/`data_interval_end`, `run_id`, `params`, `dag_run.conf`,
-    `ti.xcom_pull`/`ti.try_number`, `Variable`, `S3Hook`) into the callable's call -- only the names the
+    `ti.xcom_pull`/`ti.try_number`, `Variable`, `S3Hook`, `outlet_events`, `previous_metadata`,
+    `asset_state_store`) into the callable's call -- only the names the
     callable's own signature declares (or everything, if it declares `**kwargs`), and supports the same
     set of variables as Jinja templates (`{{ ds }}`, `{{ logical_date | ds }}`, `{{ params.x }}`,
     `{{ var.value.FOO }}`) in `args`/`kwargs` string fields.
@@ -587,7 +752,14 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     context_mode: Literal["none", "airflow"] = Field(
         default="none",
-        description="'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`.",
+        description=(
+            "'airflow' injects the Airflow-compatible context described above; 'none' calls the callable "
+            "with just `args`/`kwargs`. In either mode a callable that declares `outlet_events` (Airflow's "
+            "outlet_events[asset].extra -> this materialization's metadata), `previous_metadata` (dict: "
+            "metadata of this asset's previous materialization) or `asset_state_store` (Airflow 3 "
+            "asset_state_store[asset].get/set, stored as `state/<key>` metadata and carried run to run) "
+            "receives it."
+        ),
     )
     params: Optional[Dict[str, Any]] = Field(default=None, description="Static dict exposed as `params` (mirrors Airflow's DAG-level params).")
     dag_run_conf_tag: Optional[str] = Field(
@@ -680,7 +852,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
-    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
+    asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional tags applied to the asset in the Dagster catalog: a mapping ({team: data}; non-string values become strings), or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (a tag with an empty value) -- e.g. [pii, team=data] -> {pii: '', team: data}.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-inferred from component name when unset.")
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
@@ -698,7 +870,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=("deps", "owners", "kinds"), csv=("partition_values",), tags=("asset_tags",))
+        return coerce_field_shapes(_bare_tags_to_pairs(data), lists=("deps", "owners", "kinds"), csv=("partition_values",), tags=("asset_tags",))
 
     @model_validator(mode="after")
     def _validate_inputs_and_jinja(self):
@@ -846,6 +1018,24 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             call_args: List[Any] = list(component.args or [])
             airflow_ti = None
 
+            # outlet_events / previous_metadata / asset_state_store: built only when the callable
+            # can receive them (declares the name, or takes **kwargs in airflow mode).
+            def _wants(name: str) -> bool:
+                return name in sig_params or (has_var_kw and component.context_mode == "airflow")
+
+            outlet_events = _OutletEventAccessors() if _wants("outlet_events") else None
+            state_store = None
+            asset_event_kwargs: Dict[str, Any] = {}
+            if outlet_events is not None:
+                asset_event_kwargs["outlet_events"] = outlet_events
+            if _wants("previous_metadata") or _wants("asset_state_store"):
+                previous = _previous_metadata(context, context.asset_key)
+                if _wants("previous_metadata"):
+                    asset_event_kwargs["previous_metadata"] = previous
+                if _wants("asset_state_store"):
+                    state_store = _AssetStateStore(previous)
+                    asset_event_kwargs["asset_state_store"] = state_store
+
             if component.context_mode == "airflow":
                 logical_date = None
                 data_interval_start = None
@@ -937,6 +1127,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "ti": airflow_ti,
                     "Variable": _AirflowVariable,
                     "S3Hook": _AirflowS3Hook,
+                    **asset_event_kwargs,
                 }
                 if has_var_kw:
                     call_kwargs.update(airflow_ctx)
@@ -952,6 +1143,10 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 call_args = _jinja_render_deep(call_args, jinja_ctx)
                 call_kwargs = _jinja_render_deep(call_kwargs, jinja_ctx)
 
+            for name, val in asset_event_kwargs.items():  # explicit params, any context_mode
+                if name in sig_params and call_kwargs.get(name) is None:
+                    call_kwargs[name] = val
+
             for name, val in upstream_kwargs.items():  # TaskFlow-style direct binding from `inputs`
                 if has_var_kw or name in sig_params:
                     call_kwargs.setdefault(name, val)
@@ -962,8 +1157,16 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # A returned dg.Output (value + metadata) or dg.MaterializeResult (metadata) passes
             # straight through -- also under timeout_seconds, where the callable runs on a worker
             # thread and can't reach the asset context. Keys pushed with ti.xcom_push are added
-            # as `xcom/<key>` metadata.
-            return _with_extra_metadata(result, _xcom_metadata(airflow_ti.pushed_xcoms) if airflow_ti else {})
+            # as `xcom/<key>` metadata; outlet_events[...].extra entries as plain metadata keys;
+            # asset_state_store values as `state/<key>`.
+            extra: Dict[str, Any] = {}
+            if outlet_events is not None:
+                extra.update(_plain_values_metadata(outlet_events.extra_metadata()))
+            if state_store is not None:
+                extra.update(_plain_values_metadata(state_store.metadata()))
+            if airflow_ti is not None:
+                extra.update(_xcom_metadata(airflow_ti.pushed_xcoms))
+            return _with_extra_metadata(result, extra)
 
         return dg.Definitions(assets=[_the_asset])
 

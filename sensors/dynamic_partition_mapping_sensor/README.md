@@ -38,6 +38,50 @@ right add/delete requests" plumbing -- not the mapping logic itself.
   (`Callable[[Sequence[Sequence[str]]], Sequence[str]]`) receives the full current key list
   per upstream def and returns the full downstream key list; the full escape hatch for
   anything the other modes don't fit.
+- `segments` -- Airflow's `ProductMapper`: each upstream key is split on `segment_separator`
+  (default `|`), segment *i* is mapped by `segment_mappers[i]`, and the results are re-joined.
+  See [Composite keys](#composite-keys-mapping_mode-segments) below.
+
+## Composite keys (`mapping_mode: segments`)
+
+For composite partition keys such as `region|timestamp`, list one mapper per segment:
+
+| Mapper | What it does to the segment |
+|---|---|
+| `identity` | Keeps it as is (Airflow `IdentityMapper`). |
+| `start_of_hour` / `start_of_day` / `start_of_week` / `start_of_month` / `start_of_quarter` / `start_of_year` | Parses it as a timestamp (ISO-8601, or `input_format`), truncates it to the start of the period (weeks start on Monday) and formats it with Airflow's default output format: `%Y-%m-%dT%H`, `%Y-%m-%d`, `%Y-%m-%d (W%V)`, `%Y-%m`, `%Y-Q{quarter}`, `%Y` (or `output_format`). Same as Airflow's `StartOfDayMapper` etc. |
+| `regex:<pattern>` | Keeps capture group 1 of the first match (or the whole match if the pattern has no group). The dict form `{type: regex, pattern: ..., replacement: '\1-\2'}` builds the result from the groups instead. |
+
+Use the dict form to pass options, e.g. `{type: start_of_day, input_format: "%Y%m%d%H", output_format: "%Y%m%d"}`.
+A key with the wrong number of segments, or a segment a mapper can't parse, is skipped with a
+warning in the sensor log.
+
+### Launching the downstream job
+
+Set `job_name` and `upstream_asset_key` to also launch a partitioned job: on each tick, every
+new materialization of `upstream_asset_key` (tracked in the sensor cursor) has its partition key
+mapped, the mapped key is added to `downstream_partitions_def_name` if it's new, and one run of
+`job_name` is launched per distinct mapped key, with that partition key. This is Airflow's
+`PartitionedAssetTimetable(assets=..., default_partition_mapper=...)`: each upstream partition
+event schedules one downstream run for the mapped key, so a later hour of the same region and day
+launches that region-day's run again. Run triggering works with the per-key modes (`identity`,
+`allowed_keys`, `fan_out`, `rollup`, `segments`).
+
+```yaml
+# Airflow: aggregate_regional_sales, scheduled on regional_sales with
+# ProductMapper(IdentityMapper(), StartOfDayMapper())
+type: dagster_community_components.DynamicPartitionMappingSensorComponent
+attributes:
+  sensor_name: aggregate_regional_sales_sensor
+  upstream_partitions_def_names: [regional_sales]       # "us|2026-06-14T03:00:00", ...
+  downstream_partitions_def_name: regional_sales_daily  # "us|2026-06-14", ...
+  mapping_mode: segments
+  segment_separator: "|"
+  segment_mappers: [identity, start_of_day]
+  upstream_asset_key: regional_sales
+  job_name: aggregate_regional_sales                    # partitioned by regional_sales_daily
+  default_status: RUNNING
+```
 
 ## Pruning
 
@@ -76,6 +120,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Optional: also launch this (partitioned) job for mapped keys. Needs `upstream_asset_key` and a per-key mapping_mode (identity / allowed_keys / fan_out / rollup / segments). Each tick, every NEW materialization of the ups… _(full docs in schema.json + component README)_ |
 | `minimum_interval_seconds` | `int` | — | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | STOPPED \| RUNNING |
 
@@ -90,6 +135,9 @@ attributes:
 | `expand_callable_path` | `str` | — | mapping_mode='fan_out' (required): 'module.path:function_name', Callable[[str], Sequence[str]] mapping one upstream key to 0+ downstream keys. |
 | `rollup_callable_path` | `str` | — | mapping_mode='rollup' (required): 'module.path:function_name', Callable[[str], str] mapping one upstream key to its rollup (downstream) key; results are deduped. |
 | `mapping_callable_path` | `str` | — | mapping_mode='custom' (required): 'module.path:function_name', Callable[[Sequence[Sequence[str]]], Sequence[str]] -- one key-list per upstream_partitions_def_names entry, in order; returns the full downstream key list. |
+| `segment_separator` | `str` | `"|"` | mapping_mode='segments' only: the character that separates a composite key's segments (Airflow ProductMapper's delimiter, default '\|'). |
+| `segment_mappers` | `List[Union[str, Dict[str, Any]]]` | — | mapping_mode='segments' (required): one mapper per key segment, in order (Airflow ProductMapper's child mappers). Each is 'identity'; a time truncation 'start_of_hour' \| 'start_of_day' \| 'start_of_week' (Monday) \| 'st… _(full docs in schema.json + component README)_ |
+| `upstream_asset_key` | `str` | — | With `job_name` (required then): slash-delimited key of the upstream asset whose partition materializations trigger runs. Its partition keys go through the same mapping_mode as the dynamic partition keys. |
 | `prune_stale_after_days` | `int` | — | When set, downstream keys this sensor has not seen among the derived set for this many days are removed via DeleteDynamicPartitionsRequest. Unset (default): no pruning, downstream keys only ever accumulate. |
 | `prune_state_path` | `str` | — | Where prune_stale_after_days persists {partition_key: last_seen} state. Defaults to './{sensor_name}_prune_state.json'. |
 

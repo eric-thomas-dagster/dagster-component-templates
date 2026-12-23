@@ -63,7 +63,7 @@
         "airflow"
       ],
       "label": "Context Mode",
-      "description": "'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`.",
+      "description": "'airflow' injects the Airflow-compatible context described above; 'none' calls the callable with just `args`/`kwargs`. In either mode a callable that declares `outlet_events` (Airflow's outlet_events[asset].extra -> this materialization's metadata), `previous_metadata` (dict: metadata of this asset's previous materialization) or `asset_state_store` (Airflow 3 asset_state_store[asset].get/set, stored as `state/<key>` metadata and carried run to run) receives it.",
       "required": false
     },
     "params": {
@@ -242,11 +242,11 @@
       "ui:widget": "list"
     },
     "asset_tags": {
-      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "description": "Tags applied to the asset in the Dagster catalog: a mapping, e.g. {\"domain\": \"finance\"}, or a list of 'key=value' / 'key:value' strings, or bare 'key' strings (empty value) -- e.g. [\"pii\", \"team=data\"].",
       "label": "Asset Tags",
       "required": false,
-      "type": "object",
-      "ui:widget": "key-value"
+      "type": ["object", "array"],
+      "items": { "type": "string" }
     },
     "kinds": {
       "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",

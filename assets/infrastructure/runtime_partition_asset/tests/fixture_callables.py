@@ -27,3 +27,26 @@ def plain_compute():
 def wants_upstream(upstream_a):
     CALLS["upstream_a"] = upstream_a
     return f"region-{upstream_a}", {"rows": upstream_a}
+
+
+REGIONS = ("us", "eu", "apac")
+TIMESTAMP = "2026-06-14T03:00:00"
+
+
+def emit_regions_list():
+    """ingest_regional_sales: one composite region|timestamp key per region, no payload."""
+    return [f"{r}|{TIMESTAMP}" for r in REGIONS]
+
+
+def emit_regions_dict():
+    """Several keys, each with its own payload."""
+    return {f"{r}|{TIMESTAMP}": {"region": r, "rows": i} for i, r in enumerate(REGIONS)}
+
+
+def emit_regions_shared_payload():
+    """(list_of_keys, payload): every key gets the same payload."""
+    return [f"{r}|{TIMESTAMP}" for r in REGIONS], {"batch": 1}
+
+
+def emit_no_keys():
+    return []

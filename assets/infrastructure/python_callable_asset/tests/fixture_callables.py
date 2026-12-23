@@ -104,3 +104,57 @@ def pushes_and_returns_output(ti):
 def reads_row_count(row_count):
     CALLS["row_count"] = row_count
     return row_count
+
+
+# --- outlet_events / previous_metadata / asset_state_store -------------------------------------
+
+class FakeAsset:
+    """Stands in for airflow.sdk.Asset / Dataset (only .uri / .name are read)."""
+
+    def __init__(self, name, uri):
+        self.name = name
+        self.uri = uri
+
+
+ORDERS = FakeAsset(name="orders/daily", uri="s3://warehouse/orders/daily")
+
+
+def sets_outlet_extra(*, outlet_events=None):
+    outlet_events[ORDERS].extra = {"row_count": 12, "tables": ["a", "b"]}
+    outlet_events[ORDERS].extra["source"] = "api"
+    outlet_events["s3://other"].extra["note"] = "string-keyed"
+    return "done"
+
+
+def outlet_extra_and_returns_output(outlet_events):
+    import dagster as dg
+
+    outlet_events[ORDERS].extra = {"row_count": 1, "own": "from-extra"}
+    return dg.Output("v", metadata={"own": "from-output"})
+
+
+def outlet_extra_via_kwargs(**context):
+    context["outlet_events"][ORDERS].extra["ds"] = context["ds"]
+    return "done"
+
+
+def reads_previous_metadata(previous_metadata):
+    CALLS.setdefault("previous", []).append(dict(previous_metadata))
+    return {"run": len(CALLS["previous"])}
+
+
+def counts_runs_with_previous_metadata(previous_metadata, outlet_events):
+    runs = (previous_metadata.get("total_runs") or 0) + 1
+    outlet_events["orders"].extra["total_runs"] = runs
+    return runs
+
+
+def state_store_watermark(asset_state_store=None):
+    """example_asset_state_store_producer's `load` task body, near verbatim."""
+    state = asset_state_store[ORDERS]
+    watermark = state.get("watermark", default="2026-01-01T00:00:00+00:00")
+    CALLS.setdefault("watermarks", []).append(watermark)
+    state.set("watermark", f"run-{len(CALLS['watermarks'])}")
+    state.set("total_runs", state.get("total_runs", default=0) + 1)
+    state.set("last_run_summary", {"rows_loaded": 5, "prev_watermark": watermark})
+    return 5

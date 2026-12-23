@@ -31,6 +31,24 @@ Same selection language this repo's other bulk/selection-driven components alrea
 
 By default the sensor fires as soon as **any** monitored asset has a new materialization (Airflow's `Dataset1 | Dataset2` schedule). Set `require_all: true` for Airflow's `Dataset1 & Dataset2`: the sensor fires only once **every** monitored asset has materialized since the last run request. Until then each tick skips with a reason naming the assets it is still waiting on, and the assets that already updated keep counting.
 
+## Mixed conditions (`condition`)
+
+For Airflow dataset conditions such as `(dataset_a & dataset_b) | dataset_c`, set `condition` to the same expression over the monitored asset keys (slash-delimited, as resolved from `monitored_selection`): `&` (and), `|` (or), parentheses; `&` binds tighter than `|`.
+
+```yaml
+attributes:
+  sensor_name: orders_ready_sensor
+  monitored_selection: ["raw/orders", "raw/customers", "manual/override"]
+  condition: "(raw/orders & raw/customers) | manual/override"
+  job_name: build_orders_job
+```
+
+The sensor keeps one queue of the monitored assets that updated since the last run request. Each tick it checks the condition over that queue: if true it requests a run and starts over for every monitored asset; if not, it skips (naming what has updated so far) and keeps the queue. The expression is checked when the component loads: bad syntax, or a key that isn't one of the monitored assets, is an error. `condition` and `require_all` can't be combined.
+
+## Run keys
+
+Each run request's `run_key` names the materializations it consumes (`<sensor_name>:<storage ids>`). Before, the key came from the cursor as it was before the tick, so the first run was always `<sensor_name>_None`; after a cursor reset, or a sensor recreated with the same name, that key repeated and Dagster silently dropped the run.
+
 The sensor declares `job_name` as its target, so Dagster accepts its `RunRequest` for a job defined anywhere in the same code location (before this, ticks failed with "RunRequest for a sensor lacking a specified target" even though `dg check defs` passed).
 
 An empty match raises a clear error naming the sensor and how many sibling assets were found, rather than silently creating a sensor that never fires.
@@ -53,7 +71,13 @@ An empty match raises a clear error naming the sensor and how many sibling asset
 |---|---|---|---|
 | `minimum_interval_seconds` | `int` | `30` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"stopped"` | 'running' or 'stopped' -- initial status of the sensor. |
-| `require_all` | `bool` | `False` | False (default): fire when ANY monitored asset has a new materialization (Airflow `Dataset1 \| Dataset2`). True: fire only once EVERY monitored asset has a new materialization since the last run request (Airflow `Dataset1 & Dataset2`); assets that updated early are remembered until the rest catch up. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `require_all` | `bool` | `false` | False (default): fire when ANY monitored asset has a new materialization (Airflow `Dataset1 \| Dataset2`). True: fire only once EVERY monitored asset has a new materialization since the last run request (Airflow `Dataset… _(full docs in schema.json + component README)_ |
+| `condition` | `str` | — | Mixed any/all condition over the monitored assets, like an Airflow dataset condition: monitored asset keys, slash-delimited (e.g. 'sap/bseg'), '&' (and), '\|' (or) and parentheses, e.g. '(a & b) \| c'. Assets that update… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

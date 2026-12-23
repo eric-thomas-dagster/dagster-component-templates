@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
 def _build_partitions_def(
@@ -550,6 +550,17 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_key: str = Field(description="Dagster asset key, slash-delimited (e.g. 'mydag/mytask').")
+    op_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name of the op that computes the asset (letters, digits and underscores). Unset "
+            "(default): Dagster names it after the asset key (e.g. 'mydag__mytask'), as before. Set it "
+            "when a job (or another op) in the same code location already has that name -- e.g. an "
+            "Airflow 3 `@asset` DAG, whose task id equals the DAG id, converted to this asset plus a "
+            "job of the same name -- which otherwise fails with 'Op/Graph definition names must be "
+            "unique'."
+        ),
+    )
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.tasks:extract').")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
@@ -674,6 +685,16 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
 
+    @field_validator("op_name")
+    @classmethod
+    def _validate_op_name(cls, v):
+        if v is not None and not re.fullmatch(r"[A-Za-z0-9_]+", v):
+            raise ValueError(
+                f"op_name {v!r} is not a valid Dagster name: use only letters, digits and underscores "
+                "(e.g. replace '-' and '.' in an Airflow task_id with '_')."
+            )
+        return v
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -765,21 +786,36 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         all_deps = asset_deps + [k for k in metadata_input_deps if k not in ins_keys and k not in asset_deps]
         timeout_seconds = component.timeout_seconds
 
-        @dg.asset(
-            key=dg.AssetKey(component.asset_key.split("/")),
+        _asset_key_obj = dg.AssetKey(component.asset_key.split("/"))
+        _common = dict(
             ins=ins or None,
             deps=all_deps,
             group_name=component.group_name,
-            description=component.description,
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
+            pool=component.pool,
+        )
+        _spec_kwargs = dict(
+            description=component.description,
             freshness_policy=_freshness_policy_obj,
             owners=component.owners or [],
             tags=component.asset_tags or None,
             kinds=set(component.kinds) if component.kinds else None,
-            pool=component.pool,
         )
+        if component.op_name:
+            # @dg.asset can't name its op when key= is given, so a one-output multi_asset carries the
+            # chosen op name. The output keeps @dg.asset's own name ('result'), so a returned
+            # dg.Output / dg.MaterializeResult behaves the same.
+            _asset_decorator = dg.multi_asset(
+                name=component.op_name,
+                outs={"result": dg.AssetOut(key=_asset_key_obj, **_spec_kwargs)},
+                **_common,
+            )
+        else:
+            _asset_decorator = dg.asset(key=_asset_key_obj, **_common, **_spec_kwargs)
+
+        @_asset_decorator
         # No return annotation on purpose: `-> Any` made Dagster reject a returned dg.Output
         # ("received Output object for output 'result' which does not have an Output annotation").
         def _the_asset(context: dg.AssetExecutionContext, **upstream_kwargs):

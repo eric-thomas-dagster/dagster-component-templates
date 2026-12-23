@@ -2041,7 +2041,7 @@ def _read_state_file(path: str) -> dict:
     if "://" in path:
         import fsspec
         try:
-            with fsspec.open(path, "r") as fh:
+            with fsspec.open(path, "r", encoding="utf-8") as fh:
                 return json.load(fh)
         except FileNotFoundError:
             return {}
@@ -2055,7 +2055,7 @@ def _write_state_file(path: str, doc: dict) -> None:
     text = json.dumps(doc, indent=2, sort_keys=True, default=str)
     if "://" in path:
         import fsspec
-        with fsspec.open(path, "w") as fh:
+        with fsspec.open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         return
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)

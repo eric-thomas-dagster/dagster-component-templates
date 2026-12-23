@@ -50,3 +50,39 @@ def emit_regions_shared_payload():
 
 def emit_no_keys():
     return []
+
+
+# --- outlet_events (Airflow 3 task bodies, copied unchanged) -----------------------------------
+class _Asset:
+    """Stand-in for Airflow's `Asset(uri=..., name=...)`."""
+
+    def __init__(self, uri, name):
+        self.uri = uri
+        self.name = name
+
+
+regional_sales = _Asset(uri="file://incoming/sales/regional.csv", name="regional_sales")
+
+
+def ingest_sales(*, outlet_events=None):
+    """Airflow's example_asset_partition `ingest_sales`, unchanged."""
+    timestamp = "2026-06-14T03:00:00"
+    for region in ("us", "eu", "apac"):
+        outlet_events[regional_sales].add_partitions(f"{region}|{timestamp}")
+
+
+def ingest_with_extra_and_return(outlet_events):
+    outlet_events[regional_sales].add_partitions(["us|x", "eu|x"])
+    outlet_events[regional_sales].extra["source"] = "api"
+    outlet_events["regional_sales"].extra["rows"] = 12  # a string addresses the same asset
+    return {"batch": 9}
+
+
+def ingest_via_kwargs(**context):
+    context["outlet_events"][regional_sales].partition_keys = ["apac|y"]
+    CALLS["keys_seen"] = list(context["outlet_events"][regional_sales].partition_keys)
+
+
+def extra_only(outlet_events=None):
+    outlet_events[regional_sales].extra = {"note": "tagged"}
+    return {"rows": 3}

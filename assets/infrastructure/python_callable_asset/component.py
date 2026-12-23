@@ -276,12 +276,20 @@ class _AirflowTaskInstance:
     (the only upstreams this component loads a value for); `try_number` mirrors Dagster's 0-indexed
     `context.retry_number` as Airflow's 1-indexed convention. `xcom_push(key, value)` records a keyed
     XCom for this task: it can be read back with `xcom_pull(key=...)` in the same callable and is
-    recorded on the materialization as metadata `xcom/<key>`."""
+    recorded on the materialization as metadata `xcom/<key>`.
 
-    def __init__(self, upstream_values: Dict[str, Any], retry_number: int, task_id: Optional[str] = None):
+    Other runs / other DAGs, as Airflow 3 writes it: `xcom_pull(dag_id=..., task_ids=...,
+    key=..., include_prior_dates=True, run_id=...)` reads an XCom recorded by an earlier run
+    (see `_xcom_lookup`); `task_ids` may be a list (-> a list of values, None for each one
+    not found)."""
+
+    def __init__(self, upstream_values: Dict[str, Any], retry_number: int, task_id: Optional[str] = None,
+                 dag_id: Optional[str] = None, lookup: Optional[Any] = None):
         self._upstream_values = upstream_values
         self.try_number = retry_number + 1
         self.task_id = task_id
+        self.dag_id = dag_id
+        self._lookup = lookup  # (dag_id, task_id, key, run_id) -> value or None
         self.pushed_xcoms: Dict[str, Any] = {}
 
     def xcom_push(self, key: str, value: Any) -> None:
@@ -289,12 +297,30 @@ class _AirflowTaskInstance:
             raise ValueError(f"ti.xcom_push: key must be a non-empty string, got {key!r}.")
         self.pushed_xcoms[key] = value
 
-    def xcom_pull(self, task_ids: Optional[str] = None, key: str = "return_value") -> Any:
+    def xcom_pull(self, task_ids: Any = None, key: Optional[str] = "return_value", dag_id: Optional[str] = None,
+                  include_prior_dates: bool = False, *, run_id: Optional[str] = None, default: Any = None,
+                  **_ignored: Any) -> Any:
+        key = key or "return_value"
+        if isinstance(task_ids, (list, tuple)):
+            return [self._pull_one(t, key, dag_id, include_prior_dates, run_id, default) for t in task_ids]
+        return self._pull_one(task_ids, key, dag_id, include_prior_dates, run_id, default)
+
+    def _pull_one(self, task_ids: Any, key: str, dag_id: Optional[str], include_prior_dates: bool,
+                  run_id: Optional[str], default: Any) -> Any:
+        if task_ids is not None:
+            task_ids = str(task_ids)
+        own_dag = dag_id is None or dag_id == self.dag_id
         own_task = task_ids is None or (self.task_id is not None and task_ids == self.task_id)
-        if own_task and key in self.pushed_xcoms:
+        if own_task and own_dag and run_id is None and key in self.pushed_xcoms:
             return self.pushed_xcoms[key]
         if task_ids is None:
-            return None
+            return default
+        cross_run = dag_id is not None or run_id is not None or include_prior_dates
+        if cross_run:
+            if own_dag and run_id is None and key == "return_value" and task_ids in self._upstream_values:
+                return self._upstream_values[task_ids]
+            value = self._lookup(dag_id, task_ids, key, run_id) if self._lookup is not None else None
+            return default if value is None else value
         if task_ids not in self._upstream_values:
             raise ValueError(
                 f"ti.xcom_pull(task_ids={task_ids!r}): {task_ids!r} is not declared in `inputs` "
@@ -321,6 +347,105 @@ def _xcom_metadata(pushed: Dict[str, Any]) -> Dict[str, Any]:
         else:
             out[f"xcom/{key}"] = value
     return out
+
+
+# --- XComs across runs (same format as task_graph_job) -----------------------------------------
+# Each materialization records `airflow/task_id` and `airflow/xcom` ({key: value}, `return_value`
+# included, JSON values only) -- the metadata task_graph_job writes per step -- so a later run of
+# this component, or a task_graph_job step, can `xcom_pull(dag_id=..., task_ids=...)` it.
+
+XCOM_RUNS_LIMIT = 50          # runs a cross-run xcom_pull looks back through
+XCOM_METADATA_LIMIT = 65536   # bytes of JSON kept as `airflow/xcom` metadata
+
+
+def _md_python(md) -> dict:
+    """Dagster metadata -> plain values (a MetadataValue's `.value`)."""
+    return {k: getattr(v, "value", v) for k, v in (md or {}).items()}
+
+
+def _xcom_record(value: Any, pushed: Optional[Dict[str, Any]]) -> Optional[dict]:
+    """This task's XComs as JSON for its `airflow/xcom` metadata ({key: value}, `return_value`
+    included). Values that aren't JSON are left out; None if the whole record is over the limit."""
+    data = {}
+    for k, v in [*(pushed or {}).items(), ("return_value", value)]:
+        try:
+            data[str(k)] = json.loads(json.dumps(v))
+        except (TypeError, ValueError):
+            continue
+    text = json.dumps(data)
+    return data if len(text.encode("utf-8")) <= XCOM_METADATA_LIMIT else None
+
+
+def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Optional[str] = None) -> Any:
+    """An XCom of another run: `run_id`'s, else the newest earlier run (of the last
+    XCOM_RUNS_LIMIT) of job `dag_id` where task `task_id` recorded `key` as `airflow/xcom` step
+    output metadata. None when there is none."""
+    inst = context.instance
+    if run_id:
+        run_ids = [str(run_id)]
+    else:
+        runs = inst.get_runs(dg.RunsFilter(job_name=dag_id), limit=XCOM_RUNS_LIMIT)
+        run_ids = [r.run_id for r in runs if r.run_id != context.run.run_id]
+    for rid in run_ids:
+        for rec in inst.get_records_for_run(rid, of_type=dg.DagsterEventType.STEP_OUTPUT).records:
+            md = _md_python(getattr(rec.event_log_entry.dagster_event.event_specific_data, "metadata", None))
+            if md.get("airflow/task_id") != task_id:
+                continue
+            data = md.get("airflow/xcom")
+            if isinstance(data, dict) and key in data:
+                return data[key]
+    return None
+
+
+def _xcom_from_asset(context, asset_key_str: str, key: str) -> Any:
+    """An XCom read off the latest materialization of asset `asset_key_str` (any run, this one
+    included): its `airflow/xcom` record, else its `xcom/<key>` metadata, else -- for
+    `return_value` -- the asset's value loaded through its IO manager. None when there is none."""
+    try:
+        akey = dg.AssetKey.from_user_string(asset_key_str)
+    except Exception:  # noqa: BLE001
+        return None
+    record = context.instance.get_latest_materialization_event(akey)
+    if record is None:
+        return None
+    mat = record.asset_materialization
+    md = _md_python(mat.metadata if mat else {})
+    data = md.get("airflow/xcom")
+    if isinstance(data, dict) and key in data:
+        return data[key]
+    if f"xcom/{key}" in md:
+        return md[f"xcom/{key}"]
+    if key != "return_value":
+        return None
+    try:
+        return context.op_execution_context.load_asset_value(akey)
+    except Exception:  # noqa: BLE001 -- no IO-manager value (e.g. a runless report): nothing to pull
+        return None
+
+
+def _xcom_lookup(context, dag_id: Optional[str], task_id: str, key: str, run_id: Optional[str]) -> Any:
+    """`ti.xcom_pull(dag_id=..., task_ids=task_id, key=...)` across runs. First the newest run of
+    job `dag_id` (default: this run's job) whose step recorded `airflow/task_id == task_id`
+    (task_graph_job steps, and python_callable_asset materializations, record that); then -- the
+    usual shape of a converted Airflow 3 `@asset` DAG, whose asset key is its dag_id / task_id --
+    the latest materialization of asset `<dag_id>/<task_id>`, then of asset `<task_id>`."""
+    value = _xcom_from_runs(context, dag_id or context.job_name, task_id, key, run_id)
+    if value is not None or run_id:
+        return value
+    candidates = [task_id] if not dag_id or dag_id == task_id else [f"{dag_id}/{task_id}", task_id]
+    for cand in candidates:
+        value = _xcom_from_asset(context, cand, key)
+        if value is not None:
+            return value
+    return None
+
+
+def _result_value(result: Any) -> Any:
+    if isinstance(result, dg.Output):
+        return result.value
+    if isinstance(result, dg.MaterializeResult):
+        return getattr(result, "value", None)
+    return result
 
 
 def _with_extra_metadata(result: Any, extra: Dict[str, Any]) -> Any:
@@ -378,7 +503,7 @@ class _OutletEventAccessor:
     def add_partitions(self, *keys: Any) -> None:
         raise NotImplementedError(
             "outlet_events[...].add_partitions(...) records partition keys chosen at run time: use "
-            "RuntimePartitionAssetComponent (key_source='callable_return', return the list of keys)."
+            "RuntimePartitionAssetComponent, whose outlet_events supports add_partitions (the task body runs unchanged)."
         )
 
 
@@ -1113,6 +1238,8 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 airflow_ti = _AirflowTaskInstance(
                     upstream_kwargs, context.retry_number, task_id=context.asset_key.to_python_identifier(),
+                    dag_id=context.job_name,
+                    lookup=lambda dag_id, task_id, key, run_id: _xcom_lookup(context, dag_id, task_id, key, run_id),
                 )
                 airflow_ctx: Dict[str, Any] = {
                     "ds": logical_date.strftime("%Y-%m-%d"),
@@ -1166,6 +1293,12 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 extra.update(_plain_values_metadata(state_store.metadata()))
             if airflow_ti is not None:
                 extra.update(_xcom_metadata(airflow_ti.pushed_xcoms))
+            # The XCom record task_graph_job writes per step, so a later run (this component's
+            # `xcom_pull(dag_id=..., include_prior_dates=True)`, or a task_graph_job step) can read it.
+            extra["airflow/task_id"] = context.asset_key.path[-1]
+            xcom = _xcom_record(_result_value(result), airflow_ti.pushed_xcoms if airflow_ti is not None else None)
+            if xcom is not None:
+                extra["airflow/xcom"] = dg.MetadataValue.json(xcom)
             return _with_extra_metadata(result, extra)
 
         return dg.Definitions(assets=[_the_asset])

@@ -19,7 +19,7 @@ Run an arbitrary Python callable as a Dagster asset — the Airflow `PythonOpera
 | `run_id` | `context.run.run_id` |
 | `params` | the component's static `params` field, with the run conf's keys merged over it (see below) |
 | `dag_run` | object with `.conf` — JSON-decoded from the `dag_run_conf_tag` run tag, or `{}` |
-| `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`), `.xcom_push(key, value)` / `.xcom_pull(key=...)` for keyed XComs of this task (recorded as `xcom/<key>` metadata, see below), `.task_id` and `.try_number` (`context.retry_number + 1`) |
+| `ti` | object with `.xcom_pull(task_ids=name)` (resolves from `inputs`; with `dag_id=` / `include_prior_dates=True` / `run_id=` it reads earlier runs, and `task_ids` may be a list -- see [XComs of other runs](#xcoms-of-other-runs-dag_id-include_prior_dates-list-task_ids)), `.xcom_push(key, value)` / `.xcom_pull(key=...)` for keyed XComs of this task (recorded as `xcom/<key>` metadata, see below), `.task_id` and `.try_number` (`context.retry_number + 1`) |
 | `Variable` | `Variable.get(key, default_var=None)` reads env var `AIRFLOW_VAR_<KEY upper>` — Airflow's own real, documented env-var-backing convention |
 | `S3Hook` | a small, **explicitly partial** shim over boto3: `get_key`, `check_for_key`, `load_string`, `read_key` only |
 | `outlet_events` | `outlet_events[asset].extra` -- see [Asset events and state](#asset-events-and-state-outlet_events-previous_metadata-asset_state_store) |
@@ -156,6 +156,40 @@ def extract(ti):
     return dg.Output(rows, metadata={"source": "api"})
 ```
 
+## XComs of other runs: `dag_id`, `include_prior_dates`, list `task_ids`
+
+A copied Airflow 3 task that reads another DAG's (or an earlier run's) XCom runs unchanged:
+
+```python
+def report(**context):
+    quotes = context["ti"].xcom_pull(
+        dag_id="raw_zen_quotes", task_ids="raw_zen_quotes", key="return_value", include_prior_dates=True,
+    )
+```
+
+`ti.xcom_pull(task_ids, key="return_value", dag_id=None, include_prior_dates=False, *, run_id=None, default=None)`:
+
+- With none of `dag_id` / `include_prior_dates` / `run_id`, nothing changes: `task_ids` must be declared in
+  `inputs` (this run's value), else it raises naming the fix.
+- With any of them, a `task_ids` declared in `inputs` still returns this run's value (for `key="return_value"`
+  and no other `dag_id`); otherwise the value comes from an earlier run, looked up in this order:
+  1. the newest of the last 50 runs of job `dag_id` (default: this run's job) -- or exactly run `run_id` --
+     with a step that recorded `airflow/task_id == task_ids` and `key` in its `airflow/xcom` metadata (what a
+     `task_graph_job` step, and this component, record);
+  2. the latest materialization of asset `<dag_id>/<task_ids>`, then of asset `<task_ids>` (the usual shape
+     of a converted Airflow 3 `@asset` DAG, whose asset key is its dag_id and task id): its `airflow/xcom`
+     record, else its `xcom/<key>` metadata, else -- for `return_value` only -- the asset's value loaded
+     through its IO manager. Dagster only loads that value for an asset the consumer lists in `deps` (or
+     `inputs`), so add the producer to `deps` when it is a plain asset that records no `airflow/xcom`.
+- `include_prior_dates` does not filter by logical date: the newest recorded value wins.
+- Nothing found -> `None` (or `default=`). A list `task_ids` returns a list, `None` for each one not found
+  (Airflow's semantics).
+
+Every materialization records the same XCom metadata `task_graph_job` writes per step, so a later
+`python_callable_asset` or a `task_graph_job` step can pull it: `airflow/task_id` (the asset key's last
+segment) and `airflow/xcom` -- `{key: value}` for every `ti.xcom_push`ed key plus `return_value`
+(JSON-serialisable values only; the whole record is left out past 64 KiB).
+
 ## Asset events and state: `outlet_events`, `previous_metadata`, `asset_state_store`
 
 These three are passed to any callable whose signature names them, **in either `context_mode`**
@@ -169,7 +203,8 @@ always means *this* asset, since the component materializes exactly one.
   materialization (dicts/lists as JSON, other values as they are, non-JSON values as their `repr`).
   Keys of a returned `dg.Output` / `dg.MaterializeResult` win over the same keys from `.extra`.
   `outlet_events[asset].add_partitions(...)` is not supported here: use
-  `RuntimePartitionAssetComponent`, whose callable returns the partition keys.
+  `RuntimePartitionAssetComponent`, which passes the callable an `outlet_events` whose
+  `add_partitions(...)` chooses the partition keys (the Airflow task body runs unchanged).
 - **`previous_metadata`** -- a plain dict of the metadata of this asset's latest materialization
   before this run (any partition), `{}` the first time. Values are plain Python values (JSON
   metadata comes back as dicts/lists). Use it to carry state run to run:

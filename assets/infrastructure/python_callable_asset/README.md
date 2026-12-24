@@ -1,5 +1,7 @@
 # PythonCallableAsset
 
+> **For general Python, use [`python_asset`](../python_asset/README.md)** (`callable_path` + `args`/`kwargs`/`inputs`, or inline `code`, optional loop, retries and pool). This component is the variant for callables that expect an Airflow task context (`context_mode: airflow`, `params`/`dag_run.conf`, XCom); its fields are unchanged.
+
 Run an arbitrary Python callable as a Dagster asset — the Airflow `PythonOperator` / `@task` equivalent. With `context_mode: "airflow"`, the callable is given an Airflow-compatible execution context so a converted callable body can run largely unmodified, without needing a real Airflow installation.
 
 ## The two modes

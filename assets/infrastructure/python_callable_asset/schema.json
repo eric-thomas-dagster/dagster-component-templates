@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonCallableAssetComponent",
-  "description": "Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / @task equivalent, with an optional Airflow-compatible execution context.",
-  "summary": "Run an arbitrary Python callable as a Dagster asset.",
+  "description": "Run a Python callable as a Dagster asset with an optional emulated Airflow task context (context_mode: airflow). For general Python use python_asset.",
+  "summary": "Run a Python callable with an optional emulated Airflow task context.",
   "category": "infrastructure",
   "icon": "Function",
   "x-dagster-io": {

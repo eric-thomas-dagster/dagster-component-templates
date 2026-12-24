@@ -2,6 +2,13 @@
 
 Run a `dbt` command (run, build, test, snapshot) as a Dagster job — no asset modeling.
 
+The op runs dbt through `DbtCommandResource.run` from `resources/dbt_command_resource`, the one dbt CLI
+implementation shared with `dbt_command_asset`: output streams into the run log line by line, relative
+`project_dir`/`profiles_dir` resolve against the working directory, `command: source` runs
+`dbt source freshness`, and a non-zero exit fails the op with the exit code, command and stderr as
+metadata. For dbt as an asset use `dbt_command_asset` (one asset) or `enriched_dbt_project` (one asset
+per model).
+
 ## Dependencies
 - `dbt-core`
 

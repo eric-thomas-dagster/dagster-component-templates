@@ -1,9 +1,14 @@
 """DbtRunJobComponent.
 
 Run a `dbt` command (run, build, test, snapshot) as a Dagster job — no asset modeling.
+
+The op runs dbt through `DbtCommandResource.run` from `resources/dbt_command_resource` (loaded from
+the sibling file, see `_dbt_cli`), the one dbt CLI implementation shared with
+`assets/infrastructure/dbt_command_asset`: output streams into the run log line by line, relative
+project/profiles paths resolve against the working directory, `source` runs `dbt source freshness`,
+and a non-zero exit fails the op with the exit code, command and stderr as metadata.
 """
 
-import os
 from typing import Optional
 
 import dagster as dg
@@ -49,6 +54,39 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _dbt_cli():
+    """The shared dbt CLI implementation: resources/dbt_command_resource/component.py (the same
+    code DbtCommandResource.run and dbt_command_asset use). Loaded from the sibling file so the
+    two always match, else from the installed package."""
+    import importlib
+    import importlib.util
+    import pathlib
+    import sys
+
+    name = "_dagster_community_shared_dbt_cli"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    path = pathlib.Path(__file__).resolve().parents[2] / "resources" / "dbt_command_resource" / "component.py"
+    if path.is_file():
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return mod
+    try:
+        return importlib.import_module("dagster_community_components.resources.dbt_command_resource.component")
+    except ImportError as exc:
+        raise ImportError(
+            "dbt_run_job uses resources/dbt_command_resource/component.py from Eric's component library at the same relative path "
+            "(the library's folder layout) -- or pip install dagster-community-components."
+        ) from exc
+
+
 class DbtRunJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a `dbt` command (run, build, test, snapshot) as a Dagster job — no asset modeling."""
 
@@ -83,20 +121,14 @@ class DbtRunJobComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.op(name=f"{self.job_name}_op")
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
-            import subprocess, json as _json
-            cmd = ["dbt", self.command, "--project-dir", self.project_dir]
-            if self.profiles_dir: cmd += ["--profiles-dir", self.profiles_dir]
-            if self.target: cmd += ["--target", self.target]
-            if self.select: cmd += ["--select", self.select]
-            if self.exclude: cmd += ["--exclude", self.exclude]
-            if self.full_refresh: cmd.append("--full-refresh")
-            if self.vars: cmd += ["--vars", _json.dumps(self.vars)]
-            context.log.info(" ".join(cmd))
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if r.stdout: context.log.info(r.stdout)
-            if r.stderr: context.log.warning(r.stderr)
-            if r.returncode != 0:
-                raise Exception(f"dbt {self.command} failed exit={r.returncode}")
+            resource = _dbt_cli().DbtCommandResource(project_dir=self.project_dir, profiles_dir=self.profiles_dir)
+            result = resource.run(
+                command=self.command, select=self.select, exclude=self.exclude,
+                full_refresh=self.full_refresh, target=self.target, vars=self.vars,
+                log=context.log,
+            )
+            context.log.info(f"dbt {self.command} finished: exit={result['exit_code']}")
+            return None
 
         @dg.job(name=self.job_name, tags=self.tags or None)
         def _the_job():

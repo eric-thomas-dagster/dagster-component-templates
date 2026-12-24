@@ -1,6 +1,26 @@
 # LoopGateAsset
 
-Repeat a step's work until a condition is met — Airflow 3.4's task-loop feature (`@task_group.loop(max_iterations=, until=)`).
+## Deprecated
+
+Use [`python_asset`](../python_asset/README.md) with `callable_path` and `loop_max_iterations`. This
+component still loads (it now builds a `python_asset` and emits a `DeprecationWarning`). Equivalent
+`defs.yaml`:
+
+```yaml
+type: dagster_community_components.PythonAssetComponent
+attributes:
+  asset_name: d/loop                         # was asset_key
+  callable_path: mypkg.tasks:poll
+  loop_max_iterations: 10                    # was max_iterations
+  loop_until_callable_path: mypkg.tasks:done # was until_callable_path
+  # feedback_mode: true      -> loop_mode: feedback
+  # feedback_input / feedback_iteration_output / feedback_output / feedback_on_max_iterations
+  #   -> loop_feedback_input / loop_feedback_iteration_output / loop_feedback_output / loop_on_max_iterations
+  # args, kwargs, inputs, deps, retry_policy_*, pool, timeout_seconds: same names
+```
+
+
+Repeat a step's work until a condition is met (the shape of Airflow 3.4's task-loop).
 
 `LoopGateOperator` (the name this was requested under) is **not** a published, importable Airflow operator class — it's the internal name Airflow's own UI shows for the gate task the `.loop()` feature generates after a looped task group's terminal task (verified against Airflow 3.4.0's own docs and Astronomer's task-loops guide, not guessed). The real, user-facing mechanism: a task group runs its body, then a gate task calls the `until` callable, which decides — via a `loop` object carrying `.result`/`.previous`/`.index`/`.max_iterations` — whether to run the body again. `until` must return `bool` or a `(stop, reason)` pair; any other return value, including a forgotten `return`, fails the gate. No `until` → a fixed-count loop that always succeeds after `max_iterations` runs.
 
@@ -8,7 +28,7 @@ This component models that same shape as **one Dagster asset**: the body callabl
 
 ## The body callable
 
-`callable_path`: `"module.path:function_name"`. Called once per iteration with the same TaskFlow-style `inputs`/`args`/`kwargs` binding as `python_callable_asset` — `inputs` values are loaded via the IO manager **once, before the loop starts**, and bound to any matching parameter name the callable's signature declares; `args`/`kwargs` are static and repeated on every iteration.
+`callable_path`: `"module.path:function_name"`. Called once per iteration with `args`, `kwargs` and each `inputs` value under its own name (python_asset's `callable_path` binding) — `inputs` values are loaded via the IO manager **once, before the loop starts**, and bound to any matching parameter name the callable's signature declares; `args`/`kwargs` are static and repeated on every iteration.
 
 ```python
 # myproject/refine.py
@@ -85,8 +105,8 @@ dict `{name: DataFrame}`. `feedback_on_max_iterations`: `warn` (default), `fail`
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | The asset's key, slash-delimited. |
-| `callable_path` | `str` | 'module.path:function_name'. The loop body -- called once per iteration with the same TaskFlow-style `inputs`/`args`/`kwargs` binding as python_callable_asset. |
-| `max_iterations` | `int` | Maximum number of times the body runs. Required, same as Airflow's own `.loop(max_iterations=...)`. |
+| `callable_path` | `str` | 'module.path:function_name'. The loop body -- called once per iteration with `args`, `kwargs` and each `inputs` value under its own name (python_asset's callable_path binding). |
+| `max_iterations` | `int` | Maximum number of times the body runs. Required. |
 
 ### Execution
 
@@ -109,24 +129,24 @@ dict `{name: DataFrame}`. `feedback_on_max_iterations`: `warn` (default), `fail`
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Retries the WHOLE loop from iteration 0 -- see this component's module docstring for how this differs from a real Airflow gate's own per-iteration retry. |
+| `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Retries the WHOLE loop from its first iteration. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `until_callable_path` | `str` | — | 'module.path:function_name'. Called as until_fn(loop=LoopState(...)) after every iteration. Must return bool or (stop: bool, reason). Omit for a fixed-count loop (runs max_iterations times, always succeeds). |
-| `feedback_mode` | `bool` | `false` | Alteryx iterative macro: feed the body's iteration frame back as input until empty, union the other outputs. |
-| `feedback_input` | `str` | — | `inputs` key holding the starting frame (optional with one input). |
-| `feedback_iteration_output` | `str` | `"iteration"` | Dict returns: key of the frame fed back. |
-| `feedback_output` | `str` | — | Dict returns: which unioned output to return (default: the only one, else a dict of all). |
-| `feedback_on_max_iterations` | `str` | `"warn"` | `warn`, `fail` or `append_remaining` when rows are still iterating at max_iterations. |
 | `args` | `List[Any]` | — | Static positional arguments passed to the body callable on every iteration. |
 | `kwargs` | `Dict[str, Any]` | — | Static keyword arguments passed to the body callable on every iteration. |
-| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (TaskFlow-style) -- same shap… _(full docs in schema.json + component README)_ |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (or takes **kwargs). |
+| `feedback_mode` | `bool` | `false` | Iterative-macro mode (feedback loop). The starting DataFrame is the `feedback_input` upstream; each iteration the body callable receives the current frame (bound to the parameter named like that input; `iteration_number`… _(full docs in schema.json + component README)_ |
+| `feedback_input` | `str` | — | feedback_mode: name of the `inputs` entry that holds the starting frame and receives the fed-back iteration frame. May be omitted when `inputs` has one entry. |
+| `feedback_iteration_output` | `str` | `"iteration"` | feedback_mode with dict returns: the key of the output fed back as the next input. |
+| `feedback_output` | `str` | — | feedback_mode with dict returns: the unioned output the asset returns. Unset: the only non-iteration output as a DataFrame, or a dict {name: unioned DataFrame} when there are several. Ignored for tuple returns. |
+| `feedback_on_max_iterations` | `Literal['warn', 'fail', 'append_remaining']` | `"warn"` | feedback_mode: what happens when max_iterations is reached with rows still in the iteration frame: warn (log a warning, drop them), fail (fail the run), append_remaining (union them into the returned output). |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

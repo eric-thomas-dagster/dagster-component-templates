@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.LoopGateAssetComponent",
-  "description": "Repeat a step's work until a condition is met -- Airflow 3.4's task-loop (@task_group.loop(max_iterations=, until=)).",
-  "summary": "Repeat a step's work until a condition is met.",
+  "description": "Deprecated: use `python_asset`. Set callable_path and loop_max_iterations (until_callable_path -> loop_until_callable_path, feedback_mode -> loop_mode: feedback). Repeat a callable until a condition is met, as one asset.",
+  "summary": "Deprecated: use `python_asset`. Repeat a callable until a condition is met.",
   "category": "infrastructure",
   "icon": "Repeat",
   "x-dagster-io": {
@@ -20,13 +20,13 @@
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "'module.path:function_name'. The loop body -- called once per iteration with the same TaskFlow-style inputs/args/kwargs binding as python_callable_asset.",
+      "description": "'module.path:function_name'. The loop body -- called once per iteration with `args`, `kwargs` and each `inputs` value under its own name (python_asset's callable_path binding).",
       "required": true
     },
     "max_iterations": {
       "type": "integer",
       "label": "Max Iterations",
-      "description": "Maximum number of times the body runs. Required, same as Airflow's own .loop(max_iterations=...).",
+      "description": "Maximum number of times the body runs. Required.",
       "required": true
     },
     "until_callable_path": {
@@ -38,7 +38,7 @@
     "feedback_mode": {
       "type": "boolean",
       "label": "Feedback Mode",
-      "description": "Iterative-macro mode (feedback loop). The starting DataFrame is the `feedback_input` upstream; each iteration the body callable receives the current frame (bound to the parameter named like that input; `iteration_number`, 0-based, is passed too if declared) and returns either (iteration_df, output_df) or a dict of named DataFrames, one of them named `feedback_iteration_output`. The iteration frame is fed back as the next input until it is empty (or None) or max_iterations is hit; every other output is unioned across iterations. Not combinable with until_callable_path. Default false: the body is repeated with the same inputs (Airflow task-loop).",
+      "description": "Iterative-macro mode (feedback loop). The starting DataFrame is the `feedback_input` upstream; each iteration the body callable receives the current frame (bound to the parameter named like that input; `iteration_number`, 0-based, is passed too if declared) and returns either (iteration_df, output_df) or a dict of named DataFrames, one of them named `feedback_iteration_output`. The iteration frame is fed back as the next input until it is empty (or None) or max_iterations is hit; every other output is unioned across iterations. Not combinable with until_callable_path. Default false: the body is repeated with the same inputs.",
       "required": false,
       "default": false
     },
@@ -88,11 +88,11 @@
     "inputs": {
       "type": "object",
       "label": "Inputs",
-      "description": "{name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (TaskFlow-style) -- same shape as python_callable_asset's `inputs`.",
+      "description": "{name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (or takes **kwargs).",
       "required": false
     },
     "deps": {
-      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "description": "Lineage-only upstream asset keys -- no value loaded (use `inputs` to load a value).",
       "items": {
         "type": "string"
       },
@@ -113,7 +113,7 @@
       "required": false
     },
     "owners": {
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
       "items": {
         "type": "string"
       },
@@ -123,14 +123,14 @@
       "ui:widget": "list"
     },
     "asset_tags": {
-      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
       "label": "Asset Tags",
       "required": false,
       "type": "object",
       "ui:widget": "key-value"
     },
     "kinds": {
-      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "description": "Asset kinds for the catalog.",
       "items": {
         "type": "string"
       },
@@ -140,7 +140,7 @@
       "ui:widget": "list"
     },
     "retry_policy_max_retries": {
-      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "description": "Max retries on asset failure. Retries the WHOLE loop from its first iteration.",
       "label": "Retry Policy Max Retries",
       "required": false,
       "type": "integer"
@@ -153,7 +153,7 @@
     },
     "retry_policy_backoff": {
       "default": "exponential",
-      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
       "enum": [
         "exponential",
         "linear",
@@ -167,7 +167,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {

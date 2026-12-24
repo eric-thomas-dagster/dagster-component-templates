@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.UvScriptAssetComponent",
-  "description": "Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>): the Airflow @task.virtualenv / PythonVirtualenvOperator equivalent with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
-  "summary": "Run a Python script through Dagster Pipes in a uv-built environment.",
+  "description": "Deprecated: use `pipes_python_asset` (mode: uv, value_from_custom_message: true). Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>), with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
+  "summary": "Deprecated: use `pipes_python_asset`. Run a Python script through Dagster Pipes in a uv-built environment.",
   "category": "infrastructure",
   "icon": "si:python",
   "tags": [

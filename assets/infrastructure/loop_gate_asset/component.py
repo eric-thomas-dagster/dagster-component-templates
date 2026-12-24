@@ -1,35 +1,25 @@
-"""LoopGateAssetComponent.
+"""LoopGateAssetComponent -- DEPRECATED: use `python_asset` with `callable_path` and `loop_max_iterations`.
 
-Repeat a step's work until a condition is met -- Airflow 3.4's task-loop feature
-(`@task_group.loop(max_iterations=, until=)`), verified against Airflow's own 3.4.0 docs and
-Astronomer's task-loops guide, not guessed. `LoopGateOperator` (the name this was requested
-under) is NOT a published, importable operator class -- it's the internal name Airflow's UI
-shows for the gate task the `.loop()` feature generates after the looped group's terminal task.
-The real, user-facing mechanism is: a task group runs its body, then a gate task calls the
-`until` callable, which decides (via a `loop` object carrying `.result`/`.previous`/`.index`/
-`.max_iterations`) whether to run the body again. `until` must return `bool` or a
-`(stop, reason)` pair -- any other return value fails the gate, even `None`. No `until` ->
-a fixed-count loop that always succeeds after `max_iterations` runs.
+Kept so existing defs.yaml files keep loading. `build_defs` warns (DeprecationWarning) and builds
+the asset with `PythonAssetComponent` (assets/infrastructure/python_asset, loaded from the sibling
+file), mapping the fields one to one:
 
-This component models that same shape as ONE Dagster asset and ONE callable, not a whole task
-GROUP: the body callable runs in a plain Python loop inside the asset's own compute (not
-separate ops per iteration -- Dagster has no primitive for "re-run this op N more times within
-one step" the way Airflow's scheduler does across task instances), and the `until` callable is
-consulted the same way after each iteration.
+    callable_path               -> callable_path
+    until_callable_path         -> loop_until_callable_path
+    max_iterations              -> loop_max_iterations
+    feedback_mode: true         -> loop_mode: feedback
+    feedback_input / feedback_iteration_output / feedback_output / feedback_on_max_iterations
+                                -> loop_feedback_input / loop_feedback_iteration_output /
+                                   loop_feedback_output / loop_on_max_iterations
+    asset_key                   -> asset_name
+    everything else (args, kwargs, inputs, deps, group_name, description, owners, asset_tags,
+    kinds, retry_policy_*, pool, timeout_seconds) keeps its name.
 
-What this does NOT do:
-- Repeat a whole multi-task GROUP the way Airflow's `.loop()` does -- only a single callable's
-  body. If the thing that needs to repeat is itself a multi-step pipeline, call it as one
-  function from `callable_path` (it can internally invoke several other functions), or compose
-  several `loop_gate_asset`s if the steps need to be independently observable/retryable.
-- Preserve a real Airflow gate's per-iteration retry: a real gate's `retries` stay within the
-  SAME iteration -- only that one bad `until` call is retried, body state and prior iterations
-  untouched. Dagster's own `RetryPolicy` instead retries the WHOLE loop from its first
-  iteration, because the whole loop is one step here. If that distinction matters to your
-  pipeline, add your own retry/idempotency handling inside the body callable instead of relying
-  on `retry_policy_max_retries`.
+The loop runs in-process inside one step: the body callable is called up to `max_iterations`
+times; `until_callable_path`, called as until(loop=LoopState) after each iteration, returns bool
+or (stop, reason). A retry (retry_policy_*) re-runs the whole loop from its first iteration.
 """
-import inspect
+import warnings
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
@@ -97,182 +87,54 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
 # END generic timeout wrapper
 
 
-def _resolve_callable(callable_path: str):
+def _python_asset_module():
+    """assets/infrastructure/python_asset/component.py, the component this one delegates to.
+    Loaded from the sibling file (so the two always match), else from the installed package."""
     import importlib
-    if ":" not in callable_path:
-        raise ValueError(f"callable_path must be 'module.path:function_name', got {callable_path!r}")
-    mod_path, fn_name = callable_path.split(":", 1)
-    mod = importlib.import_module(mod_path)
-    return getattr(mod, fn_name)
+    import importlib.util
+    import pathlib
+    import sys
 
-
-def _bind_call(fn, args, kwargs, upstream_kwargs):
-    """Inject only the names `fn`'s own signature declares (or everything, for **kwargs) --
-    the same "inject only what's declared" rule as python_callable_asset."""
-    sig_params = inspect.signature(fn).parameters
-    has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
-    call_kwargs = dict(kwargs or {})
-    for name, val in upstream_kwargs.items():
-        if has_var_kw or name in sig_params:
-            call_kwargs.setdefault(name, val)
-    return fn(*(args or []), **call_kwargs)
-
-
-class LoopState:
-    """Passed as `loop=` to the `until_callable` -- mirrors the real Airflow 3.4 gate's own
-    `loop` object (verified against Airflow's own 3.4.0 docs, not guessed): `.result` (this
-    iteration's body return value), `.previous` (the IMMEDIATELY PRECEDING iteration's result
-    -- a single value, not a list of every prior result -- or `None` on iteration 1),
-    `.index` (1-based iteration number -- the first iteration is 1, not 0), `.max_iterations`."""
-
-    def __init__(self, result: Any, previous: Any, index: int, max_iterations: int):
-        self.result = result
-        self.previous = previous
-        self.index = index
-        self.max_iterations = max_iterations
-
-    def __repr__(self) -> str:
-        return f"LoopState(result={self.result!r}, previous={self.previous!r}, index={self.index}, max_iterations={self.max_iterations})"
-
-
-def _normalize_until_decision(decision):
-    """Real Airflow 3.4 semantics: `until` must return bool or LoopDecision(stop=, reason=);
-    ANY other return value -- including None -- fails the gate immediately. Mirrored exactly:
-    a careless `until_callable` that forgets to return fails loudly instead of looping
-    forever or silently stopping."""
-    if isinstance(decision, bool):
-        return decision, None
-    if isinstance(decision, tuple) and len(decision) == 2 and isinstance(decision[0], bool):
-        return decision[0], decision[1]
-    raise dg.Failure(
-        description=(
-            f"loop_gate: until_callable must return bool or (stop: bool, reason), "
-            f"got {decision!r}."
-        )
-    )
-
-
-
-def _is_empty_frame(value) -> bool:
-    if value is None:
-        return True
-    return hasattr(value, "__len__") and len(value) == 0
-
-
-def _run_feedback(context, component, body_fn, upstream_kwargs):
-    """Iterative-macro feedback loop: feed the iteration output back until it is empty, union the
-    other outputs across iterations."""
-    import pandas as pd
-
-    def _unwrap(v):
-        return v.value if hasattr(v, "value") and hasattr(v, "metadata") else v
-
-    upstream_kwargs = {k: _unwrap(v) for k, v in upstream_kwargs.items()}
-    feed_name = component.feedback_input or next(iter(component.inputs or {}))
-    current = upstream_kwargs[feed_name]
-    iter_key = component.feedback_iteration_output
-    collected: Dict[str, List[Any]] = {}
-    order: List[str] = []
-    tuple_form = None
-    iterations = 0
-    for i in range(component.max_iterations):
-        if _is_empty_frame(current):
-            break
-        call_kwargs = dict(upstream_kwargs)
-        call_kwargs[feed_name] = current
-        call_kwargs["iteration_number"] = i
-        ret = _bind_call(body_fn, component.args, component.kwargs, call_kwargs)
-        iterations += 1
-        if isinstance(ret, tuple) and len(ret) == 2:
-            tuple_form = True
-            nxt, outs = ret[0], {"output": ret[1]}
-        elif isinstance(ret, dict):
-            tuple_form = False
-            if iter_key not in ret:
-                raise dg.Failure(
-                    description=f"loop_gate feedback: body returned keys {list(ret)}; none is feedback_iteration_output={iter_key!r}."
-                )
-            nxt = ret[iter_key]
-            outs = {k: v for k, v in ret.items() if k != iter_key}
-        else:
-            raise dg.Failure(
-                description=(
-                    "loop_gate feedback: the body callable must return (iteration_df, output_df) "
-                    f"or a dict of named DataFrames, got {type(ret).__name__}."
-                )
-            )
-        for k, v in outs.items():
-            if k not in collected:
-                collected[k] = []
-                order.append(k)
-            if not _is_empty_frame(v):
-                collected[k].append(v)
-        context.log.info(
-            f"loop_gate feedback: iteration {i} fed back {0 if nxt is None else len(nxt)} row(s)"
-        )
-        current = nxt
-
-    leftover = 0 if _is_empty_frame(current) else len(current)
-    if leftover:
-        how = component.feedback_on_max_iterations
-        msg = f"loop_gate feedback: max_iterations={component.max_iterations} reached with {leftover} row(s) still iterating"
-        if how == "fail":
-            raise dg.Failure(description=msg + ".")
-        if how == "warn":
-            context.log.warning(msg + "; they are dropped.")
-
-    if tuple_form is not False:
-        target = "output"
-    else:
-        target = component.feedback_output or (order[0] if len(order) == 1 else None)
-        if component.feedback_output and component.feedback_output not in collected:
-            raise dg.Failure(description=f"loop_gate feedback: feedback_output {component.feedback_output!r} not among outputs {order}.")
-    if leftover and component.feedback_on_max_iterations == "append_remaining":
-        key = target or (order[0] if order else "output")
-        if key not in collected:
-            collected[key] = []
-            order.append(key)
-        collected[key].append(current)
-
-    def _union(frames):
-        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-    metadata: Dict[str, Any] = {
-        "iterations_run": dg.MetadataValue.int(iterations),
-        "converged": dg.MetadataValue.bool(not leftover),
-        "rows_left_over": dg.MetadataValue.int(leftover),
-    }
-    if target is not None:
-        value = _union(collected.get(target, []))
-        metadata["dagster/row_count"] = dg.MetadataValue.int(len(value))
-    else:
-        value = {k: _union(collected[k]) for k in order}
-        metadata["output_rows"] = dg.MetadataValue.json({k: len(v) for k, v in value.items()})
-    return dg.Output(value, metadata=metadata)
+    name = "_dagster_community_python_asset_for_loop_gate"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    path = pathlib.Path(__file__).resolve().parents[1] / "python_asset" / "component.py"
+    if path.is_file():
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return mod
+    try:
+        return importlib.import_module("dagster_community_components.assets.infrastructure.python_asset.component")
+    except ImportError as exc:
+        raise ImportError(
+            "loop_gate_asset uses assets/infrastructure/python_asset/component.py from Eric's component library at the same relative path "
+            "(the library's folder layout) -- or pip install dagster-community-components."
+        ) from exc
 
 
 class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Repeat a step's work until a condition is met -- Airflow 3.4's task-loop
-    (`@task_group.loop(max_iterations=, until=)`). `callable_path` is the body, run once per
-    iteration. `until_callable_path` (optional) decides whether to stop: it's called with a
-    single `loop=` keyword argument (a `LoopState`: `.result`, `.previous`, `.index`,
-    `.max_iterations`) after every iteration, and must return `bool` or `(stop, reason)` --
-    anything else, including a forgotten `return`, fails the run. Omitting `until_callable_path`
-    makes this a fixed-count loop: the body runs `max_iterations` times and the asset always
-    succeeds (matches Airflow's own fixed-count behavior with no `until`)."""
+    """Deprecated: use `python_asset` with `callable_path` and `loop_max_iterations` (see the module
+    docstring for the field mapping). Repeat a callable until a condition is met, as one asset."""
 
     asset_key: str = Field(description="The asset's key, slash-delimited.")
-    callable_path: str = Field(description="'module.path:function_name'. The loop body -- called once per iteration with the same TaskFlow-style `inputs`/`args`/`kwargs` binding as python_callable_asset.")
+    callable_path: str = Field(description="'module.path:function_name'. The loop body -- called once per iteration with `args`, `kwargs` and each `inputs` value under its own name (python_asset's callable_path binding).")
     until_callable_path: Optional[str] = Field(
         default=None,
         description="'module.path:function_name'. Called as until_fn(loop=LoopState(...)) after every iteration. Must return bool or (stop: bool, reason). Omit for a fixed-count loop (runs max_iterations times, always succeeds).",
     )
-    max_iterations: int = Field(description="Maximum number of times the body runs. Required, same as Airflow's own `.loop(max_iterations=...)`.")
+    max_iterations: int = Field(description="Maximum number of times the body runs. Required.")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the body callable on every iteration.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the body callable on every iteration.")
     inputs: Optional[Dict[str, str]] = Field(
         default=None,
-        description="{name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (TaskFlow-style) -- same shape as python_callable_asset's `inputs`.",
+        description="{name: upstream_asset_key}. Each entry's value is loaded via the IO manager (once, before the loop starts) and bound to a parameter of that name if the body callable's signature declares one (or takes **kwargs).",
     )
     deps: Optional[List[str]] = Field(default=None, description="Lineage-only upstream asset keys -- no value loaded (use `inputs` to load a value).")
 
@@ -287,7 +149,7 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`feedback_iteration_output`. The iteration frame is fed back as the next input "
             "until it is empty (or None) or max_iterations is hit; every other output is "
             "unioned across iterations. Not combinable with until_callable_path. Default "
-            "false: the body is repeated with the same inputs (Airflow task-loop)."
+            "false: the body is repeated with the same inputs."
         ),
     )
     feedback_input: Optional[str] = Field(
@@ -325,20 +187,19 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog.")
 
-    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Retries the WHOLE loop from iteration 0 -- see this component's module docstring for how this differs from a real Airflow gate's own per-iteration retry.")
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Retries the WHOLE loop from its first iteration.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
+            "Dagster's native named concurrency pool (a fixed "
             "number of slots shared across every asset/op using the same pool name). The "
             "pool's own slot count is configured at the deployment level (dagster.yaml's "
             "concurrency: pools:, or the Dagster+ UI), not here."
@@ -377,77 +238,44 @@ class LoopGateAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Loop Gate Asset", editable=True)
 
+    def to_python_asset_attributes(self) -> Dict[str, Any]:
+        """The equivalent `python_asset` attributes."""
+        attrs: Dict[str, Any] = {
+            "asset_name": self.asset_key,
+            "callable_path": self.callable_path,
+            "args": self.args,
+            "kwargs": self.kwargs,
+            "inputs": self.inputs,
+            "deps": self.deps,
+            "loop_max_iterations": self.max_iterations,
+            "loop_until_callable_path": self.until_callable_path,
+            "group_name": self.group_name,
+            "description": self.description,
+            "owners": self.owners,
+            "asset_tags": self.asset_tags,
+            "kinds": self.kinds,
+            "retry_policy_max_retries": self.retry_policy_max_retries,
+            "retry_policy_delay_seconds": self.retry_policy_delay_seconds,
+            "retry_policy_backoff": self.retry_policy_backoff,
+            "pool": self.pool,
+            "timeout_seconds": self.timeout_seconds,
+        }
+        if self.feedback_mode:
+            attrs.update({
+                "loop_mode": "feedback",
+                "loop_feedback_input": self.feedback_input,
+                "loop_feedback_iteration_output": self.feedback_iteration_output,
+                "loop_feedback_output": self.feedback_output,
+                "loop_on_max_iterations": self.feedback_on_max_iterations,
+            })
+        return {k: v for k, v in attrs.items() if v is not None}
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = self
-        ins = {name: dg.AssetIn(key=dg.AssetKey.from_user_string(key)) for name, key in (component.inputs or {}).items()}
-        deps_keys = [dg.AssetKey(d.split("/")) for d in (component.deps or [])]
-        tags = component.asset_tags or None
-        kinds = set(component.kinds) if component.kinds else None
-
-        _retry_policy = None
-        if component.retry_policy_max_retries is not None:
-            from dagster import Backoff, RetryPolicy
-            _backoff_name = (component.retry_policy_backoff or "fixed").lower()
-            # 'fixed' -> no backoff= kwarg at all. Confirmed against dagster's own
-            # calculate_delay(): backoff=None returns the constant base_delay on every
-            # attempt (no LINEAR/EXPONENTIAL member maps to "fixed" -- passing "fixed" to
-            # Backoff[...] raised a real KeyError before this fix).
-            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
-            _retry_policy = RetryPolicy(
-                max_retries=component.retry_policy_max_retries,
-                delay=component.retry_policy_delay_seconds or 1,
-                backoff=_backoff,
-            )
-
-        @dg.asset(
-            key=dg.AssetKey(component.asset_key.split("/")),
-            description=component.description,
-            ins=ins or None,
-            deps=deps_keys,
-            group_name=component.group_name,
-            owners=component.owners or None,
-            tags=tags,
-            kinds=kinds,
-            retry_policy=_retry_policy,
-            pool=component.pool,
+        warnings.warn(
+            "loop_gate_asset is deprecated: use python_asset (callable_path + loop_max_iterations, "
+            "loop_until_callable_path / loop_mode: feedback)",
+            DeprecationWarning,
+            stacklevel=2,
         )
-        def _loop_gate(context: dg.AssetExecutionContext, **upstream_kwargs):
-            body_fn = _resolve_callable(component.callable_path)
-            until_fn = _resolve_callable(component.until_callable_path) if component.until_callable_path else None
-
-            def _run_loop():
-                previous: Any = None  # Airflow 3.4: the PRECEDING iteration's result, None on iteration 1
-                final: Any = None
-                for i in range(1, component.max_iterations + 1):  # Airflow 3.4: loop.index starts at one
-                    final = _bind_call(body_fn, component.args, component.kwargs, upstream_kwargs)
-                    if until_fn is not None:
-                        decision = until_fn(loop=LoopState(final, previous, i, component.max_iterations))
-                        stop, reason = _normalize_until_decision(decision)
-                        context.log.info(
-                            f"loop_gate: iteration {i} until_callable -> stop={stop}" + (f" ({reason})" if reason else "")
-                        )
-                        if stop:
-                            return final, i, True
-                    previous = final
-                if until_fn is not None:
-                    raise dg.Failure(
-                        description=(
-                            f"loop_gate: until_callable {component.until_callable_path!r} did not return "
-                            f"stop=True within max_iterations={component.max_iterations}."
-                        ),
-                    )
-                return final, component.max_iterations, None
-
-            if component.feedback_mode:
-                return _run_with_timeout(
-                    lambda: _run_feedback(context, component, body_fn, dict(upstream_kwargs)),
-                    component.timeout_seconds,
-                )
-
-            final, iterations_run, converged = _run_with_timeout(_run_loop, component.timeout_seconds)
-            metadata: Dict[str, Any] = {"iterations_run": dg.MetadataValue.int(iterations_run)}
-            if converged is not None:
-                metadata["converged"] = dg.MetadataValue.bool(converged)
-            return dg.Output(final, metadata=metadata)
-
-        return dg.Definitions(assets=[_loop_gate])
+        python_asset = _python_asset_module().PythonAssetComponent(**self.to_python_asset_attributes())
+        return python_asset.build_defs(context)

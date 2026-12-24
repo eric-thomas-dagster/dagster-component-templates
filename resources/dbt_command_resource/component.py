@@ -1,12 +1,17 @@
 """DbtCommandResource component.
 
-Reusable `dbt` CLI execution -- an Airflow Operator is reusable action code,
-closer to a Dagster `ConfigurableResource` than an asset. Call `.run(...)`
+Reusable `dbt` CLI execution as a Dagster `ConfigurableResource`. Call `.run(...)`
 from your own `@dg.asset`/`@dg.op` body when you want this wired into your
 pipeline (with your own partitioning, retries, freshness policy, pool,
 schedule); this component only registers the resource, it does not
 materialize anything on its own. See `resources/http_resource` for the same
 pattern.
+
+This module is also the ONE dbt CLI implementation in the library: the module-level
+`build_dbt_args`, `run_dbt_process`, `run_dbt_in_process` and `summarise_dbt_artifact`
+functions are what `DbtCommandResource.run`, `assets/infrastructure/dbt_command_asset` and
+`jobs/dbt_run_job` all call (the other two load this file as a sibling), so argument
+building, output streaming, timeouts and run_results.json parsing live in one place.
 
 Runs `dbt <command> --project-dir <dir> [--profiles-dir ...] [--target ...]
 [--select ...] [--exclude ...] [--full-refresh] [--vars ...]` via
@@ -78,10 +83,9 @@ def _require_env(prefix: str, suffix: str, conn_type: str) -> str:
 def profile_mapping_for_connection(conn_type: str, env_prefix: str) -> Dict[str, Any]:
     """Cosmos-style profile_mapping: given a connection TYPE and an env-var prefix, read the
     matching env vars and return a ready-to-use dbt `profiles.yml` target dict for that
-    connection's adapter -- the Airflow Cosmos equivalent of "take a Connection, produce the
-    right profile fields for its database type," minus the Airflow Connection object itself
-    (this repo has no Airflow connection store; env vars ARE the connection here, same
-    convention every other resource in this repo already uses).
+    connection's adapter -- "take a connection, produce the right profile fields for its
+    database type." There is no connection object here: env vars ARE the connection, the same
+    convention every other resource in this library already uses.
 
     Supported `conn_type` values: 'snowflake', 'bigquery', 'postgres', 'databricks'. Any other
     value raises `ValueError` naming exactly what's supported -- never a silently-wrong mapping
@@ -219,23 +223,202 @@ def _parse_run_results(
     secondary safety net; the primary guard against reporting misleading metadata is the caller
     only calling this at all for commands in `_RUN_RESULTS_PRODUCING_COMMANDS`."""
     candidate = os.path.join(project_dir, target_path or "target", "run_results.json")
+    summary = summarise_dbt_artifact(candidate, min_mtime)
+    if summary is None:
+        return None
+    return {k: summary[k] for k in ("node_count", "status_counts", "elapsed_seconds")}
+
+
+# --------------------------------------------------------------------------
+# The shared dbt CLI implementation (used by DbtCommandResource.run, dbt_command_asset and
+# dbt_run_job). Keep these signatures stable: the other two components call them.
+# --------------------------------------------------------------------------
+
+_PROBLEM_STATUSES = ("error", "fail", "runtime error", "warn")
+
+
+def summarise_dbt_artifact(path: str, min_mtime: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Summarise a run_results.json / sources.json file: node_count, status_counts,
+    elapsed_seconds and `problems` (up to 50 nodes whose status is error/fail/runtime
+    error/warn, with unique_id and a 500-character message). Returns None when the file is
+    missing, unreadable, or older than `min_mtime` (1-second tolerance) -- never raises,
+    since this is metadata enrichment, not a correctness requirement."""
     try:
-        if min_mtime is not None and os.path.getmtime(candidate) < (min_mtime - 1.0):
+        if min_mtime is not None and os.path.getmtime(path) < (min_mtime - 1.0):
             return None
-        with open(candidate, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return None
     results = data.get("results") or []
     counts: Dict[str, int] = {}
+    problems: List[Dict[str, Any]] = []
     for node in results:
         status = str(node.get("status", "unknown"))
         counts[status] = counts.get(status, 0) + 1
+        if status in _PROBLEM_STATUSES:
+            problems.append({
+                "unique_id": node.get("unique_id"),
+                "status": status,
+                "message": (str(node.get("message") or node.get("error") or ""))[:500],
+            })
     elapsed = data.get("elapsed_time")
     return {
         "node_count": len(results),
         "status_counts": counts,
         "elapsed_seconds": float(elapsed) if elapsed is not None else None,
+        "problems": problems[:50],
+    }
+
+
+def build_dbt_args(
+    command_parts: List[str],
+    project_dir: str,
+    *,
+    macro: Optional[str] = None,
+    profiles_dir: Optional[str] = None,
+    profile: Optional[str] = None,
+    target: Optional[str] = None,
+    select: Optional[List[str]] = None,
+    exclude: Optional[List[str]] = None,
+    selector: Optional[str] = None,
+    vars_json: Optional[str] = None,
+    macro_args_json: Optional[str] = None,
+    full_refresh: bool = False,
+    fail_fast: bool = False,
+    threads: Optional[int] = None,
+    target_path: Optional[str] = None,
+    extra_args: Optional[List[str]] = None,
+) -> List[str]:
+    """The dbt argument list after the executable (also what dbtRunner.invoke takes).
+    Every flag lands AFTER the full subcommand path (`docs generate --project-dir P`, never
+    `docs --project-dir P generate`, which dbt rejects). `select`/`exclude` are lists of
+    tokens (`--select a b`); `vars_json`/`macro_args_json` are already-serialised JSON."""
+    args: List[str] = list(command_parts)
+    if macro:
+        args.append(macro)
+    args += ["--project-dir", project_dir]
+    if profiles_dir:
+        args += ["--profiles-dir", profiles_dir]
+    if profile:
+        args += ["--profile", profile]
+    if target:
+        args += ["--target", target]
+    if select:
+        args += ["--select", *select]
+    if exclude:
+        args += ["--exclude", *exclude]
+    if selector:
+        args += ["--selector", selector]
+    if vars_json:
+        args += ["--vars", vars_json]
+    if macro_args_json:
+        args += ["--args", macro_args_json]
+    if full_refresh:
+        args.append("--full-refresh")
+    if fail_fast:
+        args.append("--fail-fast")
+    if threads is not None:
+        args += ["--threads", str(threads)]
+    if target_path:
+        args += ["--target-path", target_path]
+    args += [str(a) for a in (extra_args or [])]
+    return args
+
+
+def run_dbt_process(
+    cmd: List[str],
+    *,
+    cwd: str,
+    env: Dict[str, str],
+    timeout_seconds: Optional[float] = None,
+    log: Any = None,
+    merge_stderr: bool = False,
+) -> Dict[str, Any]:
+    """Run a dbt command line, streaming each output line LIVE to `log.info` (or to
+    sys.stdout/sys.stderr when no log is given). Kills the process after `timeout_seconds`.
+    Returns {exit_code, stdout (raw text), lines (stripped output lines), stderr,
+    timed_out}. `merge_stderr=True` folds stderr into the same stream (and `lines`);
+    otherwise stderr is read once stdout drains (dbt writes almost everything to stdout)."""
+
+    def _emit(line: str, is_err: bool) -> None:
+        if log is not None:
+            log.info(line)
+        elif is_err:
+            sys.stderr.write(line + "\n")
+            sys.stderr.flush()
+        else:
+            sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,
+        text=True, bufsize=1, encoding="utf-8", errors="replace",
+    )
+    timed_out = {"flag": False}
+    timer: Optional[threading.Timer] = None
+    if timeout_seconds:
+        def _kill():
+            timed_out["flag"] = True
+            proc.kill()
+        timer = threading.Timer(timeout_seconds, _kill)
+        timer.start()
+
+    raw_lines: List[str] = []
+    lines: List[str] = []
+    stderr_text = ""
+    try:
+        for raw_line in proc.stdout or []:
+            stripped = raw_line.rstrip("\n")
+            raw_lines.append(raw_line)
+            lines.append(stripped)
+            _emit(stripped, is_err=False)
+        if not merge_stderr:
+            stderr_text = (proc.stderr.read() if proc.stderr else "") or ""
+            if stderr_text:
+                _emit(stderr_text.rstrip("\n"), is_err=True)
+        proc.wait()
+    finally:
+        if timer:
+            timer.cancel()
+    return {
+        "exit_code": proc.returncode,
+        "stdout": "".join(raw_lines),
+        "lines": lines,
+        "stderr": stderr_text,
+        "timed_out": timed_out["flag"],
+    }
+
+
+def run_dbt_in_process(args: List[str], env_overrides: Optional[Dict[str, str]] = None, log: Any = None) -> Dict[str, Any]:
+    """Run dbt in-process through dbt-core's programmatic `dbtRunner` (dbt-core >= 1.5).
+    `env_overrides` is applied to os.environ for the call only. Returns the same shape as
+    `run_dbt_process` (exit_code 0 on success, else 1; timed_out is always False)."""
+    try:
+        from dbt.cli.main import dbtRunner
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise dg.Failure(description=f"use_dbt_runner: true needs dbt-core installed ({exc}).") from exc
+    env_overrides = env_overrides or {}
+    saved = {k: os.environ.get(k) for k in env_overrides}
+    os.environ.update(env_overrides)
+    try:
+        res = dbtRunner().invoke(args)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if res.exception is not None and log is not None:
+        log.error(f"dbt raised: {res.exception}")
+    lines = [str(res.exception)] if res.exception else []
+    return {
+        "exit_code": 0 if res.success else 1,
+        "stdout": "\n".join(lines),
+        "lines": lines,
+        "stderr": "",
+        "timed_out": False,
     }
 
 
@@ -266,6 +449,14 @@ class DbtCommandResource(dg.ConfigurableResource):
         project_dir: Optional[str] = None,
         profiles_dir: Optional[str] = None,
         log: Any = None,
+        profile: Optional[str] = None,
+        selector: Optional[str] = None,
+        macro: Optional[str] = None,
+        macro_args: Optional[dict] = None,
+        fail_fast: bool = False,
+        threads: Optional[int] = None,
+        dbt_executable: str = "dbt",
+        use_dbt_runner: bool = False,
     ) -> Dict[str, Any]:
         """Run `dbt <command>`. 'source' runs `dbt source freshness`. `command` may be a
         multi-word dbt subcommand path (e.g. 'docs generate') -- confirmed live against a
@@ -312,7 +503,15 @@ class DbtCommandResource(dg.ConfigurableResource):
         Dagster's structured logging; omitted, lines go to sys.stdout/sys.stderr
         directly (still captured by Dagster's own compute-log manager during a run).
         The full text is still captured and returned in `stdout`/`stderr` exactly as
-        before -- streaming is additive, not a change to the return shape."""
+        before -- streaming is additive, not a change to the return shape.
+
+        Optional extras (all off by default): `profile` (--profile), `selector`
+        (--selector), `macro` + `macro_args` (for 'run-operation': the macro name and its
+        --args mapping, sent as JSON), `fail_fast` (--fail-fast), `threads` (--threads),
+        `dbt_executable` (the dbt binary to run, default 'dbt') and `use_dbt_runner` (run
+        in-process through dbt-core's dbtRunner instead of a subprocess; `timeout_seconds`
+        and `cwd` then do not apply). When run_results.json is summarised, failing or
+        warning nodes are also returned as `dbt_problems` (unique_id, status, message)."""
         # A relative project_dir combined with cwd defaulting to project_dir makes dbt look
         # for the relative path INSIDE ITSELF (confirmed live: cwd="dbt_shell_proj" +
         # --project-dir dbt_shell_proj -> "Path 'dbt_shell_proj' does not exist") -- resolve
@@ -338,25 +537,26 @@ class DbtCommandResource(dg.ConfigurableResource):
         # runnable command by itself).
         command_parts = ["source", "freshness"] if command == "source" else command.split()
 
-        cmd = ["dbt", *command_parts, "--project-dir", effective_project_dir]
-        if effective_profiles_dir:
-            cmd += ["--profiles-dir", effective_profiles_dir]
-        if target:
-            cmd += ["--target", target]
-        if select:
-            cmd += ["--select", select]
-        if exclude:
-            cmd += ["--exclude", exclude]
-        if full_refresh:
-            cmd.append("--full-refresh")
-        if vars:
-            cmd += ["--vars", json.dumps(vars)]
-        cmd += extra_args or []
+        args = build_dbt_args(
+            command_parts, effective_project_dir,
+            macro=macro,
+            profiles_dir=effective_profiles_dir,
+            profile=profile,
+            target=target,
+            select=[select] if select else None,
+            exclude=[exclude] if exclude else None,
+            selector=selector,
+            vars_json=json.dumps(vars) if vars else None,
+            macro_args_json=json.dumps(macro_args) if macro_args else None,
+            full_refresh=full_refresh,
+            fail_fast=fail_fast,
+            threads=threads,
+            extra_args=extra_args,
+        )
+        cmd = [dbt_executable, *args]
 
         if dry_run:
             return {"dry_run": True, "command": " ".join(cmd), "exit_code": None, "stdout": "", "stderr": ""}
-
-        merged_env = {**os.environ, **(env_vars or {})}
 
         # Captured right before the subprocess launches, so _parse_run_results can tell a
         # genuinely fresh run_results.json (written by THIS invocation) apart from a stale one
@@ -365,61 +565,29 @@ class DbtCommandResource(dg.ConfigurableResource):
         # applies to.
         started_at = time.time()
 
-        def _emit(line: str, is_err: bool) -> None:
-            if log is not None:
-                log.info(line)
-            elif is_err:
-                sys.stderr.write(line + "\n")
-                sys.stderr.flush()
-            else:
-                sys.stdout.write(line + "\n")
-                sys.stdout.flush()
+        if use_dbt_runner:
+            outcome = run_dbt_in_process(args, env_vars, log)
+        else:
+            # dbt's own log lines are almost entirely on stdout; stderr is read in one shot
+            # once stdout drains (same documented pipe-buffer tradeoff `shell_command_asset`
+            # carries for an unbounded stderr stream racing an idle stdout).
+            outcome = run_dbt_process(
+                cmd, cwd=resolved_cwd, env={**os.environ, **(env_vars or {})},
+                timeout_seconds=timeout_seconds, log=log,
+            )
+        stderr_text = outcome["stderr"]
 
-        proc = subprocess.Popen(
-            cmd, cwd=resolved_cwd, env=merged_env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1, encoding="utf-8",
-        )
-
-        timed_out = {"flag": False}
-        timer: Optional[threading.Timer] = None
-        if timeout_seconds:
-            def _kill():
-                timed_out["flag"] = True
-                proc.kill()
-            timer = threading.Timer(timeout_seconds, _kill)
-            timer.start()
-
-        stdout_lines: List[str] = []
-        stderr_text = ""
-        try:
-            # dbt's own log lines are almost entirely on stdout (confirmed by this
-            # component's own real-dbt test suite); stderr is read in one shot once
-            # stdout drains, same documented pipe-buffer tradeoff `shell_command_asset`
-            # already carries for an unbounded stderr stream racing an idle stdout.
-            for raw_line in proc.stdout or []:
-                stripped = raw_line.rstrip("\n")
-                stdout_lines.append(raw_line)
-                _emit(stripped, is_err=False)
-            stderr_text = (proc.stderr.read() if proc.stderr else "") or ""
-            if stderr_text:
-                _emit(stderr_text.rstrip("\n"), is_err=True)
-            proc.wait()
-        finally:
-            if timer:
-                timer.cancel()
-
-        if timed_out["flag"]:
+        if outcome["timed_out"]:
             raise dg.Failure(
                 description=f"dbt {command} timed out after {timeout_seconds}s.",
                 metadata={"stderr": dg.MetadataValue.text(stderr_text[:2000])},
             )
 
         result: Dict[str, Any] = {
-            "exit_code": proc.returncode,
+            "exit_code": outcome["exit_code"],
             "dry_run": False,
             "command": " ".join(cmd),
-            "stdout": "".join(stdout_lines),
+            "stdout": outcome["stdout"],
             "stderr": stderr_text,
         }
         if parse_run_results and command in _RUN_RESULTS_PRODUCING_COMMANDS:
@@ -430,17 +598,21 @@ class DbtCommandResource(dg.ConfigurableResource):
             # `command in _RUN_RESULTS_PRODUCING_COMMANDS` gate is the primary defense against
             # reporting stale/misleading metadata (see that set's docstring); `min_mtime` is a
             # secondary safety net against THIS invocation crashing before writing anything.
-            summary = _parse_run_results(effective_project_dir, target_path, min_mtime=started_at)
+            summary = summarise_dbt_artifact(
+                os.path.join(effective_project_dir, target_path or "target", "run_results.json"), started_at,
+            )
             if summary is not None:
                 result["dbt_node_count"] = summary["node_count"]
                 result["dbt_status_counts"] = summary["status_counts"]
                 result["dbt_elapsed_seconds"] = summary["elapsed_seconds"]
+                if summary["problems"]:
+                    result["dbt_problems"] = summary["problems"]
 
-        if proc.returncode != 0:
+        if result["exit_code"] != 0:
             raise dg.Failure(
-                description=f"dbt {command} failed, exit={proc.returncode}",
+                description=f"dbt {command} failed, exit={result['exit_code']}",
                 metadata={
-                    "exit_code": dg.MetadataValue.int(proc.returncode),
+                    "exit_code": dg.MetadataValue.int(result["exit_code"]),
                     "command": dg.MetadataValue.text(result["command"]),
                     "stderr": dg.MetadataValue.text(result["stderr"][:2000]),
                 },
@@ -452,7 +624,7 @@ class DbtCommandResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a `DbtCommandResource` for use by any op/asset in this code location.
 
     Call `context.resources.<resource_key>.run(command="build", select="my_model")` from your
-    own asset/op body -- this is the reusable unit (the Airflow-Operator-equivalent action);
+    own asset/op body -- this is the reusable unit (one dbt action);
     wrap it in your own `@dg.asset` only when you want the run to participate in the Dagster
     asset graph (deps, partitioning, retries, freshness policy, pool, schedule), the same
     relationship `shell_command_asset` has to a full per-step pipeline component. For a

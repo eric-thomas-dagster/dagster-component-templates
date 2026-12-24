@@ -1,6 +1,20 @@
 # PipesPythonAsset
 
-Run a Python script in a fresh virtualenv or a given external interpreter, through Dagster Pipes — the Airflow `@task.virtualenv` / `@task.external_python` equivalent.
+Run a Python script through Dagster Pipes in an isolated Python environment: a virtualenv this component builds and caches (`mode: virtualenv`), an existing interpreter (`mode: external_python`), or an environment uv builds at run time from `requirements` (`mode: uv`, with `python_version`, `index_urls`, `uv_executable`).
+
+`upstream_asset_keys` passes upstream values to the script as `context.extras["inputs"]` (keyed by asset key; a DataFrame becomes a list of row dicts). `value_from_custom_message: true` makes the script's last `context.report_custom_message(value)` the asset's value, stored by the IO manager (default: the asset only records reported metadata). A relative `script_path` that does not exist under the working directory is looked up in the component's folder.
+
+```yaml
+type: dagster_community_components.PipesPythonAssetComponent
+attributes:
+  asset_name: order_total
+  script_path: scripts/score.py
+  mode: uv
+  requirements: ["pandas==2.2.2"]
+  python_version: "3.11"
+  upstream_asset_keys: [raw/orders]
+  value_from_custom_message: true
+```
 
 Confirmed real gap before building: this repo's two existing Pipes components (`ecs_pipes_asset`, `modal_pipes_asset`) both use Dagster Pipes clients only against hosted containers (an ECS task, a Modal function) — neither creates a local virtualenv or targets a given local interpreter. No component anywhere in this repo calls `venv.create` or similar.
 
@@ -117,15 +131,18 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `mode` | `Literal['virtualenv', 'external_python']` | `"virtualenv"` | 'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created. |
+| `mode` | `Literal['virtualenv', 'external_python', 'uv']` | `"virtualenv"` | 'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created. 'uv': `uv run --no-project --isolate… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `script_path` | `str` | — | Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required. |
+| `script_path` | `str` | — | Path to the Python script to run (absolute, relative to the Dagster process working directory, or relative to this component's folder). Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/call… _(full docs in schema.json + component README)_ |
 | `callable_path` | `str` | — | Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked a… _(full docs in schema.json + component README)_ |
-| `requirements` | `List[str]` | — | mode='virtualenv' only: pip package specs to install into the venv, alongside dagster-pipes (always installed). |
+| `requirements` | `List[str]` | — | mode='virtualenv' or 'uv': package specs to install into the environment, alongside dagster-pipes (always installed), e.g. ['pandas==2.2.2', 'requests>=2.31']. |
+| `python_version` | `str` | — | mode='uv' only: Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice. |
+| `index_urls` | `List[str]` | — | mode='uv' only: package indexes -- the first becomes --index-url, the rest --extra-index-url. Put credentials in UV_INDEX_* env vars, not in the URL. |
+| `uv_executable` | `str` | `"uv"` | mode='uv' only: the uv executable (a name on PATH or a path). |
 | `venv_path` | `str` | — | mode='virtualenv' only: where to build/cache the venv. Defaults to './.pipes_venvs/{asset_name}'. |
 | `reuse_venv` | `bool` | `true` | mode='virtualenv' only: reuse the existing venv at venv_path if its installed requirements already match (tracked via a hash file). False always rebuilds. |
 | `python_executable` | `str` | — | mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode. |
@@ -134,10 +151,12 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 | `env_vars` | `Dict[str, str]` | — | Additional env vars for the script's process (merged with the parent process's own environment). |
 | `cwd` | `str` | — | Working directory for the script. |
 | `extras` | `Dict[str, Any]` | — | Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). Fixed in this component's own YAML -- for a value an operator should be able to override per run launch, us… _(full docs in schema.json + component README)_ |
+| `upstream_asset_keys` | `Union[str, List[str]]` | — | Upstream assets whose values are loaded and passed to the script in extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON. |
+| `value_from_custom_message` | `bool` | `false` | The script's last context.report_custom_message(value) becomes the asset's value (stored by the IO manager; None when it sends none), with the reported materialization metadata attached. Default false: the asset only rec… _(full docs in schema.json + component README)_ |
 | `config_schema` | `Dict[str, Dict[str, Any]]` | — | Per-RUN config, editable in the Dagster launchpad/UI at launch time (unlike `extras`, which is fixed in this component's own YAML) -- e.g. for an on-demand run with operator-chosen parameters. Shape: {field_name: {type… _(full docs in schema.json + component README)_ |
 | `check_specs` | `List[Dict[str, Any]]` | — | Pre-declares checks so the script (or callable_path function) can report real AssetCheckResults through dagster_pipes' own report_asset_check(check_name=..., passed=...) protocol method -- Dagster requires a check to be… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. Required when partition_type='dynamic'. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

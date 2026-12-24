@@ -1,8 +1,10 @@
 """DbtCommandAssetComponent.
 
-Run ONE `dbt <command>` as ONE Dagster asset -- the Airflow `BashOperator(bash_command="dbt run --select ...")`
-pattern. The whole invocation is a single node in the asset graph: this is not the dagster-dbt per-model asset
-graph (`enriched_dbt_project` does that), and not dbt Cloud (`dbt_cloud_trigger_job`).
+Run ONE `dbt <command>` as ONE Dagster asset. The whole invocation is a single node in the asset graph: this is
+not the dagster-dbt per-model asset graph (`enriched_dbt_project` does that), and not dbt Cloud
+(`dbt_cloud_trigger_job`). Building, running and summarising the dbt command is shared with
+`resources/dbt_command_resource` (see `_dbt_cli`), so the resource, this asset and `jobs/dbt_run_job` run dbt the
+same way.
 
 Builds `dbt <command> --project-dir <dir> [--profiles-dir ...] [--target ...] [--select ...] [--exclude ...]
 [--selector ...] [--vars '<json>'] [--full-refresh] [--threads N] [--args '<json>'] <extra_args>` and runs it with
@@ -76,40 +78,58 @@ def _tokens(value: Union[None, str, List[str]]) -> List[str]:
     return out
 
 
+def _dbt_cli():
+    """The shared dbt CLI implementation: resources/dbt_command_resource/component.py (the same
+    code DbtCommandResource.run and jobs/dbt_run_job use). Loaded from the sibling file so the
+    two always match, else from the installed package."""
+    import importlib
+    import importlib.util
+    import pathlib
+    import sys
+
+    name = "_dagster_community_shared_dbt_cli"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    path = pathlib.Path(__file__).resolve().parents[3] / "resources" / "dbt_command_resource" / "component.py"
+    if path.is_file():
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return mod
+    try:
+        return importlib.import_module("dagster_community_components.resources.dbt_command_resource.component")
+    except ImportError as exc:
+        raise ImportError(
+            "dbt_command_asset uses resources/dbt_command_resource/component.py from Eric's component library at the same relative path "
+            "(the library's folder layout) -- or pip install dagster-community-components."
+        ) from exc
+
+
 def _build_dbt_args(component) -> List[str]:
     """The dbt argument list after the executable (also what dbtRunner.invoke takes)."""
-    args: List[str] = shlex.split(component.command)
-    if component.macro:
-        args.append(component.macro)
-    args += ["--project-dir", component.project_dir]
-    if component.profiles_dir:
-        args += ["--profiles-dir", component.profiles_dir]
-    if component.profile:
-        args += ["--profile", component.profile]
-    if component.target:
-        args += ["--target", component.target]
-    select = _tokens(component.select)
-    if select:
-        args += ["--select", *select]
-    exclude = _tokens(component.exclude)
-    if exclude:
-        args += ["--exclude", *exclude]
-    if component.selector:
-        args += ["--selector", component.selector]
-    if component.vars:
-        args += ["--vars", json.dumps(component.vars, sort_keys=True)]
-    if component.macro_args:
-        args += ["--args", json.dumps(component.macro_args, sort_keys=True)]
-    if component.full_refresh:
-        args.append("--full-refresh")
-    if component.fail_fast:
-        args.append("--fail-fast")
-    if component.threads is not None:
-        args += ["--threads", str(component.threads)]
-    if component.target_path:
-        args += ["--target-path", component.target_path]
-    args += list(component.extra_args or [])
-    return args
+    return _dbt_cli().build_dbt_args(
+        shlex.split(component.command), component.project_dir,
+        macro=component.macro,
+        profiles_dir=component.profiles_dir,
+        profile=component.profile,
+        target=component.target,
+        select=_tokens(component.select),
+        exclude=_tokens(component.exclude),
+        selector=component.selector,
+        vars_json=json.dumps(component.vars, sort_keys=True) if component.vars else None,
+        macro_args_json=json.dumps(component.macro_args, sort_keys=True) if component.macro_args else None,
+        full_refresh=component.full_refresh,
+        fail_fast=component.fail_fast,
+        threads=component.threads,
+        target_path=component.target_path,
+        extra_args=list(component.extra_args or []),
+    )
 
 
 def _target_dir(component) -> str:
@@ -117,87 +137,6 @@ def _target_dir(component) -> str:
     if os.path.isabs(target_path):
         return target_path
     return os.path.join(component.project_dir, target_path)
-
-
-def _summarise_artifact(path: str, min_mtime: float) -> Optional[Dict[str, Any]]:
-    """Status counts from run_results.json / sources.json written by THIS invocation; None if absent, stale or
-    unreadable (metadata enrichment never fails the asset)."""
-    try:
-        if os.path.getmtime(path) < min_mtime - 1.0:
-            return None
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    results = data.get("results") or []
-    counts: Dict[str, int] = {}
-    problems: List[Dict[str, Any]] = []
-    for node in results:
-        status = str(node.get("status", "unknown"))
-        counts[status] = counts.get(status, 0) + 1
-        if status in ("error", "fail", "runtime error", "warn"):
-            problems.append({
-                "unique_id": node.get("unique_id"),
-                "status": status,
-                "message": (str(node.get("message") or node.get("error") or ""))[:500],
-            })
-    elapsed = data.get("elapsed_time")
-    return {
-        "node_count": len(results),
-        "status_counts": counts,
-        "elapsed_seconds": float(elapsed) if elapsed is not None else None,
-        "problems": problems[:50],
-    }
-
-
-def _run_subprocess(cmd: List[str], cwd: str, env: Dict[str, str], timeout_seconds: Optional[float], log) -> Dict[str, Any]:
-    """Run cmd, streaming each output line into the Dagster log; kill it after timeout_seconds."""
-    import subprocess
-    import threading
-
-    proc = subprocess.Popen(
-        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, encoding="utf-8", errors="replace",
-    )
-    timed_out = {"flag": False}
-    timer = None
-    if timeout_seconds:
-        def _kill():
-            timed_out["flag"] = True
-            proc.kill()
-        timer = threading.Timer(timeout_seconds, _kill)
-        timer.start()
-    lines: List[str] = []
-    try:
-        for line in proc.stdout or []:
-            line = line.rstrip("\n")
-            lines.append(line)
-            log.info(line)
-        proc.wait()
-    finally:
-        if timer:
-            timer.cancel()
-    return {"exit_code": proc.returncode, "lines": lines, "timed_out": timed_out["flag"]}
-
-
-def _run_dbt_runner(args: List[str], env_overrides: Dict[str, str], log) -> Dict[str, Any]:
-    """Run dbt in-process via dbtRunner (dbt-core >= 1.5). env is applied to os.environ for the call only."""
-    try:
-        from dbt.cli.main import dbtRunner
-    except ImportError as exc:  # pragma: no cover - depends on the environment
-        raise dg.Failure(description=f"use_dbt_runner: true needs dbt-core installed ({exc}).") from exc
-    saved = {k: os.environ.get(k) for k in env_overrides}
-    os.environ.update(env_overrides)
-    try:
-        res = dbtRunner().invoke(args)
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-    if res.exception is not None:
-        log.error(f"dbt raised: {res.exception}")
-    return {"exit_code": 0 if res.success else 1, "lines": [str(res.exception)] if res.exception else [], "timed_out": False}
 
 
 # BEGIN scaffold partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port_scaffold.py)
@@ -820,21 +759,23 @@ class DbtCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"$ {command_line}")
             started = time.time()
             env_overrides = {k: str(v) for k, v in (run.env or {}).items()}
+            cli = _dbt_cli()
             if component.use_dbt_runner:
-                outcome = _run_dbt_runner(args, env_overrides, context.log)
+                outcome = cli.run_dbt_in_process(args, env_overrides, context.log)
             else:
-                outcome = _run_subprocess(
-                    [component.dbt_executable, *args], component.project_dir,
-                    {**os.environ, **env_overrides}, component.timeout_seconds, context.log,
+                outcome = cli.run_dbt_process(
+                    [component.dbt_executable, *args], cwd=component.project_dir,
+                    env={**os.environ, **env_overrides}, timeout_seconds=component.timeout_seconds,
+                    log=context.log, merge_stderr=True,
                 )
 
             summary = None
             first = component.command.split()[0]
             if component.parse_run_results:
                 if first in _RUN_RESULTS_COMMANDS:
-                    summary = _summarise_artifact(os.path.join(_target_dir(component), "run_results.json"), started)
+                    summary = cli.summarise_dbt_artifact(os.path.join(_target_dir(component), "run_results.json"), started)
                 elif component.command.startswith("source freshness"):
-                    summary = _summarise_artifact(os.path.join(_target_dir(component), "sources.json"), started)
+                    summary = cli.summarise_dbt_artifact(os.path.join(_target_dir(component), "sources.json"), started)
 
             tail = "\n".join(outcome["lines"][-component.log_tail_lines:]) if component.log_tail_lines else ""
             metadata["exit_code"] = dg.MetadataValue.int(int(outcome["exit_code"] if outcome["exit_code"] is not None else -1))

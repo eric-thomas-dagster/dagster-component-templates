@@ -64,19 +64,15 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the Google Ads data |
 | `customer_id` | `str` | Google Ads Customer ID (10-digit number, format: XXX-XXX-XXXX or XXXXXXXXXX) |
-| `developer_token` | `str` | Google Ads API Developer Token. |
-| `developer_token_env_var` | `str` | Env var holding the Google Ads developer token; read at run time. Alternative to developer_token, so the secret never appears in YAML. |
 | `client_id` | `str` | Google OAuth Client ID. |
-| `client_secret` | `str` | Google OAuth Client Secret. |
-| `client_secret_env_var` | `str` | Env var holding the Google Ads OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
-| `refresh_token` | `str` | Google OAuth Refresh Token. |
-| `refresh_token_env_var` | `str` | Env var holding the Google Ads OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `client_secret` | `str` | — | Google OAuth Client Secret. |
 | `private_key` | `str` | — | Service account private key (for service account auth). |
+| `client_secret_env_var` | `str` | — | Env var holding the Google Ads OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `private_key_env_var` | `str` | — | Env var holding the Google Ads service account private key; read at run time. Alternative to private_key, so the secret never appears in YAML. |
 
 ### Catalog metadata
@@ -121,9 +117,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
-| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
-| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -131,11 +125,14 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `table_name_map` | `Dict[str, str]` | — | Override the destination table name for specific Google Ads resources, e.g. {'campaigns': 'raw_campaigns'}. Keys must match individual resource names parsed out of `resources` (not the raw comma-separated string). dlt ot… _(full docs in schema.json + component README)_ |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage (e.g. 's3://my-bucket/path', 'gs://my-bucket/path', 'az://my-container/path', or 'file:///local/path'). Required when destination='filesystem' (the final write target). Also… _(full docs in schema.json + component README)_ |
+| `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `developer_token` | `str` | — | Google Ads API Developer Token. |
+| `refresh_token` | `str` | — | Google OAuth Refresh Token. |
 | `use_service_account` | `bool` | `false` | Use service account instead of OAuth credentials |
 | `project_id` | `str` | — | Google Cloud Project ID (for service account auth) |
 | `service_account_email` | `str` | — | Service account email (for service account auth) |
@@ -155,11 +152,15 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult). |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time. |
+| `destination_file_format` | `str` | — | File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's d… _(full docs in schema.json + component README)_ |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |
 | `include_preview_metadata` | `bool` | `true` | Include sample data preview in metadata |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `developer_token_env_var` | `str` | — | Env var holding the Google Ads developer token; read at run time. Alternative to developer_token, so the secret never appears in YAML. |
+| `refresh_token_env_var` | `str` | — | Env var holding the Google Ads OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 
 [//]: # (FIELDS:END)
 

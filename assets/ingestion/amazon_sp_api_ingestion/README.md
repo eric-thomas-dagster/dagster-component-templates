@@ -49,10 +49,6 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `lwa_client_id` | `str` | Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console. |
-| `lwa_client_secret` | `str` | LWA client secret matching lwa_client_id. |
-| `lwa_client_secret_env_var` | `str` | Env var holding the LWA client secret matching lwa_client_id; read at run time. Alternative to lwa_client_secret, so the secret never appears in YAML. |
-| `lwa_refresh_token` | `str` | Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner). |
-| `lwa_refresh_token_env_var` | `str` | Env var holding the long-lived LWA refresh token; read at run time. Alternative to lwa_refresh_token, so the secret never appears in YAML. |
 | `marketplace_ids` | `str` | Comma-separated Amazon marketplace ID(s) to query, e.g. 'ATVPDKIKX0DER' for amazon.com (US). Required by every SP-API resource this component covers. |
 
 ### Execution
@@ -71,6 +67,8 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags to apply to the asset. |
 | `kinds` | `List[str]` | — | Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set. |
 | `deps` | `List[str]` | — | Upstream asset keys this asset depends on. |
+| `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill strategy for a partitioned asset. 'single_run' materializes a whole backfill range in one run (rows are filtered to the whole range); 'multi_run' launches one run per partition, optionally capped by backfill_pol… _(full docs in schema.json + component README)_ |
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or th… _(full docs in schema.json + component README)_ |
 
 ### Freshness
 
@@ -91,12 +89,10 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 | `partition_start` | `str` | — | Partition start date in ISO format. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec. Overrides flat fields when set. |
-| `partition_date_column` | `str` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
-| `partition_static_column` | `str` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
-| `partition_window_params` | `Dict[str, str]` | — | Push the partition's time window into the API requests so each partition fetches only its own slice, instead of the full extract: {start_param: <request param for the window start>, end_param: <request param for the window end>, format: iso \| date \| epoch \| epoch_ms (default iso)}, e.g. {start_param: updated_since, end_param: updated_until}. The parameter names are API specific, so check the API's docs. Needs a time partition_type. |
+| `partition_date_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current date partition (time partitions). |
+| `partition_static_column` | `Union[str, int]` | — | Column used to filter the returned DataFrame to the current static/dynamic partition key. |
+| `partition_window_params` | `Dict[str, str]` | — | Push the partition's time window into the API requests so each partition fetches only its own slice, instead of the full extract: {start_param: <request param for the window start>, end_param: <request param for the wind… _(full docs in schema.json + component README)_ |
 | `partition_window_resources` | `List[str]` | — | Resources that take partition_window_params (default: all of them). List only the resources whose endpoint filters by time. |
-| `backfill_policy` | `str` | — | Backfill strategy for a partitioned asset. 'single_run' materializes a whole backfill range in one run (rows are filtered to the whole range); 'multi_run' launches one run per partition, optionally capped by backfill_policy_max_partitions_per_run. Unset keeps Dagster's default. Needs a partition-range-aware IO manager for single_run. |
-| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
 
 ### Retry policy
 
@@ -105,39 +101,44 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
-| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
-| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `lwa_client_secret` | `str` | — | LWA client secret matching lwa_client_id. |
+| `lwa_client_secret_env_var` | `str` | — | Env var holding the LWA client secret matching lwa_client_id; read at run time. Alternative to lwa_client_secret, so the secret never appears in YAML. |
+| `lwa_refresh_token` | `str` | — | Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner). |
+| `lwa_refresh_token_env_var` | `str` | — | Env var holding the long-lived LWA refresh token; read at run time. Alternative to lwa_refresh_token, so the secret never appears in YAML. |
 | `region` | `Literal['na', 'eu', 'fe']` | `"na"` | SP-API region: 'na' (North America), 'eu' (Europe), or 'fe' (Far East). Selects the correct sellingpartnerapi-*.amazon.com host. |
 | `resources` | `str` | `"orders,catalog_items,fba_inventory"` | Comma-separated SP-API resources to extract. Valid values: 'orders' (Orders API v0 -- GET /orders/v0/orders), 'catalog_items' (Catalog Items API 2022-04-01 -- GET /catalog/2022-04-01/items, requires catalog_keywords), 'f… _(full docs in schema.json + component README)_ |
 | `orders_created_after` | `str` | — | ISO 8601 datetime (e.g. '2024-01-01T00:00:00Z'). Required by the Orders API when 'orders' is in resources -- Amazon rejects a request with no date filter. |
 | `catalog_keywords` | `str` | — | Search keywords for the Catalog Items API (required by that endpoint when 'catalog_items' is in resources -- Amazon's API has no 'list everything' mode, only search). |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
-| `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising-pipelines/pseudonymizing_columns). A column missing from a given resource's rows is skipped, not an error. Requires hash_salt or hash_salt_env_var. |
-| `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inline form. Keep it stable across runs: changing it changes every hash. |
+| `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
+| `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |
-| `exclude_columns` | `List[str]` | — | Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given resource's rows is skipped, not an error, matching hash_columns. |
-| `max_rows_per_resource` | `int` | — | Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of the data cheaply, not for routine use. Never applied unless you set it. |
+| `exclude_columns` | `List[str]` | — | Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given resource's rows is skippe… _(full docs in schema.json + component README)_ |
+| `max_rows_per_resource` | `int` | — | Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of th… _(full docs in schema.json + component README)_ |
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (SQL destinations only). |
-| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. |
+| `destination_file_format` | `str` | — | File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's d… _(full docs in schema.json + component README)_ |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results. Only used when destination='athena'. |
 | `include_preview_metadata` | `bool` | `true` | Include sample data preview in metadata |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when include_preview_metadata is True. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1). |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)

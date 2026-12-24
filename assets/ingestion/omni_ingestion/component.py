@@ -485,6 +485,15 @@ class OmniIngestionComponent(Component, Model, Resolvable):
             "unless destination_credentials_url/destination_credentials_env_var is set."
         ),
     )
+    destination_file_format: Optional[str] = Field(
+        default=None,
+        description=(
+            "File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' "
+            "(parquet needs the pyarrow package). Files are then written uncompressed, one folder "
+            "per table, so they open directly. Leave empty for dlt's default, gzipped JSON lines."
+        ),
+        json_schema_extra={"enum": ["csv", "jsonl", "parquet"]},
+    )
     athena_query_result_bucket: Optional[str] = Field(
         default=None,
         description=(
@@ -675,6 +684,14 @@ class OmniIngestionComponent(Component, Model, Resolvable):
                 creds = self.destination_credentials_url
             elif self.destination_credentials_env_var:
                 creds = EnvVar(self.destination_credentials_env_var).get_value()
+            if self.destination_file_format:
+                # dlt gzips what it writes unless told not to, and a .csv.gz doesn't open in a spreadsheet.
+                dlt.config["normalize.data_writer.disable_compression"] = True
+                return dlt.destinations.filesystem(
+                    bucket_url=self.bucket_url,
+                    credentials=creds,
+                    preferred_loader_file_format=self.destination_file_format,
+                )
             return dlt.destinations.filesystem(bucket_url=self.bucket_url, credentials=creds)
         if self.destination == "athena" and self.athena_query_result_bucket:
             creds = None

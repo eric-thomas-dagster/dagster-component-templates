@@ -653,6 +653,15 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Bucket/path URL (s3://, gs://, az://, or local). Required when destination='filesystem'. Also used as "
                     "the staging area when destination='databricks' or 'athena'.",
     )
+    destination_file_format: Optional[str] = Field(
+        default=None,
+        description=(
+            "File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' "
+            "(parquet needs the pyarrow package). Files are then written uncompressed, one folder "
+            "per table, so they open directly. Leave empty for dlt's default, gzipped JSON lines."
+        ),
+        json_schema_extra={"enum": ["csv", "jsonl", "parquet"]},
+    )
     athena_query_result_bucket: Optional[str] = Field(
         default=None, description="S3 URL for Athena query results. Only used when destination='athena'.",
     )
@@ -804,6 +813,14 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         import dlt
         creds = self._creds()
         if self.destination == "filesystem" and self.bucket_url:
+            if self.destination_file_format:
+                # dlt gzips what it writes unless told not to, and a .csv.gz doesn't open in a spreadsheet.
+                dlt.config["normalize.data_writer.disable_compression"] = True
+                return dlt.destinations.filesystem(
+                    bucket_url=self.bucket_url,
+                    credentials=creds,
+                    preferred_loader_file_format=self.destination_file_format,
+                )
             return dlt.destinations.filesystem(bucket_url=self.bucket_url, credentials=creds)
         if self.destination == "athena" and self.athena_query_result_bucket:
             kwargs = {"query_result_bucket": self.athena_query_result_bucket}

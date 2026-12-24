@@ -389,6 +389,26 @@
         }
       }
     },
+    "destination_file_format": {
+      "x-dagster-group": "destination",
+      "type": "string",
+      "label": "File type",
+      "required": false,
+      "default": null,
+      "enum": [
+        "csv",
+        "jsonl",
+        "parquet"
+      ],
+      "ui:widget": "select",
+      "description": "File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's default, gzipped JSON lines.",
+      "x-dagster-visible-when": {
+        "field": "destination",
+        "values": [
+          "filesystem"
+        ]
+      }
+    },
     "athena_query_result_bucket": {
       "type": "string",
       "label": "Athena Query Result Bucket",

@@ -6689,6 +6689,59 @@
       "tags": []
     }
   },
+  "AbInitioResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Ab Initio connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.abinitio_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "eme_url": {
+          "description": "Address of the Ab Initio EME, e.g. 'https://eme.mycompany.com'.",
+          "title": "Eme Url",
+          "type": "string"
+        },
+        "password_env_var": {
+          "description": "Environment variable holding the Ab Initio password.",
+          "title": "Password Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "abinitio_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "username_env_var": {
+          "description": "Environment variable holding the Ab Initio username.",
+          "title": "Username Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "eme_url",
+        "username_env_var",
+        "password_env_var"
+      ],
+      "title": "Ab Initio Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "eme_url",
+        "username_env_var",
+        "password_env_var"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "AbInitioRunAssetComponent": {
     "deps_missing": false,
     "doc": "Submit an Ab Initio graph or job and surface it as a Dagster asset materialization.\n\n    Dagster owns the schedule. When the asset is materialized, Dagster calls the\n    Ab Initio EME API to trigger the job, waits for completion, and records the\n    result. Supports passing graph parameters (date ranges, input paths, flags, etc.)\n    that control Ab Initio graph behavior.\n\n    Use a resource_key pointing to an AbInitioResource for shared connection config,\n    or provide env vars directly.\n\n    Example (env vars):\n        ```yaml\n        type: dagster_community_components.AbInitioRunAssetComponent\n        attributes:\n          asset_key: abinitio/etl/load_orders\n          job_path: /prod/etl/load_orders\n          eme_url_env_var: ABINITIO_EME_URL\n          username_env_var: ABINITIO_USERNAME\n          password_env_var: ABINITIO_PASSWORD\n          parameters:\n            AI_START_DATE: \"2024-01-01\"\n            AI_END_DATE: \"2024-01-31\"\n        ```\n\n    Example (resource):\n        ```yaml\n        type: dagster_community_components.AbInitioRunAssetComponent\n        attributes:\n          asset_key: abinitio/etl/load_orders\n          job_path: /prod/etl/load_orders\n          resource_key: abinitio\n          parameters:\n            AI_START_DATE: \"2024-01-01\"\n        ```\n    ",
@@ -153541,9 +153594,16 @@
           "title": "Batch Size"
         },
         "connection_string_env_var": {
-          "description": "Env var holding the Event Hubs namespace or hub-scoped connection string",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Connection String Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "deps": {
@@ -153767,6 +153827,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -153828,7 +153900,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "connection_string_env_var",
         "eventhub_name"
       ],
       "title": "Dataframe To Event Hub",
@@ -153836,6 +153907,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "connection_string_env_var",
         "eventhub_name",
         "partition_key_column",
@@ -164950,9 +165022,16 @@
           "title": "Batch Size"
         },
         "connection_string_env_var": {
-          "description": "Env var holding the SB namespace or queue/topic-scoped connection string",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Connection String Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "correlation_id_column": {
@@ -165196,6 +165275,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -165272,7 +165363,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "connection_string_env_var",
         "destination_name"
       ],
       "title": "Dataframe To Service Bus",
@@ -165280,6 +165370,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "connection_string_env_var",
         "destination_name",
         "destination_type",
@@ -225418,9 +225509,16 @@
           "title": "Column Mapping"
         },
         "connection_string_env_var": {
-          "description": "Env var with Event Hubs connection string",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Connection String Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "consumer_group": {
@@ -225499,6 +225597,18 @@
           "description": "Event Hub name",
           "title": "Eventhub Name",
           "type": "string"
+        },
+        "eventhubs_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eventhubs Resource Key"
         },
         "freshness_cron": {
           "anyOf": [
@@ -225851,7 +225961,6 @@
       },
       "required": [
         "asset_name",
-        "connection_string_env_var",
         "eventhub_name",
         "table_name"
       ],
@@ -225859,6 +225968,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "eventhubs_resource_key",
         "connection_string_env_var",
         "eventhub_name",
         "consumer_group",
@@ -344299,6 +344409,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "kinesis_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinesis Resource Key"
+        },
         "max_records": {
           "anyOf": [
             {
@@ -344595,6 +344717,7 @@
         "if_exists",
         "max_records",
         "shard_iterator_type",
+        "kinesis_resource_key",
         "region_name",
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
@@ -368042,6 +368165,18 @@
           "default": null,
           "title": "Required Tool Calls"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -368164,6 +368299,7 @@
         "prompt_version",
         "context_notes",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -368818,6 +368954,74 @@
       "tags": []
     }
   },
+  "LiteLLMResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a LiteLLM connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.litellm_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Base"
+        },
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Version"
+        },
+        "resource_key": {
+          "default": "litellm_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "title": "LiteLLM Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "api_key_env_var",
+        "api_base",
+        "api_version"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "LitellmAudioTranscriptionComponent": {
     "deps_missing": false,
     "doc": "Transcribe audio files using Whisper via LiteLLM.\n\n    Reads a DataFrame with a column of local audio file paths, opens each file,\n    calls litellm.transcription(), and writes the transcribed text to a new column.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LitellmAudioTranscriptionComponent\n        attributes:\n          asset_name: transcribed_interviews\n          upstream_asset_key: interview_audio_files\n          audio_path_column: file_path\n          output_column: transcription\n          model: whisper-1\n          language: en\n        ```\n    ",
@@ -369257,6 +369461,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -369322,6 +369538,7 @@
         "output_column",
         "model_id",
         "language",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -369867,6 +370084,18 @@
           "default": null,
           "title": "Prompt Version"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -369976,6 +370205,7 @@
         "include_reasoning",
         "prompt_version",
         "cache_uri",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -370489,6 +370719,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -370568,6 +370810,7 @@
         "batch_size",
         "dimensions",
         "fallback_models",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "group_name",
@@ -371036,6 +371279,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -371144,6 +371399,7 @@
         "output_column",
         "system_prompt",
         "include_reasoning",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -371616,6 +371872,18 @@
           "title": "Quality",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "default": "url",
           "title": "Response Format",
@@ -371693,6 +371961,7 @@
         "size",
         "quality",
         "response_format",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -372170,6 +372439,18 @@
           "default": null,
           "title": "Prompt Prefix"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -372264,6 +372545,7 @@
         "output_prefix",
         "on_error",
         "include_reasoning",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -372312,9 +372594,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key_env_var": {
-          "description": "Env var holding the API key for the selected provider.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Key Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -372556,6 +372845,18 @@
           "default": 0.0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -372688,7 +372989,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "api_key_env_var",
         "text_column"
       ],
       "title": "Litellm Text To Speech",
@@ -372697,6 +372997,7 @@
         "asset_name",
         "upstream_asset_key",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "text_column",
         "output_dir",
@@ -382760,6 +383061,18 @@
           "default": 10000,
           "title": "Max Messages"
         },
+        "mqtt_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mqtt Resource Key"
+        },
         "owners": {
           "anyOf": [
             {
@@ -383075,6 +383388,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "mqtt_resource_key",
         "broker_host",
         "broker_host_env_var",
         "broker_port",
@@ -392166,6 +392480,59 @@
     "doc": "Resource for connecting to the Matillion ETL REST API.\n\n    Example:\n        ```python\n        MatillionResource(\n            instance_url=EnvVar(\"MATILLION_INSTANCE_URL\"),\n            username=EnvVar(\"MATILLION_USERNAME\"),\n            password=EnvVar(\"MATILLION_PASSWORD\"),\n        )\n        ```\n    ",
     "module": "dagster_community_components.assets.infrastructure.matillion_run_asset.component",
     "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "MatillionResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Matillion connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.matillion_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "instance_url": {
+          "description": "Address of the Matillion instance, e.g. 'https://matillion.mycompany.com'.",
+          "title": "Instance Url",
+          "type": "string"
+        },
+        "password_env_var": {
+          "description": "Environment variable holding the Matillion password.",
+          "title": "Password Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "matillion_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "username_env_var": {
+          "description": "Environment variable holding the Matillion username.",
+          "title": "Username Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "instance_url",
+        "username_env_var",
+        "password_env_var"
+      ],
+      "title": "Matillion Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "instance_url",
+        "username_env_var",
+        "password_env_var"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -411861,6 +412228,18 @@
           "default": 10000,
           "title": "Max Messages"
         },
+        "nats_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nats Resource Key"
+        },
         "nats_url": {
           "anyOf": [
             {
@@ -412175,6 +412554,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "nats_resource_key",
         "nats_url",
         "nats_url_env_var",
         "subject",
@@ -430375,6 +430755,57 @@
     "doc": "Shared Ollama connection config for use across multiple components.\n\n    Example:\n        ```python\n        resources = {\n            \"ollama\": OllamaResource(host=\"http://localhost:11434\", model=\"llama3.2\")\n        }\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.ollama_inference_asset.component",
     "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "OllamaResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Ollama connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.ollama_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "host": {
+          "description": "Address of the Ollama server, e.g. 'http://localhost:11434'.",
+          "title": "Host",
+          "type": "string"
+        },
+        "resource_key": {
+          "default": "ollama_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "Ollama Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "host",
+        "api_key_env_var"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -476304,6 +476735,18 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "token_url": {
           "default": "https://api.precisely.com/oauth/token",
           "title": "Token Url",
@@ -476345,6 +476788,7 @@
         "country_column",
         "default_country",
         "output_prefix",
+        "resource_key",
         "client_id_env_var",
         "client_secret_env_var",
         "token_url",
@@ -476370,6 +476814,78 @@
         "owners",
         "asset_tags",
         "kinds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PreciselyApiResource": {
+    "deps_missing": false,
+    "doc": "Precisely APIs login.",
+    "module": "dagster_community_components.resources.precisely_api_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PreciselyApiResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Precisely APIs connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.precisely_api_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id_env_var": {
+          "description": "Environment variable holding the Precisely client ID.",
+          "title": "Client Id Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "description": "Environment variable holding the Precisely client secret.",
+          "title": "Client Secret Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "precisely_api_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "token_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Url"
+        }
+      },
+      "required": [
+        "client_id_env_var",
+        "client_secret_env_var"
+      ],
+      "title": "Precisely APIs Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "client_id_env_var",
+        "client_secret_env_var",
+        "token_url"
       ],
       "x-app-managed": true
     },
@@ -476528,6 +477044,18 @@
           "default": null,
           "title": "Parameters"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -476552,6 +477080,7 @@
       "ui:order": [
         "asset_key",
         "job_id",
+        "resource_key",
         "host_env_var",
         "api_token_env_var",
         "parameters",
@@ -476832,6 +477361,51 @@
     "doc": "Resource for reading status from the Precisely Connect ETL REST API.\n\n    Only the documented ``GET /projects/{jobRunId}/status`` endpoint is\n    exercised \u2014 Precisely does not publish a submit endpoint, so this\n    resource only observes.\n\n    Example:\n        ```python\n        PreciselyResource(\n            host=EnvVar(\"PRECISELY_HOST\"),\n            api_token=EnvVar(\"PRECISELY_API_TOKEN\"),\n        )\n        ```\n    ",
     "module": "dagster_community_components.sensors.precisely_job_sensor.component",
     "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PreciselyResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Precisely Connect connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.precisely_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_token_env_var": {
+          "description": "Environment variable holding the Precisely Connect API token.",
+          "title": "Api Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "host": {
+          "description": "Address of Precisely Connect ETL, e.g. 'https://precisely.mycompany.com'.",
+          "title": "Host",
+          "type": "string"
+        },
+        "resource_key": {
+          "default": "precisely_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "api_token_env_var"
+      ],
+      "title": "Precisely Connect Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "host",
+        "api_token_env_var"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -486695,6 +487269,18 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "pulsar_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pulsar Resource Key"
+        },
         "receive_timeout_ms": {
           "anyOf": [
             {
@@ -486834,6 +487420,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "pulsar_resource_key",
         "service_url",
         "service_url_env_var",
         "topic",
@@ -486895,9 +487482,16 @@
       "additionalProperties": false,
       "properties": {
         "admin_url": {
-          "description": "Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'.",
-          "title": "Admin Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Admin Url"
         },
         "asset_name": {
           "description": "Dagster asset key.",
@@ -487236,6 +487830,18 @@
           "default": 30,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -487284,7 +487890,6 @@
       },
       "required": [
         "asset_name",
-        "admin_url",
         "tenant",
         "namespace",
         "topic"
@@ -487293,6 +487898,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "admin_url",
         "tenant",
         "namespace",
@@ -499530,6 +500136,18 @@
           "title": "Queue Name",
           "type": "string"
         },
+        "rabbitmq_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rabbitmq Resource Key"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -499604,6 +500222,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "rabbitmq_resource_key",
         "amqp_url",
         "amqp_url_env_var",
         "queue_name",
@@ -516455,6 +517074,50 @@
       "tags": []
     }
   },
+  "RiveryResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Rivery connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.rivery_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_token_env_var": {
+          "description": "Environment variable holding the Rivery API token.",
+          "title": "Api Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "region": {
+          "default": "us2",
+          "title": "Region",
+          "type": "string"
+        },
+        "resource_key": {
+          "default": "rivery_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_token_env_var"
+      ],
+      "title": "Rivery Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "api_token_env_var",
+        "region"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "RiveryRunAssetComponent": {
     "deps_missing": false,
     "doc": "Trigger a Rivery river run on demand and surface results as a Dagster asset.\n\n    Example (env vars):\n        ```yaml\n        type: dagster_community_components.RiveryRunAssetComponent\n        attributes:\n          asset_key: rivery/ingest/salesforce_accounts\n          river_id: \"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx\"\n          api_token_env_var: RIVERY_API_TOKEN\n          region: us2\n        ```\n\n    Example (resource):\n        ```yaml\n        type: dagster_community_components.RiveryRunAssetComponent\n        attributes:\n          asset_key: rivery/ingest/salesforce_accounts\n          river_id: \"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx\"\n          resource_key: rivery\n        ```\n    ",
@@ -527698,10 +528361,29 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "queue_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue Url"
+        },
         "queue_url_env_var": {
-          "description": "Env var with SQS queue URL",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Queue Url Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "region_name": {
@@ -527768,6 +528450,18 @@
           "default": null,
           "title": "Schema Name"
         },
+        "sqs_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sqs Resource Key"
+        },
         "table_name": {
           "description": "Destination table name",
           "title": "Table Name",
@@ -527788,13 +528482,13 @@
       },
       "required": [
         "asset_name",
-        "queue_url_env_var",
         "table_name"
       ],
       "title": "SQS To Database Asset",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "queue_url",
         "queue_url_env_var",
         "database_url",
         "database_url_env_var",
@@ -527805,6 +528499,7 @@
         "max_messages",
         "batch_size",
         "visibility_timeout",
+        "sqs_resource_key",
         "region_name",
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
@@ -548088,9 +548783,16 @@
           "title": "Column Mapping"
         },
         "connection_string_env_var": {
-          "description": "Env var with Service Bus connection string",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Connection String Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "database_url": {
@@ -548515,6 +549217,18 @@
           "default": null,
           "title": "Schema Name"
         },
+        "servicebus_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Servicebus Resource Key"
+        },
         "subscription_name": {
           "anyOf": [
             {
@@ -548547,13 +549261,13 @@
       },
       "required": [
         "asset_name",
-        "connection_string_env_var",
         "table_name"
       ],
       "title": "Service Bus To Database Asset",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "servicebus_resource_key",
         "connection_string_env_var",
         "queue_name",
         "topic_name",

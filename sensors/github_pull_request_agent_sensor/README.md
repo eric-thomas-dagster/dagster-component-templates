@@ -61,6 +61,7 @@ The two sensors need to agree on "which Slack message reviews which PR", but the
 | `skip_in_branch_deployments` | `bool` | `true` | Skip every tick while running inside a Dagster+ branch deployment (DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT=1). A branch deployment runs its own copy of every sensor alongside the full deployment's -- without this, a branch de… _(full docs in schema.json + component README)_ |
 | `platform` | `Literal['slack', 'teams']` | `"slack"` | Chat platform to announce new/updated pull requests on. 'teams' posts via Microsoft Graph (an Adaptive Card attachment carries the PR-review correlation metadata instead of Slack's hidden message metadata) and pairs with… _(full docs in schema.json + component README)_ |
 | `slack_channel` | `str` | — | platform='slack' (required then). Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`). |
+| `slack_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write` + `reactions:read` + `reactions:write` + `channels:history`/`groups:history`. |
 | `approve_emoji` | `str` | `"white_check_mark"` | platform='slack'. Emoji name (no colons) a reaction-based approval uses. |
 | `reject_emoji` | `str` | `"x"` | platform='slack'. Emoji name (no colons) a reaction-based rejection uses. |

@@ -259,6 +259,17 @@
       "required": false,
       "default": null
     },
+    "slack_resource_key": {
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ],
+      "type": "string",
+      "label": "Slack Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). `slack` signs in with it unless it has a login of its own, so it only needs a channel.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "teams": {
       "type": "object",
       "properties": {

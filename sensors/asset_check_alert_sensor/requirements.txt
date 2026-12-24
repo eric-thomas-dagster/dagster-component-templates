@@ -1,2 +1,4 @@
 dagster
 requests
+# Slack with a bot token only:
+slack_sdk>=3.0

@@ -15,7 +15,8 @@ MANIFEST = {c["path"]: c for c in json.loads((ROOT / "manifest.json").read_text(
 
 
 def _calls():
-    """{component folder: (class name, its settings map, what else the call says)} for each component with the helper."""
+    """{component folder, and its setting when that isn't resource_key: (class name, its settings map, what else the call says)}.
+    The alerts sign in their `slack` block instead of the step itself: tests/test_slack_functions.py."""
     out = {}
     for path in MANIFEST:
         file = ROOT / path / "component.py"
@@ -25,8 +26,11 @@ def _calls():
         for cls in ast.parse(text).body:
             build = next((f for f in getattr(cls, "body", []) if isinstance(f, ast.FunctionDef) and f.name == "build_defs"), None)
             if isinstance(cls, ast.ClassDef) and build:
-                call = next(n for n in ast.walk(build) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_use_connection")
-                out[path] = (cls.name, ast.literal_eval(call.args[2]), {"required": [], "key": "resource_key", **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}, build, call)
+                calls = [n for n in ast.walk(build) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_use_connection"]
+                assert calls or "# BEGIN slack alert" in text, path
+                for nth, call in enumerate(calls):
+                    options = {"required": [], "key": "resource_key", **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}
+                    out[path if not nth else f"{path}:{options['key']}"] = (cls.name, ast.literal_eval(call.args[2]), options, build, call, nth)
     return out
 
 
@@ -36,16 +40,18 @@ RESOURCES = {c["id"]: json.loads((ROOT / c["path"] / "schema.json").read_text(en
 
 
 def test_helper_copies_are_identical():
-    blocks = {re.search(rf"{BEGIN}.*?{END}", (ROOT / p / "component.py").read_text(encoding="utf-8"), re.S).group(0) for p in CALLS}
+    blocks = {re.search(rf"{BEGIN}.*?{END}", text, re.S).group(0)
+              for p in MANIFEST if (ROOT / p / "component.py").exists() and BEGIN in (text := (ROOT / p / "component.py").read_text(encoding="utf-8"))}
     assert len(blocks) == 1
     assert len(CALLS) > 370
 
 
 @pytest.mark.parametrize("path", CALLS)
 def test_component_is_wired_up(path):
-    name, settings, options, build, call = CALLS[path]
+    name, settings, options, build, call, nth = CALLS[path]
+    path = path.split(":")[0]
     required = options["required"]
-    first = next(n for n in build.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)))
+    first = [n for n in build.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))][nth]
     assert isinstance(first, ast.Assign) and first.value is call, "the connection has to be used before anything reads a setting"
     schema = json.loads((ROOT / path / "schema.json").read_text(encoding="utf-8"))["attributes"]
     connection = re.search(r"\(a (\w+) component\)", schema[options["key"]]["description"]).group(1)
@@ -133,7 +139,8 @@ def test_whats_wrong_is_said_plainly(helper, project):
 @pytest.mark.parametrize("path", CALLS)
 def test_each_component_takes_its_connections_settings(path, project, monkeypatch):
     """The real class: made with just its other required settings, it gets every mapped one from the connection."""
-    name, settings, options, _build, _call = CALLS[path]
+    name, settings, options, *_ = CALLS[path]
+    path = path.split(":")[0]
     spec = importlib.util.spec_from_file_location("connection_" + Path(path).name, ROOT / path / "component.py")
     module = importlib.util.module_from_spec(spec)
     try:

@@ -84,6 +84,9 @@ that doesn't look like an env var name fails when the definitions load.
 | `pagerduty` | `routing_key_env_var` (Events API v2). Optional: `severity` (unset: `error`, or `warning` for WARN failures), `resolve_on_recovery` (default `true`), `source` (default `dagster`) |
 | `webhook` | `url_env_var`. Optional `authorization_env_var` (sent as the `Authorization` header). The JSON body is `event` (`asset_check.failed` / `asset_check.still_failing` / `asset_check.recovered`), `rule`, `asset_key`, `check_name`, `condition`, `severity`, `partitions`, `run_id`, `description`, `metadata`, `title`, `text`, `url` and `timestamp` |
 
+To sign in with a shared Slack connection, set `slack_resource_key` next to `rules`. Each rule's `slack` then only needs a `channel`
+(or `{}` when the connection is a webhook).
+
 The Slack and Teams blocks use the same field names as `failure_alert_sensor`, so you can copy a block between the two.
 If one destination fails, the failure is logged and the other destinations still send.
 

@@ -575,9 +575,9 @@ class SlackFunctions:
         except Exception:  # noqa: BLE001
             return None
 
-    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None, **more) -> dict:
         """`channel` has to be the channel's id: Slack doesn't take a name here."""
-        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment, **more)
 # END slack functions
 
 
@@ -947,6 +947,11 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         ),
     )
     slack_channel: Optional[str] = Field(default=None, description="platform='slack' (required then). Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`).")
+    slack_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write` + `reactions:read` + `reactions:write` + `channels:history`/`groups:history`.", json_schema_extra={"ui:widget": "env_var"})
     approve_emoji: str = Field(default="white_check_mark", description="platform='slack'. Emoji name (no colons) a reaction-based approval uses.")
     reject_emoji: str = Field(default="x", description="platform='slack'. Emoji name (no colons) a reaction-based rejection uses.")
@@ -996,6 +1001,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"token_env_var": "token_env_var", "api_base_url": "api_base_url"})
+        self = _use_connection(self, context, {"slack_bot_token_env_var": "token_env_var"}, key="slack_resource_key")
         targets = [dg.AssetKey.from_user_string(k) for k in self.asset_keys]
         repo = self.repo
         token_env_var = self.token_env_var

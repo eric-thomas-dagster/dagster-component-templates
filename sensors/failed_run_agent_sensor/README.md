@@ -55,6 +55,7 @@ A skipped failure always says why in the sensor tick, e.g. `Same failure analyze
 | `required_tags` | `Dict[str, Any]` | — | Only trigger when the failed run carries ALL of these tags (key=value). |
 | `platform` | `Literal['slack', 'teams']` | `"slack"` | Chat platform to announce a failed run in. 'teams' posts via Microsoft Graph instead of Slack and sets teams/team_id + teams/channel_id + teams/thread_id run tags instead of slack/channel + slack/thread_ts (so teams_repl… _(full docs in schema.json + component README)_ |
 | `slack_channel` | `str` | — | platform='slack' (required then). Channel to announce a failed run in (either `C123ABC456` id or `#channel-name`). |
+| `slack_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write`. |
 | `teams_team_id` | `str` | — | platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link). |
 | `teams_channel_id` | `str` | — | platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |

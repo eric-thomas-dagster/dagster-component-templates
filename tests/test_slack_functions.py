@@ -20,6 +20,7 @@ STEPS = [
     "sensors/github_pull_request_agent_sensor", "sensors/scheduled_slack_agent_sensor", "sensors/slack_agent_request_sensor",
     "sensors/slack_pr_approval_watcher", "sensors/slack_run_request_sensor", "sensors/ticket_announcer",
 ]
+ALERTS = ["assets/sinks/metric_threshold_alert", "assets/sinks/scheduled_report_delivery", "sensors/asset_check_alert_sensor", "sensors/failure_alert_sensor"]
 
 
 def _block(path, name):
@@ -34,13 +35,15 @@ def _load(path):
     return module
 
 
-@pytest.mark.parametrize("path", STEPS)
+@pytest.mark.parametrize("path", STEPS + ALERTS)
 def test_copies_are_identical(path):
     assert _block(path, "slack functions") == _block(CONNECTION, "slack functions")
     assert _block(path, "slack login") == _block(STEPS[0], "slack login")
+    if path in ALERTS:
+        assert _block(path, "slack alert") == _block(ALERTS[0], "slack alert")
 
 
-@pytest.mark.parametrize("path", STEPS)
+@pytest.mark.parametrize("path", STEPS + ALERTS)
 def test_steps_only_reach_slack_through_the_functions(path):
     text = (ROOT / path / "component.py").read_text(encoding="utf-8")
     for name in ("slack functions", "slack login"):
@@ -211,3 +214,111 @@ def test_one_message_per_row_survives_slacks_limit(server, monkeypatch, pauses):
         asset_name="tell", upstream_asset_key="rows", resource_key="slack", channel_template="#c", message_template="{name}")
     result = dg.materialize([rows, *step.build_defs(None).assets], resources={"slack": _load(CONNECTION).SlackPostResource(token="xoxb-1")})
     assert result.output_for_node("tell").iloc[0]["messages_sent"] == 2 and pauses == [1.0]
+
+
+# ------------------------------------------------------------------ alerts and reports, signed in through a connection
+
+@pytest.fixture
+def project(tmp_path, server, monkeypatch):
+    """A project with a Slack connection that has a bot token and one that is a webhook. Returns the folder of a step in it."""
+    from types import SimpleNamespace
+
+    import slack_sdk
+    real = slack_sdk.WebClient
+    monkeypatch.setattr(slack_sdk, "WebClient", lambda token: real(token=token, base_url=f"http://127.0.0.1:{server.server_port}/api/"))
+    monkeypatch.setenv("TEAM_TOKEN", "xoxb-team")
+    monkeypatch.setenv("TEAM_HOOK", f"http://127.0.0.1:{server.server_port}/hook")
+    for name, setting in (("bot", "token_env_var: TEAM_TOKEN"), ("hook", "webhook_url_env_var: TEAM_HOOK")):
+        (tmp_path / "defs" / name).mkdir(parents=True)
+        (tmp_path / "defs" / name / "defs.yaml").write_text(
+            f"type: dagster_community_components.SlackResourceComponent\nattributes:\n  resource_key: {name}\n  {setting}\n", encoding="utf-8")
+    server.answers["chat.postMessage"] = [{"ts": "1.0", "channel": "C1"}]
+    server.answers["files.getUploadURLExternal"] = [{"upload_url": f"http://127.0.0.1:{server.server_port}/up", "file_id": "F1"}]
+    server.answers["files.completeUploadExternal"] = [{"files": [{"id": "F1"}]}]
+    return SimpleNamespace(path=tmp_path / "defs" / "step")
+
+
+def _alert(path, **settings):
+    """The real component of each, with whatever else it needs."""
+    module = _load(path)
+    if path.endswith("metric_threshold_alert"):
+        return module, module.MetricThresholdAlertComponent(check_name="c", asset_key="rows", label="Rows", condition="above", threshold=1, **settings)
+    if path.endswith("scheduled_report_delivery"):
+        return module, module.ScheduledReportDeliveryComponent(asset_name="r", title="Weekly", page_url="https://x.example/", render="none", **settings)
+    if path.endswith("failure_alert_sensor"):
+        return module, module.FailureAlertSensorComponent(sensor_name="s", assets=["orders"], **settings)
+    slack = settings.pop("slack", {})
+    return module, module.AssetCheckAlertSensorComponent(sensor_name="s", rules=[{"checks": ["orders:x"], "slack": slack}], **settings)
+
+
+def _signed_in(path, project, monkeypatch, **settings):
+    """What the component makes of its `slack` block once it's loaded in a project."""
+    module, step = _alert(path, **settings)
+    made, real = [], module._slack_target
+    monkeypatch.setattr(module, "_slack_target", lambda *a: made.append(real(*a)) or made[-1])
+    step.build_defs(project)
+    return module, made[0]
+
+
+@pytest.mark.parametrize("path", ALERTS)
+def test_an_alert_signs_in_with_the_connection(path, project, server, monkeypatch):
+    module, slack = _signed_in(path, project, monkeypatch, slack_resource_key="bot", slack={"channel": "#ops"})
+    module._post_to_slack(slack, "It broke", [{"type": "divider"}])
+    method, sent, login = server.calls[0]
+    assert (method, sent["channel"], sent["text"], login) == ("chat.postMessage", "#ops", "It broke", "Bearer xoxb-team")
+    assert "divider" in str(sent["blocks"])
+    _, slack = _signed_in(path, project, monkeypatch, slack_resource_key="hook")
+    assert (slack.webhook_url_env_var, slack.bot_token_env_var) == ("TEAM_HOOK", None)
+    _, slack = _signed_in(path, project, monkeypatch, slack_resource_key="bot", slack={"webhook_url_env_var": "MINE", "channel": "#ops"})
+    assert (slack.webhook_url_env_var, slack.bot_token_env_var) == ("MINE", None)
+
+
+@pytest.mark.parametrize("path", ALERTS)
+def test_an_alert_that_could_not_post_is_refused_when_loaded(path, project):
+    with pytest.raises(ValueError, match="slack: set channel"):
+        _alert(path, slack_resource_key="bot")[1].build_defs(project)
+    with pytest.raises(ValueError, match="Connections here: bot, hook"):
+        _alert(path, slack_resource_key="nope", slack={"channel": "#ops"})[1].build_defs(project)
+
+
+@pytest.mark.parametrize("path", ALERTS)
+def test_an_alert_is_sent_without_slack_sdk_too(path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    module, sent = _load(path), []
+    monkeypatch.setitem(sys.modules, "slack_sdk", None)
+    monkeypatch.setenv("TOKEN", "xoxb-1")
+    answer = {"ok": True, "ts": "1.0"}
+    monkeypatch.setattr("requests.post", lambda url, **k: sent.append((url, k)) or SimpleNamespace(json=lambda: answer))
+    target = module.SlackTarget(bot_token_env_var="TOKEN", channel="C1")
+    assert module._post_to_slack(target, "It broke", [])["ts"] == "1.0"
+    assert sent[0][0] == "https://slack.com/api/chat.postMessage" and sent[0][1]["headers"] == {"Authorization": "Bearer xoxb-1"}
+    answer = {"ok": False, "error": "not_in_channel"}
+    with pytest.raises(RuntimeError, match="not_in_channel"):
+        module._post_to_slack(target, "It broke", [])
+
+
+def test_a_crossed_threshold_reaches_slack_even_when_its_busy(project, server, pauses):
+    import dagster as dg
+    server.answers["chat.postMessage"] = [{"pause": 2}, {"ts": "1.0"}]
+
+    @dg.asset
+    def rows():
+        return [{"n": 1}, {"n": 2}]
+
+    defs = _alert("assets/sinks/metric_threshold_alert", slack_resource_key="bot", slack={"channel": "#ops"})[1].build_defs(project)
+    with dg.instance_for_test() as instance:
+        dg.materialize([rows, *defs.asset_checks], instance=instance, raise_on_error=False)
+    assert [m for m, *_ in server.calls] == ["chat.postMessage"] * 2 and 2.0 in pauses
+    assert "Rows" in server.calls[1][1]["text"]
+
+
+def test_a_reports_picture_goes_in_the_messages_thread(project, server, tmp_path):
+    step = _alert("assets/sinks/scheduled_report_delivery", slack_resource_key="bot", slack={"channel": "#ops"})[1]
+    module = _load("assets/sinks/scheduled_report_delivery")
+    step = step.model_copy(update={"slack": module._slack_target(step.slack, "bot", project)})
+    (tmp_path / "snapshot.png").write_bytes(b"png")
+    out = step._send_slack("Weekly", [], None, "sub", None, str(tmp_path / "snapshot.png"), b"png", str(tmp_path), {})
+    finished = next(s for m, s, _ in server.calls if m == "files.completeUploadExternal")
+    assert out == {"via": "bot", "ts": "1.0"} and (finished["channel_id"], finished["thread_ts"]) == ("C1", "1.0")
+    assert "Weekly" in str(finished["files"])

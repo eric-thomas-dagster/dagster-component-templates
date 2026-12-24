@@ -64,6 +64,7 @@ A channel that fails is logged and doesn't stop the others. `dry_run: true` writ
 | `ui_url` | | Dagster UI base for run links |
 | `requested_by` | | Shown in the sensor description |
 | `slack` / `teams` / `email` | | At least one |
+| `slack_resource_key` | | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |
 | `dry_run` / `output_dir` | `false` | |
 | `runs_per_tick` | `50` | Finished runs read per tick; the rest on the next ticks |
 | `minimum_interval_seconds` | `60` | |

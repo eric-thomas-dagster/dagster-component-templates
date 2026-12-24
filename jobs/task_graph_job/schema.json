@@ -52,6 +52,81 @@
       ],
       "ui:widget": "select"
     },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "required": false,
+      "description": "Partition the job: daily, weekly, monthly, hourly, cron, static, dynamic or multi. Unset: not partitioned. Each run is then for one partition key.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "cron",
+        "static",
+        "dynamic",
+        "multi"
+      ]
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "required": false,
+      "description": "First partition, ISO date (e.g. '2024-01-01'). Required for the time-based types."
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "required": false,
+      "description": "With partition_type 'cron': the cron expression of the partition windows, e.g. '0 0 * * 1' for weeks starting Monday."
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Format",
+      "required": false,
+      "description": "With partition_type 'cron': strftime format of the partition keys (default '%Y-%m-%d').",
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "required": false,
+      "description": "Time-based types: 0 holds only finished windows; 1 adds the current one.",
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "required": false,
+      "description": "Time-based types: IANA timezone of the windows (default UTC)."
+    },
+    "partition_values": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "label": "Partition Values",
+      "required": false,
+      "description": "With partition_type 'static' (or 'multi'): the keys, as a list or a comma-separated string.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "description": "With partition_type 'dynamic': the name of the dynamic partition set."
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "label": "Partition Dimensions",
+      "required": false,
+      "description": "Several axes instead of the flat fields: a list of {name, type, start, values, dynamic_partition_name, cron_schedule, fmt}.",
+      "items": {
+        "type": "object"
+      }
+    },
     "params": {
       "type": "object",
       "label": "Params",

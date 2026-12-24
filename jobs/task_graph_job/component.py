@@ -672,7 +672,12 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
                      outlet_events: Optional["_OutletEvents"] = None) -> dict:
     """The template / callback context: params, ds, ts, logical_date, run_id, dag, task, ti, macros, var, and the asset
     accessors inlet_events / outlet_events / triggering_asset_events (`triggering_dataset_events`)."""
-    dt = _logical_date(context, params)
+    partition_key, window = _run_partition(context)
+    if window is not None and params.get("logical_date") in (None, ""):
+        dt = _parse_logical_date(window.start)            # a time partition: its window start, as Airflow's logical date
+    else:
+        dt = _logical_date(context, params)
+    interval = (_parse_logical_date(window.start), _parse_logical_date(window.end)) if window is not None else (dt, dt)
     ds = dt.strftime("%Y-%m-%d")
     run_id = context.run_id
     task_id = step["id"]
@@ -731,7 +736,8 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
         "dag": _Obj(job_name, dag_id=job_name),
         "task": _Obj(task_id, task_id=task_id),
         "dag_run": _Obj(run_id, run_id=run_id, dag_id=job_name, conf=dict(params), logical_date=dt, run_after=dt,
-                        data_interval_start=dt, data_interval_end=dt, start_date=dt, run_type="manual"),
+                        data_interval_start=interval[0], data_interval_end=interval[1], start_date=dt, run_type="manual",
+                        partition_key=partition_key),
         "task_instance_key_str": f"{job_name}__{task_id}__{dt.strftime('%Y%m%d')}",
         "macros": types.SimpleNamespace(
             ds_add=_ds_add, ds_format=_ds_format, datetime=datetime.datetime, timedelta=datetime.timedelta,
@@ -1084,6 +1090,9 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
     for name, value in (params or {}).items():
         env[f"PARAM_{_safe(name).upper()}"] = _env_value(value)
     env["PARAMS_JSON"] = _env_value(params or {})
+    partition_key = _run_partition(context)[0]
+    if partition_key is not None:
+        env["PARTITION_KEY"] = partition_key
     for up_id, value in upstream.items():
         if value is not None:  # unset when the upstream produced no value
             env[f"UPSTREAM_{_safe(up_id).upper()}"] = _env_value(value)
@@ -1897,6 +1906,180 @@ def _dag_callback_executor(base, job_name: str, on_success, on_failure, defaults
 # ---------------------------------------------------------------------------------------------
 
 
+# BEGIN partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port.py)
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions-def builder
+
+
+# BEGIN job partition helpers (inlined in task_graph_job and python_callable_job; keep copies identical)
+def _job_partitions_def(c):
+    return _build_partitions_def(
+        c.partition_type, c.partition_start, c.partition_values, c.dynamic_partition_name, c.partition_dimensions,
+        cron_schedule=c.partition_cron_schedule, cron_fmt=c.partition_cron_fmt or "%Y-%m-%d",
+        end_offset=c.partition_end_offset or 0, timezone=c.partition_timezone,
+    )
+
+
+def _job_schedule(name, cron_schedule, job, partitions_def, execution_timezone, default_status):
+    """A plain cron schedule; on a time-partitioned job each tick runs the newest partition that has ended by then
+    (Airflow's data interval ending at the tick)."""
+    if partitions_def is None:
+        return dg.ScheduleDefinition(
+            name=name, cron_schedule=cron_schedule, job=job,
+            execution_timezone=execution_timezone, default_status=default_status,
+        )
+    if not isinstance(partitions_def, dg.TimeWindowPartitionsDefinition):
+        raise ValueError(
+            "a cron schedule needs time-based partitions (daily, weekly, monthly, hourly or cron) to know which "
+            "partition a tick runs; for static, dynamic or multi partitions use a sensor instead."
+        )
+
+    @dg.schedule(name=name, cron_schedule=cron_schedule, job=job,
+                 execution_timezone=execution_timezone, default_status=default_status)
+    def _partition_schedule(context):
+        keys = partitions_def.get_partition_keys(current_time=context.scheduled_execution_time)
+        if not keys:
+            return dg.SkipReason("no partition has ended yet")
+        return dg.RunRequest(run_key=keys[-1], partition_key=keys[-1])
+
+    return _partition_schedule
+
+
+def _run_partition(context):
+    """(partition key, time window or None) of the run; (None, None) when it has no partition."""
+    try:
+        if not context.has_partition_key:
+            return None, None
+        key = str(context.partition_key)
+    except Exception:
+        return None, None
+    try:
+        window = context.partition_time_window
+    except Exception:
+        window = None
+    return key, window
+# END job partition helpers
+
+
 class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks)."""
 
@@ -1908,6 +2091,45 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     cron_schedule: Optional[str] = Field(default=None, description="Cron schedule for the job. Unset: no schedule.")
     execution_timezone: str = Field(default="UTC", description="Timezone the cron schedule runs in.")
     default_schedule_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
+    partition_type: Optional[str] = Field(
+        default=None,
+        description=(
+            "Partition the job: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'dynamic' or 'multi'. "
+            "Unset: not partitioned. Each run is then for one partition key (the launchpad asks for it)."
+        ),
+    )
+    partition_start: Optional[str] = Field(
+        default=None,
+        description="First partition, ISO date (e.g. '2024-01-01'). Required for the time-based types.",
+    )
+    partition_cron_schedule: Optional[str] = Field(
+        default=None,
+        description="With partition_type 'cron': the cron expression of the partition windows, e.g. '0 0 * * 1' for weeks starting Monday.",
+    )
+    partition_cron_fmt: Optional[str] = Field(
+        default="%Y-%m-%d",
+        description="With partition_type 'cron': strftime format of the partition keys, e.g. '%Y-%m-%dT%H:%M:%S'.",
+    )
+    partition_end_offset: int = Field(
+        default=0,
+        description="Time-based types: 0 holds only finished windows (today's daily partition appears tomorrow); 1 adds the current one.",
+    )
+    partition_timezone: Optional[str] = Field(
+        default=None,
+        description="Time-based types: IANA timezone of the windows (default UTC).",
+    )
+    partition_values: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="With partition_type 'static' (or 'multi'): the keys, as a list or a comma-separated string.",
+    )
+    dynamic_partition_name: Optional[str] = Field(
+        default=None,
+        description="With partition_type 'dynamic': the name of the dynamic partition set, e.g. 'regions'.",
+    )
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Several axes instead of the flat fields: a list of {name, type, start, values, dynamic_partition_name, cron_schedule, fmt}.",
+    )
     params: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -2281,6 +2503,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             job_kwargs["executor_def"] = executor
         return build_graph(()).to_job(
             name=self.job_name,
+            partitions_def=_job_partitions_def(self),
             description=self.description,
             tags=self.tags or None,
             resource_defs={PARAMS_RESOURCE_KEY: params_resource},
@@ -2296,12 +2519,9 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         defs_kwargs: Dict[str, Any] = {"jobs": [job]}
         if self.cron_schedule:
             defs_kwargs["schedules"] = [
-                dg.ScheduleDefinition(
-                    name=f"{self.job_name}_schedule",
-                    cron_schedule=self.cron_schedule,
-                    job=job,
-                    execution_timezone=self.execution_timezone,
-                    default_status=dg.DefaultScheduleStatus[self.default_schedule_status],
+                _job_schedule(
+                    f"{self.job_name}_schedule", self.cron_schedule, job, job.partitions_def,
+                    self.execution_timezone, dg.DefaultScheduleStatus[self.default_schedule_status],
                 )
             ]
         return dg.Definitions(**defs_kwargs)

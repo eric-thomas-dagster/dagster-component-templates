@@ -46,10 +46,9 @@ names.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_url` | `str` | — | Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var OR connection_uri_env_var. |
+| `connection_url` | `str` | — | Full SQLAlchemy connection URL (literal), e.g. 'postgresql://user:pass@host:5432/dbname'. Set this OR connection_url_env_var. |
 | `connection_url_env_var` | `str` | — | Env var holding the full connection URL. Set this OR connection_url. |
 | `no_parameters` | `bool` | `false` | When True, a statement run with no params is sent as cursor.execute(sql) with no parameter collection (SQLAlchemy no_parameters=True), so a literal '%' (LIKE 'a%') needs no '%%' escaping on pyformat/format drivers (psyco… _(full docs in schema.json + component README)_ |
-| `connection_uri_env_var` | `str` | — | Alias for connection_url_env_var, named to match this repo's other resources' Airflow-style 'connection_uri_env_var' field -- a SQLAlchemy connection URL already IS the native 'connection URI' shape for this resource, so… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

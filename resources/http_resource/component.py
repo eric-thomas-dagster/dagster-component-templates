@@ -1,26 +1,10 @@
 """HTTP Resource component."""
 import time as _time
 from typing import Any, Dict, List, Literal, Optional, Tuple
-from urllib.parse import urljoin, urlsplit, unquote
+from urllib.parse import urljoin
 
 import dagster as dg
 from pydantic import Field, PrivateAttr
-
-
-def _parse_connection_uri(uri: str) -> Dict[str, Any]:
-    """Parse an Airflow-style connection URI
-    ('scheme://login:password@host:port/schema?param=value&...', per
-    https://airflow.apache.org/docs/apache-airflow/stable/howto/connection.html)
-    into its parts. Login/password are percent-decoded."""
-    parts = urlsplit(uri)
-    return {
-        "scheme": parts.scheme or None,
-        "login": unquote(parts.username) if parts.username else None,
-        "password": unquote(parts.password) if parts.password else None,
-        "host": parts.hostname,
-        "port": parts.port,
-        "schema": parts.path.lstrip("/") or None,
-    }
 
 
 def _require_env(name: str) -> str:
@@ -514,7 +498,7 @@ class HTTPResource(dg.ConfigurableResource):
         if not self.base_url:
             raise ValueError(
                 f"HTTPResource: no base_url configured and path {path!r} is not an absolute "
-                "URL (must start with http:// or https://). Set base_url/connection_uri_env_var, "
+                "URL (must start with http:// or https://). Set base_url, "
                 "or always pass an absolute URL."
             )
         return f"{self.base_url.rstrip('/')}/{path.lstrip('/')}"
@@ -797,8 +781,7 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="http_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    base_url: Optional[str] = Field(default=None, description="Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it (and connection_uri_env_var) unset; only an actual relative-path request without one configured raises, at request time, not here.")
-    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the URI's scheme+host+port+path, and a login/password in the URI is used for basic auth unless auth_type/auth_header_env_var is explicitly set to something else.", json_schema_extra={"ui:widget": "env_var"})
+    base_url: Optional[str] = Field(default=None, description="Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it unset; only an actual relative-path request without one configured raises, at request time, not here.")
     auth_header_env_var: Optional[str] = Field(default=None, description="Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceeds with no auth header rather than failing the run -- use it if present, skip it otherwise.", json_schema_extra={"ui:widget": "env_var"})
     auth_header_name: Optional[str] = Field(default=None, description="Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e.g. a function key plus a managed-identity bearer token).")
     auth_type: Literal["none", "basic", "bearer", "oauth2_client_credentials", "oauth2_refresh_token", "azure_managed_identity", "azure_client_certificate"] = Field(default="none", description="Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzureCredential (managed identity, workload identity, env-var service principal, az login) for azure_scope. Authorization-code OAuth2 is NOT supported -- it needs a live, interactive user redirect a headless Dagster resource can't perform.")
@@ -883,16 +866,6 @@ class HTTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         auth_type = self.auth_type
         uri_username: Optional[str] = None
         uri_password: Optional[str] = None
-        if self.connection_uri_env_var:
-            uri_value = dg.EnvVar(self.connection_uri_env_var).get_value()
-            if uri_value:
-                parsed = _parse_connection_uri(uri_value)
-                if not base_url and parsed["host"]:
-                    scheme = parsed["scheme"] or "https"
-                    port_part = f":{parsed['port']}" if parsed["port"] else ""
-                    path_part = f"/{parsed['schema']}" if parsed["schema"] else ""
-                    base_url = f"{scheme}://{parsed['host']}{port_part}{path_part}"
-                uri_username, uri_password = parsed["login"], parsed["password"]
         # base_url is genuinely optional now -- a caller whose every request already passes an
         # absolute URL has no use for it. No eager raise here: HTTPResource._resolve_url raises
         # a clear error, but only at the point an actual relative-path request needs base_url

@@ -14,26 +14,9 @@ import shlex
 import tempfile
 import warnings
 from typing import Any, Dict, Optional
-from urllib.parse import urlsplit, unquote, parse_qsl
 
 import dagster as dg
 from pydantic import Field
-
-
-def _parse_connection_uri(uri: str) -> Dict[str, Any]:
-    """Parse an Airflow-style connection URI
-    ('ssh://login:password@host:port?key_path=/path/to/key', per
-    https://airflow.apache.org/docs/apache-airflow/stable/howto/connection.html)
-    into its parts. Login/password are percent-decoded."""
-    parts = urlsplit(uri)
-    extra = dict(parse_qsl(parts.query))
-    return {
-        "login": unquote(parts.username) if parts.username else None,
-        "password": unquote(parts.password) if parts.password else None,
-        "host": parts.hostname,
-        "port": parts.port,
-        "key_path": extra.get("key_path"),
-    }
 
 
 def _build_command_with_environment(command: str, environment: Optional[Dict[str, str]]) -> str:
@@ -161,9 +144,8 @@ class SSHResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="ssh_resource", description="Key used to register this resource. Other components/assets reference it via resource_key.")
-    host: Optional[str] = Field(default=None, description="SSH host/IP, as a literal value. Set this OR host_env_var OR connection_uri_env_var.")
+    host: Optional[str] = Field(default=None, description="SSH host/IP, as a literal value. Set this OR host_env_var.")
     host_env_var: Optional[str] = Field(default=None, description="Env var containing the SSH host/IP. Set this OR host.", json_schema_extra={"ui:widget": "env_var"})
-    connection_uri_env_var: Optional[str] = Field(default=None, description="Env var holding an Airflow-style connection URI ('ssh://login:password@host:port?key_path=/path/to/key') as an alternative to setting host/username/password_env_var individually. Explicit fields, if also set, win over the URI's corresponding value.", json_schema_extra={"ui:widget": "env_var"})
     username: Optional[str] = Field(default=None, description="SSH username, as a literal value. Set this OR username_env_var.")
     username_env_var: Optional[str] = Field(default=None, description="Env var containing the SSH username. Set this OR username.", json_schema_extra={"ui:widget": "env_var"})
     port: int = Field(default=22, description="SSH port.")
@@ -180,10 +162,6 @@ class SSHResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         uri_parsed: Optional[Dict[str, Any]] = None
-        if self.connection_uri_env_var:
-            uri_value = dg.EnvVar(self.connection_uri_env_var).get_value()
-            if uri_value:
-                uri_parsed = _parse_connection_uri(uri_value)
 
         if self.host:
             host: Any = self.host
@@ -192,7 +170,7 @@ class SSHResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         elif uri_parsed and uri_parsed["host"]:
             host = uri_parsed["host"]
         else:
-            raise ValueError("Set either 'host', 'host_env_var', or 'connection_uri_env_var' (with a URI that includes a host).")
+            raise ValueError("Set either 'host' or 'host_env_var'.")
 
         if self.username:
             username: Any = self.username
@@ -201,7 +179,7 @@ class SSHResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         elif uri_parsed and uri_parsed["login"]:
             username = uri_parsed["login"]
         else:
-            raise ValueError("Set either 'username', 'username_env_var', or 'connection_uri_env_var' (with a URI that includes a login).")
+            raise ValueError("Set either 'username' or 'username_env_var'.")
 
         port = self.port
         if port == 22 and uri_parsed and uri_parsed["port"]:

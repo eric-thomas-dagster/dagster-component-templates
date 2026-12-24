@@ -221,7 +221,9 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class GCSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Read a file from GCS and write it to a database table.
+    """Deprecated: use object_store_copy_asset (see the README's Deprecated section).
+
+    Read a file from GCS and write it to a database table.
 
     Triggered by gcs_monitor passing bucket/object_name via run_config.
 
@@ -451,6 +453,13 @@ class GCSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='GCS To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            "gcs_to_database_asset is deprecated: use object_store_copy_asset (source_url: gs://bucket/path, dest_table + table_* fields, credentials_env_var as source_storage_options_env_vars {token: ...}; see its README's Deprecated section).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (

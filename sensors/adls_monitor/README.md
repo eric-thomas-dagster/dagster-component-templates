@@ -246,6 +246,32 @@ attributes:
 
 ## Usage with Assets
 
+### Load the file with object_store_copy_asset
+
+[`object_store_copy_asset`](../../assets/infrastructure/object_store_copy_asset) reads this run config: point the
+sensor's job at the asset and set `target_op_name` to the asset's op name (`asset_name`, with `/` replaced by `__`).
+The sensor's `container_name` and `blob_name` replace the container and path of `source_url` (the account
+stays). A `run_config_template` can also send `{source_url: ...}`.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: load_orders
+  source_url: "abfss://raw@myaccount.dfs.core.windows.net/orders/"
+  dest_table: orders
+  table_url_env_var: DATABASE_URL
+---
+type: dagster_community_components.ADLSMonitorSensorComponent
+attributes:
+  sensor_name: orders_landed
+  storage_account_name: myaccount
+  container_name: raw
+  directory_path: orders
+  job_name: load_orders_job
+  target_op_name: load_orders
+```
+
+
 ### Create Asset That Accepts ADLS File Info
 
 ```python

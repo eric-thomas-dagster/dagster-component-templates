@@ -20,12 +20,15 @@ field descriptions start with the job they belong to (for example "dest_table on
 | Copy one file | `source_url`, `dest_url` | `overwrite`, `compression`, `dest_write_options`, `after_transfer` |
 | Copy many files | add `wildcard` and/or `wildcard_folder` | `recursive`, `wildcard_question_mark`, `modified_after` / `modified_before`, `copy_behavior` (`preserve` / `flatten` / `merge`), `flatten_name_conflict`, `merge_skip_header_rows` |
 | Keep a mirror | add `mode: sync` | `delete_extra`, `overwrite` |
-| Convert the format | add `dest_format` | `source_format` and the read options (`csv_*`, `header_row`, `encoding`, `null_value`, `read_as_text`, `json_path_mappings`), the write options (`dest_csv_*`, `dest_json_*`, `dest_encoding`, `dest_null_value`, `dest_file_naming`) |
-| Load into a table | `dest_table` instead of `dest_url` | `table_resource_key` or `table_url_env_var`, `table_schema`, `table_if_exists`, `table_upsert_keys`, `table_column_mapping`, `table_pre_sql`, plus the read options |
+| Convert the format | add `dest_format` | `source_format` and the read options (`csv_*`, `header_row`, `encoding`, `null_value`, `read_as_text`, `row_delimiter`, `dtype_mapping`, `source_compression`, `json_orient`, `json_lines`, `json_native_types`, `json_path_mappings`, `sheet_name`), the write options (`dest_csv_*`, `dest_json_*`, `dest_encoding`, `dest_null_value`, `dest_file_naming`) |
+| Load into a table | `dest_table` instead of `dest_url` | `table_resource_key` or `table_url_env_var`, `table_schema`, `table_if_exists`, `table_upsert_keys`, `table_column_mapping`, `table_pre_sql`, `table_load_method` (`redshift_copy`), plus the read options |
+| Create a folder | `operation: create_directory`, `dest_url` | `fail_if_directory_exists` |
 
-Shared by every job: credentials (`*_storage_options`, `*_storage_options_env_vars`), `template_vars`, partitions,
-`after_transfer`, `dry_run`, `pre_command` / `post_command`, `verify_manifest` (file destinations), run windows,
-retries, `pool`, `resource_gate` and `timeout_seconds`.
+Shared by every job: credentials (`*_storage_options`, `*_storage_options_env_vars`, `sftp_known_hosts`),
+`template_vars`, partitions and `backfill_policy`, the file a sensor names in the run config, `after_transfer`,
+`dry_run`, `pre_command` / `post_command`, `verify_manifest` (file destinations), `column_lineage`, run windows,
+retries, `pool`, `resource_gate` and `timeout_seconds`. When the files are read (`dest_format` / `dest_table`):
+`partition_date_column` and `include_preview_metadata` / `preview_rows`.
 
 ### Plain copy
 
@@ -128,6 +131,89 @@ attributes:
 `table_pre_sql` runs one SQL script right before the load (for example `TRUNCATE TABLE raw.orders_staging`). `dry_run`
 lists the files it would load, and does not open a database connection.
 
+When the files are read: `partition_date_column` keeps only the rows whose date falls in the run's partition window,
+`include_preview_metadata: true` adds a `preview` table of the rows (`preview_rows`, default 25), and every load
+records `dagster/row_count`. `column_lineage` (`{output column: [upstream columns]}`, upstream asset = the only entry
+of `deps`) is recorded as `dagster/column_lineage`.
+
+#### Redshift COPY
+
+`table_load_method: redshift_copy` lets Amazon Redshift load the `s3://` files itself (nothing is downloaded): one
+`COPY ... FROM 's3://...' IAM_ROLE '<redshift_iam_role>'` per file. The format comes from `source_format` or each
+file's extension (csv, tsv, json/jsonl as `JSON 'auto'`, parquet); a csv/tsv `header_row` becomes `IGNOREHEADER`;
+`.gz` / `.bz2` / `.zst` files are decompressed. `table_if_exists: replace` truncates first, `upsert` COPYs into a temp
+staging table and then deletes the matching rows and inserts, in one transaction. The connection must be a SQLAlchemy
+engine (`table_url_env_var`, or a resource with `get_engine()` / `connection_string`).
+
+```yaml
+  source_url: "s3://landing/orders/"
+  wildcard: "*.csv.gz"
+  dest_table: orders
+  table_schema: raw
+  table_url_env_var: REDSHIFT_URL
+  table_load_method: redshift_copy
+  redshift_iam_role: arn:aws:iam::123456789012:role/redshift-copy
+  redshift_copy_options: "TIMEFORMAT 'auto'"
+  table_if_exists: upsert
+  table_upsert_keys: [order_id]
+```
+
+### Files named by a storage monitor sensor
+
+A run launched by `s3_monitor`, `adls_monitor` or `sftp_monitor` names the new file in its run config, and the asset
+uses that file: its bucket/container and path replace those of `source_url` (the scheme, account host, port, user and
+storage options stay). In wildcard mode the file replaces the listing (no `modified_*` filter, and `mode: sync` deletes
+nothing); without `wildcard`, `dest_url` is the destination file as usual. The run config goes under
+`ops.<op name>.config`, where the op name is `asset_name` with `/` replaced by `__`.
+
+| Sensor | Set on the sensor | Run config the asset reads |
+|---|---|---|
+| `s3_monitor` | `op_name: <op name>` | `{bucket, key}` (`size`, `etag`, ... are accepted); `partition_mode: business_key_batch` sends `{files: [...]}` |
+| `adls_monitor` | `target_op_name: <op name>` | `{container_name, blob_name}`; or `run_config_template` with `source_url` |
+| `sftp_monitor` | `op_name: <op name>` | `{remote_path}` (the full path) |
+| `gcs_monitor` | `partition_mode: dynamic_partition`, `dynamic_partitions_name: gcs_files`, `partition_key_template: "{name}"` | none (its run config always goes to an op named `config`, which an asset never is), so the object name arrives as the partition key: `partition_type: dynamic`, `dynamic_partition_name: gcs_files`, `source_url: "gs://bucket/{partition_key}"`, `template_vars: true` |
+
+Any run can also pass `source_url` (a full URL) in the run config.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: load_s3_orders
+  source_url: "s3://landing/orders/"     # the sensor's file replaces bucket and key
+  dest_table: orders
+  table_resource_key: postgres_resource
+---
+type: dagster_community_components.S3MonitorSensorComponent
+attributes:
+  sensor_name: orders_landed
+  bucket_name: landing
+  prefix: orders/
+  job_name: load_s3_orders_job           # a job selecting the asset above
+  op_name: load_s3_orders
+```
+
+### Create a directory
+
+`operation: create_directory` creates the folder `dest_url` with its parents and copies nothing (leave `source_url`
+unset). An existing folder is used unless `fail_if_directory_exists: true`. On object stores without real folders
+(S3, GCS, flat Blob storage) nothing is written. To delete a folder or empty it, use `fsspec_delete_asset`.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: make_landing_folder
+  operation: create_directory
+  dest_url: "sftp://partner.example.com/inbound/{ds_nodash}"
+  template_vars: true
+```
+
+### Backfills in one run
+
+`backfill_policy: single_run` makes a backfill one run over the whole range. With `template_vars`, each partition's
+paths are rendered; a table destination gets every partition's rows in one load (one load per table when `dest_table`
+differs by partition, e.g. `orders_{partition_key}`). `multi_run` runs `backfill_policy_max_partitions_per_run`
+partitions per run.
+
 ### Partitions and integrity check
 
 `partition_type` (`daily`, `weekly`, `monthly`, `hourly`, `cron`, `static`, `dynamic`) or `partition_dimensions`
@@ -155,6 +241,26 @@ list of `{file, md5}` objects):
 | `if_exists: skip` | `mode: sync`, `overwrite: false`, `delete_extra: false` |
 | `azure_*_env_var`, `s3_*_env_var` | `source_storage_options_env_vars` / `dest_storage_options_env_vars`, e.g. `{account_name: AZ_ACCOUNT, account_key: AZ_KEY}` or `{key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY, token: AWS_SESSION_TOKEN}` |
 | `wildcard`, `recursive`, `wildcard_folder`, `wildcard_question_mark`, `copy_behavior`, `flatten_name_conflict`, `merge_skip_header_rows`, `modified_after`, `modified_before`, `verify_manifest`, `json_path_mappings`, `collection_reference`, partitions | same names |
+| `file_operation: create_directory` (+ `fail_if_directory_exists`) on `source_path` | `operation: create_directory` (+ `fail_if_directory_exists`) on `dest_url` |
+| `file_operation: delete_directory` / `delete_directory_contents` | `fsspec_delete_asset` (`recursive: true`, `remove_empty_folders`, `remove_root_folder_if_empty`) |
+
+### Migrating from `s3_to_database_asset`, `adls_to_database_asset`, `gcs_to_database_asset`, `sftp_to_database_asset`
+
+| *_to_database_asset | object_store_copy_asset |
+|---|---|
+| `s3_bucket` + `s3_key` / `container_name` + `blob_name` / bucket + object / `remote_path` | `source_url` (`s3://bucket/key`, `abfss://container@account.dfs.core.windows.net/path`, `gs://bucket/path`, `sftp://host/path`) |
+| the run config from a monitor sensor | the same sensor, with `op_name` / `target_op_name` set to the asset's op (see "Files named by a storage monitor sensor") |
+| `table_name`, `schema_name`, `if_exists` | `dest_table`, `table_schema`, `table_if_exists` |
+| `resource_key` / `database_url_env_var` | `table_resource_key` / `table_url_env_var` (a literal `database_url`: put it in an env var) |
+| `column_mapping` | `table_column_mapping` |
+| `pre_copy_script` | `table_pre_sql` |
+| `file_format` | `source_format` (`excel` and `auto` keep their meaning) |
+| `compression` (read) | `source_compression` (unset detects it from the extension) |
+| `dtype_mapping`, `json_orient`, `json_lines`, `json_native_types`, `sheet_name`, `row_delimiter`, `csv_*`, `header_row`, `encoding`, `null_value`, `read_as_text`, `json_path_mappings`, `collection_reference` | same names |
+| `load_mode: redshift_copy`, `redshift_iam_role`, `copy_options`, `upsert_keys` | `table_load_method: redshift_copy`, `redshift_iam_role`, `redshift_copy_options`, `table_if_exists: upsert` + `table_upsert_keys` |
+| `include_preview_metadata`, `preview_rows`, `column_lineage`, `partition_date_column`, `backfill_policy` | same names |
+| `{partition_key}` / `{partition_date}` in paths and `table_name` | `template_vars: true` |
+| credentials (`aws_region`, `azure_*_env_var`, `credentials_env_var`, SFTP env vars, `known_hosts_path`) | `source_storage_options` / `source_storage_options_env_vars` / `sftp_known_hosts`: see each component's "Deprecated" section |
 
 Streams in `chunk_size_bytes`-sized chunks between the two filesystems — never buffers the whole object in memory, regardless of size. `source_storage_options`/`dest_storage_options` pass through to each side's own `fsspec.core.url_to_fs(url, **options)` call (credentials, `endpoint_url`, nested `client_kwargs` — e.g. a MinIO-style S3-compatible override); a bare `region_name` on either side is mapped into `client_kwargs.region_name` automatically, since s3fs otherwise silently discards a top-level one.
 
@@ -183,6 +289,7 @@ attributes:
 - `after_transfer` acts on each source file once EVERY file was copied (a failed copy leaves all sources in place): `delete`, `rename` (appends `after_transfer_suffix`, default `.done`), or `archive` (moves it under `archive_url`, on the source filesystem with the source storage options). Default `none`.
 - `dry_run: true` lists what would be copied, as metadata and in the log, and writes, deletes and renames nothing (with `mode: sync` it still compares files to report what would change).
 - FTPS: `ftp://` with `source_storage_options: {tls: true}` (or `dest_storage_options`). Plain FTP needs no extra package; `sftp://` needs `paramiko`.
+- Host keys: by default fsspec accepts any SFTP host key. `sftp_known_hosts: system` (`~/.ssh/known_hosts`) or a path to a known_hosts file refuses a server whose key is not in that file (needs an fsspec release whose SFTP filesystem takes `host_key_policy`).
 
 ## Single objects, uploads and sync
 
@@ -309,7 +416,6 @@ Only the scheme(s) you actually use need their driver installed:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. |
-| `source_url` | `str` | Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path. |
 
 ### Execution
 
@@ -321,6 +427,8 @@ Only the scheme(s) you actually use need their driver installed:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as dagster/column_lineage metadata on every materialization: {output column: [upstream columns]}. The upstream asset is the only entry of deps; with several deps, name each column '<asset_ke… _(full docs in schema.json + component README)_ |
+| `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Partitioned asset only. 'single_run': a backfill is one run over the whole range; with template_vars each partition's paths are rendered, and a table destination gets every partition's rows in one load (one load per tabl… _(full docs in schema.json + component README)_ |
 | `group_name` | `str` | `"infrastructure"` | Dagster asset group name. |
 | `description` | `str` | — | Asset description. |
 | `deps` | `List[str]` | — | Upstream Dagster asset keys for lineage. |
@@ -339,6 +447,7 @@ Only the scheme(s) you actually use need their driver installed:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `partition_date_column` | `str` | — | dest_format / dest_table, time-partitioned asset. Keep only the rows whose date in this column falls in the run's partition time window (a backfill range keeps the whole range). Ignored when the files are copied without being read. |
 | `partition_type` | `str` | — | Partition the asset: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static' or 'dynamic'. Put the partition in the paths with template_vars: true ({partition_key}, {partition_date}, {partition_<dimension>}). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Any` | — | partition_type='static' only: the partition keys, as a list or a comma-separated string. |
@@ -360,11 +469,13 @@ Only the scheme(s) you actually use need their driver installed:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `source_url` | `str` | — | Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path. Required unless operation='create_directory'. A run launched by a storage monitor sen… _(full docs in schema.json + component README)_ |
 | `source_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically. |
 | `source_storage_options_env_vars` | `Dict[str, str]` | — | Credentials for the SOURCE without putting them in YAML: maps an fsspec storage_option key to the NAME of the env var holding its value, e.g. {'password': 'SFTP_PASSWORD'} or {'key': 'AWS_ACCESS_KEY_ID', 'secret': 'AWS_S… _(full docs in schema.json + component README)_ |
 | `mode` | `Literal['copy', 'sync']` | `"copy"` | 'copy' (default): copy every matched file, as before. 'sync': make the destination match the source -- a destination file that already has the same size and MD5 checksum is skipped (the checksum comes from the store's li… _(full docs in schema.json + component README)_ |
 | `source_format` | `Literal['auto', 'csv', 'tsv', 'json', 'jsonl', 'parquet', '…` | `"auto"` | dest_format / dest_table only. Format of the source files; 'auto' (default) detects it from each file's extension (.csv, .tsv, .json, .jsonl/.ndjson, .parquet, .xlsx, .avro, .orc, .feather; a .gz/.bz2/.xz suffix is decompressed). |
-| `read_as_text` | `bool` | `false` | dest_format / dest_table, csv/tsv/json/jsonl source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null). |
+| `read_as_text` | `bool` | `false` | dest_format / dest_table, csv/tsv/json/jsonl/excel source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null). |
+| `source_compression` | `Literal['gzip', 'bz2', 'xz', 'zip', 'zstd']` | — | dest_format / dest_table only. Compression of the source files: 'gzip', 'bz2', 'xz', 'zip' or 'zstd'. Unset (default): detected from the file extension (.gz, .bz2, .xz, ...). Set it for compressed files without such an extension. |
 | `table_schema` | `str` | — | dest_table only. Schema of the table (default: the connection's default schema). |
 | `table_resource_key` | `str` | — | dest_table only. Key of a registered database resource to load into, e.g. a postgres_resource, duckdb_resource or sql_url_resource: its get_engine(), else an engine on its connection_string, else its get_connection() is… _(full docs in schema.json + component README)_ |
 | `table_url_env_var` | `str` | — | dest_table only. Name of the env var holding the SQLAlchemy URL of the database (e.g. postgresql://..., sqlite:///..., duckdb:///...), read at run time. Set this OR table_resource_key. |
@@ -372,11 +483,14 @@ Only the scheme(s) you actually use need their driver installed:
 | `table_upsert_keys` | `List[str]` | — | table_if_exists='upsert' only (required then). Columns identifying a row, e.g. ['order_id']. |
 | `table_column_mapping` | `Dict[str, str]` | — | dest_table only. Rename columns before loading: {file column: table column}. Other columns keep their names. |
 | `table_pre_sql` | `str` | — | dest_table only. SQL run on the database right before the load, e.g. 'DELETE FROM staging.orders' or 'TRUNCATE TABLE staging.orders'. |
+| `table_load_method` | `Literal['insert', 'redshift_copy']` | `"insert"` | dest_table only. 'insert' (default): read the files and insert their rows (pandas.to_sql, or a registered view on DuckDB). 'redshift_copy': Amazon Redshift loads the s3:// files itself with COPY ... IAM_ROLE (nothing is… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `operation` | `Literal['copy', 'create_directory']` | `"copy"` | 'copy' (default): copy, sync, convert or load files from source_url. 'create_directory': create the folder dest_url, with its parents, and copy nothing (leave source_url and the copy options unset). An existing folder is… _(full docs in schema.json + component README)_ |
+| `fail_if_directory_exists` | `bool` | `false` | operation='create_directory' only. Fail when dest_url already exists (default: use the existing folder). |
 | `dest_url` | `str` | — | Destination as any fsspec URL (a file; a directory in wildcard mode; the one merged file with copy_behavior='merge'). The destination filesystem must support writing (an http(s):// destination will fail at copy time -- f… _(full docs in schema.json + component README)_ |
 | `dest_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the DESTINATION url. Same shape/normalization as source_storage_options -- set independently since source and destination are commonly different providers/accounts. |
 | `dest_storage_options_env_vars` | `Dict[str, str]` | — | Same as source_storage_options_env_vars, for the DESTINATION url (merged over dest_storage_options). |
@@ -410,7 +524,15 @@ Only the scheme(s) you actually use need their driver installed:
 | `header_row` | `int` | `0` | dest_format / dest_table, csv/tsv source only. Row holding the column names (0-indexed, default 0); null for no header row (columns named 0, 1, 2, ... or per headerless_column_prefix). |
 | `headerless_column_prefix` | `str` | — | dest_format / dest_table, csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ...; 'Prop_' gives Azure Data Factory's names for a headerless file. |
 | `encoding` | `str` | — | dest_format / dest_table, csv/tsv/json/jsonl source only. Text encoding of the source files, e.g. 'utf-8', 'latin-1', 'cp1252' (default utf-8). |
-| `null_value` | `str` | — | dest_format / dest_table, csv/tsv source only. Cell text read as null, e.g. '\N' or 'NULL'. |
+| `null_value` | `str` | — | dest_format / dest_table, csv/tsv/excel source only. Cell text read as null, e.g. '\N' or 'NULL'. |
+| `row_delimiter` | `str` | — | dest_format / dest_table, csv/tsv source only. Row terminator, one character, e.g. '\r' for old Mac files. Unset (default): '\n', '\r\n' and '\r' are all line breaks. |
+| `dtype_mapping` | `Dict[str, str]` | — | dest_format / dest_table, csv/tsv/json/jsonl/excel source only. Column types as {column: pandas dtype}, e.g. {id: int64, zip: str}; a JSON string of the same mapping is accepted. Ignored with read_as_text. |
+| `json_orient` | `Literal['records', 'split', 'index', 'columns', 'values', '…` | — | dest_format / dest_table, json source only. pandas read_json orient, e.g. 'records' for a list of row objects. Unset (default): pandas' default. |
+| `json_lines` | `Union[bool, Literal['auto']]` | `false` | dest_format / dest_table, json source only. true: a .json file is JSON Lines (one object per line), as with source_format jsonl. 'auto': decided per file -- a file starting with '[' is one array, a file holding one JSON… _(full docs in schema.json + component README)_ |
+| `json_native_types` | `bool` | `false` | dest_format / dest_table, json/jsonl source only. Keep JSON's own types instead of pandas' inference: a string stays a string ('001' stays '001'), an integer stays an integer when other rows have null (nullable Int64), n… _(full docs in schema.json + component README)_ |
+| `sheet_name` | `Union[str, int]` | — | dest_format / dest_table, excel source only. Worksheet by name ('Orders') or 0-based position (default: the first sheet). |
+| `include_preview_metadata` | `bool` | `false` | dest_format / dest_table only. Add a 'preview' metadata table of the rows written: the first preview_rows rows, or a random sample of a large batch. |
+| `preview_rows` | `int` | `25` | include_preview_metadata only. Rows in the preview (default 25). |
 | `json_path_mappings` | `List[Dict[str, str]]` | — | dest_format / dest_table, json/jsonl source only: per-column JSON paths, [{path, column}, ...]. Only the mapped columns are read, in this order. A path starting with '$' ("$['Contact']['Email']", '$.id') is read from the… _(full docs in schema.json + component README)_ |
 | `collection_reference` | `str` | — | With json_path_mappings: the array iterated for rows, e.g. "$['orders']" -- one row per element. Unset: one row per document (a file holding a top-level array is one document per element). |
 | `dest_file_naming` | `str` | `"format_extension"` | dest_format in wildcard mode (preserve / flatten) only: how each output file is named. 'format_extension' (default): the source name with its extension (and any compression extension) replaced by dest_format's, e.g. orde… _(full docs in schema.json + component README)_ |
@@ -426,8 +548,12 @@ Only the scheme(s) you actually use need their driver installed:
 | `dest_json_force_ascii` | `bool` | `true` | dest_format json/jsonl only. True (default): non-ASCII characters are written as \u escapes. False: written as UTF-8 text. |
 | `dest_json_escape_slashes` | `bool` | `true` | dest_format json/jsonl only. True (default): '/' is written as '\/' (pandas' behaviour). False: '/' is written as-is. |
 | `dest_table` | `str` | — | Table destination: load the source file(s) into this database table instead of copying them to dest_url. Each file is read with source_format and the read options; in wildcard mode every matched file's rows go in one loa… _(full docs in schema.json + component README)_ |
+| `redshift_iam_role` | `str` | — | table_load_method='redshift_copy' only (required then). ARN of the IAM role attached to the Redshift cluster, used as COPY's IAM_ROLE. |
+| `redshift_copy_options` | `str` | — | table_load_method='redshift_copy' only. Extra COPY options appended as written, e.g. "TIMEFORMAT 'auto' MAXERROR 10". |
+| `sftp_known_hosts` | `str` | — | sftp:// URLs only. Check the server's host key against a known_hosts file: a path, or 'system' for ~/.ssh/known_hosts. A host missing from the file, or with a different key, fails the run. Unset (default): any host key i… _(full docs in schema.json + component README)_ |
 | `verify_manifest` | `Dict[str, Any]` | — | File destinations only. Adds an asset check comparing the copied files with a manifest the sender wrote: a JSON list of {<file_field>: path, <hash_field>: hash} objects. Keys: path (required, the manifest's URL; read wit… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | partition_type='dynamic' only: the DynamicPartitionsDefinition name. |
+| `backfill_policy_max_partitions_per_run` | `int` | — | backfill_policy='multi_run' only. Partitions per run (default 1). |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- nothing is copied, and real downstream dependents sk… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
 | `run_window_only_on` | `List[str]` | — | Calendar days the asset may run on at all: the date (in run_window's timezone) must match at least one entry, else the run skips (not fails). Same vocabulary as run_window_exclude_dates: 'month_start', 'month_end', 'firs… _(full docs in schema.json + component README)_ |

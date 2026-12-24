@@ -17,11 +17,29 @@
       "description": "Dagster asset key.",
       "required": true
     },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "copy",
+        "create_directory"
+      ],
+      "label": "Operation",
+      "description": "'copy' (default): copy, sync, convert or load files from source_url. 'create_directory': create the folder dest_url, with its parents, and copy nothing (leave source_url and the copy options unset). An existing folder is used as it is unless fail_if_directory_exists. On object stores without real folders (S3, GCS, flat Blob storage) nothing is written.",
+      "required": false,
+      "default": "copy"
+    },
+    "fail_if_directory_exists": {
+      "type": "boolean",
+      "label": "Fail If Directory Exists",
+      "description": "operation='create_directory' only. Fail when dest_url already exists (default: use the existing folder).",
+      "required": false,
+      "default": false
+    },
     "source_url": {
       "type": "string",
       "label": "Source Url",
-      "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.",
-      "required": true
+      "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path. Required unless operation='create_directory'. A run launched by a storage monitor sensor can name the file in its run config (bucket/key, container_name/blob_name, remote_path or source_url): that file replaces this URL's bucket/container and path.",
+      "required": false
     },
     "dest_url": {
       "type": "string",
@@ -462,15 +480,103 @@
     "null_value": {
       "type": "string",
       "label": "Null Value",
-      "description": "dest_format / dest_table, csv/tsv source only. Cell text read as null, e.g. '\\N' or 'NULL'.",
+      "description": "dest_format / dest_table, csv/tsv/excel source only. Cell text read as null, e.g. '\\N' or 'NULL'.",
       "required": false
     },
     "read_as_text": {
       "type": "boolean",
       "label": "Read As Text",
-      "description": "dest_format / dest_table, csv/tsv/json/jsonl source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
+      "description": "dest_format / dest_table, csv/tsv/json/jsonl/excel source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
       "required": false,
       "default": false
+    },
+    "source_compression": {
+      "type": "string",
+      "enum": [
+        "gzip",
+        "bz2",
+        "xz",
+        "zip",
+        "zstd"
+      ],
+      "label": "Source Compression",
+      "description": "dest_format / dest_table only. Compression of the source files: 'gzip', 'bz2', 'xz', 'zip' or 'zstd'. Unset (default): detected from the file extension (.gz, .bz2, .xz, ...). Set it for compressed files without such an extension.",
+      "required": false
+    },
+    "row_delimiter": {
+      "type": "string",
+      "label": "Row Delimiter",
+      "description": "dest_format / dest_table, csv/tsv source only. Row terminator, one character, e.g. '\\r' for old Mac files. Unset (default): '\\n', '\\r\\n' and '\\r' are all line breaks.",
+      "required": false
+    },
+    "dtype_mapping": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Dtype Mapping",
+      "description": "dest_format / dest_table, csv/tsv/json/jsonl/excel source only. Column types as {column: pandas dtype}, e.g. {id: int64, zip: str}; a JSON string of the same mapping is accepted. Ignored with read_as_text.",
+      "required": false
+    },
+    "json_orient": {
+      "type": "string",
+      "enum": [
+        "records",
+        "split",
+        "index",
+        "columns",
+        "values",
+        "table"
+      ],
+      "label": "JSON Orient",
+      "description": "dest_format / dest_table, json source only. pandas read_json orient, e.g. 'records' for a list of row objects. Unset (default): pandas' default.",
+      "required": false
+    },
+    "json_lines": {
+      "type": [
+        "boolean",
+        "string"
+      ],
+      "label": "JSON Lines",
+      "description": "dest_format / dest_table, json source only. true: a .json file is JSON Lines (one object per line), as with source_format jsonl. 'auto': decided per file -- a file starting with '[' is one array, a file holding one JSON object is one row, anything else is JSON Lines. false (default): one document per file.",
+      "required": false,
+      "default": false
+    },
+    "json_native_types": {
+      "type": "boolean",
+      "label": "JSON Native Types",
+      "description": "dest_format / dest_table, json/jsonl source only. Keep JSON's own types instead of pandas' inference: a string stays a string ('001' stays '001'), an integer stays an integer when other rows have null (nullable Int64), nested objects become 'parent.child' columns and lists JSON text. With read_as_text each value becomes the text JSON wrote for it.",
+      "required": false,
+      "default": false
+    },
+    "sheet_name": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "label": "Sheet Name",
+      "description": "dest_format / dest_table, excel source only. Worksheet by name ('Orders') or 0-based position (default: the first sheet).",
+      "required": false
+    },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "dest_format / dest_table, time-partitioned asset. Keep only the rows whose date in this column falls in the run's partition time window (a backfill range keeps the whole range). Ignored when the files are copied without being read.",
+      "required": false
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "dest_format / dest_table only. Add a 'preview' metadata table of the rows written: the first preview_rows rows, or a random sample of a large batch.",
+      "required": false,
+      "default": false
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "include_preview_metadata only. Rows in the preview (default 25).",
+      "required": false,
+      "default": 25,
+      "minimum": 1,
+      "maximum": 500
     },
     "json_path_mappings": {
       "type": "array",
@@ -643,6 +749,41 @@
       "description": "dest_table only. SQL run on the database right before the load, e.g. 'DELETE FROM staging.orders' or 'TRUNCATE TABLE staging.orders'.",
       "required": false
     },
+    "table_load_method": {
+      "type": "string",
+      "enum": [
+        "insert",
+        "redshift_copy"
+      ],
+      "label": "Table Load Method",
+      "description": "dest_table only. 'insert' (default): read the files and insert their rows (pandas.to_sql, or a registered view on DuckDB). 'redshift_copy': Amazon Redshift loads the s3:// files itself with COPY ... IAM_ROLE (nothing is downloaded); needs an s3:// source_url, redshift_iam_role and a SQLAlchemy connection to the cluster. Format from source_format or each file's extension (csv, tsv, json/jsonl, parquet); a csv/tsv header_row becomes IGNOREHEADER; .gz / .bz2 / .zst files are decompressed. table_if_exists: append, replace (TRUNCATE first) or upsert (a staging table, then DELETE matching rows and INSERT in one transaction).",
+      "required": false,
+      "default": "insert"
+    },
+    "redshift_iam_role": {
+      "type": "string",
+      "label": "Redshift IAM Role",
+      "description": "table_load_method='redshift_copy' only (required then). ARN of the IAM role attached to the Redshift cluster, used as COPY's IAM_ROLE.",
+      "required": false
+    },
+    "redshift_copy_options": {
+      "type": "string",
+      "label": "Redshift Copy Options",
+      "description": "table_load_method='redshift_copy' only. Extra COPY options appended as written, e.g. \"TIMEFORMAT 'auto' MAXERROR 10\".",
+      "required": false
+    },
+    "column_lineage": {
+      "type": "object",
+      "label": "Column Lineage",
+      "description": "Column-level lineage, emitted as dagster/column_lineage metadata on every materialization: {output column: [upstream columns]}. The upstream asset is the only entry of deps; with several deps, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved.",
+      "required": false
+    },
+    "sftp_known_hosts": {
+      "type": "string",
+      "label": "SFTP Known Hosts",
+      "description": "sftp:// URLs only. Check the server's host key against a known_hosts file: a path, or 'system' for ~/.ssh/known_hosts. A host missing from the file, or with a different key, fails the run. Unset (default): any host key is accepted (fsspec's default).",
+      "required": false
+    },
     "verify_manifest": {
       "type": "object",
       "label": "Verify Manifest",
@@ -706,6 +847,22 @@
       "type": "string",
       "label": "Partition Timezone",
       "description": "IANA timezone for the time-based partitions (default UTC).",
+      "required": false
+    },
+    "backfill_policy": {
+      "type": "string",
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "label": "Backfill Policy",
+      "description": "Partitioned asset only. 'single_run': a backfill is one run over the whole range; with template_vars each partition's paths are rendered, and a table destination gets every partition's rows in one load (one load per table when dest_table differs by partition). 'multi_run': one run per partition, or backfill_policy_max_partitions_per_run per run. Unset (default): Dagster's default.",
+      "required": false
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Policy Max Partitions Per Run",
+      "description": "backfill_policy='multi_run' only. Partitions per run (default 1).",
       "required": false
     }
   },

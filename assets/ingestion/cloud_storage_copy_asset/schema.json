@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CloudStorageCopyAssetComponent",
-  "description": "Deprecated: use `object_store_copy_asset`. (file_operation's directory operations, which object_store_copy_asset does not do, stay supported here.) A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
+  "description": "Deprecated: use `object_store_copy_asset` (create_directory: its operation='create_directory'; delete_directory / delete_directory_contents: `fsspec_delete_asset`). A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
   "summary": "Deprecated: use `object_store_copy_asset`. Copy files between cloud storage paths, or load them into a warehouse table, like a generic Copy activity.",
   "category": "ingestion",
   "icon": "Copy",

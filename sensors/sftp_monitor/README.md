@@ -70,6 +70,31 @@ attributes:
   # resource_key: None  # optional
 ```
 
+## Load the file with object_store_copy_asset
+
+[`object_store_copy_asset`](../../assets/infrastructure/object_store_copy_asset) reads this run config: point the
+sensor's job at the asset and set `op_name` to the asset's op name (`asset_name`, with `/` replaced by `__`).
+The sensor's `remote_path` replaces the path of `source_url`; the host, port and credentials stay.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: load_partner_orders
+  source_url: "sftp://sftp.partner.com/outbound/"
+  dest_table: partner_orders
+  table_url_env_var: DATABASE_URL
+---
+type: dagster_community_components.SftpMonitorSensorComponent
+attributes:
+  sensor_name: partner_orders_landed
+  host: sftp.partner.com
+  username_env_var: SFTP_USER
+  password_env_var: SFTP_PASSWORD
+  remote_path: /outbound
+  job_name: load_partner_orders_job
+  op_name: load_partner_orders
+```
+
 ## Cursor and deduplication
 
 The sensor uses a cursor to track which completions have already been processed. Each `RunRequest` is issued with a unique `run_key`, preventing duplicate pipeline runs if the sensor ticks multiple times while a job is still running.

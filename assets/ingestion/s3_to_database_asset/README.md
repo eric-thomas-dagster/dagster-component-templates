@@ -1,5 +1,81 @@
 # S3 to Database Asset
 
+## Deprecated
+
+Use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). It reads the file with the same read
+options and loads it into the table, and it takes the file a storage monitor sensor names in the run config.
+Existing `s3_to_database_asset` definitions keep working and log a `DeprecationWarning`.
+
+This definition:
+
+```yaml
+type: dagster_community_components.S3ToDatabaseAssetComponent
+attributes:
+  asset_name: orders_ingestion
+  s3_bucket: landing
+  s3_key: orders/{partition_date}.csv
+  aws_region: us-east-1
+  resource_key: postgres_resource
+  table_name: orders
+  schema_name: public
+  file_format: csv
+  column_mapping: '{"cust_id": "customer_id"}'
+  dtype_mapping: '{"order_id": "int64"}'
+  pre_copy_script: DELETE FROM public.orders_staging
+  partition_type: daily
+  partition_start: "2026-01-01"
+  backfill_policy: single_run
+```
+
+becomes:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: orders_ingestion
+  source_url: "s3://landing/orders/{partition_date}.csv"
+  template_vars: true                    # renders {partition_date} / {partition_key}
+  source_storage_options: {region_name: us-east-1}
+  table_resource_key: postgres_resource
+  dest_table: orders
+  table_schema: public
+  source_format: csv
+  table_column_mapping: {cust_id: customer_id}
+  dtype_mapping: {order_id: int64}
+  table_pre_sql: DELETE FROM public.orders_staging
+  partition_type: daily
+  partition_start: "2026-01-01"
+  backfill_policy: single_run
+```
+
+| s3_to_database_asset | object_store_copy_asset |
+|---|---|
+| `s3_bucket` + `s3_key` | `source_url: s3://<bucket>/<key>` |
+| `wildcard`, `recursive` | same names (`source_url` is then the folder) |
+| `aws_region` | `source_storage_options: {region_name: ...}` |
+| (credentials: boto3's default chain) | s3fs uses the same default chain; explicit keys: `source_storage_options_env_vars: {key: AWS_ACCESS_KEY_ID, secret: AWS_SECRET_ACCESS_KEY, token: AWS_SESSION_TOKEN}` |
+| `resource_key` | `table_resource_key` |
+| `database_url` | `table_url_env_var` (the URL in an env var) |
+| `table_name`, `schema_name`, `if_exists` | `dest_table`, `table_schema`, `table_if_exists` |
+| `file_format` (default `csv`) | `source_format` (default `auto`, from the extension) |
+| `column_mapping` (JSON text) | `table_column_mapping` (a mapping) |
+| `dtype_mapping`, `json_orient`, `csv_delimiter`, `header_row`, `csv_quotechar`, `csv_escapechar` | same names (`dtype_mapping` also takes a mapping) |
+| `pre_copy_script` | `table_pre_sql` |
+| `load_mode: redshift_copy`, `redshift_iam_role`, `copy_options` | `table_load_method: redshift_copy`, `redshift_iam_role`, `redshift_copy_options` |
+| `upsert_keys` (redshift_copy) | `table_if_exists: upsert`, `table_upsert_keys` |
+| `{partition_key}` / `{partition_date}` in `s3_key` | `template_vars: true` |
+| `dry_run`, `include_preview_metadata`, `preview_rows`, `column_lineage`, `backfill_policy`, partitions | same names |
+
+Differences: `json_orient` defaulted to `records` here; object_store_copy_asset uses pandas' default unless you set
+`json_orient: records`. With `redshift_copy`, a csv `header_row` (default 0) now adds `IGNOREHEADER 1` itself, so take
+`IGNOREHEADER` out of `redshift_copy_options`. `partition_date_column` did nothing here; in object_store_copy_asset it
+keeps only the partition's rows. `partition_static_dim` / `partition_static_column` did nothing and have no equivalent.
+
+**s3_monitor**: point the sensor's job at the new asset and set `op_name` to the asset's op name (`asset_name`, with
+`/` as `__`). The monitor's run config (`{bucket, key, size, etag, ...}`) then names the file, and its bucket and key
+replace those of `source_url`. A run config written by hand for this component (`{s3_bucket, s3_key}`) becomes
+`{bucket, key}` or `{source_url: "s3://bucket/key"}`.
+
 Load files from S3 into database tables, designed to work with S3 sensors that pass file information via `run_config`.
 
 ## Purpose

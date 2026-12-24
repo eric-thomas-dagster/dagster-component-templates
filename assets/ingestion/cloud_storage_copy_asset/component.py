@@ -1178,7 +1178,8 @@ def _build_partitions_def(
 
 
 class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Deprecated: use object_store_copy_asset (file_operation's directory operations stay supported here).
+    """Deprecated: use object_store_copy_asset (create_directory: its operation='create_directory';
+    delete_directory / delete_directory_contents: fsspec_delete_asset).
     A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a
     warehouse table.
 
@@ -1559,15 +1560,26 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Cloud Storage Copy Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if self.file_operation == "copy":
-            import warnings
+        import warnings
 
-            warnings.warn(
+        if self.file_operation == "copy":
+            message = (
                 "cloud_storage_copy_asset is deprecated: use object_store_copy_asset (source_url / dest_url, "
-                "dest_format for conversion, dest_table + table_* for a table; see its README's migration table).",
-                DeprecationWarning,
-                stacklevel=2,
+                "dest_format for conversion, dest_table + table_* for a table; see its README's migration table)."
             )
+        elif self.file_operation == "create_directory":
+            message = (
+                "cloud_storage_copy_asset is deprecated: use object_store_copy_asset with operation: create_directory "
+                "(dest_url = this source_path; fail_if_directory_exists keeps its name)."
+            )
+        else:
+            message = (
+                f"cloud_storage_copy_asset is deprecated: use fsspec_delete_asset for file_operation={self.file_operation!r} "
+                "(path = this source_path, recursive: true, remove_empty_folders: true"
+                + (", remove_root_folder_if_empty: true" if self.file_operation == "delete_directory" else "")
+                + "; see the README's Deprecated section)."
+            )
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
         component = self
         kinds = set(component.kinds) if component.kinds else {"cloud-storage"}
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]

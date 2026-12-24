@@ -221,7 +221,9 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Download a file from SFTP and write it to a database table.
+    """Deprecated: use object_store_copy_asset (see the README's Deprecated section).
+
+    Download a file from SFTP and write it to a database table.
 
     Triggered by sftp_monitor passing remote_path/filename via run_config.
 
@@ -488,6 +490,13 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='SFTP To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            "sftp_to_database_asset is deprecated: use object_store_copy_asset (source_url: sftp://host/path, dest_table + table_* fields, SFTP credentials in source_storage_options_env_vars, sftp_known_hosts: system; see its README's Deprecated section).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (

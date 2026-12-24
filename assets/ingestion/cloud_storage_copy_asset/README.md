@@ -9,10 +9,29 @@ does for copies: binary copies and moves, `wildcard` / `wildcard_folder` / `recu
 replace / fail / upsert), `verify_manifest`, and partitions. It also adds sync, SFTP/FTP, run windows and more.
 Existing `cloud_storage_copy_asset` definitions keep working and log a `DeprecationWarning`.
 
-`file_operation: create_directory | delete_directory | delete_directory_contents` has no replacement in
-object_store_copy_asset, so those definitions keep working here and don't log the warning. For the two delete
-operations, see [`fsspec_delete_asset`](../../infrastructure/fsspec_delete_asset) (`recursive: true`,
-`remove_empty_folders`, `remove_root_folder_if_empty`).
+The directory operations are replaced too, and also log the warning:
+
+| cloud_storage_copy_asset | Replacement |
+|---|---|
+| `file_operation: create_directory`, `source_path`, `fail_if_directory_exists` | object_store_copy_asset: `operation: create_directory`, `dest_url`, `fail_if_directory_exists` |
+| `file_operation: delete_directory`, `source_path` | [`fsspec_delete_asset`](../../infrastructure/fsspec_delete_asset): `path`, `recursive: true`, `remove_empty_folders: true`, `remove_root_folder_if_empty: true`, `fail_if_missing: true` |
+| `file_operation: delete_directory_contents`, `source_path` | fsspec_delete_asset: `path`, `recursive: true`, `remove_empty_folders: true`, `fail_if_missing: true` (the folder itself is kept) |
+| `azure_*_env_var`, `s3_*_env_var` | object_store_copy_asset: `dest_storage_options_env_vars`; fsspec_delete_asset: its own `azure_*_env_var` / `s3_*_env_var` fields |
+| `{partition_key}` in `source_path` | object_store_copy_asset: `template_vars: true` |
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: make_landing_folder
+  operation: create_directory
+  dest_url: abfss://raw@acct.dfs.core.windows.net/landing/today
+  fail_if_directory_exists: false
+  dest_storage_options_env_vars: {account_name: AZ_ACCOUNT, account_key: AZ_KEY}
+```
+
+fsspec_delete_asset deletes the files and then the folders the delete left empty. A folder that held only empty
+subfolders (no file) is kept, and on object stores without real folders (S3, GCS, flat Blob storage) a folder
+disappears with its last file anyway.
 
 This definition:
 

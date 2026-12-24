@@ -180,6 +180,35 @@ This sensor passes GCS object information to downstream assets via run_config:
 
 ## Usage with Assets
 
+### Load the file with object_store_copy_asset
+
+This sensor's run config always goes to an op named `config`, which an asset's op never is, so an asset can't read
+it. To load each new object with [`object_store_copy_asset`](../../assets/infrastructure/object_store_copy_asset),
+use the dynamic-partition mode: every new object becomes a partition, and the asset reads the object named by its
+partition key.
+
+```yaml
+type: dagster_community_components.GCSMonitorSensorComponent
+attributes:
+  sensor_name: events_landed
+  bucket_name: events
+  job_name: load_events_job
+  partition_mode: dynamic_partition
+  dynamic_partitions_name: gcs_events
+  partition_key_template: "{name}"
+---
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: load_events
+  source_url: "gs://events/{partition_key}"
+  template_vars: true
+  partition_type: dynamic
+  dynamic_partition_name: gcs_events
+  dest_table: events
+  table_url_env_var: DATABASE_URL
+```
+
+
 ### Create Asset That Accepts GCS Object Info
 
 ```python

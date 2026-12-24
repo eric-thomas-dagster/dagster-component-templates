@@ -1,5 +1,68 @@
 # SFTP to Database
 
+## Deprecated
+
+Use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). It reads the file with the same read
+options and loads it into the table, and it takes the file a storage monitor sensor names in the run config.
+Existing `sftp_to_database_asset` definitions keep working and log a `DeprecationWarning`.
+
+This definition (started by `sftp_monitor`, run config `{remote_path, filename, ...}`):
+
+```yaml
+type: dagster_community_components.SFTPToDatabaseAssetComponent
+attributes:
+  asset_name: partner_orders
+  host_env_var: PARTNER_SFTP_HOST
+  username_env_var: PARTNER_SFTP_USER
+  private_key_env_var: PARTNER_SFTP_KEY_PATH
+  port: 2222
+  database_url_env_var: DATABASE_URL
+  table_name: partner_orders
+  file_format: csv
+```
+
+becomes:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: partner_orders
+  source_url: "sftp://{{ env.PARTNER_SFTP_HOST }}/outbound"   # the host is read when the code location loads
+  source_storage_options: {port: 2222}
+  source_storage_options_env_vars: {username: PARTNER_SFTP_USER, key_filename: PARTNER_SFTP_KEY_PATH}
+  sftp_known_hosts: system            # this component's default: refuse hosts not in ~/.ssh/known_hosts
+  table_url_env_var: DATABASE_URL
+  dest_table: partner_orders
+  source_format: csv
+```
+
+| sftp_to_database_asset | object_store_copy_asset |
+|---|---|
+| `host_env_var` | the host in `source_url`, e.g. `sftp://{{ env.SFTP_HOST }}/path` (read when the code location loads) |
+| `port` | `source_storage_options: {port: ...}` |
+| `username_env_var`, `password_env_var` | `source_storage_options_env_vars: {username: <VAR>, password: <VAR>}` |
+| `private_key_env_var` (the path of a key file) | `source_storage_options_env_vars: {key_filename: <VAR>}` |
+| `known_hosts_path` / (default: the system known_hosts, unknown hosts refused) | `sftp_known_hosts: <path>` / `sftp_known_hosts: system` |
+| `auto_accept_unknown_host_key: true` | leave `sftp_known_hosts` unset (any host key is accepted) |
+| `sftp_resource_key` | no resource: give the resource's host, user and password/key env vars as storage options as above |
+| run config `remote_path` | the same run config: `remote_path` replaces the path of `source_url` |
+| `database_url` / `database_url_env_var` / `resource_key` | `table_url_env_var` / `table_url_env_var` / `table_resource_key` |
+| `table_name`, `schema_name`, `if_exists` | `dest_table`, `table_schema`, `table_if_exists` |
+| `file_format` | `source_format` |
+| `column_mapping` | `table_column_mapping` |
+| `pre_copy_script` | `table_pre_sql` |
+| `csv_delimiter`, `header_row`, `csv_quotechar`, `csv_escapechar`, `dtype_mapping` | same names (`dtype_mapping` also takes a mapping) |
+| `partition_type: none` / `partition_start_date` / `partition_type: multi` | unset / `partition_start` / `partition_dimensions` |
+| `dry_run`, `include_preview_metadata`, `preview_rows`, `column_lineage`, `backfill_policy`, partitions | same names |
+
+Differences: this component checked host keys against the system known_hosts by default; object_store_copy_asset
+accepts any host key unless `sftp_known_hosts` is set, so set `sftp_known_hosts: system` to keep that check.
+`partition_date_column` did nothing here; in object_store_copy_asset it keeps only the partition's rows.
+
+**sftp_monitor**: point the sensor's job at the new asset and set `op_name` to the asset's op name (`asset_name`,
+with `/` as `__`). Its run config (`{remote_path, filename, file_size, modified_time}`) names the file; `remote_path`
+replaces the path of `source_url`, and the host, port and credentials stay.
+
 Download a file from SFTP and write it to a database table. Designed to be triggered by `sftp_monitor` passing source info via `run_config`.
 
 ## Pattern

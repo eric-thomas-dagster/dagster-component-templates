@@ -1,0 +1,19 @@
+type: dagster_community_components.LiteLLMDecisionsComponent
+attributes:
+  asset_name: triaged_tickets
+  upstream_asset_key: support_tickets
+  model: typesafe/jev-latest
+  api_key_env_var: TYPESAFE_API_KEY
+  input_columns: [subject, body]
+  questions:
+    - name: wants_refund
+      question: Is the customer asking for a refund?
+    - name: team
+      question: Which team should answer?
+      type: choice
+      options: [billing, technical, sales]
+    - name: urgency
+      question: How urgent is it?
+      type: score
+      options: [can wait, this week, today, right now]
+  group_name: ai

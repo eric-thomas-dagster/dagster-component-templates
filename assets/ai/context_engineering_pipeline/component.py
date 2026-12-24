@@ -1966,6 +1966,31 @@ def _strip_nul(value: Any) -> Any:
     return value
 
 
+def _ensure_qdrant_collection(client, name: str, vector: list, context) -> None:
+    """Create the collection on the first write, like the other stores do. Qdrant rejects writes to one that isn't there."""
+    if not vector or client.collection_exists(name):
+        return
+    from qdrant_client.models import Distance, PayloadSchemaType, VectorParams
+
+    client.create_collection(name, vectors_config=VectorParams(size=len(vector), distance=Distance.COSINE))
+    # Stale chunks are deleted by these two; Qdrant Cloud refuses to filter on a field that has no index.
+    for field in ("source_id", "chunk_id"):
+        client.create_payload_index(name, field_name=field, field_schema=PayloadSchemaType.KEYWORD)
+    context.log.info(f"write_vector_store: created qdrant collection {name!r} ({len(vector)} dimensions, cosine)")
+
+
+def _ensure_pinecone_index(pc, step: dict, vector: list, context) -> None:
+    """Create a serverless index on the first write. `cloud` and `region` say where (default aws, us-east-1)."""
+    name = step["collection_name"]
+    if not vector or pc.has_index(name):
+        return
+    from pinecone import ServerlessSpec
+
+    cloud, region = step.get("cloud") or "aws", step.get("region") or "us-east-1"
+    pc.create_index(name=name, dimension=len(vector), metric="cosine", spec=ServerlessSpec(cloud=cloud, region=region))
+    context.log.info(f"write_vector_store: created pinecone index {name!r} ({len(vector)} dimensions, cosine, {cloud} {region})")
+
+
 def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context, stamp: Optional[Dict[str, Any]] = None) -> pd.DataFrame:
     """Index chunks. Knobs: provider (chromadb|pinecone|qdrant|s3vectors|lancedb|pgvector), sync_mode
     (replace_sources default | upsert | replace_all), batch_size, metadata_columns. `stamp` (see
@@ -2091,6 +2116,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         import os
         api_key_env_var = step.get("api_key_env_var", "PINECONE_API_KEY")
         pc = _store_client(step["connection"]) if step.get("connection") else Pinecone(api_key=os.environ.get(api_key_env_var))
+        _ensure_pinecone_index(pc, step, _as_list(df[embedding_column].iloc[0]) if len(df) else [], context)
         index = pc.Index(step["collection_name"])
         vectors = []
         for pos, row in enumerate(df.itertuples(index=False)):
@@ -2114,6 +2140,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         import os
         api_key_env_var = step.get("api_key_env_var")
         client = _store_client(step["connection"]) if step.get("connection") else QdrantClient(url=step.get("connection_string") or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
+        _ensure_qdrant_collection(client, step["collection_name"], _as_list(df[embedding_column].iloc[0]) if len(df) else [], context)
         points = []
         for pos in range(len(df)):
             payload = dict(metadatas[pos])

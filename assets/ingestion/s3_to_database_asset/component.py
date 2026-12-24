@@ -235,7 +235,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class S3ToDatabaseAssetComponent(Component, Model, Resolvable):
-    """
+    """Deprecated: use object_store_copy_asset (see the README's Deprecated section).
+
     Component for loading files from S3 into a database table.
 
     This component is designed to work with sensors that pass S3 file information
@@ -599,6 +600,13 @@ class S3ToDatabaseAssetComponent(Component, Model, Resolvable):
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         """Build Dagster definitions for the S3 to Database asset."""
+        import warnings
+
+        warnings.warn(
+            "s3_to_database_asset is deprecated: use object_store_copy_asset (source_url: s3://bucket/key, dest_table + table_* fields; load_mode redshift_copy is table_load_method: redshift_copy; see its README's Deprecated section).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
         # Capture fields for closure
         _column_lineage_md = _column_lineage_metadata(self)

@@ -197,6 +197,31 @@ This sensor passes S3 object information to downstream assets via run_config:
 
 ## Usage with Assets
 
+### Load the file with object_store_copy_asset
+
+[`object_store_copy_asset`](../../assets/infrastructure/object_store_copy_asset) reads this run config: point the
+sensor's job at the asset and set `op_name` to the asset's op name (`asset_name`, with `/` replaced by `__`).
+The sensor's `bucket` and `key` replace those of `source_url`; with `partition_mode: business_key_batch` the
+asset loads every file in `files`.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: load_orders
+  source_url: "s3://landing/orders/"
+  dest_table: orders
+  table_url_env_var: DATABASE_URL
+---
+type: dagster_community_components.S3MonitorSensorComponent
+attributes:
+  sensor_name: orders_landed
+  bucket_name: landing
+  prefix: orders/
+  job_name: load_orders_job
+  op_name: load_orders
+```
+
+
 ### Create Asset That Accepts S3 Object Info
 
 ```python

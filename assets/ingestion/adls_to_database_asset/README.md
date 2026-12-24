@@ -1,5 +1,73 @@
 # ADLS to Database
 
+## Deprecated
+
+Use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). It reads the file with the same read
+options and loads it into the table, and it takes the file a storage monitor sensor names in the run config.
+Existing `adls_to_database_asset` definitions keep working and log a `DeprecationWarning`.
+
+This definition:
+
+```yaml
+type: dagster_community_components.ADLSToDatabaseAssetComponent
+attributes:
+  asset_name: adls_orders_ingest
+  azure_account_name_env_var: AZURE_STORAGE_ACCOUNT_NAME
+  azure_sas_token_env_var: AZURE_STORAGE_SAS_TOKEN
+  container_name: raw
+  blob_name: orders
+  wildcard: "*.json"
+  database_url_env_var: DATABASE_URL
+  table_name: raw_orders
+  file_format: json
+  json_lines: auto
+  read_as_text: true
+```
+
+becomes:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: adls_orders_ingest
+  source_url: "az://raw/orders"
+  wildcard: "*.json"
+  source_storage_options_env_vars: {account_name: AZURE_STORAGE_ACCOUNT_NAME, sas_token: AZURE_STORAGE_SAS_TOKEN}
+  table_url_env_var: DATABASE_URL
+  dest_table: raw_orders
+  source_format: json
+  json_lines: auto
+  read_as_text: true
+```
+
+| adls_to_database_asset | object_store_copy_asset |
+|---|---|
+| `container_name` + `blob_name` | `source_url: az://<container>/<blob>` (account in the storage options) or `abfss://<container>@<account>.dfs.core.windows.net/<blob>` |
+| `connection_string_env_var` | `source_storage_options_env_vars: {connection_string: <VAR>}` |
+| `azure_account_name_env_var` + `azure_account_key_env_var` | `source_storage_options_env_vars: {account_name: <VAR>, account_key: <VAR>}` |
+| `azure_account_name_env_var` + `azure_sas_token_env_var` | `source_storage_options_env_vars: {account_name: <VAR>, sas_token: <VAR>}` |
+| `azure_account_url_env_var` (an account URL with a SAS token in its query string) | split it: the account name and the query string (the SAS token) in two env vars, mapped to `account_name` and `sas_token`; or one env var holding `BlobEndpoint=https://<account>.blob.core.windows.net/;SharedAccessSignature=<token>`, mapped to `connection_string` |
+| `database_url` / `database_url_env_var` / `resource_key` | `table_url_env_var` / `table_url_env_var` / `table_resource_key` |
+| `table_name` (with `{partition_key}`), `schema_name`, `if_exists` | `dest_table` (with `template_vars: true`), `table_schema`, `table_if_exists` |
+| `file_format` | `source_format` |
+| `compression` (`gzip`, ..., `infer`) | `source_compression` (unset detects it from the extension, like `infer`) |
+| `column_mapping` | `table_column_mapping` |
+| `pre_copy_script` | `table_pre_sql` |
+| `json_lines`, `json_native_types`, `json_path_mappings`, `collection_reference`, `sheet_name`, `row_delimiter`, `read_as_text`, `null_value`, `encoding`, `dtype_mapping`, `csv_*`, `header_row` | same names (`dtype_mapping` also takes a mapping) |
+| `partition_type: none` / `partition_start_date` | unset / `partition_start` |
+| `partition_type: multi` + `partition_values` | `partition_dimensions` (a daily and a static dimension) |
+| `dry_run`, `include_preview_metadata`, `preview_rows`, `column_lineage`, `backfill_policy`, partitions | same names |
+
+Differences: with `file_format: auto`, a blob with an unknown extension was read as csv here; object_store_copy_asset
+fails, so set `source_format`. The automatic restore of zero-padded columns after `null_value` is not there: use
+`read_as_text` or pin the column in `dtype_mapping`. A wildcard `dry_run` lists the blobs (it needs storage access).
+`partition_date_column` did nothing here; in object_store_copy_asset it keeps only the partition's rows.
+
+**adls_monitor**: point the sensor's job at the new asset and set `target_op_name` to the asset's op name
+(`asset_name`, with `/` as `__`). Its run config (`{container_name, blob_name, blob_size}`) names the file; the
+container and path replace those of `source_url`, and the account stays. A `run_config_template` can also send
+`{source_url: "abfss://{container}@{storage_account}.dfs.core.windows.net/{file_path}"}`.
+
 Read a file from Azure Data Lake Storage and write it to a database table. Two ways to tell it which blob to read:
 
 ## Pattern 1 — triggered by a sensor, via `run_config`

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3ToDatabaseAssetComponent",
-  "description": "Load files from S3 into a database table, designed to work with S3 sensors that pass file information via run_config.",
-  "summary": "Load files stored in Amazon S3 into a database table.",
+  "description": "Deprecated: use `object_store_copy_asset`. Load files from S3 into a database table, designed to work with S3 sensors that pass file information via run_config.",
+  "summary": "Deprecated: use `object_store_copy_asset`. Load files stored in Amazon S3 into a database table.",
   "category": "ingestion",
   "vertical": "cloud-storage",
   "icon": "si:amazons3",

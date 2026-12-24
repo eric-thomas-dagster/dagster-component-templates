@@ -1,5 +1,61 @@
 # GCS to Database
 
+## Deprecated
+
+Use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). It reads the file with the same read
+options and loads it into the table, and it takes the file a storage monitor sensor names in the run config.
+Existing `gcs_to_database_asset` definitions keep working and log a `DeprecationWarning`.
+
+This definition (always started with a run config `{bucket_name, object_name}`):
+
+```yaml
+type: dagster_community_components.GCSToDatabaseAssetComponent
+attributes:
+  asset_name: gcs_events_ingest
+  credentials_env_var: GCP_SA_KEY_PATH
+  database_url_env_var: DATABASE_URL
+  table_name: raw_events
+  file_format: parquet
+```
+
+becomes:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: gcs_events_ingest
+  source_url: "gs://events/{partition_key}"
+  template_vars: true
+  partition_type: dynamic
+  dynamic_partition_name: gcs_events
+  source_storage_options_env_vars: {token: GCP_SA_KEY_PATH}
+  table_url_env_var: DATABASE_URL
+  dest_table: raw_events
+  source_format: parquet
+```
+
+| gcs_to_database_asset | object_store_copy_asset |
+|---|---|
+| run config `{bucket_name, object_name}` | `source_url: gs://<bucket>/<object>`, or run config `{bucket, name}` / `{source_url}` |
+| `credentials_env_var` (the path of a service-account JSON file) | `source_storage_options_env_vars: {token: <VAR>}` |
+| (no credentials: Application Default Credentials) | nothing: gcsfs uses them too |
+| `database_url` / `database_url_env_var` / `resource_key` | `table_url_env_var` / `table_url_env_var` / `table_resource_key` |
+| `table_name`, `schema_name`, `if_exists` | `dest_table`, `table_schema`, `table_if_exists` |
+| `file_format` | `source_format` |
+| `column_mapping` | `table_column_mapping` |
+| `pre_copy_script` | `table_pre_sql` |
+| `csv_delimiter`, `header_row`, `csv_quotechar`, `csv_escapechar`, `dtype_mapping` | same names (`dtype_mapping` also takes a mapping) |
+| `partition_type: none` / `partition_start_date` / `partition_type: multi` | unset / `partition_start` / `partition_dimensions` |
+| `dry_run`, `include_preview_metadata`, `preview_rows`, `column_lineage`, `backfill_policy`, partitions | same names |
+
+`partition_date_column` did nothing here; in object_store_copy_asset it keeps only the partition's rows.
+
+**gcs_monitor**: its run config always goes to an op named `config`, which no asset is, so it never reached this
+component's `{bucket_name, object_name}` either. Use its dynamic-partition mode instead: `partition_mode:
+dynamic_partition`, `dynamic_partitions_name: gcs_events`, `partition_key_template: "{name}"`, with the asset above
+(`partition_type: dynamic`, the same `dynamic_partition_name`, `source_url: "gs://<bucket>/{partition_key}"`,
+`template_vars: true`). Each new object becomes a partition, and its run loads that object.
+
 Read a file from Google Cloud Storage and write it to a database table. Designed to be triggered by `gcs_monitor` passing source info via `run_config`.
 
 ## Pattern

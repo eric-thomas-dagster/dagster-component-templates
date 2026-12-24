@@ -158,3 +158,16 @@ def test_schedule_can_be_set_to_stopped(mod):
     defs = component.build_defs(context=None)
     schedule = defs.schedules[0]
     assert schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+
+
+def test_only_a_full_dagster_plus_deployment_starts_the_schedule_when_asked(mod, monkeypatch):
+    def status():
+        made = mod.McpTokenRefresherComponent(job_name="renew", state_key="k", cron_schedule="0 * * * *", only_in_dagster_plus=True)
+        return made.build_defs(context=None).schedules[0].default_status.value
+    monkeypatch.delenv("DAGSTER_CLOUD_DEPLOYMENT_NAME", raising=False)
+    monkeypatch.delenv("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", raising=False)
+    assert status() == "STOPPED"
+    monkeypatch.setenv("DAGSTER_CLOUD_DEPLOYMENT_NAME", "prod")
+    assert status() == "RUNNING"
+    monkeypatch.setenv("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", "1")
+    assert status() == "STOPPED"

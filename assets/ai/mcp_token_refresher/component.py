@@ -34,6 +34,7 @@ exact case) -- use a real remote blob backend (`s3://`, `gs://`, `azure://`, `ab
 refresher and the components reading this key might ever run in different processes/machines,
 which is the normal case in any real deployment.
 """
+import os
 import time
 from typing import Any, Dict, Literal, Optional
 
@@ -175,6 +176,13 @@ class McpTokenRefresherComponent(dg.Component, dg.Model, dg.Resolvable):
             "unlike a stopped informational/optional schedule elsewhere."
         ),
     )
+    only_in_dagster_plus: bool = Field(
+        default=False,
+        description=(
+            "Start the schedule only in a full Dagster+ deployment. Locally and in branch deployments "
+            "it stays off: two copies renewing the same sign-in would end each other's."
+        ),
+    )
     description: Optional[str] = Field(default=None, description="Job description.")
 
     @classmethod
@@ -203,13 +211,16 @@ class McpTokenRefresherComponent(dg.Component, dg.Model, dg.Resolvable):
         def _refresh_job():
             _refresh_op()
 
+        running = self.default_status == "running"
+        if self.only_in_dagster_plus:
+            running = running and bool(os.environ.get("DAGSTER_CLOUD_DEPLOYMENT_NAME")) and os.environ.get("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", "0") != "1"
         schedules = []
         if self.cron_schedule:
             schedules.append(dg.ScheduleDefinition(
                 name=f"{self.job_name}_schedule",
                 job=_refresh_job,
                 cron_schedule=self.cron_schedule,
-                default_status=dg.DefaultScheduleStatus.RUNNING if self.default_status == "running" else dg.DefaultScheduleStatus.STOPPED,
+                default_status=dg.DefaultScheduleStatus.RUNNING if running else dg.DefaultScheduleStatus.STOPPED,
             ))
 
         return dg.Definitions(jobs=[_refresh_job], schedules=schedules)

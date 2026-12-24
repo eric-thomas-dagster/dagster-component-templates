@@ -32,7 +32,10 @@
     },
     "default_status": {
       "type": "string",
-      "enum": ["running", "stopped"],
+      "enum": [
+        "running",
+        "stopped"
+      ],
       "label": "Default Status",
       "description": "Status of the emitted schedule (cron_schedule only). Defaults to 'running', unlike most schedules in this repo -- an un-started refresher silently defeats this component's entire purpose.",
       "required": false,
@@ -43,6 +46,13 @@
       "label": "Description",
       "description": "Job description.",
       "required": false
+    },
+    "only_in_dagster_plus": {
+      "type": "boolean",
+      "label": "Only In Dagster Plus",
+      "description": "Start the schedule only in a full Dagster+ deployment. Locally and in branch deployments it stays off: two copies renewing the same sign-in would end each other's.",
+      "required": false,
+      "default": false
     }
   }
 }

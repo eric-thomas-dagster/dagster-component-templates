@@ -64,13 +64,13 @@
         "state"
       ],
       "label": "Token Store",
-      "description": "'folder' (default): read tokens.json/client_info.json from oauth_dir, refreshing in place when the access token expires -- needs persistent storage with exactly one writer, which is hard to guarantee in a Hybrid/container deployment. 'state': read the current access token from Dagster's own defs_state_storage (state_key) instead -- a SEPARATE, scheduled McpTokenRefresherComponent is the only thing that ever refreshes and writes a new version; this component (and the stdio subprocess it spawns) only ever reads the latest one and never refreshes it itself. If the access token is already expired and the refresher hasn't run recently enough, build_defs raises a clear 'refresh job has not run' error rather than loading with a stale/expired token.",
+      "description": "'folder' (default): read tokens.json/client_info.json from oauth_dir, refreshing in place when the access token expires -- needs persistent storage with exactly one writer, which is hard to guarantee in a Hybrid/container deployment. 'state': read the current access token from Dagster's own defs_state_storage (state_key) instead -- a SEPARATE, scheduled McpTokenRefresherComponent is the only thing that ever refreshes and writes a new version; this component (and the stdio subprocess it spawns) only ever reads the latest one and never refreshes it itself. If the stored sign-in is missing or expired, the definitions still load (the job that renews it is usually among them) and each tool call says what is wrong.",
       "required": false
     },
     "state_key": {
       "type": "string",
       "label": "State Key",
-      "description": "token_store='state' only (required then). The defs_state_storage key this server's token is stored under -- must match the --state-key used at sign-in (`mcp_oauth_login --state-key ...`) and McpTokenRefresherComponent's own state_key.",
+      "description": "Required for token_store='state'. With token_store='folder' it is the fallback: used where oauth_dir holds no sign-in, so one definition works on your computer (folder) and once deployed (state). The defs_state_storage key this server's token is stored under -- must match the --state-key used at sign-in (`mcp_oauth_login --state-key ...`) and McpTokenRefresherComponent's own state_key.",
       "required": false
     },
     "instructions": {

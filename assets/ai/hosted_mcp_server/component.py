@@ -43,7 +43,7 @@ text instead of HTTP 429 (Notion's hosted server is the confirmed example of tha
 """
 import os
 import sys
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -418,8 +418,9 @@ class HostedMcpProxyTools:
     def __init__(
         self, mcp_url: str, oauth_dir: str, token_endpoint: str, *, allow: Optional[List[str]] = None,
         max_requests_per_second: float = 2.0, max_retries: int = 5, soft_rate_limit_pattern: Optional[str] = None,
-        about: Optional[Dict[str, Dict[str, Any]]] = None,
+        about: Optional[Dict[str, Dict[str, Any]]] = None, problem: Optional[str] = None,
     ):
+        self.problem = problem  # why no call can work, e.g. a sign-in that ran out
         self.about = about or {}  # {tool: {description, schema, annotations}}, see describe_upstream_tools
         self.mcp_url = mcp_url
         self.oauth_dir = oauth_dir
@@ -440,6 +441,8 @@ class HostedMcpProxyTools:
         args = dict(args or {})
         if tool not in self.allow:
             return {"error": f"tool {tool!r} is not enabled (allowed: {self.tool_names()})"}
+        if self.problem:
+            return {"error": self.problem}
         try:
             text = _hmo_call_tool(
                 self.mcp_url, self.oauth_dir, self.token_endpoint, tool, args, self.rate_limiter,
@@ -520,6 +523,19 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _stored_access_token(state_key: str) -> Tuple[Optional[str], Optional[str]]:
+    """(access token, None), or (None, what is wrong). Never raises: the job that renews the sign-in is usually in the same
+    definitions, and could never run again if a sign-in that ran out kept them from loading."""
+    try:
+        blob = _read_mcp_state_token_blob(state_key)
+    except Exception as e:  # noqa: BLE001 -- shown to the agent on each call
+        return None, f"The sign-in stored under {state_key!r} can't be read: {e}"
+    if not blob.get("access_token") or blob.get("expires_at", 0) <= _hmo_time.time():
+        return None, (f"The sign-in stored under {state_key!r} is expired and the scheduled refresher has not run recently "
+                      "enough. Check McpTokenRefresherComponent's run history for this key.")
+    return blob["access_token"], None
+
+
 class HostedMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers a local stdio MCP server proxying an allow-listed subset of tools from ANY
     hosted MCP server that uses OAuth, refreshing the signed-in person's token as needed. Any
@@ -538,9 +554,8 @@ class HostedMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "instead -- a SEPARATE, scheduled McpTokenRefresherComponent is the only thing that "
             "ever refreshes and writes a new version; this component (and the stdio subprocess "
             "it spawns) only ever reads the latest one and never refreshes it itself. If the "
-            "access token is already expired and the refresher hasn't run recently enough, "
-            "build_defs raises a clear 'refresh job has not run' error rather than loading with "
-            "a stale/expired token."
+            "stored sign-in is missing or expired, the definitions still load (the job that "
+            "renews it is usually among them) and each tool call says what is wrong."
         ),
     )
     oauth_dir: Optional[str] = Field(
@@ -550,7 +565,9 @@ class HostedMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     state_key: Optional[str] = Field(
         default=None,
         description=(
-            "token_store='state' only (required then). The defs_state_storage key this "
+            "Required for token_store='state'. With token_store='folder' it is the fallback: used "
+            "where oauth_dir holds no sign-in, so one definition works on your computer (folder) "
+            "and once deployed (state). The defs_state_storage key this "
             "server's token is stored under -- must match the --state-key used at sign-in "
             "(`mcp_oauth_login --state-key ...`) and McpTokenRefresherComponent's own state_key."
         ),
@@ -615,16 +632,9 @@ class HostedMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.soft_rate_limit_pattern:
             mcp_env["HOSTED_MCP_SOFT_RATE_LIMIT_PATTERN"] = self.soft_rate_limit_pattern
 
-        if self.token_store == "state":
-            blob = _read_mcp_state_token_blob(self.state_key)
-            if blob.get("expires_at", 0) <= _hmo_time.time():
-                raise RuntimeError(
-                    f"HostedMcpServerComponent: the access token stored under "
-                    f"state_key={self.state_key!r} is expired and the scheduled refresher "
-                    "has not run recently enough (this component never refreshes it itself). "
-                    "Check McpTokenRefresherComponent's own run history for this key."
-                )
-            mcp_env["HOSTED_MCP_ACCESS_TOKEN"] = blob["access_token"]
+        if self.token_store == "state" or (self.state_key and not os.path.isfile(_hmo_tokens_path(self.oauth_dir))):
+            token, problem = _stored_access_token(self.state_key)
+            mcp_env.update({"HOSTED_MCP_ACCESS_TOKEN": token} if token else {"HOSTED_MCP_PROBLEM": problem})
         else:
             mcp_env["HOSTED_MCP_OAUTH_DIR"] = self.oauth_dir
 
@@ -710,6 +720,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     mcp_url = os.environ.get("HOSTED_MCP_URL")
     oauth_dir = os.environ.get("HOSTED_MCP_OAUTH_DIR")
     fixed_access_token = os.environ.get("HOSTED_MCP_ACCESS_TOKEN")
+    problem = os.environ.get("HOSTED_MCP_PROBLEM")
+    if problem:
+        fixed_access_token = "none"
     if not mcp_url or not (oauth_dir or fixed_access_token):
         raise SystemExit("HOSTED_MCP_URL and (HOSTED_MCP_OAUTH_DIR or HOSTED_MCP_ACCESS_TOKEN) must be set")
     allow_env = os.environ.get("HOSTED_MCP_ALLOW")
@@ -745,7 +758,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         max_requests_per_second=float(os.environ.get("HOSTED_MCP_MAX_REQUESTS_PER_SECOND", "2.0")),
         max_retries=int(os.environ.get("HOSTED_MCP_MAX_RETRIES", "5")),
         soft_rate_limit_pattern=os.environ.get("HOSTED_MCP_SOFT_RATE_LIMIT_PATTERN"),
-        about=describe_upstream_tools(mcp_url, oauth_dir, token_endpoint) if allow else None,
+        about=describe_upstream_tools(mcp_url, oauth_dir, token_endpoint) if allow and not problem else None,
+        problem=problem,
     )
     build_mcp_server(tools).run(transport="stdio")
 

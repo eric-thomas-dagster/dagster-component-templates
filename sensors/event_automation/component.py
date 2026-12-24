@@ -2833,6 +2833,9 @@ def _run_in_watched_locations(run, trigger, context) -> bool:
     return own is None or location is None or location == own
 
 
+_POLL_OVERLAP_SECONDS = 2.0
+
+
 def _build_run_poll_sensor(name, trigger, actions, default_status, job_name, match):
     """A run-status trigger whose action launches a job by name. Dagster's run_status_sensor only
     takes job definitions, and a job defined by another component (asset_job, ...) isn't available
@@ -2856,7 +2859,9 @@ def _build_run_poll_sensor(name, trigger, actions, default_status, job_name, mat
         since = float(state["ts"])
         seen = list(state.get("ids") or [])
         records = context.instance.get_run_records(
-            filters=dg.RunsFilter(updated_after=datetime.fromtimestamp(since, tz=timezone.utc)),
+            # Run timestamps may be stored to the whole second and updated_after is strict, so look back
+            # a little: a run finishing in the same second as the cursor is not missed, and `seen` drops repeats.
+            filters=dg.RunsFilter(updated_after=datetime.fromtimestamp(since - _POLL_OVERLAP_SECONDS, tz=timezone.utc)),
             limit=200,
             order_by="update_timestamp",
             ascending=True,

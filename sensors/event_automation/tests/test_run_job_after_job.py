@@ -102,3 +102,25 @@ def test_non_launch_actions_keep_run_status_sensor():
 def test_unknown_job_name_fails_when_definitions_load():
     with pytest.raises(dg.DagsterInvalidDefinitionError, match='targets job "no_such_job" which was not found'):
         _defs(_component(job_name="no_such_job")).get_repository_def()
+
+
+def test_run_finishing_in_the_cursor_second_is_not_missed():
+    """Run update times can be stored to the whole second while the cursor keeps a fraction (the first
+    tick stores time.time()), and updated_after is strict: a job_a run that finished later in the same
+    second as the cursor must still launch job_b, exactly once."""
+    import json
+
+    defs = _defs(_component())
+    repo = defs.get_repository_def()
+    sensor = repo.get_sensor_def("b_after_a__run_status_0")
+    with dg.instance_for_test() as instance:
+        assert repo.get_job("job_a").execute_in_process(instance=instance).success
+        [record] = instance.get_run_records(filters=dg.RunsFilter(job_name="job_a"))
+        stored = record.update_timestamp.timestamp()
+        # the cursor is a little after the run's stored update time, as when both fall in one second
+        cursor = json.dumps({"ts": stored + 0.5, "ids": []})
+        tick = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=cursor))
+        again = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=tick.cursor))
+    [rr] = tick.run_requests
+    assert rr.job_name == "job_b"
+    assert list(again.run_requests or []) == []  # remembered in the cursor: not launched twice

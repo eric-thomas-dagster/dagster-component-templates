@@ -96719,7 +96719,7 @@
   },
   "CloudStorageCopyAssetComponent": {
     "deps_missing": false,
-    "doc": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a\n    warehouse table.\n\n    ```yaml\n    type: dagster_community_components.CloudStorageCopyAssetComponent\n    attributes:\n      asset_key: copy/orders_blob_to_adls\n      source_path: s3://raw-bucket/orders/{partition_key}.parquet\n      sink_path: abfss://landing@acct.dfs.core.windows.net/orders/{partition_key}.parquet\n      partition_type: daily\n      partition_start: \"2024-01-01\"\n    ```\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (file_operation's directory operations stay supported here).\n    A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a\n    warehouse table.\n\n    ```yaml\n    type: dagster_community_components.CloudStorageCopyAssetComponent\n    attributes:\n      asset_key: copy/orders_blob_to_adls\n      source_path: s3://raw-bucket/orders/{partition_key}.parquet\n      sink_path: abfss://landing@acct.dfs.core.windows.net/orders/{partition_key}.parquet\n      partition_type: daily\n      partition_start: \"2024-01-01\"\n    ```\n    ",
     "module": "dagster_community_components.assets.ingestion.cloud_storage_copy_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -172894,7 +172894,7 @@
   },
   "DbtCommandResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a `DbtCommandResource` for use by any op/asset in this code location.\n\n    Call `context.resources.<resource_key>.run(command=\"build\", select=\"my_model\")` from your\n    own asset/op body -- this is the reusable unit (the Airflow-Operator-equivalent action);\n    wrap it in your own `@dg.asset` only when you want the run to participate in the Dagster\n    asset graph (deps, partitioning, retries, freshness policy, pool, schedule), the same\n    relationship `shell_command_asset` has to a full per-step pipeline component. For a\n    per-dbt-model asset graph use `assets/dbt/enriched_dbt_project`; for a non-asset job/op use\n    `jobs/dbt_run_job`; for triggering an existing dbt Cloud job use `jobs/dbt_cloud_trigger_job`\n    or `assets/dbt/enriched_dbt_cloud_workspace`.\n    ",
+    "doc": "Register a `DbtCommandResource` for use by any op/asset in this code location.\n\n    Call `context.resources.<resource_key>.run(command=\"build\", select=\"my_model\")` from your\n    own asset/op body -- this is the reusable unit (one dbt action);\n    wrap it in your own `@dg.asset` only when you want the run to participate in the Dagster\n    asset graph (deps, partitioning, retries, freshness policy, pool, schedule), the same\n    relationship `shell_command_asset` has to a full per-step pipeline component. For a\n    per-dbt-model asset graph use `assets/dbt/enriched_dbt_project`; for a non-asset job/op use\n    `jobs/dbt_run_job`; for triggering an existing dbt Cloud job use `jobs/dbt_cloud_trigger_job`\n    or `assets/dbt/enriched_dbt_cloud_workspace`.\n    ",
     "module": "dagster_community_components.resources.dbt_command_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -200992,6 +200992,12 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             {
               "type": "null"
@@ -377138,7 +377144,7 @@
   },
   "LoopGateAssetComponent": {
     "deps_missing": false,
-    "doc": "Repeat a step's work until a condition is met -- Airflow 3.4's task-loop\n    (`@task_group.loop(max_iterations=, until=)`). `callable_path` is the body, run once per\n    iteration. `until_callable_path` (optional) decides whether to stop: it's called with a\n    single `loop=` keyword argument (a `LoopState`: `.result`, `.previous`, `.index`,\n    `.max_iterations`) after every iteration, and must return `bool` or `(stop, reason)` --\n    anything else, including a forgotten `return`, fails the run. Omitting `until_callable_path`\n    makes this a fixed-count loop: the body runs `max_iterations` times and the asset always\n    succeeds (matches Airflow's own fixed-count behavior with no `until`).",
+    "doc": "Deprecated: use `python_asset` with `callable_path` and `loop_max_iterations` (see the module\n    docstring for the field mapping). Repeat a callable until a condition is met, as one asset.",
     "module": "dagster_community_components.assets.infrastructure.loop_gate_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -377187,7 +377193,7 @@
           "title": "Asset Tags"
         },
         "callable_path": {
-          "description": "'module.path:function_name'. The loop body -- called once per iteration with the same TaskFlow-style `inputs`/`args`/`kwargs` binding as python_callable_asset.",
+          "description": "'module.path:function_name'. The loop body -- called once per iteration with `args`, `kwargs` and each `inputs` value under its own name (python_asset's callable_path binding).",
           "title": "Callable Path",
           "type": "string"
         },
@@ -377345,7 +377351,7 @@
               "type": "string"
             }
           ],
-          "description": "Maximum number of times the body runs. Required, same as Airflow's own `.loop(max_iterations=...)`.",
+          "description": "Maximum number of times the body runs. Required.",
           "title": "Max Iterations"
         },
         "owners": {
@@ -424948,16 +424954,20 @@
           "default": 8388608,
           "title": "Chunk Size Bytes"
         },
-        "compression": {
+        "collection_reference": {
           "anyOf": [
             {
-              "enum": [
-                "gzip",
-                "bz2",
-                "xz"
-              ],
               "type": "string"
             },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Collection Reference"
+        },
+        "compression": {
+          "anyOf": [
             {
               "type": "string"
             },
@@ -424967,6 +424977,59 @@
           ],
           "default": null,
           "title": "Compression"
+        },
+        "copy_behavior": {
+          "anyOf": [
+            {
+              "enum": [
+                "preserve",
+                "flatten",
+                "merge"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "preserve",
+          "title": "Copy Behavior"
+        },
+        "csv_delimiter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Delimiter"
+        },
+        "csv_escapechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Escapechar"
+        },
+        "csv_quotechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Quotechar"
         },
         "delete_extra": {
           "anyOf": [
@@ -425010,6 +425073,173 @@
           "default": null,
           "title": "Description"
         },
+        "dest_csv_delimiter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Csv Delimiter"
+        },
+        "dest_csv_escapechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Csv Escapechar"
+        },
+        "dest_csv_header": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Dest Csv Header"
+        },
+        "dest_csv_line_terminator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Csv Line Terminator"
+        },
+        "dest_csv_quote_all": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Dest Csv Quote All"
+        },
+        "dest_csv_quotechar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Csv Quotechar"
+        },
+        "dest_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Encoding"
+        },
+        "dest_file_naming": {
+          "default": "format_extension",
+          "title": "Dest File Naming",
+          "type": "string"
+        },
+        "dest_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "csv",
+                "jsonl",
+                "json",
+                "parquet",
+                "avro",
+                "orc"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Format"
+        },
+        "dest_json_date_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "epoch",
+                "iso"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Json Date Format"
+        },
+        "dest_json_escape_slashes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Dest Json Escape Slashes"
+        },
+        "dest_json_force_ascii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Dest Json Force Ascii"
+        },
+        "dest_null_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Null Value"
+        },
         "dest_storage_options": {
           "anyOf": [
             {
@@ -425044,10 +425274,29 @@
           "default": null,
           "title": "Dest Storage Options Env Vars"
         },
+        "dest_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Table"
+        },
         "dest_url": {
-          "description": "Destination as any fsspec URL. The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only).",
-          "title": "Dest Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Url"
         },
         "dest_write_options": {
           "anyOf": [
@@ -425076,6 +425325,46 @@
           ],
           "default": false,
           "title": "Dry Run"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Encoding"
+        },
+        "flatten_name_conflict": {
+          "anyOf": [
+            {
+              "enum": [
+                "fail",
+                "rename"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "fail",
+          "title": "Flatten Name Conflict"
         },
         "freshness_cron": {
           "anyOf": [
@@ -425109,6 +425398,54 @@
           "title": "Group Name",
           "type": "string"
         },
+        "header_row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Header Row"
+        },
+        "headerless_column_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Headerless Column Prefix"
+        },
+        "json_path_mappings": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Json Path Mappings"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -425127,6 +425464,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "merge_skip_header_rows": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Merge Skip Header Rows"
+        },
         "mode": {
           "anyOf": [
             {
@@ -425143,6 +425492,30 @@
           "default": "copy",
           "title": "Mode"
         },
+        "modified_after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Modified After"
+        },
+        "modified_before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Modified Before"
+        },
         "newline": {
           "anyOf": [
             {
@@ -425158,6 +425531,18 @@
           ],
           "default": "lf",
           "title": "Newline"
+        },
+        "null_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Null Value"
         },
         "on_window_closed": {
           "anyOf": [
@@ -425205,6 +425590,110 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {},
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "pool": {
           "anyOf": [
             {
@@ -425240,6 +425729,18 @@
           ],
           "default": null,
           "title": "Pre Command"
+        },
+        "read_as_text": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Read As Text"
         },
         "recursive": {
           "anyOf": [
@@ -425389,6 +425890,30 @@
           "default": null,
           "title": "Run Window Only On"
         },
+        "source_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "auto",
+                "csv",
+                "tsv",
+                "json",
+                "jsonl",
+                "parquet",
+                "excel",
+                "avro",
+                "orc",
+                "feather"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "auto",
+          "title": "Source Format"
+        },
         "source_storage_options": {
           "anyOf": [
             {
@@ -425427,6 +425952,109 @@
           "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.",
           "title": "Source Url",
           "type": "string"
+        },
+        "table_column_mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Column Mapping"
+        },
+        "table_if_exists": {
+          "anyOf": [
+            {
+              "enum": [
+                "append",
+                "replace",
+                "fail",
+                "upsert"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "append",
+          "title": "Table If Exists"
+        },
+        "table_pre_sql": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Pre Sql"
+        },
+        "table_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Resource Key"
+        },
+        "table_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Schema"
+        },
+        "table_upsert_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Upsert Keys"
+        },
+        "table_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Url Env Var",
+          "ui:widget": "env_var"
         },
         "template_vars": {
           "anyOf": [
@@ -425467,6 +426095,22 @@
           "default": null,
           "title": "Timeout Seconds"
         },
+        "verify_manifest": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verify Manifest"
+        },
         "wildcard": {
           "anyOf": [
             {
@@ -425478,12 +426122,39 @@
           ],
           "default": null,
           "title": "Wildcard"
+        },
+        "wildcard_folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wildcard Folder"
+        },
+        "wildcard_question_mark": {
+          "anyOf": [
+            {
+              "enum": [
+                "exactly_one",
+                "zero_or_one"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "exactly_one",
+          "title": "Wildcard Question Mark"
         }
       },
       "required": [
         "asset_name",
-        "source_url",
-        "dest_url"
+        "source_url"
       ],
       "title": "Object Store Copy Asset",
       "type": "object",
@@ -425512,6 +426183,55 @@
         "compression",
         "dest_write_options",
         "chunk_size_bytes",
+        "wildcard_folder",
+        "wildcard_question_mark",
+        "modified_after",
+        "modified_before",
+        "copy_behavior",
+        "flatten_name_conflict",
+        "merge_skip_header_rows",
+        "dest_format",
+        "source_format",
+        "csv_delimiter",
+        "csv_quotechar",
+        "csv_escapechar",
+        "header_row",
+        "headerless_column_prefix",
+        "encoding",
+        "null_value",
+        "read_as_text",
+        "json_path_mappings",
+        "collection_reference",
+        "dest_file_naming",
+        "dest_csv_delimiter",
+        "dest_csv_quotechar",
+        "dest_csv_escapechar",
+        "dest_csv_quote_all",
+        "dest_csv_header",
+        "dest_csv_line_terminator",
+        "dest_null_value",
+        "dest_encoding",
+        "dest_json_date_format",
+        "dest_json_force_ascii",
+        "dest_json_escape_slashes",
+        "dest_table",
+        "table_schema",
+        "table_resource_key",
+        "table_url_env_var",
+        "table_if_exists",
+        "table_upsert_keys",
+        "table_column_mapping",
+        "table_pre_sql",
+        "verify_manifest",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "description",
         "deps",
@@ -466504,7 +467224,7 @@
   },
   "PipesPythonAssetComponent": {
     "deps_missing": false,
-    "doc": "Run a Python script in a fresh virtualenv or a given external interpreter, through\n    Dagster Pipes -- the Airflow `@task.virtualenv` / `@task.external_python` equivalent.\n\n    The script must call `dagster_pipes.open_dagster_pipes()` itself and report back via the\n    Pipes context (same convention as this repo's other Pipes components).\n    ",
+    "doc": "Run a Python script through Dagster Pipes in a fresh virtualenv, a given external\n    interpreter, or a uv environment built at run time.\n\n    The script must call `dagster_pipes.open_dagster_pipes()` itself and report back via the\n    Pipes context (same convention as this repo's other Pipes components).\n    ",
     "module": "dagster_community_components.assets.infrastructure.pipes_python_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -466693,9 +467413,34 @@
           "title": "Extras"
         },
         "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "infrastructure",
-          "title": "Group Name",
-          "type": "string"
+          "title": "Group Name"
+        },
+        "index_urls": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Index Urls"
         },
         "kinds": {
           "anyOf": [
@@ -466720,7 +467465,8 @@
             {
               "enum": [
                 "virtualenv",
-                "external_python"
+                "external_python",
+                "uv"
               ],
               "type": "string"
             },
@@ -466895,6 +467641,18 @@
           "title": "Python Executable Env Var",
           "ui:widget": "env_var"
         },
+        "python_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Python Version"
+        },
         "requirements": {
           "anyOf": [
             {
@@ -466994,6 +467752,41 @@
           "default": null,
           "title": "Timeout Seconds"
         },
+        "upstream_asset_keys": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Asset Keys"
+        },
+        "uv_executable": {
+          "default": "uv",
+          "title": "Uv Executable",
+          "type": "string"
+        },
+        "value_from_custom_message": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Value From Custom Message"
+        },
         "venv_path": {
           "anyOf": [
             {
@@ -467018,6 +467811,9 @@
         "callable_path",
         "mode",
         "requirements",
+        "python_version",
+        "index_urls",
+        "uv_executable",
         "venv_path",
         "reuse_venv",
         "python_executable",
@@ -467026,6 +467822,8 @@
         "env_vars",
         "cwd",
         "extras",
+        "upstream_asset_keys",
+        "value_from_custom_message",
         "config_schema",
         "check_specs",
         "partition_type",
@@ -487704,11 +488502,27 @@
   },
   "PythonAssetComponent": {
     "deps_missing": false,
-    "doc": "Run inline, UI-authored Python source as a Dagster asset. See the module\n    docstring for the full security model.",
+    "doc": "Run Python as a Dagster asset: inline `code` (run in a subprocess) or an importable\n    function (`callable_path`, run in-process, optionally in a loop). See the module docstring\n    for the security model of `code`.",
     "module": "dagster_community_components.assets.infrastructure.python_asset.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "args": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Args"
+        },
         "asset_name": {
           "description": "Dagster asset name (or '/' path).",
           "title": "Asset Name",
@@ -487736,10 +488550,29 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "callable_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callable Path"
+        },
         "code": {
-          "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned). Optionally assign a `metadata` dict -- it's attached to the materialization as output metadata (str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict `metadata` is ignored).",
-          "title": "Code",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
         },
         "deps": {
           "anyOf": [
@@ -487819,6 +488652,111 @@
           "default": null,
           "title": "Kinds"
         },
+        "kwargs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kwargs"
+        },
+        "loop_feedback_input": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loop Feedback Input"
+        },
+        "loop_feedback_iteration_output": {
+          "default": "iteration",
+          "title": "Loop Feedback Iteration Output",
+          "type": "string"
+        },
+        "loop_feedback_output": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loop Feedback Output"
+        },
+        "loop_max_iterations": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loop Max Iterations"
+        },
+        "loop_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "repeat",
+                "feedback"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "repeat",
+          "title": "Loop Mode"
+        },
+        "loop_on_max_iterations": {
+          "anyOf": [
+            {
+              "enum": [
+                "warn",
+                "fail",
+                "append_remaining"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "warn",
+          "title": "Loop On Max Iterations"
+        },
+        "loop_until_callable_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loop Until Callable Path"
+        },
         "owners": {
           "anyOf": [
             {
@@ -487853,6 +488791,60 @@
           "default": null,
           "title": "Params"
         },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -487860,30 +488852,46 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": 60.0,
+          "default": null,
           "title": "Timeout Seconds"
         }
       },
       "required": [
-        "asset_name",
-        "code"
+        "asset_name"
       ],
       "title": "Python Asset",
       "type": "object",
       "ui:order": [
         "asset_name",
         "code",
+        "callable_path",
+        "args",
+        "kwargs",
         "inputs",
         "deps",
         "params",
         "timeout_seconds",
+        "loop_max_iterations",
+        "loop_until_callable_path",
+        "loop_mode",
+        "loop_feedback_input",
+        "loop_feedback_iteration_output",
+        "loop_feedback_output",
+        "loop_on_max_iterations",
         "group_name",
         "description",
         "owners",
         "asset_tags",
-        "kinds"
+        "kinds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "pool"
       ],
       "x-app-managed": true
     },
@@ -651281,7 +652289,7 @@
   },
   "UvScriptAssetComponent": {
     "deps_missing": false,
-    "doc": "Run a Python script through Dagster Pipes in a uv environment built at run time from `requirements`.",
+    "doc": "Deprecated: use `pipes_python_asset` with `mode: uv`. Run a Python script through Dagster Pipes in a\n    uv environment built at run time from `requirements`.",
     "module": "dagster_community_components.assets.infrastructure.uv_script_asset.component",
     "schema": {
       "additionalProperties": false,

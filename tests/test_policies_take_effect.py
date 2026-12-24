@@ -90,7 +90,7 @@ def _assemble(defs, partitioned):
     produced = {k for a in assets for k in a.keys}
     needed = {k for a in assets for k in a.keys_by_input_name.values()} | {d.asset_key for a in assets for sp in a.specs for d in sp.deps}
     stubs = [dg.AssetSpec(k, partitions_def=DAILY if partitioned else None) for k in needed - produced]
-    resources = {k: dg.ResourceDefinition.hardcoded_resource(object()) for k in {k for a in assets for k in a.required_resource_keys} if k != "io_manager"}
+    resources = {k: dg.ResourceDefinition.hardcoded_resource(object()) for k in {k for a in assets for k in a.required_resource_keys if k not in a.resource_defs} if k != "io_manager"}  # an asset may bind its own resources
     full = dg.Definitions(assets=[*defs.assets, *stubs], asset_checks=list(defs.asset_checks or []), sensors=list(defs.sensors or []),
                           schedules=list(defs.schedules or []), resources=resources)
     full.resolve_asset_graph()

@@ -278,6 +278,7 @@ class LitellmImageGenerationComponent(Component, Model, Resolvable):
     size: str = Field(default="1024x1024", description="Image size: 256x256, 512x512, 1024x1024, 1792x1024, or 1024x1792")
     quality: str = Field(default="standard", description="Image quality: standard or hd")
     response_format: str = Field(default="url", description="Response format: url or b64_json")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -460,6 +461,7 @@ class LitellmImageGenerationComponent(Component, Model, Resolvable):
         quality = self.quality
         response_format = self.response_format
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -565,6 +567,7 @@ class LitellmImageGenerationComponent(Component, Model, Resolvable):
             freshness_policy=_freshness_policy,
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
@@ -618,7 +621,9 @@ group_name=group_name,
                 "response_format": response_format,
                 "n": 1,
             }
-            if api_key_env_var:
+            if resource_key:
+                kwargs.update(getattr(context.resources, resource_key).login())
+            elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
 
             results = []

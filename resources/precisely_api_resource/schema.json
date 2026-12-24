@@ -1,0 +1,47 @@
+{
+  "component_type": "dagster_community_components.PreciselyApiResourceComponent",
+  "name": "Precisely APIs Resource",
+  "description": "Set up one Precisely APIs login and use it in every component that talks to Precisely APIs, through its resource_key.",
+  "summary": "Share one Precisely APIs login with other components.",
+  "category": "resource",
+  "icon": "MapPin",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "precisely_api_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "precisely_api_resource"
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client ID Env Var",
+      "description": "Environment variable holding the Precisely client ID.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Environment variable holding the Precisely client secret.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "token_url": {
+      "type": "string",
+      "label": "Sign-in URL",
+      "description": "Address to sign in at. Leave empty for the usual one of each service.",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "resource",
+    "precisely",
+    "data-quality"
+  ]
+}

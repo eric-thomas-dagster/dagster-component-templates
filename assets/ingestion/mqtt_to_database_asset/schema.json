@@ -339,6 +339,17 @@
       "required": false,
       "default": null
     },
+    "mqtt_resource_key": {
+      "x-dagster-resource-type": [
+        "MQTTResource"
+      ],
+      "type": "string",
+      "label": "MQTT Resource Key",
+      "description": "Name (resource_key) of an MQTT connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "broker_host": {
       "type": "string",
       "label": "Broker Host",

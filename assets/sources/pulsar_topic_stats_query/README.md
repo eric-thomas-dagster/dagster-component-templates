@@ -17,10 +17,15 @@ Plain HTTP+JSON API -- no native Pulsar client required.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. |
-| `admin_url` | `str` | Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'. |
 | `tenant` | `str` | Pulsar tenant. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run. |
 | `namespace` | `str` | Pulsar namespace within the tenant. |
 | `topic` | `str` | Topic name (without the persistent://tenant/namespace/ prefix). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here. |
 
 ### Catalog metadata
 
@@ -50,6 +55,8 @@ Plain HTTP+JSON API -- no native Pulsar client required.
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only. |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 
 ### Retry policy
 
@@ -57,12 +64,13 @@ Plain HTTP+JSON API -- no native Pulsar client required.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `admin_url` | `str` | — | Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'. |
 | `persistent` | `bool` | `true` | True for a persistent topic (the common case), False for non-persistent. |
 | `auth_token_env_var` | `str` | — | Env var holding a bearer token, if the broker has token auth enabled. |
 | `request_headers` | `Dict[str, str]` | — | Extra HTTP headers. |

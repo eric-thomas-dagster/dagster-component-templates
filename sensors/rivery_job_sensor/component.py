@@ -31,7 +31,7 @@ class RiveryJobSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     job_name: str = Field(description="Dagster job to trigger when river run completes")
     api_token_env_var: Optional[str] = Field(default=None, description="Env var with Rivery API token", json_schema_extra={"ui:widget": "env_var"})
     region: str = Field(default="us2", description="Rivery region (e.g. us2, eu1, ap1)")
-    resource_key: Optional[str] = Field(default=None, description="Key of a RiveryResource")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Rivery connection in this project. Its login is used instead of the connection settings here.")
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls")
     default_status: str = Field(default="running", description="running or stopped")
 

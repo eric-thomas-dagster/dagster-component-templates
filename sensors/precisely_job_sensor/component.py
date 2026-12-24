@@ -132,7 +132,7 @@ class PreciselyJobSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     host_env_var: Optional[str] = Field(default=None, description="Env var with Precisely Connect ETL host URL", json_schema_extra={"ui:widget": "env_var"})
     api_token_env_var: Optional[str] = Field(default=None, description="Env var with Precisely API token", json_schema_extra={"ui:widget": "env_var"})
-    resource_key: Optional[str] = Field(default=None, description="Key of a PreciselyResource")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Precisely Connect connection in this project. Its login is used instead of the connection settings here.")
     minimum_interval_seconds: int = Field(default=60, description="Seconds between polls")
     default_status: str = Field(default="running", description="running or stopped")
 

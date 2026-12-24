@@ -112,6 +112,7 @@ class PreciselyConnectJobTriggerComponent(dg.Component, dg.Model, dg.Resolvable)
     job_id: str = Field(
         description="Precisely Connect ETL stable job id (the job to trigger).",
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Precisely Connect connection in this project. Its login is used instead of the connection settings here.")
     host_env_var: str = Field(
         default="PRECISELY_HOST",
         description="Env var with Precisely Connect ETL host URL.",
@@ -170,6 +171,7 @@ class PreciselyConnectJobTriggerComponent(dg.Component, dg.Model, dg.Resolvable)
                 f"to record terminal status on the same asset."
             ),
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
+            required_resource_keys={_self.resource_key} if _self.resource_key else None,
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             try:
@@ -177,8 +179,12 @@ class PreciselyConnectJobTriggerComponent(dg.Component, dg.Model, dg.Resolvable)
             except ImportError:
                 raise ImportError("precisely_connect_job_trigger requires `requests`: pip install requests")
 
-            host = os.environ.get(_self.host_env_var, "").rstrip("/")
-            token = os.environ.get(_self.api_token_env_var, "")
+            if _self.resource_key:
+                connection = getattr(context.resources, _self.resource_key)
+                host, token = connection.host.rstrip("/"), connection.api_token
+            else:
+                host = os.environ.get(_self.host_env_var, "").rstrip("/")
+                token = os.environ.get(_self.api_token_env_var, "")
             if not host or not token:
                 raise RuntimeError(
                     f"Precisely creds missing: set {_self.host_env_var} and {_self.api_token_env_var}."

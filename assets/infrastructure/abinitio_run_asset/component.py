@@ -178,7 +178,7 @@ class AbInitioRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     # Connection via resource
     resource_key: Optional[str] = Field(
         default=None,
-        description="Key of an AbInitioResource. When set, env var fields are ignored.",
+        description="Name (resource_key) of an Ab Initio connection in this project. Its login is used instead of the connection settings here.",
     )
     # Graph execution parameters (passed to Ab Initio as job parameters)
     parameters: Optional[dict] = Field(

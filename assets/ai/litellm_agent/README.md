@@ -329,6 +329,7 @@ locations:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here. |
 | `api_key_env_var` | `str` | — | Env var holding the provider API key. |
 
 ### Catalog metadata

@@ -45,10 +45,12 @@
       "default": "us2"
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": [
+        "RiveryResource"
+      ],
       "type": "string",
       "label": "Resource Key",
-      "description": "Key of a RiveryResource",
+      "description": "Name (resource_key) of a Rivery connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

@@ -240,6 +240,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
+    rabbitmq_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the connection settings here.")
     amqp_url: Optional[str] = Field(default=None, description="AMQP URL (amqp://user:pass@host/vhost). Set this OR amqp_url_env_var.")
     amqp_url_env_var: Optional[str] = Field(default=None, description="Env var with AMQP URL. Set this OR amqp_url.", json_schema_extra={"ui:widget": "env_var"})
     queue_name: str = Field(description="RabbitMQ queue name")
@@ -400,6 +401,8 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Rabbit MQ To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.rabbitmq_resource_key or self.amqp_url or self.amqp_url_env_var):
+            raise ValueError("rabbitmq_to_database_asset: choose a connection (rabbitmq_resource_key) or fill in amqp_url or amqp_url_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -447,7 +450,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"rabbitmq", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.rabbitmq_resource_key) if k},
         )
         def rabbitmq_to_database_asset(context: AssetExecutionContext, config: RabbitMQRunConfig):
             if _column_lineage_md:
@@ -465,13 +468,15 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise KeyError(f"Env var '{env_var}' (for {name}) is not set")
                     return _require_env(env_var)
                 raise ValueError(f"Set either '{name}' or '{name}_env_var'")
-            amqp_url = _resolve(_self.amqp_url, _self.amqp_url_env_var, "amqp_url")
+            connection = getattr(context.resources, _self.rabbitmq_resource_key) if _self.rabbitmq_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
-            params = pika.URLParameters(amqp_url)
-            connection = pika.BlockingConnection(params)
-            channel = connection.channel()
+            if connection is not None:
+                amqp = connection.get_connection()
+            else:
+                amqp = pika.BlockingConnection(pika.URLParameters(_resolve(_self.amqp_url, _self.amqp_url_env_var, "amqp_url")))
+            channel = amqp.channel()
             channel.basic_qos(prefetch_count=_self.prefetch_count)
 
             context.log.info(f"Draining up to {max_msgs} messages from {_self.queue_name}")
@@ -495,7 +500,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     channel.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
             if not records:
-                connection.close()
+                amqp.close()
                 context.log.info("No messages in queue.")
                 return dg.MaterializeResult(metadata={"num_rows": 0, "queue": _self.queue_name})
 
@@ -530,7 +535,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # Ack all messages after successful write
             for tag in delivery_tags:
                 channel.basic_ack(delivery_tag=tag)
-            connection.close()
+            amqp.close()
 
             context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
             return dg.MaterializeResult(metadata={**_preview_metadata, 

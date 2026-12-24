@@ -61,6 +61,17 @@
       "description": "Prefix for added columns (default 'av_': av_status, av_standardized, ...).",
       "default": "av_"
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "PreciselyApiResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of a Precisely APIs connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "client_id_env_var": {
       "type": "string",
       "label": "Client ID Env Var",

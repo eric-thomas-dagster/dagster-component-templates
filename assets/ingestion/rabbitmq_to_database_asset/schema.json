@@ -295,6 +295,17 @@
       "required": false,
       "default": null
     },
+    "rabbitmq_resource_key": {
+      "x-dagster-resource-type": [
+        "RabbitMQResource"
+      ],
+      "type": "string",
+      "label": "RabbitMQ Resource Key",
+      "description": "Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "amqp_url": {
       "type": "string",
       "label": "Amqp Url",

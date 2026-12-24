@@ -142,7 +142,8 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
             "`elevenlabs/eleven_multilingual_v2`, `azure/<deployment>`. Default `openai/tts-1`."
         ),
     )
-    api_key_env_var: str = Field(description="Env var holding the API key for the selected provider.", json_schema_extra={"ui:widget": "env_var"})
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the API key for the selected provider.", json_schema_extra={"ui:widget": "env_var"})
 
     text_column: Union[str, int] = Field(description="Column containing text to speak.")
     output_dir: str = Field(default="/tmp/litellm_tts_audio")
@@ -245,6 +246,8 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Litellm Text To Speech', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.api_key_env_var):
+            raise ValueError("litellm_text_to_speech: choose a connection (resource_key) or fill in api_key_env_var.")
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -298,14 +301,11 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
                 backoff=_backoff,
             )
 
-        if not os.environ.get(self.api_key_env_var):
-            # Resolve at run time — but warn early if obviously missing.
-            pass
-
         asset_name = self.asset_name
         upstream_key = AssetKey.from_user_string(self.upstream_asset_key)
         model = self.model_id
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         text_column = self.text_column
         output_dir = self.output_dir
         filename_tpl = self.output_filename_template
@@ -325,6 +325,7 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
             owners=self.owners or None,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])] or None,
             ins={"upstream": AssetIn(key=upstream_key)},
+            required_resource_keys={resource_key} if resource_key else None,
             retry_policy=retry_policy,
             freshness_policy=freshness_policy,
             partitions_def=partitions_def,
@@ -374,8 +375,11 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
             except ImportError:
                 raise ImportError("pip install litellm")
 
-            api_key = os.environ.get(api_key_env_var)
-            if not api_key:
+            if resource_key:
+                login = getattr(context.resources, resource_key).login()
+            elif os.environ.get(api_key_env_var):
+                login = {"api_key": os.environ[api_key_env_var]}
+            else:
                 raise ValueError(f"env var {api_key_env_var!r} is empty — required for {model}.")
 
             if text_column not in upstream.columns:
@@ -406,8 +410,8 @@ class LitellmTextToSpeechComponent(Component, Model, Resolvable):
                 kwargs: Dict[str, Any] = {
                     "model":           model,
                     "input":           text_val,
-                    "api_key":         api_key,
                     "response_format": response_format,
+                    **login,
                 }
                 if voice:
                     kwargs["voice"] = voice

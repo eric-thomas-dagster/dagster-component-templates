@@ -1,0 +1,6 @@
+type: dagster_community_components.AbInitioResourceComponent
+attributes:
+  resource_key: abinitio_resource
+  eme_url: https://eme.mycompany.com
+  username_env_var: ABINITIO_USERNAME
+  password_env_var: ABINITIO_PASSWORD

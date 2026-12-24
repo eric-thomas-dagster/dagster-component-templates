@@ -1,0 +1,5 @@
+type: dagster_community_components.PreciselyApiResourceComponent
+attributes:
+  resource_key: precisely_api_resource
+  client_id_env_var: PRECISELY_CLIENT_ID
+  client_secret_env_var: PRECISELY_CLIENT_SECRET

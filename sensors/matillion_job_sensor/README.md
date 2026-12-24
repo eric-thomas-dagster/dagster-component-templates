@@ -29,7 +29,7 @@ On each tick, the sensor:
 |---|---|---|---|
 | `username_env_var` | `str` | — | Env var with Matillion username |
 | `password_env_var` | `str` | — | Env var with Matillion password |
-| `resource_key` | `str` | — | Key of a MatillionResource |
+| `resource_key` | `str` | — | Name (resource_key) of a Matillion connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 

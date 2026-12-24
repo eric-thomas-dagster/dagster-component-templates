@@ -245,6 +245,57 @@
       "summary": "Poll Ab Initio EME for a completed job run and trigger a Dagster job."
     },
     {
+      "id": "abinitio_resource",
+      "name": "Ab Initio Resource",
+      "category": "resource",
+      "description": "Set up one Ab Initio login and use it in every component that talks to Ab Initio, through its resource_key.",
+      "path": "resources/abinitio_resource",
+      "tags": [
+        "resource",
+        "abinitio",
+        "etl"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/abinitio_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/abinitio_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/abinitio_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/abinitio_resource/example.yaml",
+      "summary": "Share one Ab Initio login with other components.",
+      "component_type": "dagster_community_components.AbInitioResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/abinitio_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "Server",
+      "x-dagster-provides": [
+        "abinitio_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Ab Initio login and use it in every component that talks to Ab Initio, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "ab initio",
+        "eme",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Ab Initio"
+    },
+    {
       "id": "abinitio_run_asset",
       "component_type": "dagster_community_components.AbInitioRunAssetComponent",
       "name": "Ab Initio Run Asset",
@@ -1003,7 +1054,7 @@
       "component_type": "dagster_community_components.ADLSToDatabaseAssetComponent",
       "name": "ADLS to Database",
       "category": "ingestion",
-      "description": "Read a file from ADLS Gen2 and write it to a database table.",
+      "description": "Deprecated: use `object_store_copy_asset`. Read a file from ADLS Gen2 and write it to a database table.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/adls_to_database_asset",
@@ -1062,7 +1113,7 @@
       "vendor": "Microsoft",
       "unavailable_reason": "pip install azure-storage-blob (missing in the environment that generated this manifest)",
       "first_added": "2026-03-12T16:48:11+00:00",
-      "summary": "Load a file from Azure Data Lake Storage Gen2 into a database table."
+      "summary": "Deprecated: use `object_store_copy_asset`. Load a file from Azure Data Lake Storage Gen2 into a database table."
     },
     {
       "id": "adp_workforce_now_ingestion",
@@ -15151,7 +15202,7 @@
       "id": "cloud_storage_copy_asset",
       "name": "Cloud Storage Copy Asset",
       "category": "ingestion",
-      "description": "Deprecated: use `object_store_copy_asset`. (file_operation's directory operations, which object_store_copy_asset does not do, stay supported here.) A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
+      "description": "Deprecated: use `object_store_copy_asset` (create_directory: its operation='create_directory'; delete_directory / delete_directory_contents: `fsspec_delete_asset`). A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/cloud_storage_copy_asset",
@@ -16186,7 +16237,7 @@
       "component_type": "dagster_community_components.ConditionalAssetComponent",
       "name": "ConditionalAsset",
       "category": "infrastructure",
-      "description": "Branch / short-circuit as a Dagster asset -- the Airflow ShortCircuitOperator / BranchPythonOperator equivalent.",
+      "description": "Branch / short-circuit as a Dagster asset: a Python callable decides which declared branch runs, or whether downstream assets run at all.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/conditional_asset",
@@ -21392,7 +21443,7 @@
       "component_type": "dagster_community_components.DataflowResourceComponent",
       "name": "Dataflow Resource",
       "category": "resource",
-      "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components -- the Airflow DataflowTemplatedJobStartOperator equivalent as an injectable resource.",
+      "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components, as an injectable resource.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/dataflow_resource",
@@ -26139,7 +26190,7 @@
       "id": "discord_resource",
       "name": "Discord Resource",
       "category": "resource",
-      "description": "Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components -- mirrors Airflow's discord_webhook provider.",
+      "description": "Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components.",
       "path": "resources/discord_resource",
       "tags": [
         "resource",
@@ -30233,7 +30284,7 @@
       "component_type": "dagster_community_components.EmrResourceComponent",
       "name": "EMR Resource",
       "category": "resource",
-      "description": "Register an EmrResource (submit-step-and-wait on an AWS EMR cluster) for use by other components -- the Airflow EmrAddStepsOperator + EmrStepSensor equivalent as an injectable resource method.",
+      "description": "Register an EmrResource (submit-step-and-wait on an AWS EMR cluster) for use by other components, as an injectable resource method.",
       "path": "resources/emr_resource",
       "tags": [
         "resource",
@@ -36829,7 +36880,7 @@
       "component_type": "dagster_community_components.FtpTransferAssetComponent",
       "name": "FTP Transfer Asset",
       "category": "infrastructure",
-      "description": "Send, receive or delete files over FTP / FTPS as a Dagster asset, through ftp_resource (the SSIS FTP Task, Airflow's FTPFileTransmitOperator): wildcards for mget / mput / mdelete, overwrite control, binary or ASCII transfer mode, dry_run.",
+      "description": "Send, receive or delete files over FTP / FTPS as a Dagster asset, through ftp_resource (the SSIS FTP Task equivalent): wildcards for mget / mput / mdelete, overwrite control, binary or ASCII transfer mode, dry_run.",
       "path": "assets/infrastructure/ftp_transfer_asset",
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -37855,7 +37906,7 @@
       "component_type": "dagster_community_components.GCSToDatabaseAssetComponent",
       "name": "GCS to Database",
       "category": "ingestion",
-      "description": "Read a file from GCS and write it to a database table.",
+      "description": "Deprecated: use `object_store_copy_asset`. Read a file from GCS and write it to a database table.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/gcs_to_database_asset",
@@ -37910,7 +37961,7 @@
       ],
       "vertical": "cloud-storage",
       "first_added": "2026-03-12T16:48:11+00:00",
-      "summary": "Move a file from Google Cloud Storage into a database table."
+      "summary": "Deprecated: use `object_store_copy_asset`. Move a file from Google Cloud Storage into a database table."
     },
     {
       "id": "gemini_agent",
@@ -41615,7 +41666,7 @@
       "component_type": "dagster_community_components.HDFSResourceComponent",
       "name": "HDFS Resource",
       "category": "resource",
-      "description": "Register an HDFS resource for reading and writing files over WebHDFS -- the Dagster equivalent of Airflow's apache-airflow-providers-apache-hdfs (WebHDFSHook). Common in on-prem/legacy Hadoop shops migrating off Airflow.",
+      "description": "Register an HDFS resource for reading and writing files over WebHDFS. Common in on-prem/legacy Hadoop shops.",
       "path": "resources/hdfs_resource",
       "tags": [
         "resource",
@@ -42793,7 +42844,7 @@
       "component_type": "dagster_community_components.HttpFileDownloadAssetComponent",
       "name": "HTTP File Download Asset",
       "category": "infrastructure",
-      "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy, Airflow HttpToS3Operator); template_vars and dry_run.",
+      "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy); template_vars and dry_run.",
       "path": "assets/infrastructure/http_file_download_asset",
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -43786,7 +43837,7 @@
       "component_type": "dagster_community_components.IbmMqResourceComponent",
       "name": "IBM MQ Resource",
       "category": "resource",
-      "description": "Register an IBM MQ resource (put_message/get_message via pymqi) for use by other components, ops, or assets -- the Dagster equivalent of apache-airflow-providers-ibm-mq's MQHook. Requires IBM MQ's own licensed C client libraries to actually run (see README/component docstring); validated via mocked tests, not a live queue manager.",
+      "description": "Register an IBM MQ resource (put_message/get_message via pymqi) for use by other components, ops, or assets. Requires IBM MQ's own licensed C client libraries to actually run (see README/component docstring); validated via mocked tests, not a live queue manager.",
       "path": "resources/ibmmq_resource",
       "tags": [
         "resource",
@@ -51161,6 +51212,59 @@
       "summary": "Share one LiteLLM provider configuration across multiple components."
     },
     {
+      "id": "litellm_resource",
+      "name": "LiteLLM Resource",
+      "category": "resource",
+      "description": "Set up one LiteLLM login and use it in every component that talks to LiteLLM, through its resource_key.",
+      "path": "resources/litellm_resource",
+      "tags": [
+        "resource",
+        "litellm",
+        "llm",
+        "ai"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/litellm_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/litellm_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/litellm_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/litellm_resource/example.yaml",
+      "summary": "Share one LiteLLM login with other components.",
+      "component_type": "dagster_community_components.LiteLLMResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/litellm_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "litellm>=1.0.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "favicon:litellm.ai",
+      "x-dagster-provides": [
+        "litellm_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one LiteLLM login and use it in every component that talks to LiteLLM, through its resource_key.",
+        "requires_pip": [
+          "litellm>=1.0.0"
+        ]
+      },
+      "keywords": [
+        "litellm proxy",
+        "llm gateway",
+        "llm provider",
+        "connection",
+        "connect"
+      ],
+      "vendor": "LiteLLM"
+    },
+    {
       "id": "litellm_structured_output",
       "name": "Litellm Structured Output",
       "category": "ai",
@@ -53227,6 +53331,56 @@
       "vendor": "Matillion",
       "first_added": "2026-03-12T16:36:48+00:00",
       "summary": "Watch a Matillion ETL job run and trigger a Dagster job when it completes."
+    },
+    {
+      "id": "matillion_resource",
+      "name": "Matillion Resource",
+      "category": "resource",
+      "description": "Set up one Matillion login and use it in every component that talks to Matillion, through its resource_key.",
+      "path": "resources/matillion_resource",
+      "tags": [
+        "resource",
+        "matillion",
+        "etl"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/matillion_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/matillion_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/matillion_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/matillion_resource/example.yaml",
+      "summary": "Share one Matillion login with other components.",
+      "component_type": "dagster_community_components.MatillionResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/matillion_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "Server",
+      "x-dagster-provides": [
+        "matillion_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Matillion login and use it in every component that talks to Matillion, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "matillion etl",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Matillion"
     },
     {
       "id": "matillion_run_asset",
@@ -58273,7 +58427,7 @@
       "component_type": "dagster_community_components.NiFiResourceComponent",
       "name": "NiFi Resource",
       "category": "resource",
-      "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status, the reusable Airflow-NiFi-operator-equivalent action, not itself an asset.",
+      "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status; a reusable action, not itself an asset.",
       "path": "resources/nifi_resource",
       "tags": [
         "resource",
@@ -59624,6 +59778,58 @@
       "vendor": "Ollama",
       "first_added": "2026-03-12T18:10:28+00:00",
       "summary": "Share a reusable Ollama connection config across multiple components."
+    },
+    {
+      "id": "ollama_resource",
+      "name": "Ollama Resource",
+      "category": "resource",
+      "description": "Set up one Ollama login and use it in every component that talks to Ollama, through its resource_key.",
+      "path": "resources/ollama_resource",
+      "tags": [
+        "resource",
+        "ollama",
+        "llm",
+        "ai"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/ollama_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/ollama_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/ollama_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/ollama_resource/example.yaml",
+      "summary": "Share one Ollama login with other components.",
+      "component_type": "dagster_community_components.OllamaResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/ollama_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "si:ollama",
+      "x-dagster-provides": [
+        "ollama_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Ollama login and use it in every component that talks to Ollama, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "local llm",
+        "self-hosted llm",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Ollama"
     },
     {
       "id": "omni_ingestion",
@@ -62163,7 +62369,7 @@
       "component_type": "dagster_community_components.PartitionWindowSensorComponent",
       "name": "Partition Window Sensor",
       "category": "sensor",
-      "description": "Waits for a window of an upstream asset's partitions (categorical or time-based), then triggers a downstream job -- Airflow 3.3's RollupMapper/FanOutMapper + Day/Week/MonthWindow/SegmentWindow + WaitForAll/MinimumCount.",
+      "description": "Waits for a window of an upstream asset's partitions (categorical or time-based), then triggers a downstream job -- rollup / fan-out key mapping, day / week / month / segment windows, wait for all or a minimum count.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "sensors/partition_window_sensor",
@@ -65254,6 +65460,58 @@
       "summary": "Verify and standardize an address column via Precisely's address API."
     },
     {
+      "id": "precisely_api_resource",
+      "name": "Precisely APIs Resource",
+      "category": "resource",
+      "description": "Set up one Precisely APIs login and use it in every component that talks to Precisely APIs, through its resource_key.",
+      "path": "resources/precisely_api_resource",
+      "tags": [
+        "resource",
+        "precisely",
+        "data-quality"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_api_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_api_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_api_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_api_resource/example.yaml",
+      "summary": "Share one Precisely APIs login with other components.",
+      "component_type": "dagster_community_components.PreciselyApiResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_api_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "MapPin",
+      "x-dagster-provides": [
+        "precisely_api_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Precisely APIs login and use it in every component that talks to Precisely APIs, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "precisely data integrity suite",
+        "precisely dis",
+        "address verification",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Precisely"
+    },
+    {
       "id": "precisely_connect_job_trigger",
       "component_type": "dagster_community_components.PreciselyConnectJobTriggerComponent",
       "name": "Precisely Connect Job Trigger",
@@ -65401,6 +65659,57 @@
       ],
       "first_added": "2026-03-12T16:36:48+00:00",
       "summary": "Poll a Precisely Connect ETL job run and trigger a job when it succeeds."
+    },
+    {
+      "id": "precisely_resource",
+      "name": "Precisely Connect Resource",
+      "category": "resource",
+      "description": "Set up one Precisely Connect login and use it in every component that talks to Precisely Connect, through its resource_key.",
+      "path": "resources/precisely_resource",
+      "tags": [
+        "resource",
+        "precisely",
+        "etl"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_resource/example.yaml",
+      "summary": "Share one Precisely Connect login with other components.",
+      "component_type": "dagster_community_components.PreciselyResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/precisely_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "Radar",
+      "x-dagster-provides": [
+        "precisely_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Precisely Connect login and use it in every component that talks to Precisely Connect, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "precisely connect etl",
+        "syncsort",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Precisely"
     },
     {
       "id": "precision_match",
@@ -67221,7 +67530,7 @@
       "component_type": "dagster_community_components.PythonCallableJobComponent",
       "name": "Python Callable Job",
       "category": "jobs",
-      "description": "Run an arbitrary Python callable as a Dagster job \u2014 Airflow PythonOperator equivalent.",
+      "description": "Run an arbitrary Python callable as a Dagster job.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "jobs/python_callable_job",
@@ -67259,7 +67568,7 @@
       "component_type": "dagster_community_components.PythonSensorComponent",
       "name": "Python Sensor",
       "category": "sensor",
-      "description": "Wraps an arbitrary Python callable in a Dagster sensor -- mirrors Airflow's PythonSensor (trigger mode) and serves as the generic 'discover items via a callable' dynamic-task-mapping source (discover_partitions mode).",
+      "description": "Wraps an arbitrary Python callable in a Dagster sensor -- fires a run when the callable says so (trigger mode) and serves as the generic 'discover items via a callable' dynamic fan-out source (discover_partitions mode).",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "sensors/python_sensor",
@@ -70842,6 +71151,56 @@
       "summary": "Watch a Rivery river run and trigger a Dagster job when it completes."
     },
     {
+      "id": "rivery_resource",
+      "name": "Rivery Resource",
+      "category": "resource",
+      "description": "Set up one Rivery login and use it in every component that talks to Rivery, through its resource_key.",
+      "path": "resources/rivery_resource",
+      "tags": [
+        "resource",
+        "rivery",
+        "elt"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rivery_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rivery_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rivery_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rivery_resource/example.yaml",
+      "summary": "Share one Rivery login with other components.",
+      "component_type": "dagster_community_components.RiveryResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rivery_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "first_added": "2026-12-24T04:00:24+00:00",
+      "icon": "Server",
+      "x-dagster-provides": [
+        "rivery_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Rivery login and use it in every component that talks to Rivery, through its resource_key.",
+        "requires_pip": [
+          "requests>=2.28.0"
+        ]
+      },
+      "keywords": [
+        "boomi data integration",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Rivery"
+    },
+    {
       "id": "rivery_run_asset",
       "component_type": "dagster_community_components.RiveryRunAssetComponent",
       "name": "Rivery Run Asset",
@@ -71514,7 +71873,7 @@
       "component_type": "dagster_community_components.RuntimePartitionAssetComponent",
       "name": "Runtime Partition Asset",
       "category": "infrastructure",
-      "description": "An asset whose partition key is chosen while it runs, not before -- Airflow's PartitionedAtRuntime.",
+      "description": "An asset whose partition key is chosen while it runs, not before.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/runtime_partition_asset",
@@ -72184,7 +72543,7 @@
       "component_type": "dagster_community_components.S3ToDatabaseAssetComponent",
       "name": "S3 to Database",
       "category": "ingestion",
-      "description": "Load files from S3 into a database table, designed to work with S3 sensors that pass file information via run_config.",
+      "description": "Deprecated: use `object_store_copy_asset`. Load files from S3 into a database table, designed to work with S3 sensors that pass file information via run_config.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/s3_to_database_asset",
@@ -72238,7 +72597,7 @@
       ],
       "vertical": "cloud-storage",
       "first_added": "2025-11-08T15:11:00+00:00",
-      "summary": "Load files stored in Amazon S3 into a database table."
+      "summary": "Deprecated: use `object_store_copy_asset`. Load files stored in Amazon S3 into a database table."
     },
     {
       "id": "s3_upload_file_asset",
@@ -72956,7 +73315,7 @@
       "id": "samba_resource",
       "name": "Samba Resource",
       "category": "resource",
-      "description": "Register a Samba/SMB (Windows file share) resource for file transfer -- the Dagster equivalent of Airflow's SambaHook.",
+      "description": "Register a Samba/SMB (Windows file share) resource for file transfer.",
       "path": "resources/samba_resource",
       "tags": [
         "resource",
@@ -73942,7 +74301,7 @@
       "component_type": "dagster_community_components.ScopedSetupTeardownComponent",
       "name": "ScopedSetupTeardown",
       "category": "resource",
-      "description": "Registers a Dagster resource with real setup/teardown lifecycle hooks -- the Airflow setup/teardown task pattern equivalent.",
+      "description": "Registers a Dagster resource with real setup/teardown lifecycle hooks: setup runs before each asset or op that uses it, teardown after, even if that step fails.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/scoped_setup_teardown",
@@ -75659,7 +76018,7 @@
       "component_type": "dagster_community_components.SFTPToDatabaseAssetComponent",
       "name": "SFTP to Database",
       "category": "ingestion",
-      "description": "Download a file from SFTP and write it to a database table.",
+      "description": "Deprecated: use `object_store_copy_asset`. Download a file from SFTP and write it to a database table.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/sftp_to_database_asset",
@@ -75712,7 +76071,7 @@
       ],
       "vertical": "cloud-storage",
       "first_added": "2026-03-12T16:48:11+00:00",
-      "summary": "Load a file from an SFTP server into a database table."
+      "summary": "Deprecated: use `object_store_copy_asset`. Load a file from an SFTP server into a database table."
     },
     {
       "id": "shadow_asset",
@@ -75920,7 +76279,7 @@
       "component_type": "dagster_community_components.ShellCommandAssetComponent",
       "name": "ShellCommandAsset",
       "category": "infrastructure",
-      "description": "Run a shell command as a Dagster asset via subprocess (bash -c) -- the Airflow BashOperator / @task.bash equivalent.",
+      "description": "Run a shell command as a Dagster asset via subprocess (bash -c).",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/shell_command_asset",
@@ -80094,7 +80453,7 @@
       "component_type": "dagster_community_components.SparkSubmitAssetComponent",
       "name": "Spark Submit Asset",
       "category": "infrastructure",
-      "description": "Run spark-submit (application, class, master, deploy mode, conf, packages, jars, py files, application args) as a Dagster asset; non-zero exit fails it. Airflow SparkSubmitOperator.",
+      "description": "Run spark-submit (application, class, master, deploy mode, conf, packages, jars, py files, application args) as a Dagster asset; non-zero exit fails it.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/spark_submit_asset",
@@ -80147,7 +80506,7 @@
       "component_type": "dagster_community_components.SparkSubmitResourceComponent",
       "name": "Spark Submit Resource",
       "category": "resource",
-      "description": "Register a SparkSubmitResource (run spark-submit as a reusable resource method) for use by other components -- the Airflow SparkSubmitOperator equivalent as an injectable resource.",
+      "description": "Register a SparkSubmitResource (run spark-submit as a reusable resource method) for use by other components.",
       "path": "resources/spark_submit_resource",
       "tags": [
         "resource",
@@ -81652,7 +82011,7 @@
       "id": "ssh_resource",
       "name": "SSH Resource",
       "category": "resource",
-      "description": "Register an SSHResource (run_command over a real paramiko SSH connection) for use by other components -- the Airflow SSHOperator equivalent as reusable, injectable logic.",
+      "description": "Register an SSHResource (run_command over a real paramiko SSH connection) for use by other components, as reusable, injectable logic.",
       "path": "resources/ssh_resource",
       "tags": [
         "resource",
@@ -87609,7 +87968,7 @@
       "component_type": "dagster_community_components.TriggerJobAssetComponent",
       "name": "TriggerJobAsset",
       "category": "infrastructure",
-      "description": "An asset that synchronously launches another Dagster job with config and waits for it to finish -- the Airflow TriggerDagRunOperator equivalent, Dagster-to-Dagster.",
+      "description": "An asset that synchronously launches another Dagster job with config and waits for it to finish.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/trigger_job_asset",
@@ -90644,7 +91003,7 @@
       "component_type": "dagster_community_components.WaitUntilAssetComponent",
       "name": "Wait Until Asset",
       "category": "infrastructure",
-      "description": "Hold a single Dagster step open until a condition becomes true -- Airflow's sensor-mode operators (PythonSensor, BashSensor, FileSensor, TimeSensor, TimeDeltaSensor).",
+      "description": "Hold a single Dagster step open until a condition becomes true (a Python callable, a command, a file or object, an HTTP check, a time of day or a delay), polling inside the step.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/wait_until_asset",
@@ -94122,5 +94481,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1650
+  "total": 1657
 }

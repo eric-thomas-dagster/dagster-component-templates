@@ -1,0 +1,46 @@
+{
+  "component_type": "dagster_community_components.MatillionResourceComponent",
+  "name": "Matillion Resource",
+  "description": "Set up one Matillion login and use it in every component that talks to Matillion, through its resource_key.",
+  "summary": "Share one Matillion login with other components.",
+  "category": "resource",
+  "icon": "Server",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "matillion_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "matillion_resource"
+    },
+    "instance_url": {
+      "type": "string",
+      "label": "Instance URL",
+      "description": "Address of the Matillion instance, e.g. 'https://matillion.mycompany.com'.",
+      "required": true
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the Matillion username.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the Matillion password.",
+      "required": true,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "matillion",
+    "etl"
+  ]
+}

@@ -240,6 +240,7 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
+    pulsar_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here.")
     service_url: Optional[str] = Field(default=None, description="Pulsar service URL (pulsar://host:6650). Set this OR service_url_env_var.")
     service_url_env_var: Optional[str] = Field(default=None, description="Env var with Pulsar service URL. Set this OR service_url.", json_schema_extra={"ui:widget": "env_var"})
     topic: str = Field(description="Pulsar topic (e.g. persistent://public/default/events)")
@@ -403,6 +404,8 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Pulsar To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.pulsar_resource_key or self.service_url or self.service_url_env_var):
+            raise ValueError("pulsar_to_database_asset: choose a connection (pulsar_resource_key) or fill in service_url or service_url_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -450,7 +453,7 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"pulsar", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.pulsar_resource_key) if k},
         )
         def pulsar_to_database_asset(context: AssetExecutionContext, config: PulsarRunConfig):
             if _column_lineage_md:
@@ -469,13 +472,17 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise KeyError(f"Env var '{env_var}' (for {name}) is not set")
                     return _require_env(env_var)
                 raise ValueError(f"Set either '{name}' or '{name}_env_var'")
-            service_url = _resolve(_self.service_url, _self.service_url_env_var, "service_url")
+            connection = getattr(context.resources, _self.pulsar_resource_key) if _self.pulsar_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
-            client_kwargs: dict = {}
-            if _self.token_env_var:
-                client_kwargs["authentication"] = pulsar.AuthenticationToken(_require_env(_self.token_env_var))
+            def open_client():
+                if connection is not None:
+                    return connection.get_client()
+                client_kwargs: dict = {}
+                if _self.token_env_var:
+                    client_kwargs["authentication"] = pulsar.AuthenticationToken(_require_env(_self.token_env_var))
+                return pulsar.Client(_resolve(_self.service_url, _self.service_url_env_var, "service_url"), **client_kwargs)
 
             subscription_type_map = {
                 "Exclusive": ConsumerType.Exclusive,
@@ -484,7 +491,7 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "KeyShared": ConsumerType.KeyShared,
             }
 
-            client = pulsar.Client(service_url, **client_kwargs)
+            client = open_client()
             # Default to InitialPosition.Earliest so first-time subscriptions
             # see the existing backlog instead of skipping straight to Latest
             # (Pulsar's library default that surprises most callers).
@@ -553,7 +560,7 @@ class PulsarToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
 
             # Re-open client briefly to acknowledge
-            client2 = pulsar.Client(service_url, **client_kwargs)
+            client2 = open_client()
             consumer2 = client2.subscribe(
                 _self.topic,
                 subscription_name=_self.subscription_name,

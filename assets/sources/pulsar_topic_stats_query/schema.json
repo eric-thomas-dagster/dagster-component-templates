@@ -20,11 +20,25 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "PulsarResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "admin_url": {
       "description": "Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'.",
       "type": "string",
       "label": "Admin URL",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "tenant": {
       "description": "Pulsar tenant. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.",

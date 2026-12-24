@@ -342,6 +342,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     on_error: str = Field(default="null", description='Error handling strategy: "skip" (drop row), "null" (fill with nulls), "raise" (raise exception)')
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped before JSON parsing; when true it is also written to an extra '<output_prefix>_reasoning' column (underscore-separated so it cannot collide with an extracted field).")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -525,6 +526,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
         include_reasoning = self.include_reasoning
         on_error = self.on_error
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         group_name = self.group_name
 
         partitions_def = _build_partitions_def(
@@ -630,6 +632,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
             freshness_policy=_freshness_policy,
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
@@ -685,7 +688,9 @@ group_name=group_name,
                 "model": model,
                 "response_format": {"type": "json_object"},
             }
-            if api_key_env_var:
+            if resource_key:
+                kwargs.update(getattr(context.resources, resource_key).login())
+            elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
 
             rows_to_drop = []

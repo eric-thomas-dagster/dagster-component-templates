@@ -152,7 +152,7 @@ class MatillionRunAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     instance_url_env_var: Optional[str] = Field(default=None, description="Env var with Matillion instance URL", json_schema_extra={"ui:widget": "env_var"})
     username_env_var: Optional[str] = Field(default=None, description="Env var with Matillion username", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="Env var with Matillion password", json_schema_extra={"ui:widget": "env_var"})
-    resource_key: Optional[str] = Field(default=None, description="Key of a MatillionResource")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Matillion connection in this project. Its login is used instead of the connection settings here.")
     variables: Optional[dict] = Field(default=None, description="Job variable overrides passed at runtime")
     poll_interval_seconds: float = Field(default=10.0, description="Seconds between status polls")
     timeout_seconds: int = Field(default=3600, description="Max seconds to wait for job completion")

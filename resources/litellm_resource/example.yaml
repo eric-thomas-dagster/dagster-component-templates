@@ -1,0 +1,4 @@
+type: dagster_community_components.LiteLLMResourceComponent
+attributes:
+  resource_key: litellm_resource
+  api_key_env_var: OPENAI_API_KEY

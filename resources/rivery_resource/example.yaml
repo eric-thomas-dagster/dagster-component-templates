@@ -1,0 +1,5 @@
+type: dagster_community_components.RiveryResourceComponent
+attributes:
+  resource_key: rivery_resource
+  api_token_env_var: RIVERY_API_TOKEN
+  region: us2

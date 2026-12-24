@@ -539,6 +539,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         default="gpt-4o-mini",
         description="LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the provider API key.",
@@ -759,6 +760,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         prompt_version = self.prompt_version
         model = self.model
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         api_base_env_var = self.api_base_env_var
         temperature = self.temperature
         max_tokens = self.max_tokens
@@ -835,7 +837,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         # is only read at materialization time).
         _mcp_resource_keys = {s.server_resource_key for s in mcp_servers if s.server_resource_key}
         _skill_resource_keys = set(skill_keys or [])
-        _required_resource_keys = _mcp_resource_keys | _skill_resource_keys
+        _required_resource_keys = _mcp_resource_keys | _skill_resource_keys | ({resource_key} if resource_key else set())
 
         # Static-config fingerprint (prompt + model + configured mcp_servers list) -- see
         # _agent_code_version's own docstring for exactly what this does and does NOT capture
@@ -921,6 +923,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
                         model=model,
                         api_key_env_var=api_key_env_var,
                         api_base_env_var=api_base_env_var,
+                        login=getattr(context.resources, resource_key).login() if resource_key else None,
                         temperature=temperature,
                         max_tokens=max_tokens,
                         max_iterations=max_iterations,
@@ -1249,6 +1252,7 @@ async def _run_agent(
     model: str,
     api_key_env_var: Optional[str],
     api_base_env_var: Optional[str],
+    login: Optional[Dict[str, Any]],
     temperature: float,
     max_tokens: int,
     max_iterations: int,
@@ -1499,9 +1503,11 @@ async def _run_agent(
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        if api_key_env_var:
+        if login is not None:
+            completion_kwargs.update(login)
+        elif api_key_env_var:
             completion_kwargs["api_key"] = _require_env(api_key_env_var)
-        if api_base_env_var:
+        if api_base_env_var and login is None:
             completion_kwargs["api_base"] = _require_env(api_base_env_var)
         # Reasoning params — filtered by provider family since LiteLLM's
         # drop_params doesn't strip thinking_budget when forwarding to

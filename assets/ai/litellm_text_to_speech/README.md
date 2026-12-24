@@ -36,8 +36,14 @@ Set the matching `api_key_env_var` (`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `AZU
 |---|---|---|
 | `asset_name` | `str` | Output asset name. |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key. |
-| `api_key_env_var` | `str` | Env var holding the API key for the selected provider. |
 | `text_column` | `Union[str, int]` | Column containing text to speak. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here. |
+| `api_key_env_var` | `str` | — | Env var holding the API key for the selected provider. |
 
 ### Execution
 

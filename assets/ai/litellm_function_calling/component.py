@@ -346,6 +346,7 @@ class LitellmFunctionCallingComponent(Component, Model, Resolvable):
     output_column: Union[str, int] = Field(default="tool_calls", description="Column to write tool call results as JSON string")
     system_prompt: Optional[str] = Field(default=None, description="System message prepended to each request")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the text before tool-call recovery; when true it is also written to an extra '<output_column>_reasoning' column.")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -527,6 +528,7 @@ class LitellmFunctionCallingComponent(Component, Model, Resolvable):
         output_column = self.output_column
         system_prompt = self.system_prompt
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         group_name = self.group_name
         include_reasoning = self.include_reasoning
 
@@ -633,6 +635,7 @@ class LitellmFunctionCallingComponent(Component, Model, Resolvable):
             freshness_policy=_freshness_policy,
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
@@ -684,7 +687,9 @@ group_name=group_name,
                 "model": ollama_chat_model(model, bool(tools)),  # ollama/ -> ollama_chat/ (the /api/generate route has no tools)
                 "tools": tools,
             }
-            if api_key_env_var:
+            if resource_key:
+                kwargs.update(getattr(context.resources, resource_key).login())
+            elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
 
             results = []

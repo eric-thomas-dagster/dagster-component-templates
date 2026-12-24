@@ -325,6 +325,17 @@
       "required": false,
       "default": null
     },
+    "nats_resource_key": {
+      "x-dagster-resource-type": [
+        "NATSResource"
+      ],
+      "type": "string",
+      "label": "NATS Resource Key",
+      "description": "Name (resource_key) of a NATS connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "nats_url": {
       "type": "string",
       "label": "Nats Url",

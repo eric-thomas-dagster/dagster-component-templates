@@ -1,0 +1,5 @@
+type: dagster_community_components.PreciselyResourceComponent
+attributes:
+  resource_key: precisely_resource
+  host: https://precisely.mycompany.com
+  api_token_env_var: PRECISELY_API_TOKEN

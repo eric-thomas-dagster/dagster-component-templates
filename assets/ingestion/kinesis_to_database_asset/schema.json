@@ -79,6 +79,17 @@
       ],
       "ui:widget": "select"
     },
+    "kinesis_resource_key": {
+      "x-dagster-resource-type": [
+        "KinesisResource"
+      ],
+      "type": "string",
+      "label": "Kinesis Resource Key",
+      "description": "Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "region_name": {
       "type": "string",
       "label": "Region Name",

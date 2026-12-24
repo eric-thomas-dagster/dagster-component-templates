@@ -19,13 +19,13 @@ sqlalchemy>=2.0.0
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `connection_string_env_var` | `str` | Env var with Service Bus connection string |
 | `table_name` | `str` | Destination table name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_string_env_var` | `str` | — | Env var with Service Bus connection string |
 | `database_url_env_var` | `str` | — | Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key. |
 | `resource_key` | `str` | — | Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource… _(full docs in schema.json + component README)_ |
 
@@ -61,6 +61,8 @@ sqlalchemy>=2.0.0
 | `partition_type` | `str` | `"none"` | none, daily, weekly, monthly, hourly, static, multi, or dynamic |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start_date` | `str` | — | Partition start date YYYY-MM-DD (required if partition_type != none) |
 | `partition_start` | `str` | — | Partition start date in ISO format (e.g. '2024-01-01'). Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter the upstream DataFrame to the current date partition key. |
@@ -75,7 +77,7 @@ sqlalchemy>=2.0.0
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -89,6 +91,7 @@ sqlalchemy>=2.0.0
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `servicebus_resource_key` | `str` | — | Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here. |
 | `subscription_name` | `str` | — | Subscription name (required with topic_name) |
 | `database_url` | `str` | — | SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key. |
 | `schema_name` | `str` | — | Destination schema name |

@@ -40,7 +40,7 @@ def _run(mod, monkeypatch, comp, slack, github_issues=None, linear_issues=None, 
     monkeypatch.setenv("LINEAR_API_KEY", "tok")
     monkeypatch.setattr(mod, "_gh_list_agent_issues", lambda *a, **k: github_issues or [])
     monkeypatch.setattr(mod, "_linear_list_agent_issues", lambda *a, **k: linear_issues or [])
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda token_env_var: slack)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda token_env_var: slack)
     defs = comp.build_defs(None)
     [sensor_def] = defs.sensors
     return sensor_def(dg.build_sensor_context(cursor=cursor))
@@ -110,7 +110,7 @@ def test_missing_github_token_reports_a_problem_without_crashing(mod, monkeypatc
     comp = _component(mod, repo="acme/widgets")
     slack = FakeSlackClient()
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda token_env_var: slack)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda token_env_var: slack)
     defs = comp.build_defs(None)
     [sensor_def] = defs.sensors
     result = sensor_def(dg.build_sensor_context())

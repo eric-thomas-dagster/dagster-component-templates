@@ -44,7 +44,7 @@ class _FakeSlackClient:
         self.messages[timestamp]["reactions"].setdefault(name, [])
         return {"ok": True}
 
-    def reactions_get(self, channel, timestamp):
+    def reactions_get(self, channel, timestamp, full):
         m = self.messages[timestamp]
         reactions = [{"name": k, "users": v} for k, v in m["reactions"].items() if v]
         return {"ok": True, "message": {"reactions": reactions}}
@@ -151,7 +151,7 @@ def test_watcher_cursor_skips_an_already_resolved_message_without_rechecking_sla
     # Second tick, resumed from the persisted cursor: must not re-fetch reactions/re-write.
     def _boom(*a, **k):
         raise AssertionError("reactions_get should not be called for an already-resolved message")
-    monkeypatch.setattr(mod, "_fetch_reactions", _boom)
+    monkeypatch.setattr(mod.SlackFunctions, "reactions", _boom)
     ctx2 = dg.build_sensor_context(cursor=out1.cursor)
     out2 = watcher(ctx2)
     assert "no open approval messages" in out2.skip_reason.skip_message

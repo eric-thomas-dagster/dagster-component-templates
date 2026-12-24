@@ -1,6 +1,6 @@
 # Slack Resource
 
-Register a SlackPostResource (bot-token `chat.postMessage`, or an incoming-webhook URL) for use by other components
+Slack connection. With a bot token: post, reply, read channels and threads, react, look people up and upload files, with waiting when Slack asks for a pause. With an incoming-webhook URL: post to that webhook's channel.
 
 ## Installation
 
@@ -46,14 +46,43 @@ attributes:
   resource_key: slack_resource
 ```
 
+The library's Slack steps sign in with it and use the same functions listed below.
+
 From your own op or asset:
 
 ```python
-def my_op(context, slack_resource):
-    slack_resource.post_message(channel="#noise", text="hello")
-    # or, for the raw slack_sdk.WebClient:
-    slack_resource.get_client().chat_postMessage(channel="#noise", text="hello")
+@dg.asset(required_resource_keys={"slack_resource"})
+def tell_the_team(context):
+    slack = context.resources.slack_resource
+    posted = slack.post_message("#sales", "Yesterday's numbers are in.")
+    slack.reply(posted["channel"], posted["ts"], "Details in the thread.")
 ```
+
+## What the connection can do
+
+These need a bot token. The last column is the scope the Slack app needs.
+
+| Function | What it does | Scope |
+|---|---|---|
+| `post_message(channel, text)` | Post a message. Returns its `ts` and the channel's id | `chat:write` |
+| `reply(channel, thread_ts, text)` | Post in a message's thread | `chat:write` |
+| `update_message(channel, ts, text)` | Change a message this bot posted | `chat:write` |
+| `read_channel(channel, oldest, limit, max_pages)` | A channel's messages, newest first | `channels:history`, private: `groups:history` |
+| `iter_channel(channel, oldest)` | The same, one page at a time as you go | same |
+| `read_thread(channel, thread_ts, oldest)` | A thread, oldest first | same |
+| `read_message(channel, ts, thread_ts)` | One message, or `None` | same |
+| `add_reaction` / `remove_reaction(channel, ts, emoji)` | React, or take it back | `reactions:write` |
+| `reactions(channel, ts)` | `{emoji: [user ids]}` | `reactions:read` |
+| `user_email(user_id)` / `user_name(user_id)` | Who somebody is | `users:read`, email: `users:read.email` |
+| `find_user(email)` | The id of the person with this address, or `None` | `users:read.email` |
+| `bot_user_id()` | This bot's own id | none |
+| `upload_file(channel_id, path, name, thread_ts, comment)` | Share a file | `files:write` |
+| `call(method, **arguments)` | Any other method of `slack_sdk`'s `WebClient` | depends |
+
+`post_message`, `reply` and `update_message` also take Slack's other arguments, such as `blocks`.
+
+When Slack asks for a pause of up to 30 seconds they wait and try once more. Otherwise they raise an error that says what Slack
+answered and, when a scope is missing, which one. `get_client()` gives the raw `slack_sdk.WebClient`.
 
 ## Authentication
 

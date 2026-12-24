@@ -77948,7 +77948,7 @@
       "component_type": "dagster_community_components.SlackResourceComponent",
       "name": "Slack Resource",
       "category": "resource",
-      "description": "Register a SlackPostResource (bot-token chat.postMessage, or an incoming-webhook URL) for use by other components",
+      "description": "Slack connection. With a bot token: post, reply, read channels and threads, react, look people up and upload files, with waiting when Slack asks for a pause. With an incoming-webhook URL: post to that webhook's channel.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/slack_resource",

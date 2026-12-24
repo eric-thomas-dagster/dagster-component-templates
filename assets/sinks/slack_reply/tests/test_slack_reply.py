@@ -512,7 +512,7 @@ class _RatingFakeClient:
         self.email_by_user = email_by_user or {}
         self.calls = []
 
-    def reactions_get(self, *, channel, timestamp):
+    def reactions_get(self, *, channel, timestamp, full):
         self.calls.append((channel, timestamp))
         return {"ok": True, "message": {"reactions": self.reactions_by_key.get(f"{channel}:{timestamp}", [])}}
 

@@ -256,4 +256,4 @@ def test_token_env_var_fallback_builds_real_webclient(mod, recorded_calls, monke
     assert len(recorded_calls) == 1
     # the client passed through is a real slack_sdk.WebClient instance
     from slack_sdk.web.client import WebClient
-    assert isinstance(recorded_calls[0]["client"], WebClient)
+    assert isinstance(recorded_calls[0]["client"].get_client(), WebClient)

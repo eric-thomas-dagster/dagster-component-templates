@@ -58,7 +58,7 @@ def _env(mod, tmp_path, monkeypatch, slack, **overrides):
     )
     kwargs.update(overrides)
     comp = mod.FailedRunAgentSensorComponent(**kwargs)
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda token_env_var: slack)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda token_env_var: slack)
     cdefs = comp.build_defs(None)
     defs = dg.Definitions.merge(cdefs, dg.Definitions(assets=[upstream, flaky, bug_fixer], jobs=[nightly]))
     return defs.get_sensor_def(kwargs["sensor_name"]), defs

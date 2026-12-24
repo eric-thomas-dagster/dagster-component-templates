@@ -1,15 +1,22 @@
 """Python Asset.
 
-Run UI-authored, inline Python source as a Dagster asset -- the general "write Python
-here" case: no `callable_path` module to point at (that's `python_callable_asset`, for
-code that already lives in an importable module) and no upstream-DataFrame-transform
-shape (that's `transforms/script_evaluator`, which runs a script per record/batch
-against one input DataFrame). This component is the plain case: `code` IS the asset's
-whole body, takes zero or more named upstream values, and assigns a `result` variable
-that becomes the asset's materialized value. It may also assign a `metadata` dict,
-which is attached to the materialization as output metadata (see `_coerce_metadata`).
+The general "run Python as a Dagster asset" component. Two shapes, exactly one per asset:
 
-SECURITY MODEL -- read this before pointing this component at untrusted code. This
+- `code`: UI-authored, inline Python source. `code` IS the asset's whole body, takes zero
+  or more named upstream values, and assigns a `result` variable that becomes the asset's
+  materialized value. It may also assign a `metadata` dict, which is attached to the
+  materialization as output metadata (see `_coerce_metadata`). Runs in a subprocess (below).
+- `callable_path`: 'module.path:function_name' of an importable function, called in the
+  run's own process with `args`/`kwargs`, each `inputs` value under its own name, and
+  (when declared) `params` and `context`. Its return value is the asset's value. With
+  `loop_max_iterations` the function is called repeatedly: until `loop_until_callable_path`
+  says stop, or (`loop_mode: feedback`) feeding a DataFrame back until it is empty.
+
+`python_callable_asset` is the variant for callables that need an emulated Airflow task
+context (`context_mode: airflow`); for everything else use this component. For running a
+script per record/batch against one input DataFrame, see `transforms/script_evaluator`.
+
+SECURITY MODEL (`code`) -- read this before pointing this component at untrusted code. This
 component executes ARBITRARY Python a user wrote. It is NOT a security sandbox against
 a malicious author, and mirrors `transforms/script_evaluator`'s own documented posture
 exactly:
@@ -45,12 +52,14 @@ Example:
       timeout_seconds: 60
     ```
 """
+import importlib
+import inspect
 import json
 import os
 import pickle
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -226,17 +235,216 @@ def _worker_main():
     result_out.flush()
 
 
+# BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
+def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
+    """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
+    Python threads can't be forcibly killed -- fn keeps running in the background past the
+    deadline (same documented trade-off as this repo's own @timeout decorator); this bounds
+    the STEP's wait, not the underlying call itself. Deliberately NOT `with ThreadPoolExecutor()`
+    -- that form's __exit__ calls shutdown(wait=True), which blocks until the background call
+    finishes anyway, silently defeating the timeout for a call that hangs indefinitely."""
+    if not timeout_seconds:
+        return fn(*args, **kwargs)
+    import concurrent.futures
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(fn, *args, **kwargs)
+    try:
+        result = future.result(timeout=timeout_seconds)
+    except concurrent.futures.TimeoutError:
+        executor.shutdown(wait=False)
+        raise dg.Failure(description=f"Exceeded timeout_seconds={timeout_seconds}.") from None
+    executor.shutdown(wait=False)
+    return result
+# END generic timeout wrapper
+
+
+_DEFAULT_CODE_TIMEOUT_SECONDS = 60.0
+
+
+def _resolve_callable(callable_path: str):
+    if ":" not in callable_path:
+        raise ValueError(f"callable_path must be 'module.path:function_name', got {callable_path!r}")
+    mod_path, fn_name = callable_path.split(":", 1)
+    return getattr(importlib.import_module(mod_path), fn_name)
+
+
+def _bind_call(fn, args, kwargs, upstream_kwargs, named=None):
+    """Call `fn` with `args`/`kwargs`, plus each upstream value under its own name when `fn`
+    declares that parameter (or takes **kwargs), plus each `named` value (context, params) only
+    when `fn` declares a parameter of exactly that name."""
+    sig_params = inspect.signature(fn).parameters
+    has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
+    call_kwargs = dict(kwargs or {})
+    for name, val in upstream_kwargs.items():
+        if has_var_kw or name in sig_params:
+            call_kwargs.setdefault(name, val)
+    for name, val in (named or {}).items():
+        if name in sig_params:
+            call_kwargs.setdefault(name, val)
+    return fn(*(args or []), **call_kwargs)
+
+
+class LoopState:
+    """Passed as `loop=` to `loop_until_callable_path` after every iteration: `.result` (this
+    iteration's return value), `.previous` (the immediately preceding iteration's result, None
+    on iteration 1), `.index` (1-based iteration number) and `.max_iterations`."""
+
+    def __init__(self, result: Any, previous: Any, index: int, max_iterations: int):
+        self.result = result
+        self.previous = previous
+        self.index = index
+        self.max_iterations = max_iterations
+
+    def __repr__(self) -> str:
+        return f"LoopState(result={self.result!r}, previous={self.previous!r}, index={self.index}, max_iterations={self.max_iterations})"
+
+
+def _normalize_until_decision(decision):
+    """The until callable must return bool or (stop: bool, reason). Anything else -- including a
+    forgotten `return` (None) -- fails the step instead of looping forever or stopping silently."""
+    if isinstance(decision, bool):
+        return decision, None
+    if isinstance(decision, tuple) and len(decision) == 2 and isinstance(decision[0], bool):
+        return decision[0], decision[1]
+    raise dg.Failure(
+        description=f"python_asset loop: loop_until_callable_path must return bool or (stop: bool, reason), got {decision!r}."
+    )
+
+
+def _is_empty_frame(value) -> bool:
+    if value is None:
+        return True
+    return hasattr(value, "__len__") and len(value) == 0
+
+
+def _run_repeat_loop(context, cfg, body_fn, upstream_kwargs, named):
+    """Call the body up to loop_max_iterations times; stop early when the until callable says so."""
+    until_fn = _resolve_callable(cfg.loop_until_callable_path) if cfg.loop_until_callable_path else None
+    max_iterations = cfg.loop_max_iterations
+    previous: Any = None
+    final: Any = None
+    for i in range(1, max_iterations + 1):
+        final = _bind_call(body_fn, cfg.args, cfg.kwargs, upstream_kwargs, named)
+        if until_fn is not None:
+            stop, reason = _normalize_until_decision(until_fn(loop=LoopState(final, previous, i, max_iterations)))
+            context.log.info(f"python_asset loop: iteration {i} until -> stop={stop}" + (f" ({reason})" if reason else ""))
+            if stop:
+                return dg.Output(final, metadata={"iterations_run": dg.MetadataValue.int(i), "converged": dg.MetadataValue.bool(True)})
+        previous = final
+    if until_fn is not None:
+        raise dg.Failure(
+            description=(
+                f"python_asset loop: loop_until_callable_path {cfg.loop_until_callable_path!r} did not return "
+                f"stop=True within loop_max_iterations={max_iterations}."
+            ),
+        )
+    return dg.Output(final, metadata={"iterations_run": dg.MetadataValue.int(max_iterations)})
+
+
+def _run_feedback_loop(context, cfg, body_fn, upstream_kwargs, named):
+    """Feedback loop: feed the iteration output back as the next input until it is empty, and
+    union the other outputs across iterations."""
+    import pandas as pd
+
+    def _unwrap(v):
+        return v.value if hasattr(v, "value") and hasattr(v, "metadata") else v
+
+    upstream_kwargs = {k: _unwrap(v) for k, v in upstream_kwargs.items()}
+    feed_name = cfg.loop_feedback_input or next(iter(cfg.inputs or {}))
+    current = upstream_kwargs[feed_name]
+    iter_key = cfg.loop_feedback_iteration_output
+    max_iterations = cfg.loop_max_iterations
+    collected: Dict[str, List[Any]] = {}
+    order: List[str] = []
+    tuple_form = None
+    iterations = 0
+    for i in range(max_iterations):
+        if _is_empty_frame(current):
+            break
+        call_kwargs = dict(upstream_kwargs)
+        call_kwargs[feed_name] = current
+        call_kwargs["iteration_number"] = i
+        ret = _bind_call(body_fn, cfg.args, cfg.kwargs, call_kwargs, named)
+        iterations += 1
+        if isinstance(ret, tuple) and len(ret) == 2:
+            tuple_form = True
+            nxt, outs = ret[0], {"output": ret[1]}
+        elif isinstance(ret, dict):
+            tuple_form = False
+            if iter_key not in ret:
+                raise dg.Failure(
+                    description=f"python_asset feedback loop: the body returned keys {list(ret)}; none is loop_feedback_iteration_output={iter_key!r}."
+                )
+            nxt = ret[iter_key]
+            outs = {k: v for k, v in ret.items() if k != iter_key}
+        else:
+            raise dg.Failure(
+                description=(
+                    "python_asset feedback loop: the body callable must return (iteration_df, output_df) "
+                    f"or a dict of named DataFrames, got {type(ret).__name__}."
+                )
+            )
+        for k, v in outs.items():
+            if k not in collected:
+                collected[k] = []
+                order.append(k)
+            if not _is_empty_frame(v):
+                collected[k].append(v)
+        context.log.info(f"python_asset feedback loop: iteration {i} fed back {0 if nxt is None else len(nxt)} row(s)")
+        current = nxt
+
+    leftover = 0 if _is_empty_frame(current) else len(current)
+    if leftover:
+        how = cfg.loop_on_max_iterations
+        msg = f"python_asset feedback loop: loop_max_iterations={max_iterations} reached with {leftover} row(s) still iterating"
+        if how == "fail":
+            raise dg.Failure(description=msg + ".")
+        if how == "warn":
+            context.log.warning(msg + "; they are dropped.")
+
+    if tuple_form is not False:
+        target = "output"
+    else:
+        target = cfg.loop_feedback_output or (order[0] if len(order) == 1 else None)
+        if cfg.loop_feedback_output and cfg.loop_feedback_output not in collected:
+            raise dg.Failure(description=f"python_asset feedback loop: loop_feedback_output {cfg.loop_feedback_output!r} not among outputs {order}.")
+    if leftover and cfg.loop_on_max_iterations == "append_remaining":
+        key = target or (order[0] if order else "output")
+        if key not in collected:
+            collected[key] = []
+            order.append(key)
+        collected[key].append(current)
+
+    def _union(frames):
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    metadata: Dict[str, Any] = {
+        "iterations_run": dg.MetadataValue.int(iterations),
+        "converged": dg.MetadataValue.bool(not leftover),
+        "rows_left_over": dg.MetadataValue.int(leftover),
+    }
+    if target is not None:
+        value = _union(collected.get(target, []))
+        metadata["dagster/row_count"] = dg.MetadataValue.int(len(value))
+    else:
+        value = {k: _union(collected[k]) for k in order}
+        metadata["output_rows"] = dg.MetadataValue.json({k: len(v) for k, v in value.items()})
+    return dg.Output(value, metadata=metadata)
+
+
 if __name__ == "__main__":
     if "--python-asset-worker" in sys.argv:
         _worker_main()
 
 
 class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run inline, UI-authored Python source as a Dagster asset. See the module
-    docstring for the full security model."""
+    """Run Python as a Dagster asset: inline `code` (run in a subprocess) or an importable
+    function (`callable_path`, run in-process, optionally in a loop). See the module docstring
+    for the security model of `code`."""
 
     asset_name: str = Field(description="Dagster asset name (or '/' path).")
-    code: str = Field(
+    code: Optional[str] = Field(
+        default=None,
         description="Python source executed as the asset's whole body. Runs with `inputs` "
                     "(dict of named upstream values) and `params` (static dict) already bound "
                     "in scope. Assign a `result` variable -- its value becomes the asset's "
@@ -244,21 +452,78 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "`metadata` dict -- it's attached to the materialization as output metadata "
                     "(str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster "
                     "MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict "
-                    "`metadata` is ignored)."
+                    "`metadata` is ignored). Exactly one of `code` / `callable_path` is required."
     )
+    callable_path: Optional[str] = Field(
+        default=None,
+        description="Instead of `code`: 'module.path:function_name' of an importable function to call as the "
+                    "asset's body, in the run's own process. It receives `args`, `kwargs`, each `inputs` value "
+                    "under its own name (when it declares that parameter or **kwargs), `params` (when it "
+                    "declares a `params` parameter) and the asset `context` (when it declares a `context` "
+                    "parameter). Its return value becomes the asset's value; a returned dg.Output or "
+                    "dg.MaterializeResult is passed through as-is.",
+    )
+    args: Optional[List[Any]] = Field(default=None, description="callable_path only: static positional arguments passed to the function.")
+    kwargs: Optional[Dict[str, Any]] = Field(default=None, description="callable_path only: static keyword arguments passed to the function.")
     inputs: Optional[Dict[str, str]] = Field(
         default=None,
         description="{name: upstream_asset_key} -- loads each upstream's full value via its IO "
-                    "manager and binds it to `inputs['name']` and to `name` itself in the code's namespace.",
+                    "manager and binds it to `inputs['name']` and to `name` itself in the code's namespace "
+                    "(with callable_path: passed as the keyword argument `name`).",
     )
     deps: Optional[List[str]] = Field(
         default=None, description="Lineage-only upstream asset keys (no value loaded -- use `inputs` for that).",
     )
-    params: Optional[Dict[str, Any]] = Field(default=None, description="Static dict bound as `params` in the code's namespace.")
-    timeout_seconds: float = Field(
-        default=60.0,
-        description="Hard wall-clock timeout for the whole execution -- the subprocess is "
-                    "terminated if `code` doesn't finish in time.",
+    params: Optional[Dict[str, Any]] = Field(default=None, description="Static dict bound as `params` in the code's namespace (with callable_path: passed as `params` when the function declares it).")
+    timeout_seconds: Optional[float] = Field(
+        default=None,
+        description="code: hard wall-clock timeout for the whole execution -- the subprocess is terminated "
+                    "if `code` doesn't finish in time (60 when unset). callable_path: fail the step if the "
+                    "call (every loop iteration included) hasn't returned after this many seconds; the call "
+                    "itself can't be killed and may keep running in the background. Unset: no limit.",
+    )
+
+    loop_max_iterations: Optional[int] = Field(
+        default=None,
+        description="callable_path only: call the function repeatedly, at most this many times, and "
+                    "materialize the last result (with `iterations_run` metadata). Unset (default): call it once.",
+    )
+    loop_until_callable_path: Optional[str] = Field(
+        default=None,
+        description="With loop_max_iterations: 'module.path:function_name' called as until(loop=LoopState) after "
+                    "every iteration (`loop.result`, `loop.previous`, `loop.index` (1-based), "
+                    "`loop.max_iterations`). Return True or (True, reason) to stop; any other non-bool return "
+                    "fails the step. If it never says stop within loop_max_iterations, the step fails. Unset: "
+                    "a fixed number of iterations that always succeeds.",
+    )
+    loop_mode: Literal["repeat", "feedback"] = Field(
+        default="repeat",
+        description="With loop_max_iterations: 'repeat' (default) calls the function with the same inputs every "
+                    "iteration. 'feedback' feeds a DataFrame back: the function receives the current frame under "
+                    "the loop_feedback_input name (and `iteration_number`, 0-based, if declared) and returns "
+                    "(iteration_df, output_df) or a dict of named DataFrames, one of them named "
+                    "loop_feedback_iteration_output; the iteration frame is fed back until it is empty, and the "
+                    "other outputs are unioned across iterations. Not combinable with loop_until_callable_path.",
+    )
+    loop_feedback_input: Optional[str] = Field(
+        default=None,
+        description="loop_mode 'feedback': the `inputs` entry holding the starting frame (and receiving the "
+                    "fed-back frame). May be omitted when `inputs` has one entry.",
+    )
+    loop_feedback_iteration_output: str = Field(
+        default="iteration",
+        description="loop_mode 'feedback' with dict returns: the key of the output fed back as the next input.",
+    )
+    loop_feedback_output: Optional[str] = Field(
+        default=None,
+        description="loop_mode 'feedback' with dict returns: the unioned output the asset returns. Unset: the "
+                    "only non-iteration output, or a dict {name: unioned DataFrame} when there are several.",
+    )
+    loop_on_max_iterations: Literal["warn", "fail", "append_remaining"] = Field(
+        default="warn",
+        description="loop_mode 'feedback': what happens when loop_max_iterations is reached with rows still in "
+                    "the iteration frame: warn (log a warning, drop them), fail (fail the step), "
+                    "append_remaining (union them into the returned output).",
     )
 
     group_name: Optional[str] = Field(default=None, description="Dagster asset group.")
@@ -266,6 +531,18 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Extra asset tags.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds. Defaults to ['python'].")
+
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the whole step (every loop iteration).")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed",
+        description="Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+    )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op "
+                    "using the same pool name; slot counts are configured at the deployment level).",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -277,6 +554,34 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         for name in (self.inputs or {}):
             if not name.isidentifier():
                 raise ValueError(f"PythonAssetComponent: inputs key {name!r} must be a valid Python identifier.")
+        if (self.code is None) == (self.callable_path is None):
+            raise ValueError("PythonAssetComponent: set exactly one of `code` / `callable_path`.")
+        if self.callable_path is not None:
+            if ":" not in self.callable_path:
+                raise ValueError(f"PythonAssetComponent: callable_path must be 'module.path:function_name', got {self.callable_path!r}.")
+        else:
+            set_fields = self.model_fields_set
+            only_callable = ["args", "kwargs", "loop_max_iterations", "loop_until_callable_path", "loop_mode",
+                             "loop_feedback_input", "loop_feedback_iteration_output", "loop_feedback_output",
+                             "loop_on_max_iterations"]
+            used = [f for f in only_callable if f in set_fields and getattr(self, f) != type(self).model_fields[f].default]
+            if used:
+                raise ValueError(f"PythonAssetComponent: {', '.join(used)} only apply with callable_path, not code.")
+        if self.loop_max_iterations is None:
+            if self.loop_until_callable_path or self.loop_mode == "feedback" or self.loop_feedback_input:
+                raise ValueError("PythonAssetComponent: loop_until_callable_path / loop_mode 'feedback' need loop_max_iterations.")
+        else:
+            if self.loop_max_iterations < 1:
+                raise ValueError("PythonAssetComponent: loop_max_iterations must be >= 1.")
+            if self.loop_mode == "feedback":
+                if self.loop_until_callable_path:
+                    raise ValueError("PythonAssetComponent: loop_mode 'feedback' stops on an empty iteration frame; drop loop_until_callable_path.")
+                names = list(self.inputs or {})
+                if self.loop_feedback_input is None:
+                    if len(names) != 1:
+                        raise ValueError("PythonAssetComponent: loop_mode 'feedback' needs loop_feedback_input naming one of `inputs` (the starting frame).")
+                elif self.loop_feedback_input not in names:
+                    raise ValueError(f"PythonAssetComponent: loop_feedback_input {self.loop_feedback_input!r} is not a key of `inputs` {names}.")
         return self
 
     @classmethod
@@ -285,9 +590,9 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Python Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        component = self
         code = self.code
         params = self.params or {}
-        timeout_seconds = self.timeout_seconds
         inputs_map = self.inputs or {}
 
         ins = {name: dg.AssetIn(key=dg.AssetKey.from_user_string(key)) for name, key in inputs_map.items()}
@@ -296,6 +601,16 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             k for d in (self.deps or [])
             if (k := dg.AssetKey.from_user_string(d)) not in ins_keys
         ]
+
+        _retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (self.retry_policy_backoff or "fixed").lower()
+            _retry_policy = RetryPolicy(
+                max_retries=self.retry_policy_max_retries,
+                delay=self.retry_policy_delay_seconds or 1,
+                backoff=None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()],
+            )
 
         @dg.asset(
             key=dg.AssetKey.from_user_string(self.asset_name),
@@ -306,14 +621,32 @@ class PythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             owners=self.owners or [],
             tags=self.asset_tags or None,
             kinds=set(self.kinds) if self.kinds else {"python"},
+            retry_policy=_retry_policy,
+            pool=self.pool,
         )
-        def _python_asset(context: dg.AssetExecutionContext, **upstream_kwargs) -> Any:
-            result, metadata = _execute_isolated(
-                code, upstream_kwargs, params, timeout_seconds, log=context.log, return_metadata=True,
-            )
-            context.log.info("python_asset: code executed successfully")
-            if metadata:
-                context.add_output_metadata(_to_dagster_metadata(metadata))
-            return result
+        # No return annotation on purpose: `-> Any` makes Dagster reject a returned dg.Output.
+        def _python_asset(context: dg.AssetExecutionContext, **upstream_kwargs):
+            if code is not None:
+                timeout_seconds = component.timeout_seconds if component.timeout_seconds is not None else _DEFAULT_CODE_TIMEOUT_SECONDS
+                result, metadata = _execute_isolated(
+                    code, upstream_kwargs, params, timeout_seconds, log=context.log, return_metadata=True,
+                )
+                context.log.info("python_asset: code executed successfully")
+                if metadata:
+                    context.add_output_metadata(_to_dagster_metadata(metadata))
+                return result
+
+            body_fn = _resolve_callable(component.callable_path)
+            named = {"context": context, "params": params}
+
+            def _run():
+                if component.loop_max_iterations is None:
+                    return _bind_call(body_fn, component.args, component.kwargs, upstream_kwargs, named)
+                if component.loop_mode == "feedback":
+                    return _run_feedback_loop(context, component, body_fn, dict(upstream_kwargs), named)
+                return _run_repeat_loop(context, component, body_fn, upstream_kwargs, named)
+
+            context.log.info(f"python_asset: calling {component.callable_path}")
+            return _run_with_timeout(_run, component.timeout_seconds)
 
         return dg.Definitions(assets=[_python_asset])

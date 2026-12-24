@@ -1,8 +1,9 @@
 """PythonCallableAssetComponent.
 
-Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator /
-`@task` equivalent, with an optional Airflow-compatible execution context so a
-converted callable body can run unmodified.
+Run a Python callable as a Dagster asset with an optional emulated Airflow task
+context (`context_mode: airflow`), so a converted callable body can run unmodified.
+This is the Airflow-context variant: for general Python (an importable function with
+args/kwargs/inputs, inline code, or a loop) use `assets/infrastructure/python_asset`.
 """
 
 import importlib

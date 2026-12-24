@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PipesPythonAssetComponent",
-  "description": "Run a Python script in a fresh virtualenv or a given external interpreter, through Dagster Pipes -- the Airflow @task.virtualenv / @task.external_python equivalent.",
-  "summary": "Run a Python script in a fresh virtualenv through Dagster Pipes.",
+  "description": "Run a Python script (or an importable function) through Dagster Pipes in an isolated environment: a cached virtualenv, an existing interpreter, or a uv environment built at run time. Upstream values reach the script as extras; optionally its last custom message becomes the asset value.",
+  "summary": "Run a Python script through Dagster Pipes in a virtualenv, external interpreter or uv environment.",
   "category": "infrastructure",
   "icon": "Terminal",
   "x-dagster-io": {
@@ -20,20 +20,24 @@
     "script_path": {
       "type": "string",
       "label": "Script Path",
-      "description": "Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required.",
+      "description": "Path to the Python script to run (absolute, relative to the Dagster process working directory, or relative to this component's folder). Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required.",
       "required": false
     },
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to requirements).",
+      "description": "Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to `requirements`) -- the fresh venv has its own site-packages, separate from the process validating this config.",
       "required": false
     },
     "mode": {
       "type": "string",
-      "enum": ["virtualenv", "external_python"],
+      "enum": [
+        "virtualenv",
+        "external_python",
+        "uv"
+      ],
       "label": "Mode",
-      "description": "'virtualenv': build/reuse a fresh venv from requirements. 'external_python': run against an existing interpreter at python_executable/python_executable_env_var, no venv created.",
+      "description": "'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created. 'uv': `uv run --no-project --isolated` builds the environment from `requirements` at run time (cached by uv), nothing to manage.",
       "required": false,
       "default": "virtualenv",
       "ui:widget": "select"
@@ -63,7 +67,7 @@
         "type": "string"
       },
       "label": "Requirements",
-      "description": "mode='virtualenv' only: pip package specs to install into the venv, alongside dagster-pipes (always installed).",
+      "description": "mode='virtualenv' or 'uv': package specs to install into the environment, alongside dagster-pipes (always installed), e.g. ['pandas==2.2.2', 'requests>=2.31'].",
       "required": false
     },
     "reuse_venv": {
@@ -96,7 +100,7 @@
     "extras": {
       "type": "object",
       "label": "Extras",
-      "description": "Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)).",
+      "description": "Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). Fixed in this component's own YAML -- for a value an operator should be able to override per run launch, use config_schema instead.",
       "required": false
     },
     "group_name": {
@@ -112,7 +116,7 @@
       "required": false
     },
     "deps": {
-      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "description": "Upstream Dagster asset keys for lineage.",
       "items": {
         "type": "string"
       },
@@ -121,7 +125,7 @@
       "type": "array"
     },
     "owners": {
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners -- team names ('team:analytics') or email addresses.",
       "items": {
         "type": "string"
       },
@@ -131,14 +135,14 @@
       "ui:widget": "list"
     },
     "asset_tags": {
-      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
       "label": "Asset Tags",
       "required": false,
       "type": "object",
       "ui:widget": "key-value"
     },
     "kinds": {
-      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "description": "Asset kinds for the catalog.",
       "items": {
         "type": "string"
       },
@@ -148,7 +152,7 @@
       "ui:widget": "list"
     },
     "retry_policy_max_retries": {
-      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "description": "Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the script (and, in mode='virtualenv', may rebuild the venv if reuse_venv=False).",
       "label": "Retry Policy Max Retries",
       "required": false,
       "type": "integer"
@@ -161,7 +165,7 @@
     },
     "retry_policy_backoff": {
       "default": "exponential",
-      "description": "Backoff strategy: 'linear' or 'exponential'.",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
       "enum": [
         "exponential",
         "linear",
@@ -192,7 +196,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned. The resolved partition key (or, for a range, each key in turn) is passed to the subprocess via extras['partition_key'].",
       "enum": [
         "daily",
         "weekly",
@@ -208,28 +212,28 @@
     },
     "partition_start": {
       "default": null,
-      "description": "ISO date string for the first partition, e.g. '2024-01-01'. Required for time-based and multi partition types.",
+      "description": "Partition start in ISO format. Required for time-based partition_type values.",
       "label": "Partition Start Date",
       "required": false,
       "type": "string"
     },
     "partition_values": {
       "default": null,
-      "description": "Comma-separated values for static or multi partitioning, e.g. 'acme_corp,globex,initech'. Required for static and multi types.",
+      "description": "Comma-separated values (or a list) for partition_type='static' or 'multi'.",
       "label": "Partition Values",
       "required": false,
       "type": "string"
     },
     "dynamic_partition_name": {
       "default": null,
-      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "description": "Name for DynamicPartitionsDefinition. Required when partition_type='dynamic'.",
       "label": "Dynamic Partition Name",
       "required": false,
       "type": "string"
     },
     "partition_dimensions": {
       "default": null,
-      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+      "description": "Multi-axis partitioning (e.g. date x currency): a list of {name, type, ...same per-axis fields as the flat partition_type shape}. Mutually exclusive with partition_type.",
       "items": {
         "type": "object"
       },
@@ -260,6 +264,47 @@
       "label": "Partition Timezone",
       "description": "IANA timezone for the partitions definition (defaults to UTC when unset).",
       "required": false
+    },
+    "python_version": {
+      "type": "string",
+      "label": "Python Version",
+      "description": "mode='uv' only: Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice.",
+      "required": false,
+      "default": null
+    },
+    "index_urls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Index Urls",
+      "description": "mode='uv' only: package indexes -- the first becomes --index-url, the rest --extra-index-url. Put credentials in UV_INDEX_* env vars, not in the URL.",
+      "required": false,
+      "default": null
+    },
+    "uv_executable": {
+      "type": "string",
+      "label": "Uv Executable",
+      "description": "mode='uv' only: the uv executable (a name on PATH or a path).",
+      "required": false,
+      "default": "uv"
+    },
+    "upstream_asset_keys": {
+      "type": "array",
+      "label": "Upstream Asset Keys",
+      "description": "Upstream assets whose values are loaded and passed to the script in extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON.",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "value_from_custom_message": {
+      "type": "boolean",
+      "label": "Value From Custom Message",
+      "description": "The script's last context.report_custom_message(value) becomes the asset's value (stored by the IO manager; None when it sends none), with the reported materialization metadata attached. Default false: the asset only records the metadata the script reports. Not applied to a partition-range run.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

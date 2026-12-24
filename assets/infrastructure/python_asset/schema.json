@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonAssetComponent",
-  "description": "Run UI-authored, inline Python source as a Dagster asset -- the plain 'write Python here' case, no callable_path module needed.",
-  "summary": "Run inline, UI-authored Python source as a Dagster asset.",
+  "description": "Run Python as a Dagster asset: inline code (in a subprocess) or an importable function by callable_path with args/kwargs/inputs, optionally in a loop (until a condition, or feeding a DataFrame back). The general-purpose Python component.",
+  "summary": "Run inline Python code or an importable function as a Dagster asset.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {
@@ -19,15 +19,16 @@
     "code": {
       "type": "string",
       "label": "Code",
-      "required": true,
-      "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned). Optionally assign a `metadata` dict -- it's attached to the materialization as output metadata (str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict `metadata` is ignored).",
-      "ui:widget": "textarea"
+      "required": false,
+      "description": "Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's materialized output (defaults to None if never assigned). Optionally assign a `metadata` dict -- it's attached to the materialization as output metadata (str/int/float/bool pass through, dicts/lists become JSON metadata, Dagster MetadataValue objects are kept as-is, anything else is str()-ed; a non-dict `metadata` is ignored). Exactly one of `code` / `callable_path` is required.",
+      "ui:widget": "textarea",
+      "default": null
     },
     "inputs": {
       "type": "object",
       "label": "Inputs",
       "required": false,
-      "description": "{name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace.",
+      "description": "{name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace (with callable_path: passed as the keyword argument `name`).",
       "default": null,
       "additionalProperties": {
         "type": "string"
@@ -47,15 +48,15 @@
       "type": "object",
       "label": "Params",
       "required": false,
-      "description": "Static dict bound as `params` in the code's namespace.",
+      "description": "Static dict bound as `params` in the code's namespace (with callable_path: passed as `params` when the function declares it).",
       "default": null
     },
     "timeout_seconds": {
       "type": "number",
       "label": "Timeout Seconds",
       "required": false,
-      "description": "Hard wall-clock timeout for the whole execution -- the subprocess is terminated if `code` doesn't finish in time.",
-      "default": 60.0
+      "description": "code: hard wall-clock timeout for the whole execution -- the subprocess is terminated if `code` doesn't finish in time (60 when unset). callable_path: fail the step if the call (every loop iteration included) hasn't returned after this many seconds; the call itself can't be killed and may keep running in the background. Unset: no limit.",
+      "default": null
     },
     "group_name": {
       "description": "Dagster asset group.",
@@ -100,6 +101,120 @@
       "items": {
         "type": "string"
       }
+    },
+    "callable_path": {
+      "type": "string",
+      "label": "Callable Path",
+      "description": "Instead of `code`: 'module.path:function_name' of an importable function to call as the asset's body, in the run's own process. It receives `args`, `kwargs`, each `inputs` value under its own name (when it declares that parameter or **kwargs), `params` (when it declares a `params` parameter) and the asset `context` (when it declares a `context` parameter). Its return value becomes the asset's value; a returned dg.Output or dg.MaterializeResult is passed through as-is.",
+      "required": false,
+      "default": null
+    },
+    "args": {
+      "type": "array",
+      "label": "Args",
+      "required": false,
+      "description": "callable_path only: static positional arguments passed to the function.",
+      "default": null,
+      "items": {}
+    },
+    "kwargs": {
+      "type": "object",
+      "label": "Kwargs",
+      "description": "callable_path only: static keyword arguments passed to the function.",
+      "required": false,
+      "default": null
+    },
+    "loop_max_iterations": {
+      "type": "integer",
+      "label": "Loop Max Iterations",
+      "description": "callable_path only: call the function repeatedly, at most this many times, and materialize the last result (with `iterations_run` metadata). Unset (default): call it once.",
+      "required": false,
+      "default": null
+    },
+    "loop_until_callable_path": {
+      "type": "string",
+      "label": "Loop Until Callable Path",
+      "description": "With loop_max_iterations: 'module.path:function_name' called as until(loop=LoopState) after every iteration (`loop.result`, `loop.previous`, `loop.index` (1-based), `loop.max_iterations`). Return True or (True, reason) to stop; any other non-bool return fails the step. If it never says stop within loop_max_iterations, the step fails. Unset: a fixed number of iterations that always succeeds.",
+      "required": false,
+      "default": null
+    },
+    "loop_mode": {
+      "type": "string",
+      "enum": [
+        "repeat",
+        "feedback"
+      ],
+      "label": "Loop Mode",
+      "description": "With loop_max_iterations: 'repeat' (default) calls the function with the same inputs every iteration. 'feedback' feeds a DataFrame back: the function receives the current frame under the loop_feedback_input name (and `iteration_number`, 0-based, if declared) and returns (iteration_df, output_df) or a dict of named DataFrames, one of them named loop_feedback_iteration_output; the iteration frame is fed back until it is empty, and the other outputs are unioned across iterations. Not combinable with loop_until_callable_path.",
+      "required": false,
+      "default": "repeat"
+    },
+    "loop_feedback_input": {
+      "type": "string",
+      "label": "Loop Feedback Input",
+      "description": "loop_mode 'feedback': the `inputs` entry holding the starting frame (and receiving the fed-back frame). May be omitted when `inputs` has one entry.",
+      "required": false,
+      "default": null
+    },
+    "loop_feedback_iteration_output": {
+      "type": "string",
+      "label": "Loop Feedback Iteration Output",
+      "description": "loop_mode 'feedback' with dict returns: the key of the output fed back as the next input.",
+      "required": false,
+      "default": "iteration"
+    },
+    "loop_feedback_output": {
+      "type": "string",
+      "label": "Loop Feedback Output",
+      "description": "loop_mode 'feedback' with dict returns: the unioned output the asset returns. Unset: the only non-iteration output, or a dict {name: unioned DataFrame} when there are several.",
+      "required": false,
+      "default": null
+    },
+    "loop_on_max_iterations": {
+      "type": "string",
+      "enum": [
+        "warn",
+        "fail",
+        "append_remaining"
+      ],
+      "label": "Loop On Max Iterations",
+      "description": "loop_mode 'feedback': what happens when loop_max_iterations is reached with rows still in the iteration frame: warn (log a warning, drop them), fail (fail the step), append_remaining (union them into the returned output).",
+      "required": false,
+      "default": "warn"
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the whole step (every loop iteration).",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer",
+      "default": null
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer",
+      "default": null
+    },
+    "retry_policy_backoff": {
+      "default": "exponential",
+      "description": "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.",
+      "enum": [
+        "exponential",
+        "linear",
+        "fixed"
+      ],
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name; slot counts are configured at the deployment level).",
+      "required": false,
+      "default": null
     }
   }
 }

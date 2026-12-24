@@ -1,7 +1,15 @@
 """PipesPythonAssetComponent.
 
-Run a Python script in a fresh virtualenv or a given external interpreter, through Dagster
-Pipes -- the Airflow `@task.virtualenv` / `@task.external_python` equivalent.
+Run a Python script in an isolated Python environment through Dagster Pipes: a virtualenv this
+component builds and caches (`mode: virtualenv`), an existing interpreter (`mode: external_python`),
+or an environment uv builds at run time from `requirements` (`mode: uv`, which runs
+`uv run --no-project --isolated --with dagster-pipes [--with <req> ...] [--python <version>]
+[--index-url ...] python <script>`; uv caches packages, so later runs build from the local cache).
+
+Upstream values listed in `upstream_asset_keys` reach the script as `context.extras['inputs']`
+(keyed by asset key; a DataFrame becomes a list of row dicts). With `value_from_custom_message`,
+the script's last `context.report_custom_message(value)` becomes the asset's value (stored by the
+IO manager) instead of the asset being metadata-only.
 
 Verified real gap before building: this repo's two existing Pipes components (`ecs_pipes_asset`,
 `modal_pipes_asset`) both use `dagster.PipesSubprocessClient`/other Pipes clients only against
@@ -20,13 +28,14 @@ real, importable top-level function (no closures -- it is looked up by dotted pa
 `module.path:function_name` convention `wait_until_asset`'s `callable_path` field already uses
 in this repo, not pickled). This component auto-generates the `open_dagster_pipes()` wrapper
 script around it, calls it with the Pipes `extras` unpacked as keyword arguments, and reports
-its return value as materialization metadata -- the Airflow `@task.external_python` /
-`@task.virtualenv` equivalent for a bare function instead of a hand-written script.
+its return value as materialization metadata -- a bare function instead of a hand-written
+script.
 """
 import hashlib
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -229,6 +238,86 @@ with open_dagster_pipes() as pipes:
 '''
 
 
+# BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
+from typing import List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
+
+
+def normalize_upstream_keys(single, plural=None) -> List[str]:
+    """Merge ``upstream_asset_key`` / ``upstream_asset_keys`` into one clean list.
+
+    Each argument may be a str, a list/tuple of str, or None. Entries are
+    stripped, empties dropped, and duplicates removed (order preserved).
+    """
+    out: List[str] = []
+    for value in (single, plural):
+        if value is None:
+            continue
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError(
+                f"upstream asset key(s) must be a string or a list of strings, got {value!r}"
+            )
+        for item in items:
+            if not isinstance(item, str):
+                raise ValueError(f"upstream asset keys must be strings, got {item!r}")
+            item = item.strip()
+            if item and item not in out:
+                out.append(item)
+    return out
+
+
+def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = True):
+    """Rewrite raw component input so both spellings/shapes land on the declared field(s).
+
+    mode "single": declared field is ``upstream_asset_key`` (str); >1 key is an error.
+    mode "multi":  declared field is ``upstream_asset_keys`` (list).
+    mode "both":   both fields are declared; everything is merged into the plural one.
+    """
+    if not isinstance(data, dict):
+        return data
+    if "upstream_asset_key" not in data and "upstream_asset_keys" not in data:
+        return data
+    keys = normalize_upstream_keys(data.get("upstream_asset_key"), data.get("upstream_asset_keys"))
+    out = {k: v for k, v in data.items() if k not in ("upstream_asset_key", "upstream_asset_keys")}
+    if mode == "single":
+        if len(keys) > 1:
+            raise ValueError(f"{component} takes exactly one upstream asset, got {keys}")
+        out["upstream_asset_key"] = keys[0] if keys else (None if optional else "")
+    else:
+        out["upstream_asset_keys"] = keys or (None if optional else [])
+    return out
+# END upstream-asset-key normalization
+
+
+def build_uv_command(
+    script_path: str,
+    requirements: Optional[List[str]] = None,
+    python_version: Optional[str] = None,
+    index_urls: Optional[List[str]] = None,
+    args: Optional[List[str]] = None,
+    uv_executable: str = "uv",
+) -> List[str]:
+    """The `uv run --no-project --isolated ...` command line for a script (dagster-pipes always added)."""
+    cmd = [uv_executable, "run", "--no-project", "--isolated", "--with", "dagster-pipes"]
+    for req in requirements or []:
+        cmd += ["--with", req]
+    if python_version:
+        cmd += ["--python", str(python_version)]
+    for i, url in enumerate(index_urls or []):
+        cmd += ["--index-url" if i == 0 else "--extra-index-url", url]
+    cmd += ["python", script_path]
+    cmd += [str(a) for a in (args or [])]
+    return cmd
+
+
+def _jsonable(value: Any) -> Any:
+    """An upstream value as JSON for Pipes extras: a DataFrame becomes a list of row dicts."""
+    if hasattr(value, "to_dict") and hasattr(value, "columns"):
+        return json.loads(value.to_json(orient="records", date_format="iso"))
+    return json.loads(json.dumps(value, default=str))
+
+
 def _validate_callable_path(callable_path: str) -> None:
     """Fail fast (before ever spawning a subprocess) if callable_path doesn't resolve."""
     if ":" not in callable_path:
@@ -301,22 +390,25 @@ def _ensure_venv(venv_path: str, requirements: List[str], reuse: bool, log) -> s
 
 
 class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a Python script in a fresh virtualenv or a given external interpreter, through
-    Dagster Pipes -- the Airflow `@task.virtualenv` / `@task.external_python` equivalent.
+    """Run a Python script through Dagster Pipes in a fresh virtualenv, a given external
+    interpreter, or a uv environment built at run time.
 
     The script must call `dagster_pipes.open_dagster_pipes()` itself and report back via the
     Pipes context (same convention as this repo's other Pipes components).
     """
 
     asset_name: str = Field(description="Dagster asset key emitted by this component. The script may also report additional asset materializations via the Pipes context.")
-    script_path: Optional[str] = Field(default=None, description="Path (relative to the Dagster process working directory) to the Python script to run. Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required.")
+    script_path: Optional[str] = Field(default=None, description="Path to the Python script to run (absolute, relative to the Dagster process working directory, or relative to this component's folder). Must call dagster_pipes.open_dagster_pipes() itself. Exactly one of script_path/callable_path is required.")
     callable_path: Optional[str] = Field(default=None, description="Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to `requirements`) -- the fresh venv has its own site-packages, separate from the process validating this config.")
 
-    mode: Literal["virtualenv", "external_python"] = Field(
+    mode: Literal["virtualenv", "external_python", "uv"] = Field(
         default="virtualenv",
-        description="'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created.",
+        description="'virtualenv': build/reuse a fresh venv from `requirements`. 'external_python': run against an existing interpreter at `python_executable`/`python_executable_env_var`, no venv created. 'uv': `uv run --no-project --isolated` builds the environment from `requirements` at run time (cached by uv), nothing to manage.",
     )
-    requirements: Optional[List[str]] = Field(default=None, description="mode='virtualenv' only: pip package specs to install into the venv, alongside dagster-pipes (always installed).")
+    requirements: Optional[List[str]] = Field(default=None, description="mode='virtualenv' or 'uv': package specs to install into the environment, alongside dagster-pipes (always installed), e.g. ['pandas==2.2.2', 'requests>=2.31'].")
+    python_version: Optional[str] = Field(default=None, description="mode='uv' only: Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice.")
+    index_urls: Optional[List[str]] = Field(default=None, description="mode='uv' only: package indexes -- the first becomes --index-url, the rest --extra-index-url. Put credentials in UV_INDEX_* env vars, not in the URL.")
+    uv_executable: str = Field(default="uv", description="mode='uv' only: the uv executable (a name on PATH or a path).")
     venv_path: Optional[str] = Field(default=None, description="mode='virtualenv' only: where to build/cache the venv. Defaults to './.pipes_venvs/{asset_name}'.")
     reuse_venv: bool = Field(default=True, description="mode='virtualenv' only: reuse the existing venv at venv_path if its installed requirements already match (tracked via a hash file). False always rebuilds.")
     python_executable: Optional[str] = Field(default=None, description="mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode.")
@@ -326,6 +418,15 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     env_vars: Optional[Dict[str, str]] = Field(default=None, description="Additional env vars for the script's process (merged with the parent process's own environment).")
     cwd: Optional[str] = Field(default=None, description="Working directory for the script.")
     extras: Optional[Dict[str, Any]] = Field(default=None, description="Arbitrary extra data passed through to the script via the Pipes context (PipesSubprocessClient.run(extras=...)). Fixed in this component's own YAML -- for a value an operator should be able to override per run launch, use config_schema instead.")
+
+    upstream_asset_keys: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Upstream assets whose values are loaded and passed to the script in extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON.",
+    )
+    value_from_custom_message: bool = Field(
+        default=False,
+        description="The script's last context.report_custom_message(value) becomes the asset's value (stored by the IO manager; None when it sends none), with the reported materialization metadata attached. Default false: the asset only records the metadata the script reports. Not applied to a partition-range run.",
+    )
 
     config_schema: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
@@ -368,7 +469,7 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_end_offset: int = Field(default=0, description="0 (default): a time-based partition set only ever holds COMPLETED windows. 1: include the current, still-in-progress window.")
     partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the partitions definition (defaults to UTC when unset).")
 
-    group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
+    group_name: Optional[str] = Field(default="infrastructure", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys for lineage.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners -- team names ('team:analytics') or email addresses.")
@@ -404,7 +505,7 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if not isinstance(data, dict):
             return data
         out = dict(data)
-        for k in ("requirements", "args", "deps", "owners", "kinds"):
+        for k in ("requirements", "args", "deps", "owners", "kinds", "index_urls"):
             v = out.get(k)
             if isinstance(v, str):
                 out[k] = [x.strip() for x in v.split(",") if x.strip()]
@@ -413,20 +514,27 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             out["asset_tags"] = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
         return out
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_upstream_asset_keys(cls, data):
+        return coerce_upstream_input(data, component=cls.__name__, mode="multi", optional=True)
+
     @model_validator(mode="after")
     def _validate_mode_fields(self):
         if bool(self.script_path) == bool(self.callable_path):
             raise ValueError("PipesPythonAssetComponent: exactly one of `script_path`/`callable_path` is required.")
         if self.callable_path:
             _validate_callable_path(self.callable_path)
-        if self.mode == "virtualenv":
+        if self.mode != "uv" and (self.python_version or self.index_urls):
+            raise ValueError("PipesPythonAssetComponent: `python_version`/`index_urls` are only used with mode='uv'.")
+        if self.mode in ("virtualenv", "uv"):
             if self.python_executable or self.python_executable_env_var:
                 raise ValueError("PipesPythonAssetComponent: `python_executable`/`python_executable_env_var` is only used with mode='external_python'.")
         else:
             if bool(self.python_executable) == bool(self.python_executable_env_var):
                 raise ValueError("PipesPythonAssetComponent: mode='external_python' requires exactly one of `python_executable`/`python_executable_env_var`.")
             if self.requirements:
-                raise ValueError("PipesPythonAssetComponent: `requirements` is only used with mode='virtualenv'.")
+                raise ValueError("PipesPythonAssetComponent: `requirements` is only used with mode='virtualenv' or 'uv'.")
         return self
 
     @classmethod
@@ -434,8 +542,20 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Pipes Python Asset", editable=True)
 
+    def _script(self, context) -> Optional[str]:
+        """script_path as given, or under this component's folder when it is relative and only exists there."""
+        path = self.script_path
+        if path and not os.path.isabs(path) and not os.path.exists(path) and getattr(context, "path", None) is not None:
+            candidate = os.path.join(str(context.path), path)
+            if os.path.exists(candidate):
+                return candidate
+        return path
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
+        resolved_script = self._script(context)
+        upstream = list(component.upstream_asset_keys or [])
+        ins = {f"in_{i}": dg.AssetIn(key=dg.AssetKey.from_user_string(k)) for i, k in enumerate(upstream)}
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         venv_path = component.venv_path or os.path.join(".pipes_venvs", component.asset_name)
         asset_key = dg.AssetKey.from_user_string(component.asset_name)
@@ -473,8 +593,13 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         ConfigCls = _build_config_cls(component.config_schema) if component.config_schema else None
 
-        def _asset_fn(context: dg.AssetExecutionContext, config=None):
-            if component.mode == "virtualenv":
+        def _asset_fn(context: dg.AssetExecutionContext, config=None, inputs=None):
+            if component.mode == "uv":
+                if shutil.which(component.uv_executable) is None and not os.path.exists(component.uv_executable):
+                    raise dg.Failure(f"pipes_python_asset: {component.uv_executable!r} not found. Install uv: "
+                                     "https://docs.astral.sh/uv/getting-started/installation/")
+                python_bin = None
+            elif component.mode == "virtualenv":
                 python_bin = _ensure_venv(venv_path, component.requirements or [], component.reuse_venv, context.log)
             elif component.python_executable_env_var:
                 python_bin = os.environ[component.python_executable_env_var]
@@ -484,12 +609,19 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if component.callable_path:
                 script_path = _write_wrapper_script(component.callable_path, os.path.join(venv_path, ".pipes_wrappers") if component.mode == "virtualenv" else tempfile.mkdtemp(prefix="pipes_callable_"))
             else:
-                script_path = component.script_path
+                script_path = resolved_script
 
-            command = [python_bin, script_path, *(component.args or [])]
+            if component.mode == "uv":
+                command = build_uv_command(script_path, component.requirements, component.python_version,
+                                           component.index_urls, component.args, component.uv_executable)
+                context.log.info("pipes_python_asset: " + " ".join(command))
+            else:
+                command = [python_bin, script_path, *(component.args or [])]
             client = dg.PipesSubprocessClient(env=component.env_vars or None, cwd=component.cwd)
 
             base_extras = dict(component.extras or {})
+            if upstream:
+                base_extras["inputs"] = {k: _jsonable((inputs or {})[f"in_{i}"]) for i, k in enumerate(upstream)}
             if config is not None:
                 base_extras.update(config.model_dump())
 
@@ -510,7 +642,22 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if not is_range:
                 invocation = _run_one(partition_keys[0])
-                yield from invocation.get_results()
+                if not component.value_from_custom_message:
+                    yield from invocation.get_results()
+                    return
+                metadata: Dict[str, Any] = {}
+                others = []
+                for res in invocation.get_results():
+                    if isinstance(res, dg.MaterializeResult) and (res.asset_key is None or res.asset_key == asset_key):
+                        metadata.update(res.metadata or {})
+                        others.extend(res.check_results or [])
+                    else:
+                        others.append(res)
+                if component.mode == "uv":
+                    metadata["uv_command"] = dg.MetadataValue.text(" ".join(command))
+                messages = invocation.get_custom_messages()
+                yield dg.Output(messages[-1] if messages else None, metadata=metadata)
+                yield from others
                 return
 
             # Range: one subprocess launch per partition, folded into one MaterializeResult.
@@ -537,9 +684,10 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 pool=component.pool,
                 partitions_def=partitions_def,
                 check_specs=check_specs or None,
+                ins=ins or None,
             )
-            def _pipes_asset(context: dg.AssetExecutionContext, config: ConfigCls):  # type: ignore[valid-type]
-                yield from _asset_fn(context, config)
+            def _pipes_asset(context: dg.AssetExecutionContext, config: ConfigCls, **inputs):  # type: ignore[valid-type]
+                yield from _asset_fn(context, config, inputs)
         else:
             @dg.asset(
                 key=asset_key,
@@ -553,8 +701,9 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 pool=component.pool,
                 partitions_def=partitions_def,
                 check_specs=check_specs or None,
+                ins=ins or None,
             )
-            def _pipes_asset(context: dg.AssetExecutionContext):
-                yield from _asset_fn(context, None)
+            def _pipes_asset(context: dg.AssetExecutionContext, **inputs):
+                yield from _asset_fn(context, None, inputs)
 
         return dg.Definitions(assets=[_pipes_asset])

@@ -1,27 +1,56 @@
-"""UvScriptAssetComponent.
+"""UvScriptAssetComponent -- DEPRECATED: use `pipes_python_asset` with `mode: uv`.
 
-Run a Python script in an environment uv builds at run time, through Dagster Pipes: the Airflow
-`@task.virtualenv` (or `PythonVirtualenvOperator`) equivalent with no venv to manage. Each run is
+Kept so existing defs.yaml files keep loading. `build_defs` warns (DeprecationWarning) and builds
+the asset with `PipesPythonAssetComponent` (assets/infrastructure/pipes_python_asset, loaded from
+the sibling file) with `mode: uv` and `value_from_custom_message: true`; every other field keeps its
+name (asset_name, script_path, requirements, python_version, index_urls, extras,
+upstream_asset_keys, args, env_vars, cwd, uv_executable, deps, group_name, description, owners,
+asset_tags, kinds).
 
-    uv run --no-project --isolated --with dagster-pipes [--with <requirement> ...] [--python <version>]
-           [--index-url <first> --extra-index-url <rest> ...] python <script_path> [<args> ...]
-
-launched by `dagster.PipesSubprocessClient`. uv caches the packages, so after the first run the
-environment is built from the local cache.
-
-The script calls `dagster_pipes.open_dagster_pipes()`. `context.extras` holds this component's `extras`
-plus `inputs`: one entry per `upstream_asset_keys` key with that asset's value (a DataFrame is passed as a
-list of row dicts). `context.report_asset_materialization(metadata=...)` becomes this asset's metadata, and
-the last `context.report_custom_message(value)` becomes the asset's value (stored by the IO manager); with no
-custom message the value is None.
+Each run is `uv run --no-project --isolated --with dagster-pipes [--with <requirement> ...]
+[--python <version>] [--index-url <first> --extra-index-url <rest> ...] python <script_path> [<args>]`
+launched through Dagster Pipes. `context.extras` holds `extras` plus `inputs` (one entry per
+upstream asset key); reported metadata becomes the asset's metadata and the last custom message
+its value.
 """
-import json
 import os
-import shutil
+import warnings
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
 from pydantic import Field, model_validator
+
+
+def _pipes_python_module():
+    """assets/infrastructure/pipes_python_asset/component.py, the component this one delegates to.
+    Loaded from the sibling file (so the two always match), else from the installed package."""
+    import importlib
+    import importlib.util
+    import pathlib
+    import sys
+
+    name = "_dagster_community_pipes_python_for_uv_script"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    path = pathlib.Path(__file__).resolve().parents[1] / "pipes_python_asset" / "component.py"
+    if path.is_file():
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return mod
+    try:
+        return importlib.import_module("dagster_community_components.assets.infrastructure.pipes_python_asset.component")
+    except ImportError as exc:
+        raise ImportError(
+            "uv_script_asset uses assets/infrastructure/pipes_python_asset/component.py from Eric's component library at the same relative path "
+            "(the library's folder layout) -- or pip install dagster-community-components."
+        ) from exc
 
 
 def build_uv_command(
@@ -32,24 +61,8 @@ def build_uv_command(
     args: Optional[List[str]] = None,
     uv_executable: str = "uv",
 ) -> List[str]:
-    """The `uv run --no-project --isolated ...` command line for a script (dagster-pipes always added)."""
-    cmd = [uv_executable, "run", "--no-project", "--isolated", "--with", "dagster-pipes"]
-    for req in requirements or []:
-        cmd += ["--with", req]
-    if python_version:
-        cmd += ["--python", str(python_version)]
-    for i, url in enumerate(index_urls or []):
-        cmd += ["--index-url" if i == 0 else "--extra-index-url", url]
-    cmd += ["python", script_path]
-    cmd += [str(a) for a in (args or [])]
-    return cmd
-
-
-def _jsonable(value: Any) -> Any:
-    """An upstream value as JSON for Pipes extras: a DataFrame becomes a list of row dicts."""
-    if hasattr(value, "to_dict") and hasattr(value, "columns"):
-        return json.loads(value.to_json(orient="records", date_format="iso"))
-    return json.loads(json.dumps(value, default=str))
+    """The `uv run --no-project --isolated ...` command line (pipes_python_asset's build_uv_command)."""
+    return _pipes_python_module().build_uv_command(script_path, requirements, python_version, index_urls, args, uv_executable)
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -143,7 +156,8 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class UvScriptAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a Python script through Dagster Pipes in a uv environment built at run time from `requirements`."""
+    """Deprecated: use `pipes_python_asset` with `mode: uv`. Run a Python script through Dagster Pipes in a
+    uv environment built at run time from `requirements`."""
 
     asset_name: str = Field(description="Dagster asset key emitted by this component.")
     script_path: str = Field(
@@ -221,41 +235,37 @@ class UvScriptAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return candidate
         return path
 
-    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = self
+    def to_pipes_python_attributes(self, context=None) -> Dict[str, Any]:
+        """The equivalent `pipes_python_asset` attributes."""
         script = self._script(context)
-        command = build_uv_command(script, self.requirements, self.python_version, self.index_urls, self.args,
-                                   self.uv_executable)
-        upstream = list(self.upstream_asset_keys or [])
-        ins = {f"in_{i}": dg.AssetIn(key=dg.AssetKey.from_user_string(k)) for i, k in enumerate(upstream)}
-        kinds = set(self.kinds or []) | {"python"}
+        attrs: Dict[str, Any] = {
+            "asset_name": self.asset_name,
+            "script_path": script,
+            "mode": "uv",
+            "value_from_custom_message": True,
+            "requirements": self.requirements,
+            "python_version": self.python_version,
+            "index_urls": self.index_urls,
+            "uv_executable": self.uv_executable,
+            "extras": self.extras,
+            "upstream_asset_keys": self.upstream_asset_keys,
+            "args": self.args,
+            "env_vars": self.env_vars,
+            "cwd": self.cwd,
+            "deps": self.deps,
+            "group_name": self.group_name,
+            "description": self.description or f"uv run {os.path.basename(script)} (Dagster Pipes)",
+            "owners": self.owners,
+            "asset_tags": self.asset_tags,
+            "kinds": sorted(set(self.kinds or []) | {"python"}),
+        }
+        return {k: v for k, v in attrs.items() if v is not None or k == "group_name"}
 
-        @dg.asset(
-            key=dg.AssetKey.from_user_string(self.asset_name),
-            ins=ins or None,
-            deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])] or None,
-            group_name=self.group_name,
-            description=self.description or f"uv run {os.path.basename(script)} (Dagster Pipes)",
-            owners=self.owners,
-            tags=self.asset_tags,
-            kinds=kinds,
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        warnings.warn(
+            "uv_script_asset is deprecated: use pipes_python_asset (mode: uv, value_from_custom_message: true)",
+            DeprecationWarning,
+            stacklevel=2,
         )
-        def _uv_script_asset(context: dg.AssetExecutionContext, **inputs):
-            if shutil.which(component.uv_executable) is None and not os.path.exists(component.uv_executable):
-                raise dg.Failure(f"uv_script_asset: {component.uv_executable!r} not found. Install uv: "
-                                 "https://docs.astral.sh/uv/getting-started/installation/")
-            extras = dict(component.extras or {})
-            if upstream:
-                extras["inputs"] = {k: _jsonable(inputs[f"in_{i}"]) for i, k in enumerate(upstream)}
-            context.log.info("uv_script_asset: " + " ".join(command))
-            client = dg.PipesSubprocessClient(env=component.env_vars or None, cwd=component.cwd)
-            invocation = client.run(context=context, command=command, extras=extras)
-            metadata: Dict[str, Any] = {}
-            for result in invocation.get_results():
-                if isinstance(result, dg.MaterializeResult) and result.metadata:
-                    metadata.update(result.metadata)
-            metadata["uv_command"] = dg.MetadataValue.text(" ".join(command))
-            messages = invocation.get_custom_messages()
-            return dg.Output(messages[-1] if messages else None, metadata=metadata)
-
-        return dg.Definitions(assets=[_uv_script_asset])
+        pipes = _pipes_python_module().PipesPythonAssetComponent(**self.to_pipes_python_attributes(context))
+        return pipes.build_defs(context)

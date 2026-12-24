@@ -1,7 +1,27 @@
 # uv Script Asset
 
-Run a Python script through Dagster Pipes in an environment that uv builds at run time: the Airflow
-`@task.virtualenv` / `PythonVirtualenvOperator` equivalent, with no virtualenv to build or keep in sync. Each
+## Deprecated
+
+Use [`pipes_python_asset`](../pipes_python_asset/README.md) with `mode: uv`. This component still
+loads (it now builds a `pipes_python_asset` and emits a `DeprecationWarning`). Equivalent
+`defs.yaml` (every field keeps its name):
+
+```yaml
+type: dagster_community_components.PipesPythonAssetComponent
+attributes:
+  asset_name: order_total
+  script_path: scripts/score.py
+  mode: uv
+  value_from_custom_message: true   # last report_custom_message() becomes the asset value
+  requirements: ["pandas==2.2.2"]
+  python_version: "3.11"
+  upstream_asset_keys: [raw/orders]
+  extras: {price: 2}
+```
+
+
+Run a Python script through Dagster Pipes in an environment that uv builds at run time, with no
+virtualenv to build or keep in sync. Each
 materialization runs
 
 ```
@@ -83,7 +103,7 @@ location.
 | `python_version` | `str` | — | Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice (the first Python on PATH). |
 | `index_urls` | `List[str]` | — | Package indexes: the first becomes --index-url, the rest --extra-index-url (pip's index_urls convention). Put credentials in UV_INDEX_* env vars, not in the URL. |
 | `extras` | `Dict[str, Any]` | — | JSON passed to the script as Pipes extras (context.extras / context.get_extra(name)). |
-| `upstream_asset_keys` | `List[str]` | — | Upstream assets whose values are passed to the script in context.extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON. |
+| `upstream_asset_keys` | `Union[str, List[str]]` | — | Upstream assets whose values are passed to the script in context.extras['inputs'], keyed by asset key ('a/b' style). A DataFrame is passed as a list of row dicts; other values as JSON. |
 | `args` | `List[str]` | — | Command-line arguments after the script path. |
 | `env_vars` | `Dict[str, str]` | — | Extra environment variables for the script (merged over the process environment). Not for secrets in YAML: use Dagster env templating. |
 | `cwd` | `str` | — | Working directory for the script. |

@@ -65,3 +65,13 @@ def test_real_run_through_uv_and_pipes(tmp_path):
     md = result.asset_materializations_for_node("order_total")[0].metadata
     assert md["total"].value == 12 and md["rows"].value == 3
     assert md["uv_command"].value.startswith("uv run --no-project --isolated --with dagster-pipes")
+
+
+def test_deprecated_and_delegates_to_pipes_python_asset():
+    comp = mod.UvScriptAssetComponent(asset_name="x", script_path="s.py", requirements=["pandas"], python_version="3.11")
+    attrs = comp.to_pipes_python_attributes()
+    assert attrs["mode"] == "uv" and attrs["value_from_custom_message"] is True
+    assert attrs["requirements"] == ["pandas"] and attrs["python_version"] == "3.11"
+    with pytest.warns(DeprecationWarning, match="pipes_python_asset"):
+        (a,) = comp.build_defs(None).assets
+    assert "python" in a.specs_by_key[dg.AssetKey("x")].kinds

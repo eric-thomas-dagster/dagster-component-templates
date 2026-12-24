@@ -1,28 +1,57 @@
 # Python Asset
 
-Run UI-authored, inline Python source as a Dagster asset -- the plain "write Python here" case.
+Run Python as a Dagster asset -- the general-purpose Python component. Exactly one of:
 
-## Why this exists alongside `python_callable_asset` and `script_evaluator`
+- **`code`**: inline, UI-authored Python source. `code` IS the whole asset body; whatever you
+  assign to `result` becomes the asset's value. Runs in a subprocess (see the security model).
+- **`callable_path`**: `'module.path:function_name'` of an importable function, called in the
+  run's own process with `args`, `kwargs`, each `inputs` value under its own name (when the
+  function declares that parameter or `**kwargs`), and `params` / `context` when the function
+  declares a parameter of that name. Its return value is the asset's value; a returned
+  `dg.Output` or `dg.MaterializeResult` passes through.
 
-Three different shapes for "run Python as a Dagster asset" already exist in this repo, and
-each covers a distinct case:
+Related components: `python_callable_asset` is the variant for callables that expect an emulated
+Airflow task context (`context_mode: airflow`); `transforms/script_evaluator` runs a script per
+record or batch against one upstream DataFrame. Otherwise, use `python_asset`.
 
-- **`python_callable_asset`** -- code already lives in an importable module; you point at it
-  with `callable_path: 'module.path:function_name'`. Oriented at Airflow-migration use cases
-  (an Airflow-compatible execution context, Jinja templating, `ti.xcom_pull`, etc.).
-- **`transforms/script_evaluator`** -- runs a script **per record or per batch against one
-  upstream DataFrame** (the Dagster analog of StreamSets' Script Evaluator processor). It
-  always takes exactly one DataFrame input and always produces a DataFrame output.
-- **`python_asset`** (this component) -- the plain case: no module to point at, no required
-  DataFrame-in/DataFrame-out shape. `code` IS the whole asset body. Zero or more named upstream
-  values are loaded via `inputs`, a static `params` dict is available, and whatever you assign
-  to `result` becomes the asset's materialized value (any picklable Python object -- a dict, a
-  DataFrame, a string, `None`, anything).
+## Calling a function
 
-If your code already lives in a module, use `python_callable_asset`. If you're transforming one
-upstream DataFrame row-by-row or as a batch, use `script_evaluator`. Otherwise, `python_asset`.
+```yaml
+type: dagster_community_components.PythonAssetComponent
+attributes:
+  asset_name: scored_orders
+  callable_path: mypkg.scoring:score
+  inputs:
+    orders: raw/orders          # passed as score(orders=...)
+  kwargs:
+    threshold: 0.8
+  params:
+    region: emea                # passed as params= if score declares it
+  timeout_seconds: 600          # unset: no limit for a callable
+  retry_policy_max_retries: 2
+  pool: scoring
+```
 
-## SECURITY MODEL
+## Loops (`loop_*`, callable_path only)
+
+- `loop_max_iterations: N` calls the function up to N times and materializes the last result
+  (`iterations_run` metadata).
+- `loop_until_callable_path: mypkg.checks:done` is called as `done(loop=LoopState)` after each
+  iteration (`loop.result`, `loop.previous` (None on the first iteration), `loop.index`
+  (1-based), `loop.max_iterations`). Return `True` or `(True, reason)` to stop; any non-bool
+  return fails the step, and so does reaching N without a stop. Without it, the loop runs a fixed
+  N times.
+- `loop_mode: feedback` feeds a DataFrame back: the function receives the current frame under the
+  `loop_feedback_input` name (plus `iteration_number`, 0-based, if declared) and returns
+  `(iteration_df, output_df)` or a dict of named DataFrames including
+  `loop_feedback_iteration_output`. The iteration frame is fed back until it is empty; other
+  outputs are unioned. `loop_on_max_iterations` (warn / fail / append_remaining) handles rows still
+  iterating at N.
+
+The whole loop is one step: a retry re-runs it from the first iteration, and `timeout_seconds`
+bounds the whole loop.
+
+## SECURITY MODEL (`code`)
 
 This component executes **arbitrary Python a user wrote**. It is **not** a security sandbox
 against a malicious author, and mirrors `script_evaluator`'s own documented posture exactly:
@@ -73,14 +102,13 @@ execution namespace under its own name as well as under `inputs[name]`.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name (or '/' path). |
-| `code` | `str` | Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's material… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `params` | `Dict[str, Any]` | — | Static dict bound as `params` in the code's namespace. |
-| `timeout_seconds` | `float` | `60.0` | Hard wall-clock timeout for the whole execution -- the subprocess is terminated if `code` doesn't finish in time. |
+| `params` | `Dict[str, Any]` | — | Static dict bound as `params` in the code's namespace (with callable_path: passed as `params` when the function declares it). |
+| `timeout_seconds` | `float` | — | code: hard wall-clock timeout for the whole execution -- the subprocess is terminated if `code` doesn't finish in time (60 when unset). callable_path: fail the step if the call (every loop iteration included) hasn't retu… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -93,11 +121,31 @@ execution namespace under its own name as well as under `inputs[name]`.
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Extra asset tags. |
 | `kinds` | `List[str]` | — | Asset kinds. Defaults to ['python']. |
 
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the whole step (every loop iteration). |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace. |
+| `code` | `str` | — | Python source executed as the asset's whole body. Runs with `inputs` (dict of named upstream values) and `params` (static dict) already bound in scope. Assign a `result` variable -- its value becomes the asset's material… _(full docs in schema.json + component README)_ |
+| `callable_path` | `str` | — | Instead of `code`: 'module.path:function_name' of an importable function to call as the asset's body, in the run's own process. It receives `args`, `kwargs`, each `inputs` value under its own name (when it declares that… _(full docs in schema.json + component README)_ |
+| `args` | `List[Any]` | — | callable_path only: static positional arguments passed to the function. |
+| `kwargs` | `Dict[str, Any]` | — | callable_path only: static keyword arguments passed to the function. |
+| `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key} -- loads each upstream's full value via its IO manager and binds it to `inputs['name']` and to `name` itself in the code's namespace (with callable_path: passed as the keyword argument `name`). |
+| `loop_max_iterations` | `int` | — | callable_path only: call the function repeatedly, at most this many times, and materialize the last result (with `iterations_run` metadata). Unset (default): call it once. |
+| `loop_until_callable_path` | `str` | — | With loop_max_iterations: 'module.path:function_name' called as until(loop=LoopState) after every iteration (`loop.result`, `loop.previous`, `loop.index` (1-based), `loop.max_iterations`). Return True or (True, reason) t… _(full docs in schema.json + component README)_ |
+| `loop_mode` | `Literal['repeat', 'feedback']` | `"repeat"` | With loop_max_iterations: 'repeat' (default) calls the function with the same inputs every iteration. 'feedback' feeds a DataFrame back: the function receives the current frame under the loop_feedback_input name (and `it… _(full docs in schema.json + component README)_ |
+| `loop_feedback_input` | `str` | — | loop_mode 'feedback': the `inputs` entry holding the starting frame (and receiving the fed-back frame). May be omitted when `inputs` has one entry. |
+| `loop_feedback_iteration_output` | `str` | `"iteration"` | loop_mode 'feedback' with dict returns: the key of the output fed back as the next input. |
+| `loop_feedback_output` | `str` | — | loop_mode 'feedback' with dict returns: the unioned output the asset returns. Unset: the only non-iteration output, or a dict {name: unioned DataFrame} when there are several. |
+| `loop_on_max_iterations` | `Literal['warn', 'fail', 'append_remaining']` | `"warn"` | loop_mode 'feedback': what happens when loop_max_iterations is reached with rows still in the iteration frame: warn (log a warning, drop them), fail (fail the step), append_remaining (union them into the returned output). |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name; slot counts are configured at the deployment level). |
 
 [//]: # (FIELDS:END)
 

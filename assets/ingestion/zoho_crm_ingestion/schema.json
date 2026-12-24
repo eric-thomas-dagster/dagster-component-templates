@@ -18,6 +18,17 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Zoho CRM connection to use, set up once in this project. Its login is used instead of access_token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ZohoCrmResource"
+      ]
+    },
     "access_token": {
       "ui:widget": "password",
       "type": "string",

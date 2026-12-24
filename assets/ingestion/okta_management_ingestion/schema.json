@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Okta connection to use, set up once in this project. Its login is used instead of org_url and api_token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "OktaResource"
+      ]
+    },
     "org_url": {
       "type": "string",
       "label": "Org Url",
       "description": "Your Okta org URL.",
-      "required": true
+      "required": false,
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_token": {
       "ui:widget": "password",

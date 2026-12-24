@@ -336,6 +336,18 @@ def _resolve_secret(value, env_var, field):
     return value
 
 
+# BEGIN shared sign-in (inlined per component; keep copies identical, see tests/test_signed_in_connections.py)
+def _sign_in(context, resource_key):
+    """The connection chosen in resource_key, and the Authorization header it signs its own calls with."""
+    connection = getattr(context.resources, resource_key)
+    client = connection.get_client()
+    try:
+        return connection, client.headers["Authorization"]
+    finally:
+        client.close()
+# END shared sign-in
+
+
 class OktaManagementIngestionComponent(Component, Model, Resolvable):
     """Ingest Okta org data (users, groups, apps) via the Management API using dlt's generic REST API source. Distinct from okta_system_log_ingestion, which covers audit/system logs only.
 
@@ -352,7 +364,8 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
-    org_url: str = Field(description='Your Okta org URL.')
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Okta connection to use, set up once in this project. Its login is used instead of org_url and api_token.")
+    org_url: Optional[str] = Field(default=None, description='Your Okta org URL.')
 
     api_token: Optional[str] = Field(default=None, description='Okta API token (SSWS), created under Security > API > Tokens.')
     api_token_env_var: Optional[str] = Field(default=None, description="Env var holding the Okta API token; read at run time. Alternative to api_token, so the secret never appears in YAML.", json_schema_extra={"ui:widget": "env_var"})
@@ -722,6 +735,8 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Okta Management Ingestion', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.org_url):
+            raise ValueError("Choose a connection in resource_key, or set org_url.")
         _column_lineage_md = _column_lineage_metadata(self)
         component = self
         asset_name = self.asset_name
@@ -812,7 +827,7 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-          @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+          @asset(required_resource_keys={self.resource_key} if self.resource_key else None, pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -828,7 +843,7 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
 
             context.log.info(f"Starting Okta (Management API) ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-            if _resolve_secret(self.api_token, self.api_token_env_var, 'api_token') is None:
+            if not self.resource_key and _resolve_secret(self.api_token, self.api_token_env_var, 'api_token') is None:
                 raise ValueError(
                     f"{self.asset_name}: api_token is not set. If it's templated from an environment "
                     "variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that variable has a value "
@@ -838,8 +853,8 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
             resources_list = [r.strip() for r in resources.split(",")]
             config = {
                 "client": {
-                    "base_url": self.org_url.rstrip("/"),
-                    "auth": {"type": "api_key", "api_key": f"SSWS {_resolve_secret(self.api_token, self.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
+                    "base_url": getattr(context.resources, self.resource_key).org_url.rstrip("/") if self.resource_key else self.org_url.rstrip("/"),
+                    "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "api_key", "api_key": f"SSWS {_resolve_secret(self.api_token, self.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
                 },
                 "resources": [],
             }
@@ -958,7 +973,7 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
             for r in _all_resource_names
         }
 
-        @multi_asset(pool=self.pool,
+        @multi_asset(required_resource_keys={self.resource_key} if self.resource_key else None, pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -987,8 +1002,8 @@ class OktaManagementIngestionComponent(Component, Model, Resolvable):
 
             config = {
                 "client": {
-                    "base_url": component.org_url.rstrip("/"),
-                    "auth": {"type": "api_key", "api_key": f"SSWS {_resolve_secret(component.api_token, component.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
+                    "base_url": getattr(context.resources, self.resource_key).org_url.rstrip("/") if self.resource_key else component.org_url.rstrip("/"),
+                    "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "api_key", "api_key": f"SSWS {_resolve_secret(component.api_token, component.api_token_env_var, 'api_token')}", "name": "Authorization", "location": "header"},
                 },
                 "resources": [_resource_endpoint_map[r] for r in selected_names],
             }

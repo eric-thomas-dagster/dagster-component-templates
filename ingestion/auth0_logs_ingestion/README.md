@@ -15,7 +15,12 @@ Pull Auth0 tenant logs via the Management API /api/v2/logs endpoint.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `auth0_domain` | `str` | Auth0 tenant domain (e.g. 'acme.us.auth0.com') |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Auth0 connection to use, set up once in this project. Its login is used instead of auth0_domain and mgmt_token_env. Its application needs the read:logs permission. |
 
 ### Execution
 
@@ -61,6 +66,7 @@ Pull Auth0 tenant logs via the Management API /api/v2/logs endpoint.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `auth0_domain` | `str` | — | Auth0 tenant domain (e.g. 'acme.us.auth0.com') |
 | `mgmt_token_env` | `str` | `"AUTH0_MGMT_TOKEN"` | Env var with Mgmt API access token |
 | `lookback_hours` | `int` | `24` | How far back |
 | `log_type_filter` | `str` | — | Filter by log type code (e.g. 's' for success login) |

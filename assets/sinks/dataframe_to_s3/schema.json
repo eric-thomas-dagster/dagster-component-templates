@@ -56,6 +56,17 @@
       ],
       "ui:widget": "select"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Amazon S3 connection to use, set up once in this project. Its login, region and endpoint are used instead of the aws_ settings and endpoint_url. The bucket is still set here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource"
+      ]
+    },
     "aws_access_key_env_var": {
       "type": "string",
       "label": "Aws Access Key Env Var",

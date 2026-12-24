@@ -18,6 +18,12 @@ This component receives a DataFrame from an upstream Dagster asset and writes it
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `key` | `str` | S3 object key / path within bucket, e.g. `data/output/results.parquet`. Supports opt-in placeholders substituted at materialization time: `{partition_key}` (stringified `context.partition_key`), `{run_id}` (`context.run… _(full docs in schema.json + component README)_ |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Amazon S3 connection to use, set up once in this project. Its login, region and endpoint are used instead of the aws_ settings and endpoint_url. The bucket is still set here. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

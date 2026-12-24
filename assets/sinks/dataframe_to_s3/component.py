@@ -343,6 +343,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
         )
     )
     format: str = Field(default="parquet", description="Output format: 'parquet', 'csv', or 'json'")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Amazon S3 connection to use, set up once in this project. Its login, region and endpoint are used instead of the aws_ settings and endpoint_url. The bucket is still set here.")
     aws_access_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var with AWS access key ID. None = use IAM role or ~/.aws/credentials",
@@ -576,6 +577,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
         key = self.key
         format = self.format
         aws_access_key_env_var = self.aws_access_key_env_var
+        resource_key = self.resource_key
         aws_secret_key_env_var = self.aws_secret_key_env_var
         aws_region = self.aws_region
         compression = self.compression
@@ -710,7 +712,8 @@ class DataframeToS3Component(Component, Model, Resolvable):
                 upstream = upstream[_keep]
             try:
                 import boto3
-                import s3fs
+                if not resource_key:
+                    import s3fs  # noqa: F401
             except ImportError:
                 raise ImportError(
                     "boto3 and s3fs required: pip install boto3 s3fs"
@@ -742,14 +745,14 @@ class DataframeToS3Component(Component, Model, Resolvable):
                                  f"name columns the DataFrame doesn't have.")
 
             storage_options: dict = {}
-            if aws_access_key_env_var:
+            if aws_access_key_env_var and not resource_key:
                 storage_options = {
                     "key": _require_env(aws_access_key_env_var),
                     "secret": _require_env(aws_secret_key_env_var),
                 }
-            if aws_region:
+            if aws_region and not resource_key:
                 storage_options["client_kwargs"] = {"region_name": aws_region}
-            if endpoint_url:
+            if endpoint_url and not resource_key:
                 storage_options.setdefault("client_kwargs", {})["endpoint_url"] = endpoint_url
 
             _codec = (compression or "").strip().lower() or None
@@ -783,6 +786,23 @@ class DataframeToS3Component(Component, Model, Resolvable):
                 else:
                     raise ValueError(f"Unsupported format '{format}'. Must be 'parquet', 'csv', or 'json'.")
 
+            def _save(frame, path):
+                if not resource_key:
+                    return _write(frame, path)
+                # The connection's own client does the upload, so every way it can sign in works (keys, profile, role, endpoint).
+                import tempfile
+                from pathlib import Path
+
+                client, key_ = getattr(context.resources, resource_key).get_client(), path.removeprefix(f"s3://{bucket}/")
+                with tempfile.TemporaryDirectory() as folder:
+                    local = Path(folder, "data")
+                    _write(frame, str(local))
+                    if local.is_dir():  # partition_cols: one file per value, in folders under the key
+                        for file in (p for p in local.rglob("*") if p.is_file()):
+                            client.upload_file(str(file), bucket, f"{key_.rstrip('/')}/{file.relative_to(local).as_posix()}")
+                    else:
+                        client.upload_file(str(local), bucket, key_)
+
             _paths = []
             if _row_cols:
                 for _vals, _group in upstream.groupby(_row_cols, dropna=False, sort=True):
@@ -791,11 +811,11 @@ class DataframeToS3Component(Component, Model, Resolvable):
                     for _c, _v in zip(_row_cols, _vals):
                         _k = _k.replace("{row." + _c + "}", "" if pd.isna(_v) else str(_v))
                     _p = f"s3://{bucket}/{_k}"
-                    _write(_group.drop(columns=_row_cols) if drop_routing_columns else _group, _p)
+                    _save(_group.drop(columns=_row_cols) if drop_routing_columns else _group, _p)
                     _paths.append(_p)
                 s3_path = _paths[0] if _paths else s3_path
             else:
-                _write(upstream, s3_path)
+                _save(upstream, s3_path)
                 _paths.append(s3_path)
 
             context.log.info(f"Wrote {len(upstream)} rows to {len(_paths)} object(s) ({s3_path}) as {format}")
@@ -812,7 +832,8 @@ class DataframeToS3Component(Component, Model, Resolvable):
                 }
             )
 
-        @asset(backfill_policy=_backfill_policy_obj, retry_policy=_retry_policy, 
+        @asset(backfill_policy=_backfill_policy_obj, retry_policy=_retry_policy,
+            required_resource_keys={resource_key} if resource_key else None,
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             partitions_def=partitions_def,

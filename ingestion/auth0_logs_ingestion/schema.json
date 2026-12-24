@@ -17,11 +17,26 @@
       "description": "Dagster asset name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Auth0 connection to use, set up once in this project. Its login is used instead of auth0_domain and mgmt_token_env. Its application needs the read:logs permission.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "Auth0Resource"
+      ]
+    },
     "auth0_domain": {
       "type": "string",
       "label": "Auth0 Domain",
       "description": "Auth0 tenant domain (e.g. 'acme.us.auth0.com')",
-      "required": true
+      "required": false,
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "mgmt_token_env": {
       "type": "string",

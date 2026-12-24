@@ -17,6 +17,12 @@ Pull GitHub Enterprise / Org audit log via /orgs/:org/audit-log.
 | `asset_name` | `str` | Dagster asset name |
 | `org` | `str` | GitHub organization slug |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the GitHub connection to use, set up once in this project. Its login is used instead of token_env. Its token needs the audit_log:read scope. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

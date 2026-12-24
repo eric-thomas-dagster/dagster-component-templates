@@ -17,6 +17,17 @@
       "description": "Name of the asset to create",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the CouchDB connection to use, set up once in this project. Its address and login are used instead of url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "CouchDBResource"
+      ]
+    },
     "url_env_var": {
       "type": "string",
       "label": "Url Env Var",

@@ -4,14 +4,14 @@ Run one or more SQL statements against ANY already-registered database resource 
 `.get_connection()` -- the DBAPI-connection pattern already shared by postgres_resource,
 mysql_resource, duckdb_resource, databricks_sql_resource, mssql_resource, oracle_resource,
 db2_resource, doris_resource, starburst_resource, starrocks_resource, timescaledb_resource, and
-trino_resource in this repo. One component instead of twelve near-identical
-`<dialect>_sql_asset`s.
+trino_resource and snowflake_resource in this repo. One component instead of a
+near-identical `<dialect>_sql_asset` per database.
 
-Snowflake is intentionally NOT included here: `snowflake_sql_asset` already covers it with
-Snowflake-specific niceties this component doesn't attempt to generalize -- the real
-`cursor.execute(sql, num_statements=0)` auto-multi-statement-split and `%(name)s` pyformat
-parameters are Snowflake-connector-specific, not a cross-driver guarantee. Use
-`snowflake_sql_asset` for Snowflake; use this component for everything else.
+Snowflake runs on snowflake_resource: session setup (`USE WAREHOUSE ...`) goes in `pre_sql`,
+and `num_statements` passes the Snowflake connector's own multi-statement switch
+(`cursor.execute(sql, num_statements=0)`) for a `sql`/`sql_file` text holding several
+statements. `num_statements` is a driver keyword, not a cross-driver guarantee, so it is
+opt-in and unset by default.
 
 Because the underlying drivers differ, two things are intentionally NOT invented into a fake
 universal contract here, and are called out in the README instead:
@@ -1005,8 +1005,9 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "connection (directly, or via its own @contextmanager). Matches postgres_resource, "
             "mysql_resource, duckdb_resource, databricks_sql_resource, mssql_resource, "
             "oracle_resource, db2_resource, doris_resource, starburst_resource, "
-            "starrocks_resource, timescaledb_resource, trino_resource. For Snowflake, use "
-            "snowflake_sql_asset instead. Set exactly one of resource_key / connection_string_env_var "
+            "starrocks_resource, timescaledb_resource, trino_resource, snowflake_resource (for "
+            "Snowflake, put USE statements in pre_sql and set num_statements: 0 to run a "
+            "multi-statement sql text). The preferred way to connect. Set exactly one of resource_key / connection_string_env_var "
             "(unless dry_run is True, which needs neither). NOTE: using resource_key means this "
             "asset's required_resource_keys names it, which is Dagster's own hard requirement "
             "for reading a resource dynamically by name -- a project that hasn't registered this "
@@ -1031,10 +1032,19 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "load cleanly regardless of whether the env var is set yet; a missing/empty env var "
             "only fails at materialization time, with a clear message. Set exactly one of "
             "resource_key / connection_string_env_var (unless dry_run is True, which needs "
-            "neither). Named to match sql_monitor's and external_sql_asset's own "
-            "connection_string_env_var convention. (Accepts the old `connection_env_var` and "
-            "`connection_env` YAML keys too, for back-compat.)"
+            "neither). The one field to use when connecting without a resource (named like "
+            "sql_monitor's and external_sql_asset's connection_string_env_var)."
         ),
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    connection_env_var: Optional[str] = Field(
+        default=None,
+        description="Deprecated alias of `connection_string_env_var` (kept so existing YAML loads). Use `connection_string_env_var`.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    connection_env: Optional[str] = Field(
+        default=None,
+        description="Deprecated alias of `connection_string_env_var` (kept so existing YAML loads). Use `connection_string_env_var`.",
         json_schema_extra={"ui:widget": "env_var"},
     )
     dry_run: bool = Field(
@@ -1060,6 +1070,16 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "behavior `sql_statements` already has, without writing it as a list. Requires the "
             "`sqlparse` package; raises a clear error at materialization time if it isn't "
             "installed. Invalid together with `sql_statements` (already a list of statements)."
+        ),
+    )
+    num_statements: Optional[int] = Field(
+        default=None,
+        description=(
+            "Only applies to `sql`/`sql_file`: pass `num_statements=<n>` to cursor.execute() so a "
+            "driver that supports it runs every ;-separated statement of the text in one call. "
+            "The Snowflake connector does (0 = any number of statements; it splits the text "
+            "itself, quote- and comment-aware). Other drivers reject the keyword. Invalid together "
+            "with `sql_statements` or `split_statements`. Unset (default): no keyword is passed."
         ),
     )
     parameters: Optional[Union[Dict[str, Any], List[Any]]] = Field(default=None, description="Bind parameters applied to every statement -- a dict for named placeholders, or a list/tuple for positional ones. Placeholder style is whatever the underlying driver's DBAPI paramstyle is (e.g. pyformat %(name)s for psycopg2/mysql-connector, qmark ? or named :name for pyodbc/oracledb, positional %s for psycopg2) -- passed through as-is, not translated.")
@@ -1181,7 +1201,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
-    pre_sql: Optional[List[str]] = Field(default=None, description="Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres) or ['USE mydb'] (MySQL) -- write whatever your dialect needs; this component doesn't guess it for you.")
+    pre_sql: Optional[List[str]] = Field(default=None, description="Dialect-specific statements run before the main SQL, e.g. ['SET search_path TO analytics'] (Postgres), ['USE mydb'] (MySQL) or ['USE WAREHOUSE wh', 'USE ROLE analyst'] (Snowflake) -- write whatever your dialect needs; this component doesn't guess it for you.")
     commit_per_statement: bool = Field(
         default=False,
         description=(
@@ -1387,6 +1407,39 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds', 'sql_statements', 'pre_sql'), csv=(), tags=('asset_tags',))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _fold_deprecated_connection_fields(cls, data):
+        """connection_env_var / connection_env are older names of connection_string_env_var: copy
+        either one into connection_string_env_var (the deprecated key stays set, so build_defs can
+        warn)."""
+        if not isinstance(data, dict):
+            return data
+        legacy = [data.get(k) for k in ("connection_env_var", "connection_env") if data.get(k)]
+        if not legacy:
+            return data
+        names = set(legacy) | ({data["connection_string_env_var"]} if data.get("connection_string_env_var") else set())
+        if len(names) > 1:
+            raise ValueError(
+                "SqlAssetComponent: connection_string_env_var, connection_env_var and connection_env name "
+                f"different env vars ({sorted(names)}) -- set only connection_string_env_var."
+            )
+        out = dict(data)
+        out["connection_string_env_var"] = legacy[0]
+        return out
+
+    @model_validator(mode="after")
+    def _validate_num_statements(self):
+        if self.num_statements is None:
+            return self
+        if self.num_statements < 0:
+            raise ValueError(f"SqlAssetComponent: num_statements must be 0 or more, got {self.num_statements}.")
+        if self.sql_statements:
+            raise ValueError("SqlAssetComponent: `num_statements` only applies to `sql`/`sql_file` -- `sql_statements` already runs one statement per call.")
+        if self.split_statements:
+            raise ValueError("SqlAssetComponent: set either `num_statements` (the driver splits the text) or `split_statements` (sqlparse splits it), not both.")
+        return self
+
     @model_validator(mode="after")
     def _validate_run_window_exclude_dates(self):
         _assert_valid_run_window_calendar(
@@ -1455,6 +1508,13 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
+        for _old in ("connection_env_var", "connection_env"):
+            if getattr(component, _old):
+                import warnings
+                warnings.warn(
+                    f"SqlAssetComponent: `{_old}` is deprecated: use `connection_string_env_var` (same value).",
+                    DeprecationWarning, stacklevel=2,
+                )
         kinds = set(component.kinds) if component.kinds else {"sql"}
         resource_key = component.resource_key
         connection_env = component.connection_string_env_var
@@ -1772,15 +1832,17 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 "SqlAssetComponent: named_parameters couldn't detect the driver's DBAPI "
                                 f"paramstyle from {type(conn).__module__}.{type(conn).__name__} -- set `paramstyle`."
                             )
+                    # num_statements (sql/sql_file only, validated): the driver's own multi-statement keyword
+                    exec_kwargs = {"num_statements": component.num_statements} if component.num_statements is not None else {}
                     for i, stmt in enumerate(statements):
                         context.log.info(stmt)
                         if style is not None:
                             bound_sql, bound_params = _bind_named(stmt, dict(parameters), style)
-                            cursor.execute(bound_sql, bound_params)
+                            cursor.execute(bound_sql, bound_params, **exec_kwargs)
                         elif parameters:
-                            cursor.execute(stmt, parameters)
+                            cursor.execute(stmt, parameters, **exec_kwargs)
                         else:
-                            cursor.execute(stmt)
+                            cursor.execute(stmt, **exec_kwargs)
                         results.append({"statement": stmt, "rowcount": getattr(cursor, "rowcount", None)})
                         is_last = i == len(statements) - 1
                         if is_last and return_rows != "none":
@@ -1904,7 +1966,7 @@ def _enable_autocommit(conn, context) -> None:
     """autocommit: switch the underlying DBAPI connection to autocommit. psycopg/pyodbc/oracledb/
     snowflake-style drivers have an `autocommit` attribute, pymysql/mysqlclient an `autocommit()`
     method, sqlite3 uses isolation_level=None. A SQLAlchemy pooled raw_connection() is unwrapped
-    to its driver connection first. No switch at all: warn and carry on (Airflow does the same)."""
+    to its driver connection first. No switch at all: warn and carry on."""
     target = getattr(conn, "driver_connection", None) or getattr(conn, "dbapi_connection", None) or conn
     try:
         if (type(target).__module__ or "").split(".")[0] == "sqlite3":

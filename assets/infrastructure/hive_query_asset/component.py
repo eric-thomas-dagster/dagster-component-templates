@@ -1,6 +1,6 @@
 """HiveQueryAssetComponent.
 
-Run HiveQL against HiveServer2 as a Dagster asset -- the Airflow `HiveOperator` / `HiveServer2Hook.run` equivalent.
+Run HiveQL against HiveServer2 as a Dagster asset.
 Connects with PyHive (default) or impyla (both imported lazily), sets `hiveconf` properties for the session
 (`SET key=value`), substitutes `${name}` / `${hivevar:name}` / `${hiveconf:name}` placeholders from `params` and
 `hiveconf`, and runs each `;`-separated statement of `hql` (or `hql_file`) in order. With `fetch_results: true`

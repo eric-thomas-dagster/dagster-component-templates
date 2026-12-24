@@ -2794,21 +2794,64 @@ def _sensor_target_kwargs(actions: List[Action], name: str, *, multi_asset: bool
 
 
 def _run_status_target_kwargs(actions: List[Action], name: str) -> Dict[str, Any]:
-    """Target for a run_status_sensor, which only accepts job definitions (no job_name string, no
-    asset selection): materialize-only actions get an asset job over their keys; a launch_job can't
-    be targeted by name here, so it gets a warning (see _sensor_target_kwargs)."""
+    """Target for a run_status_sensor. Dagster's decorator only takes job definitions (no job_name
+    string, no asset selection), so: materialize-only actions get an asset job over their keys; a
+    single launch_job is targeted by name (`request_job_name`, see _make_run_status_sensor), which
+    Dagster resolves against the job defined anywhere in the code location (e.g. by an asset_job
+    component), and reports an unknown name when the definitions load."""
     target = _sensor_target_kwargs(actions, name)
     if "asset_selection" in target:
         return {"request_job": dg.define_asset_job(name=f"{name}__materialize", selection=target["asset_selection"])}
     if "job_name" in target:
-        import logging as _logging
-
-        _logging.getLogger(__name__).warning(
-            f"event_automation sensor {name!r}: a run-status trigger can't launch job "
-            f"{target['job_name']!r} by name (Dagster's run_status_sensor needs the job definition); "
-            "its RunRequests will be refused. Use a materialize action, or trigger the job from another sensor."
-        )
+        return {"request_job_name": target["job_name"]}
     return {}
+
+
+def _job_name_target(job_name: str):
+    from dagster._core.definitions.target import AutomationTarget
+
+    return AutomationTarget(resolvable_to_job=job_name)
+
+
+class _RunStatusSensorForJobName(dg.RunStatusSensorDefinition):
+    """A run_status_sensor whose RunRequests launch a job referenced by name, the way
+    `@dg.sensor(job_name=...)` does. Dagster's run_status_sensor only accepts job definitions in
+    request_job, and a job defined by another component (asset_job, ...) isn't available here, so
+    without a target every RunRequest is refused at tick time. The name resolves when the code
+    location loads; an unknown name fails there ('targets job ... which was not found')."""
+
+    def __init__(self, *, request_job_name: str, **kwargs):
+        super().__init__(**kwargs)
+        self._request_job_name = request_job_name
+        self._targets = [_job_name_target(request_job_name)]
+
+    def with_attributes(self, *, jobs=None, metadata=None):
+        # The components loader calls this to stamp metadata on every definition; the base class
+        # rebuilds a plain RunStatusSensorDefinition and drops a by-name target, so keep it here.
+        if jobs:
+            return super().with_attributes(jobs=jobs, metadata=metadata)
+        return _RunStatusSensorForJobName(
+            request_job_name=self._request_job_name,
+            name=self.name,
+            run_status=self._run_status,
+            run_status_sensor_fn=self._run_status_sensor_fn,
+            minimum_interval_seconds=self.minimum_interval_seconds,
+            description=self.description,
+            monitored_jobs=self._monitored_jobs,
+            monitor_all_code_locations=self._monitor_all_code_locations,
+            default_status=self.default_status,
+            tags=self._tags,
+            metadata=metadata if metadata is not None else self._metadata,
+            required_resource_keys=self._raw_required_resource_keys,
+        )
+
+
+def _make_run_status_sensor(fn, **kwargs) -> dg.SensorDefinition:
+    """`@dg.run_status_sensor(**kwargs)(fn)`, plus `request_job_name` (a job targeted by name)."""
+    request_job_name = kwargs.pop("request_job_name", None)
+    if request_job_name is None:
+        return dg.run_status_sensor(**kwargs)(fn)
+    return _RunStatusSensorForJobName(request_job_name=request_job_name, run_status_sensor_fn=fn, **kwargs)
 
 
 def _build_run_status_sensor(
@@ -2824,7 +2867,6 @@ def _build_run_status_sensor(
         **_run_status_target_kwargs(actions, name),
     }
 
-    @dg.run_status_sensor(**decorator_kwargs)
     def _sensor(context: dg.RunStatusSensorContext):
         run = context.dagster_run
         if not _run_matches_filters(
@@ -2844,7 +2886,7 @@ def _build_run_status_sensor(
             return dg.SensorResult(run_requests=requests_out)
         return None
 
-    return _sensor
+    return _make_run_status_sensor(_sensor, **decorator_kwargs)
 
 
 def _build_asset_materialized_sensor(
@@ -3066,13 +3108,14 @@ def _build_run_duration_sensor(
     success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
     fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
 
-    @dg.run_status_sensor(**success_kwargs)
-    def _on_success(context: dg.RunStatusSensorContext):
+    def _on_success_fn(context: dg.RunStatusSensorContext):
         return _handle(context, "SUCCESS")
 
-    @dg.run_status_sensor(**fail_kwargs)
-    def _on_failure(context: dg.RunStatusSensorContext):
+    def _on_failure_fn(context: dg.RunStatusSensorContext):
         return _handle(context, "FAILURE")
+
+    _on_success = _make_run_status_sensor(_on_success_fn, **success_kwargs)
+    _on_failure = _make_run_status_sensor(_on_failure_fn, **fail_kwargs)  # noqa: F841 (see below)
 
     def _handle(context: dg.RunStatusSensorContext, status: str):
         run = context.dagster_run

@@ -116,9 +116,6 @@
                 "ui:widget": "env_var"
               }
             },
-            "required": [
-              "webhook_url_env_var"
-            ],
             "type": "object",
             "description": "Post to a Microsoft Teams channel."
           },
@@ -197,6 +194,17 @@
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"
+    },
+    "teams_resource_key": {
+      "type": "string",
+      "label": "Teams Connection",
+      "description": "Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). Each rule's `teams` posts to its webhook unless it has one of its own, so it can be left empty: {}.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MSTeamsResource"
+      ]
     },
     "ui_url": {
       "type": "string",

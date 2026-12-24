@@ -181,12 +181,25 @@
       "properties": {
         "webhook_url_env_var": {
           "type": "string",
-          "description": "Env var with a Teams Workflows / incoming-webhook URL."
+          "description": "Env var with a Teams Workflows / incoming-webhook URL.",
+          "required": false,
+          "default": null
         }
       },
       "required": false,
       "label": "Teams",
       "description": "Post to a Microsoft Teams channel."
+    },
+    "teams_resource_key": {
+      "type": "string",
+      "label": "Teams Connection",
+      "description": "Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). Alerts go to its webhook, unless `teams` has one of its own.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MSTeamsResource"
+      ]
     },
     "dry_run": {
       "type": "boolean",

@@ -323,7 +323,7 @@ class SlackTarget(dg.Model):
 
 
 class TeamsTarget(dg.Model):
-    webhook_url_env_var: str = Field(description="Env var with a Teams Workflows / incoming-webhook URL.")
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Env var with a Teams Workflows / incoming-webhook URL.")
 
 
 def alert_text(kind: str, label: str, value_text: str, condition_text: str, link: Optional[str], detail: str) -> Tuple[str, str]:
@@ -640,6 +640,22 @@ def _post_to_slack(target, text: str, blocks: list, longest_wait: float = 30) ->
 # END slack alert
 
 
+# BEGIN teams alert (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+def _teams_target(target, connection, context, where="teams"):
+    """The `teams` settings, with the webhook of the connection `teams_resource_key` names unless they have one of their own."""
+    class Login(dg.Model):
+        teams_resource_key: Optional[str] = None
+        webhook_url_env_var: str = "MSTEAMS_WEBHOOK_URL"  # what the connection goes by when it doesn't say
+
+    if target.webhook_url_env_var:
+        return target
+    if not connection:
+        raise ValueError(f"{where}: set webhook_url_env_var, or teams_resource_key to a Teams connection.")
+    login = _use_connection(Login(teams_resource_key=connection), context, {"webhook_url_env_var": "webhook_url_env_var"}, key="teams_resource_key")
+    return target.model_copy(update={"webhook_url_env_var": login.webhook_url_env_var})
+# END teams alert
+
+
 def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[str, str]], link: Optional[str], link_label: str,
                        email: Optional[EmailTarget], slack: Optional[SlackTarget], teams: Optional[TeamsTarget],
                        dry_run: bool, out_dir: Optional[str], log: Any) -> List[Dict[str, Any]]:
@@ -775,6 +791,11 @@ class MetricThresholdAlertComponent(dg.Component, dg.Model, dg.Resolvable):
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     teams: Optional[TeamsTarget] = Field(default=None, description="Notify Microsoft Teams.")
+    teams_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). Alerts go to its webhook, unless `teams` has one of its own.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     email: Optional[EmailTarget] = Field(default=None, description="Notify by email.")
     dry_run: bool = Field(default=False, description="Write the would-be notifications to output_dir instead of sending them.")
     output_dir: str = Field(default="out/metric_alerts", description="Folder for dry-run payloads.")
@@ -795,6 +816,8 @@ class MetricThresholdAlertComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("period needs time_column")
         if self.slack and not self.slack_resource_key and not (self.slack.webhook_url_env_var or (self.slack.bot_token_env_var and self.slack.channel)):
             raise ValueError("slack: set webhook_url_env_var, or bot_token_env_var + channel")
+        if self.teams and not (self.teams.webhook_url_env_var or self.teams_resource_key):
+            raise ValueError("teams: set webhook_url_env_var, or teams_resource_key")
         if self.email and self.email.provider == "smtp" and not self.email.smtp_host:
             raise ValueError("email provider smtp needs smtp_host")
         return self
@@ -864,6 +887,8 @@ class MetricThresholdAlertComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         if self.slack or self.slack_resource_key:
             self = self.model_copy(update={"slack": _slack_target(self.slack or SlackTarget(), self.slack_resource_key, context)})
+        if self.teams or self.teams_resource_key:
+            self = self.model_copy(update={"teams": _teams_target(self.teams or TeamsTarget(), self.teams_resource_key, context)})
         key = dg.AssetKey.from_user_string(self.asset_key)
         component = self
         extra = {}

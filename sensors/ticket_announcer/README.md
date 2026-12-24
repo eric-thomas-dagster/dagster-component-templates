@@ -38,6 +38,7 @@ Without a filter, every issue in a busy repo/team would get announced. `github_i
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write`. |
 | `teams_team_id` | `str` | — | platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link). |
 | `teams_channel_id` | `str` | — | platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
+| `teams_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams… _(full docs in schema.json + component README)_ |
 | `teams_tenant_id_env_var` | `str` | `"TEAMS_TENANT_ID"` | platform='teams'. Env var holding the Azure AD tenant id. |
 | `teams_client_id_env_var` | `str` | `"TEAMS_CLIENT_ID"` | platform='teams'. Env var holding the Azure AD app registration client id. |
 | `teams_client_secret_env_var` | `str` | `"TEAMS_CLIENT_SECRET"` | platform='teams'. Env var holding the Azure AD app registration client secret. |

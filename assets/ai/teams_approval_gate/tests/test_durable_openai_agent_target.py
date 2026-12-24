@@ -13,7 +13,7 @@ import uuid
 import dagster as dg
 import pytest
 
-from .conftest import load_component_module
+from .conftest import fake_teams, load_component_module
 
 HERE = pathlib.Path(__file__).resolve().parent
 DURABLE_OPENAI_AGENT_PY = HERE.parents[1] / "durable_openai_agent" / "component.py"
@@ -90,21 +90,16 @@ def _fake_graph(monkeypatch, mod, *, replies_by_message_id):
     posted = []
     state = {"n": 0}
 
-    def fake_bearer(fs, tenant_env, client_id_env, client_secret_env, refresh_token_env):
-        return "fake-bearer"
-
-    def fake_post(bearer, team_id, channel_id, html):
+    def fake_post(team_id, channel_id, html, attachments=None):
         state["n"] += 1
         mid = f"msg-{state['n']}"
         posted.append({"team_id": team_id, "channel_id": channel_id, "html": html, "message_id": mid})
-        return {"message_id": mid, "web_url": f"https://teams.example/{mid}"}
+        return {"id": mid, "webUrl": f"https://teams.example/{mid}"}
 
-    def fake_replies(bearer, team_id, channel_id, message_id):
+    def fake_replies(team_id, channel_id, message_id):
         return replies_by_message_id.get(message_id, [])
 
-    monkeypatch.setattr(mod, "_get_teams_bearer", fake_bearer)
-    monkeypatch.setattr(mod, "_post_teams_message", fake_post)
-    monkeypatch.setattr(mod, "_get_teams_replies", fake_replies)
+    fake_teams(monkeypatch, mod, post_to_channel=fake_post, read_replies=fake_replies)
     return posted
 
 

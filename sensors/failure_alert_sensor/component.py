@@ -57,7 +57,7 @@ class SlackTarget(dg.Model):
 
 
 class TeamsTarget(dg.Model):
-    webhook_url_env_var: str = Field(description="Env var with a Teams Workflows / incoming-webhook URL.")
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Env var with a Teams Workflows / incoming-webhook URL.")
 
 
 def _env(name: Optional[str], what: str) -> str:
@@ -383,6 +383,22 @@ def _post_to_slack(target, text: str, blocks: list, longest_wait: float = 30) ->
 # END slack alert
 
 
+# BEGIN teams alert (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+def _teams_target(target, connection, context, where="teams"):
+    """The `teams` settings, with the webhook of the connection `teams_resource_key` names unless they have one of their own."""
+    class Login(dg.Model):
+        teams_resource_key: Optional[str] = None
+        webhook_url_env_var: str = "MSTEAMS_WEBHOOK_URL"  # what the connection goes by when it doesn't say
+
+    if target.webhook_url_env_var:
+        return target
+    if not connection:
+        raise ValueError(f"{where}: set webhook_url_env_var, or teams_resource_key to a Teams connection.")
+    login = _use_connection(Login(teams_resource_key=connection), context, {"webhook_url_env_var": "webhook_url_env_var"}, key="teams_resource_key")
+    return target.model_copy(update={"webhook_url_env_var": login.webhook_url_env_var})
+# END teams alert
+
+
 def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[str, str]], link: Optional[str], link_label: str,
                        email: Optional[EmailTarget], slack: Optional[SlackTarget], teams: Optional[TeamsTarget],
                        dry_run: bool, out_dir: Optional[str], log: Any) -> List[Dict[str, Any]]:
@@ -658,6 +674,11 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     teams: Optional[TeamsTarget] = Field(default=None, description="Post to a Microsoft Teams channel.")
+    teams_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). Alerts go to its webhook, unless `teams` has one of its own.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     dry_run: bool = Field(default=False, description="Write the payloads to output_dir instead of sending.")
     output_dir: Optional[str] = Field(default=None, description="Where dry_run writes payloads.")
     runs_per_tick: int = Field(default=50, ge=1, le=500, description="Finished runs read per tick (the rest are read on the next ticks).")
@@ -672,10 +693,12 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         for c in self.checks or []:
             if ":" not in c or not c.split(":", 1)[1]:
                 raise ValueError(f"checks: {c!r} must be <asset key>:<check name>")
-        if not (self.email or self.slack or self.slack_resource_key or self.teams):
+        if not (self.email or self.slack or self.slack_resource_key or self.teams or self.teams_resource_key):
             raise ValueError("set at least one of email, slack, teams")
         if self.slack and not self.slack_resource_key and not (self.slack.webhook_url_env_var or (self.slack.bot_token_env_var and self.slack.channel)):
             raise ValueError("slack: set webhook_url_env_var, or bot_token_env_var + channel")
+        if self.teams and not (self.teams.webhook_url_env_var or self.teams_resource_key):
+            raise ValueError("teams: set webhook_url_env_var, or teams_resource_key")
         if self.email and self.email.provider == "smtp" and not self.email.smtp_host:
             raise ValueError("email: smtp needs smtp_host")
         for target in (self.email, self.slack, self.teams):
@@ -731,6 +754,8 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         if self.slack or self.slack_resource_key:
             self = self.model_copy(update={"slack": _slack_target(self.slack or SlackTarget(), self.slack_resource_key, context)})
+        if self.teams or self.teams_resource_key:
+            self = self.model_copy(update={"teams": _teams_target(self.teams or TeamsTarget(), self.teams_resource_key, context)})
         component = self
         watched = ", ".join((self.assets or []) + (self.checks or []))
         desc = f"Notifies when {watched} fails" + (" or recovers" if self.notify_on_recovery else "") + \

@@ -5,20 +5,19 @@ collide on the exact same posted-message state file. Now a range builds a joined
 dg.materialize() run (not direct invocation); only the Graph API auth + post call are mocked."""
 import dagster as dg
 
-from .conftest import load_component_module
+from .conftest import fake_teams, load_component_module
 
 PARTS = dg.DailyPartitionsDefinition("2024-01-01")
 
 
 def _build(monkeypatch, tmp_path, calls, backfill_policy=None):
     mod = load_component_module()
-    monkeypatch.setattr(mod, "_get_teams_bearer", lambda fs, tenant, client_id, secret, refresh_token: "fake-bearer")
 
-    def fake_post(bearer, team_id, channel_id, html):
+    def fake_post(team_id, channel_id, html, attachments=None):
         calls.append(html)
-        return {"message_id": "m1", "web_url": "https://teams.example/m1"}
+        return {"id": "m1", "webUrl": "https://teams.example/m1"}
 
-    monkeypatch.setattr(mod, "_post_teams_message", fake_post)
+    fake_teams(monkeypatch, mod, post_to_channel=fake_post)
 
     comp = mod.TeamsApprovalGateComponent(
         asset_name="gate",

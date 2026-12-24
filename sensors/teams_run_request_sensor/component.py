@@ -80,7 +80,6 @@ from typing import Any, Dict, List, Literal, Optional, Union
 import dagster as dg
 from pydantic import Field, model_validator
 
-_GRAPH = "https://graph.microsoft.com/v1.0"
 
 
 # ── Inline fs helper: local + cloud (s3://, gs://, abfs://) via fsspec. Kept inline per
@@ -160,112 +159,230 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _oauth_state_path(fs: "_StateFS") -> str:
-    return fs.path(".teams_oauth_state.json")
+# BEGIN teams functions (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+class TeamsError(RuntimeError):
+    """Microsoft refused a Teams call. `status` is the HTTP status and `code` its own word for why, such as "Forbidden"."""
+
+    def __init__(self, doing: str, status: int, code: str = "", detail: str = ""):
+        self.status, self.code = status, code
+        super().__init__(f"Teams could not {doing}: {code or 'HTTP'} ({status})" + (f": {detail}" if detail else ""))
 
 
-def _get_teams_bearer(fs: "_StateFS", tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str) -> str:
-    """OAuth2 refresh-token grant against Azure AD -- a DELEGATED token, not app-only.
-    See this module's docstring ("Auth") for why. Azure AD can rotate the refresh token on
-    any call; the rotated value is persisted to `<oauth_state_dir>/.teams_oauth_state.json`
-    and preferred over `refresh_token_env` on every later call."""
+class TeamsRateLimited(TeamsError):
+    """Teams asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, doing: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(doing, 429, "TooManyRequests", f"retry after {retry_after:g}s")
+
+
+def _teams_sign_in(tenant_id: str, client_id: str, client_secret: str, refresh_token: str) -> dict:
+    """Trade the refresh token for an access token. Microsoft lets an account post to a channel, but not an app by itself,
+    so somebody signs in once as that account and this keeps it signed in. The answer can hold a new refresh_token."""
     import requests
-    tenant_id = os.environ.get(tenant_id_env)
-    client_id = os.environ.get(client_id_env)
-    client_secret = os.environ.get(client_secret_env)
-    seed_refresh_token = os.environ.get(refresh_token_env)
-    if not (tenant_id and client_id and client_secret and seed_refresh_token):
-        raise RuntimeError(
-            f"Teams auth env vars not all set: "
-            f"{tenant_id_env}={'✓' if tenant_id else '✗'}, "
-            f"{client_id_env}={'✓' if client_id else '✗'}, "
-            f"{client_secret_env}={'✓' if client_secret else '✗'}, "
-            f"{refresh_token_env}={'✓' if seed_refresh_token else '✗'}. "
-            f"Register an app at https://portal.azure.com -> Entra ID -> App registrations -> "
-            f"New, and run the one-time interactive consent for the dedicated bot account "
-            f"(see this component's README, 'Auth')."
-        )
-    refresh_token = seed_refresh_token
-    state_path = _oauth_state_path(fs)
-    if fs.exists(state_path):
-        try:
-            saved = fs.read_json(state_path)
-            if saved.get("refresh_token"):
-                refresh_token = saved["refresh_token"]
-        except Exception:  # noqa: BLE001 -- a corrupt state file falls back to the seed token, not a crash
-            pass
 
     r = requests.post(
         f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
-        data={
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "scope": "https://graph.microsoft.com/.default offline_access",
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-        },
+        data={"client_id": client_id, "client_secret": client_secret, "grant_type": "refresh_token", "refresh_token": refresh_token,
+              "scope": "https://graph.microsoft.com/.default offline_access"},
         timeout=30,
     )
-    r.raise_for_status()
-    body = r.json()
-    new_refresh_token = body.get("refresh_token")
-    if new_refresh_token and new_refresh_token != refresh_token:
-        fs.write_json(state_path, {"refresh_token": new_refresh_token, "rotated_at": _now_iso()})
-    return body["access_token"]
+    if r.status_code >= 300:
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        raise TeamsError("sign in", r.status_code, body.get("error") or "", (body.get("error_description") or "").split("\r\n")[0])
+    return r.json()
 
 
-def _list_channel_messages(bearer: str, team_id: str, channel_id: str, top: int, max_pages: int) -> List[Dict[str, Any]]:
-    """Lists the most recent messages in a channel -- the only read shape Graph supports here
-    (confirmed: no delta query exists for channel messages, and `$filter`/`$orderby` on
-    createdDateTime/lastModifiedDateTime aren't supported; only `$top` (Graph's own hard cap
-    is 50) and pagination via `@odata.nextLink`)."""
-    import requests
-    url = f"{_GRAPH}/teams/{team_id}/channels/{channel_id}/messages"
-    params: Optional[Dict[str, Any]] = {"$top": min(max(top, 1), 50)}
-    out: List[Dict[str, Any]] = []
-    pages = 0
-    while url and pages < max(max_pages, 1):
-        r = requests.get(url, headers={"Authorization": f"Bearer {bearer}"}, params=params, timeout=30)
-        r.raise_for_status()
-        body = r.json()
-        out.extend(body.get("value", []) or [])
-        url = body.get("@odata.nextLink")
-        params = None  # nextLink already embeds the query string
-        pages += 1
-    return out
+class TeamsFunctions:
+    """What a pipeline does with Microsoft Teams, the same everywhere: the Teams connection offers these, and each Teams step
+    uses them.
+
+    They raise TeamsError when Microsoft says no. When it asks for a pause of up to `longest_wait` seconds they wait and try
+    once more; for a longer one they raise TeamsRateLimited. A message is HTML: `to_html` turns plain text into it."""
+
+    longest_wait = 30
+
+    def get_token(self) -> str:
+        raise NotImplementedError
+
+    def call(self, method: str, path: str, doing: str = "do that", headers: dict = None, **arguments) -> dict:
+        """Any Microsoft Graph request: call("get", "/teams/<id>/channels"). `arguments` go to requests (json, params, data)."""
+        import time
+
+        import requests
+
+        graph = "https://graph.microsoft.com/"
+        url = path if path.startswith(graph) else f"{graph}v1.0/{path.lstrip('/')}"
+        for attempt in (1, 2):
+            r = getattr(requests, method)(url, headers={"Authorization": f"Bearer {self.get_token()}", **(headers or {})}, timeout=60, **arguments)
+            if r.status_code < 300:
+                return {} if r.status_code == 204 else r.json()
+            if r.status_code != 429:
+                try:
+                    error = r.json().get("error") or {}
+                except ValueError:
+                    error = {}
+                raise TeamsError(doing, r.status_code, error.get("code") or "", error.get("message") or "")
+            try:
+                pause = float(r.headers.get("Retry-After") or 1)
+            except ValueError:
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise TeamsRateLimited(doing, pause)
+            time.sleep(pause)
+
+    def _pages(self, path: str, doing: str, page_size: int, max_pages: int):
+        params = {"$top": min(max(page_size, 1), 50)}  # 50 is Microsoft's limit
+        for _ in range(max(max_pages, 1)):
+            body = self.call("get", path, doing, params=params)
+            yield from body.get("value") or []
+            path, params = body.get("@odata.nextLink"), None
+            if not path:
+                return
+
+    @staticmethod
+    def _messages(team_id: str, channel_id: str, *more: str) -> str:
+        return "/".join((f"/teams/{team_id}/channels/{channel_id}/messages", *more))
+
+    @staticmethod
+    def to_html(text: str) -> str:
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+
+    def post_to_channel(self, team_id: str, channel_id: str, html: str, attachments: list = None) -> dict:
+        """Start a conversation. The answer has its `id`, which `reply` and the rest take, and its `webUrl`."""
+        message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
+        return self.call("post", self._messages(team_id, channel_id), "post to the channel", json=message)
+
+    def reply(self, team_id: str, channel_id: str, message_id: str, html: str) -> dict:
+        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply",
+                         json={"body": {"contentType": "html", "content": html}})
+
+    def update_reply(self, team_id: str, channel_id: str, message_id: str, reply_id: str, html: str) -> None:
+        """Change a reply. Needs the ChannelMessage.ReadWrite permission, where posting needs only ChannelMessage.Send."""
+        self.call("patch", self._messages(team_id, channel_id, message_id, "replies", reply_id), "change the reply",
+                  json={"body": {"contentType": "html", "content": html}})
+
+    def iter_channel(self, team_id: str, channel_id: str, hours: float = None, page_size: int = 50, max_pages: int = 10):
+        """The channel's messages, newest first, without their replies. `hours` stops at the first one older than that."""
+        import re
+        from datetime import datetime, timedelta, timezone
+
+        since = datetime.now(timezone.utc) - timedelta(hours=hours) if hours is not None else None
+        for message in self._pages(self._messages(team_id, channel_id), "read the channel", page_size, max_pages):
+            created = message.get("createdDateTime")
+            if since and created:
+                # Microsoft writes 7 digits after the seconds. Python before 3.11 reads exactly 3 or 6.
+                created = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], created.replace("Z", "+00:00"), count=1)
+                if datetime.fromisoformat(created) < since:
+                    return
+            yield message
+
+    def read_channel(self, team_id: str, channel_id: str, page_size: int = 50, max_pages: int = 10) -> list:
+        return list(self.iter_channel(team_id, channel_id, None, page_size, max_pages))
+
+    def read_message(self, team_id: str, channel_id: str, message_id: str) -> dict:
+        return self.call("get", self._messages(team_id, channel_id, message_id), "read the message")
+
+    def read_replies(self, team_id: str, channel_id: str, message_id: str, page_size: int = 50, max_pages: int = 10) -> list:
+        return list(self._pages(self._messages(team_id, channel_id, message_id, "replies"), "read the replies", page_size, max_pages))
+
+    def _react(self, action: str, doing: str, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str) -> None:
+        message = (parent_id, "replies", message_id) if parent_id else (message_id,)
+        self.call("post", self._messages(team_id, channel_id, *message, action), doing, json={"reactionType": reaction})
+
+    def add_reaction(self, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str = None) -> None:
+        """`reaction` is an emoji, or like, heart, laugh, surprised, sad or angry. `parent_id` is for a reply: the message it's under."""
+        self._react("setReaction", "add the reaction", team_id, channel_id, message_id, reaction, parent_id)
+
+    def remove_reaction(self, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str = None) -> None:
+        self._react("unsetReaction", "remove the reaction", team_id, channel_id, message_id, reaction, parent_id)
+
+    @staticmethod
+    def reactions(message: dict) -> dict:
+        """{reaction: [ids of who gave it]} of a message or reply that was read."""
+        given = {}
+        for r in message.get("reactions") or []:
+            who = ((r.get("user") or {}).get("user") or {}).get("id")
+            if who:
+                given.setdefault(r.get("reactionType") or "", []).append(who)
+        return given
+
+    def user_email(self, user_id: str):
+        """None when it can't be looked up. Needs the User.Read.All permission."""
+        try:
+            user = self.call("get", f"/users/{user_id}", "look up a person", params={"$select": "mail,userPrincipalName"})
+        except Exception:  # noqa: BLE001 -- a message is worth handling without knowing its sender's address
+            return None
+        return user.get("mail") or user.get("userPrincipalName")
+
+    def files_folder(self, team_id: str, channel_id: str) -> dict:
+        """Where the channel's Files tab keeps its files, for `upload_file`."""
+        return self.call("get", f"/teams/{team_id}/channels/{channel_id}/filesFolder", "find the channel's files")
+
+    def upload_file(self, folder: dict, path: str, name: str = None, media_type: str = None) -> dict:
+        """Put a file of up to 250 MB in a channel's `files_folder`. The answer has its `webUrl`, to link to in a message.
+        Needs the Files.ReadWrite permission."""
+        import os
+        from urllib.parse import quote
+
+        with open(path, "rb") as f:
+            data = f.read()
+        where = f"/drives/{folder['parentReference']['driveId']}/items/{folder['id']}:/{quote(name or os.path.basename(path))}:/content"
+        return self.call("put", where, "upload the file", headers={"Content-Type": media_type or "application/octet-stream"}, data=data)
+# END teams functions
 
 
-def _resolve_user_email(bearer: str, aad_id: str) -> Optional[str]:
-    """`from.user` on a chatMessage carries only an Azure AD object id + display name, never
-    an email (confirmed against Graph's own chatMessage schema) -- this is the extra call
-    that turns it into the email address an `owners:` list actually uses. Needs delegated
-    `User.Read.All`; any failure (permission not granted, user not found, ...) degrades to
-    None rather than raising, so a missing permission skips email-matching instead of
-    crashing the whole sensor tick."""
-    import requests
-    try:
-        r = requests.get(
-            f"{_GRAPH}/users/{aad_id}",
-            headers={"Authorization": f"Bearer {bearer}"},
-            params={"$select": "mail,userPrincipalName"},
-            timeout=30,
+# BEGIN teams login (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+def _oauth_state_path(state) -> str:
+    return state.path(".teams_oauth_state.json")
+
+
+def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str) -> str:
+    """Sign in with what these variables hold. Microsoft can hand out a new refresh token on any sign-in: `state`, the step's
+    own folder when it has one, keeps it for the next. If the kept one stops working, the variable's is tried."""
+    import os
+    from datetime import datetime, timezone
+
+    names = (tenant_id_env, client_id_env, client_secret_env, refresh_token_env)
+    tenant_id, client_id, client_secret, given = (os.environ.get(n) for n in names)
+    missing = [n for n in names if not os.environ.get(n)]
+    if missing:
+        raise RuntimeError(
+            f"Teams auth env vars not all set: {', '.join(missing)} missing. Register an app at https://portal.azure.com (Entra ID, "
+            "App registrations) and sign in once as the account that posts: the README of teams_run_request_sensor, 'Auth', has the steps."
         )
-        r.raise_for_status()
-        body = r.json()
-        return body.get("mail") or body.get("userPrincipalName")
-    except Exception:  # noqa: BLE001 -- see docstring
-        return None
+    tokens = [given]
+    if state is not None:
+        try:
+            kept = state.read_json(_oauth_state_path(state)).get("refresh_token") if state.exists(_oauth_state_path(state)) else None
+        except Exception:  # noqa: BLE001 -- an unreadable file is as good as none
+            kept = None
+        if kept and kept != given:
+            tokens.insert(0, kept)
+    for token in tokens:
+        try:
+            answer = _teams_sign_in(tenant_id, client_id, client_secret, token)
+            break
+        except TeamsError:
+            if token == given:
+                raise
+    new = answer.get("refresh_token")
+    if state is not None and new and new != token:
+        state.write_json(_oauth_state_path(state), {"refresh_token": new, "rotated_at": datetime.now(timezone.utc).isoformat()})
+    return answer["access_token"]
 
 
-def _post_teams_reply(bearer: str, team_id: str, channel_id: str, message_id: str, html_body: str) -> None:
-    import requests
-    r = requests.post(
-        f"{_GRAPH}/teams/{team_id}/channels/{channel_id}/messages/{message_id}/replies",
-        headers={"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"},
-        json={"body": {"contentType": "html", "content": html_body}},
-        timeout=30,
-    )
-    r.raise_for_status()
+def _teams(tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str, state=None,
+           longest_wait: float = 30) -> TeamsFunctions:
+    """The connection's functions, signed in with what these variables hold. A sensor has a minute per tick, so it waits less."""
+    bearer = _get_teams_bearer(state, tenant_id_env, client_id_env, client_secret_env, refresh_token_env)
+    teams = TeamsFunctions()
+    teams.longest_wait, teams.get_token = longest_wait, lambda: bearer
+    return teams
+# END teams login
 
 
 def _strip_html(html: str) -> str:
@@ -528,7 +645,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+        description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="Env var holding the Azure AD tenant id.", json_schema_extra={"ui:widget": "env_var"})
@@ -619,7 +736,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Teams Run Request Sensor", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var"}, service="Microsoft Teams app")
+        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var"})
         if not self.triggers:
             raise ValueError(f"TeamsRunRequestSensorComponent {self.sensor_name!r}: triggers must be non-empty.")
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
@@ -696,11 +813,11 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                                 return tr, f"(linked: {ident})"
             return None, ""
 
-        def _is_authorized(tr: Dict[str, Any], sender_id: str, bearer: str, email_cache: Dict[str, Optional[str]]) -> bool:
+        def _is_authorized(tr: Dict[str, Any], sender_id: str, teams, email_cache: Dict[str, Optional[str]]) -> bool:
             identity = {sender_id.lower()} if sender_id else set()
             if resolve_requester_email and sender_id:
                 if sender_id not in email_cache:
-                    email_cache[sender_id] = _resolve_user_email(bearer, sender_id)
+                    email_cache[sender_id] = teams.user_email(sender_id)
                 email = email_cache[sender_id]
                 if email:
                     identity.add(email.lower())
@@ -713,7 +830,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SkipReason("branch deployment -- skipping (skip_in_branch_deployments=True)")
             fs = _StateFS(oauth_state_dir)
             try:
-                bearer = _get_teams_bearer(fs, tenant_env, client_env, secret_env, refresh_env)
+                teams = _teams(tenant_env, client_env, secret_env, refresh_env, fs, longest_wait=2)
             except Exception as e:  # noqa: BLE001 -- surfaced as a skip, not a sensor crash
                 return dg.SkipReason(f"Teams auth failed: {e}")
 
@@ -725,7 +842,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 last_ts = context.cursor
 
             try:
-                messages = _list_channel_messages(bearer, team_id, channel_id, messages_per_poll, max_pages_per_poll)
+                messages = teams.read_channel(team_id, channel_id, messages_per_poll, max_pages_per_poll)
             except Exception as e:  # noqa: BLE001
                 return dg.SkipReason(f"Teams list-messages failed: {e}")
 
@@ -755,11 +872,11 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 sender = (m.get("from") or {}).get("user") or {}
                 sender_id = sender.get("id") or ""
 
-                if require_owner_authorization and not _is_authorized(tr, sender_id, bearer, email_cache):
+                if require_owner_authorization and not _is_authorized(tr, sender_id, teams, email_cache):
                     notes.append(f"message {m.get('id')}: sender {sender_id or '?'} is not an authorized owner of {tr['label']!r} -- skipped.")
                     if post_acknowledgement and on_unauthorized == "reply":
                         try:
-                            _post_teams_reply(bearer, team_id, channel_id, m["id"], _render_template(
+                            teams.reply(team_id, channel_id, m["id"], _render_template(
                                 unauthorized_template, target=tr["label"], requester=email_cache.get(sender_id) or sender_id, phrase=phrase,
                             ))
                         except Exception as e:  # noqa: BLE001 -- a failed courtesy reply must never block the gate
@@ -774,7 +891,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 if post_acknowledgement:
                     try:
-                        _post_teams_reply(bearer, team_id, channel_id, m["id"], _render_template(
+                        teams.reply(team_id, channel_id, m["id"], _render_template(
                             ack_template, target=tr["label"], requester=email_cache.get(sender_id) or sender_id, phrase=phrase,
                         ))
                     except Exception as e:  # noqa: BLE001 -- a failed courtesy reply must never block the launch

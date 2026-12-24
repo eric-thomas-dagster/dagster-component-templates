@@ -45,6 +45,7 @@ Every secret is an **env var name**, read at run time. None go in the YAML.
 | `slack`, bot | `bot_token_env_var` (scopes `chat:write`, `files:write`), `channel` | The same message, with the PNG / PDF uploaded into its thread |
 | `slack_resource_key` | | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |
 | `teams` | `webhook_url_env_var` (a Teams Workflows "post to a channel when a webhook request is received" URL, or an incoming webhook) | An Adaptive Card: title, facts, image (when public), a button to the page |
+| `teams_resource_key` | | A Microsoft Teams connection (`msteams_resource`) with a webhook to post to. `teams` can then be left out |
 
 `snapshot_base_url` is the public URL that `output_dir` is served at, e.g. a bucket. Each send writes into `<output_dir>/<UTC timestamp>/`, and the image URL is `<snapshot_base_url>/<timestamp>/snapshot.png`.
 

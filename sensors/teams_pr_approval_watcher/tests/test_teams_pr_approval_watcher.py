@@ -127,8 +127,8 @@ class FakeTeamsApi:
     def react(self, mid, reaction_type, user_id):
         self.messages[mid]["reactions"].append({"reactionType": reaction_type, "user": {"user": {"id": user_id}}})
 
-    def get(self, url, headers=None, timeout=None):
-        if url.endswith("/messages?$top=50") or "/messages?$top=50" in url:
+    def get(self, url, headers=None, params=None, timeout=None):
+        if url.endswith("/messages"):
             return _FakeResp(200, {"value": list(self.messages.values())})
         m = re.search(r"/messages/([^/]+)$", url)
         if m:

@@ -63,7 +63,7 @@ class SlackTarget(dg.Model):
 
 
 class TeamsTarget(dg.Model):
-    webhook_url_env_var: str = Field(description="Env var with a Teams Workflows / incoming-webhook URL.",
+    webhook_url_env_var: Optional[str] = Field(default=None, description="Env var with a Teams Workflows / incoming-webhook URL.",
                                      json_schema_extra={"ui:widget": "env_var"})
 
 
@@ -645,6 +645,22 @@ def _post_to_slack(target, text: str, blocks: list, longest_wait: float = 30) ->
 # END slack alert
 
 
+# BEGIN teams alert (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+def _teams_target(target, connection, context, where="teams"):
+    """The `teams` settings, with the webhook of the connection `teams_resource_key` names unless they have one of their own."""
+    class Login(dg.Model):
+        teams_resource_key: Optional[str] = None
+        webhook_url_env_var: str = "MSTEAMS_WEBHOOK_URL"  # what the connection goes by when it doesn't say
+
+    if target.webhook_url_env_var:
+        return target
+    if not connection:
+        raise ValueError(f"{where}: set webhook_url_env_var, or teams_resource_key to a Teams connection.")
+    login = _use_connection(Login(teams_resource_key=connection), context, {"webhook_url_env_var": "webhook_url_env_var"}, key="teams_resource_key")
+    return target.model_copy(update={"webhook_url_env_var": login.webhook_url_env_var})
+# END teams alert
+
+
 def send(rule: CheckAlertRule, destination: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     if destination == "slack":
         s = rule.slack
@@ -687,6 +703,11 @@ class AssetCheckAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Name (resource_key) of a Slack connection in this project (a slack_resource component). Each rule's `slack` signs in with it unless it has a login of its own, so it only needs a channel.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
+    teams_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). Each rule's `teams` posts to its webhook unless it has one of its own, so it can be left empty: {}.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     ui_url: Optional[str] = Field(default="auto", description="Dagster UI base URL for links to the check, e.g. https://my-org.dagster.cloud/prod. "
                                   "'auto' derives it in Dagster+ (DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's organization); "
                                   "elsewhere 'auto' means no link.")
@@ -719,6 +740,8 @@ class AssetCheckAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(f"{where}: set at least one destination (slack, teams, pagerduty, webhook).")
             if r.slack and not self.slack_resource_key and not (r.slack.webhook_url_env_var or (r.slack.bot_token_env_var and r.slack.channel)):
                 raise ValueError(f"{where}: slack needs webhook_url_env_var, or bot_token_env_var + channel.")
+            if r.teams and not (r.teams.webhook_url_env_var or self.teams_resource_key):
+                raise ValueError(f"{where}: teams needs webhook_url_env_var, or teams_resource_key next to rules.")
             if r.realert_after_minutes is not None and r.realert_after_minutes <= 0:
                 raise ValueError(f"{where}: realert_after_minutes must be > 0.")
             for target in (r.slack, r.teams, r.pagerduty, r.webhook):
@@ -914,6 +937,8 @@ class AssetCheckAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         rules = [r.model_copy(update={"slack": _slack_target(r.slack, self.slack_resource_key, context, f"rules[{i}].slack")}) if r.slack else r
                  for i, r in enumerate(self.rules)]
+        rules = [r.model_copy(update={"teams": _teams_target(r.teams, self.teams_resource_key, context, f"rules[{i}].teams")}) if r.teams else r
+                 for i, r in enumerate(rules)]
         self = self.model_copy(update={"rules": rules})
         component = self
         selectors = sorted({s for r in self.rules for s in r.checks})

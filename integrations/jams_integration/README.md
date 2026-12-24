@@ -162,6 +162,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a JAMS login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, jams_user_env, jams_password_env. |
 | `endpoint` | `str` | `"https://jams.internal/jams/rest/api"` | JAMS REST API base URL (used when demo_mode=false). |
 
 ### Execution

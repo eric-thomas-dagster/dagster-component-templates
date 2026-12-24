@@ -38,6 +38,18 @@
       "required": false,
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an OpenMetadata login in this project (a service_login_resource component). It fills in whichever of these are left empty: catalog_url, api_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "OpenMetadata"
+    },
     "catalog_url": {
       "type": "string",
       "label": "OpenMetadata Catalog URL",

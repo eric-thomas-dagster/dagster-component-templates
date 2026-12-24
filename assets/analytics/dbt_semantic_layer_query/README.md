@@ -136,6 +136,7 @@ See [`example.yaml`](example.yaml) for a daily-partitioned query with partition-
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a dbt Semantic Layer login in this project (a service_login_resource component). It fills in whichever of these are left empty: service_token_env_var, host. |
 | `host` | `str` | `"semantic-layer.cloud.getdbt.com"` | Semantic Layer host: semantic-layer.cloud.getdbt.com (North America), semantic-layer.emea.dbt.com (EMEA), semantic-layer.au.dbt.com (APAC), or semantic-layer.<your access URL> for single tenant / multi-cell. A full https… _(full docs in schema.json + component README)_ |
 
 ### Execution

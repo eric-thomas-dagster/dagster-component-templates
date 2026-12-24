@@ -17,17 +17,35 @@
       "description": "Dagster asset name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Microsoft Entra app"
+    },
     "tenant_id": {
       "type": "string",
       "label": "Tenant Id",
       "description": "Azure AD tenant ID",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "App registration client ID",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret_env": {
       "type": "string",

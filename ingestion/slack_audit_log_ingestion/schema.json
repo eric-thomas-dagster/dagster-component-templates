@@ -17,6 +17,18 @@
       "description": "Dagster asset name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack audit logs login in this project (a service_login_resource component). It fills in whichever of these are left empty: token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Slack audit logs"
+    },
     "token_env": {
       "type": "string",
       "label": "Token Env",

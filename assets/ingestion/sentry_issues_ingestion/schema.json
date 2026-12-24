@@ -30,6 +30,18 @@
       "required": true,
       "description": "Sentry project slug."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Sentry login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_host, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Sentry"
+    },
     "api_host": {
       "description": "Sentry host. Use 'https://sentry.io' (default) for SaaS or your self-hosted URL.",
       "label": "API Host",

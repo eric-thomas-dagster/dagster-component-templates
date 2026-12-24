@@ -65,6 +65,7 @@ Secrets never go in YAML. Fields ending in `_env_var`, and `env_from` (`{VAR_THE
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Sentry login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 | `access_token_env_var` | `str` | `"SENTRY_ACCESS_TOKEN"` | Env var holding a Sentry user auth token. |
 | `package_version` | `str` | `"latest"` | @sentry/mcp-server version. |
 | `npx_command` | `str` | — | npx to run (default: found on PATH). |

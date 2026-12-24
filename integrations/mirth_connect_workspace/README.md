@@ -134,6 +134,7 @@ error_rate_threshold: 0.05
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Mirth Connect login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, username_env_var, password_env_var. |
 | `base_url_env_var` | `str` | `"MIRTH_BASE_URL"` | Env var holding the Administrator REST API base URL, e.g. https://mirth-host:8443/api. The /api suffix is required -- it is the REST root, not the Administrator UI's own path. |
 | `username_env_var` | `str` | `"MIRTH_USERNAME"` | Env var with the Mirth username (Basic auth). |
 | `password_env_var` | `str` | `"MIRTH_PASSWORD"` | Env var with the Mirth password (Basic auth). |

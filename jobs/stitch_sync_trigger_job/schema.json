@@ -4,7 +4,12 @@
   "summary": "Trigger a Stitch replication job and optionally wait for it to finish.",
   "category": "jobs",
   "icon": "Cog",
-  "tags": ["stitch", "talend", "elt", "orchestration"],
+  "tags": [
+    "stitch",
+    "talend",
+    "elt",
+    "orchestration"
+  ],
   "attributes": {
     "job_name": {
       "type": "string",
@@ -44,11 +49,26 @@
       "required": false,
       "default": "https://api.stitchdata.com"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Stitch login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, api_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Stitch"
+    },
     "client_id": {
       "type": "string",
       "label": "Client ID",
       "description": "Stitch client ID (stitch_client_id), used to list extraction history for polling",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "source_id": {
       "type": "string",

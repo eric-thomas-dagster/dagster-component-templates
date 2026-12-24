@@ -52,8 +52,12 @@ search index=dagster sourcetype=dagster:run_event
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Dagster sensor name. |
-| `hec_url_env_var` | `str` | Env var with Splunk HEC endpoint (e.g. https://splunk.acme.com:8088/services/collector). |
-| `hec_token_env_var` | `str` | Env var with the Splunk HEC token. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Splunk HEC login in this project (a service_login_resource component). It fills in whichever of these are left empty: hec_url_env_var, hec_token_env_var. |
 
 ### Sensor configuration
 
@@ -65,6 +69,8 @@ search index=dagster sourcetype=dagster:run_event
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `hec_url_env_var` | `str` | — | Env var with Splunk HEC endpoint (e.g. https://splunk.acme.com:8088/services/collector). |
+| `hec_token_env_var` | `str` | — | Env var with the Splunk HEC token. |
 | `index` | `str` | — | Splunk index to write into. Defaults to the HEC token's default. |
 | `sourcetype` | `str` | `"dagster:run_event"` | Splunk `sourcetype` field. |
 | `source` | `str` | `"dagster"` | Splunk `source` field. |

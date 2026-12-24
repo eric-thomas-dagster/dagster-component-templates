@@ -15,12 +15,12 @@ ComfyUI's real power -- checkpoints, LoRAs, ControlNet, inpainting/masking, img2
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. |
-| `comfyui_url` | `str` | Base URL of the ComfyUI server, e.g. 'http://comfyui-server:8188'. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a ComfyUI login in this project (a service_login_resource component). It fills in whichever of these are left empty: comfyui_url, api_key_env_var. |
 | `client_id` | `str` | — | ComfyUI client id. Defaults to a fresh UUID per materialization. |
 | `api_key_env_var` | `str` | — | Env var holding a Comfy Cloud API key (api_key_comfy_org), for workflows using hosted API nodes. |
 
@@ -59,6 +59,8 @@ ComfyUI's real power -- checkpoints, LoRAs, ControlNet, inpainting/masking, img2
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only. |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 
 ### Retry policy
 
@@ -66,7 +68,7 @@ ComfyUI's real power -- checkpoints, LoRAs, ControlNet, inpainting/masking, img2
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -78,6 +80,7 @@ ComfyUI's real power -- checkpoints, LoRAs, ControlNet, inpainting/masking, img2
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `comfyui_url` | `str` | — | Base URL of the ComfyUI server, e.g. 'http://comfyui-server:8188'. |
 | `workflow_path` | `str` | — | Local path to an API-format workflow JSON file (exported from ComfyUI's UI). Mutually exclusive with workflow. |
 | `workflow` | `Dict[str, Any]` | — | Inline API-format workflow graph. Mutually exclusive with workflow_path. |
 | `node_overrides` | `Dict[str, Dict[str, Any]]` | — | Override specific node inputs before submission, e.g. {'6': {'text': 'a cat in space'}} to set a CLIPTextEncode node's prompt. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted int… _(full docs in schema.json + component README)_ |

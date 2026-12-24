@@ -106,6 +106,12 @@ Attaches a `job_active` asset_check per job that fails when the job's current st
 
 ## Fields
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a StreamSets Control Hub login in this project (a service_login_resource component). It fills in whichever of these are left empty: control_hub_url_env_var, component_id_env_var, auth_token_env_var. |
+
 ### Execution
 
 | Field | Type | Default | Description |

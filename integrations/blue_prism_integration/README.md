@@ -170,6 +170,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Blue Prism login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, blue_prism_user_env, blue_prism_password_env, blue_prism_api_key_env. |
 | `endpoint` | `str` | `"https://blueprism.internal/api/v7"` | Blue Prism Web API base URL (used when demo_mode=false). |
 
 ### Execution

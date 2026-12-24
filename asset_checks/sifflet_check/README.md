@@ -19,9 +19,14 @@ requests>=2.28.0
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach this check to |
-| `sifflet_tenant_env_var` | `str` | Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com) |
-| `api_token_env_var` | `str` | Env var with Sifflet API token |
 | `monitor_id` | `str` | UUID of the Sifflet monitor to run. Find in Sifflet UI: Monitor → Details → ID. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Sifflet login in this project (a service_login_resource component). It fills in whichever of these are left empty: sifflet_tenant_env_var, api_token_env_var. |
+| `api_token_env_var` | `str` | — | Env var with Sifflet API token |
 
 ### Execution
 
@@ -34,6 +39,7 @@ requests>=2.28.0
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `sifflet_tenant_env_var` | `str` | — | Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com) |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'sifflet_check'). Set it to put two of these checks on one asset. |
 

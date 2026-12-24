@@ -11,12 +11,27 @@
       "description": "Dagster sensor name.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Prometheus push target login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, bearer_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Prometheus push target"
+    },
     "base_url_env_var": {
       "type": "string",
       "label": "Base URL Env Var",
       "description": "Env var with the target base URL (push gateway / VM / Mimir endpoint).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "target_kind": {
       "type": "string",

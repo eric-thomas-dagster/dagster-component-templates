@@ -18,13 +18,14 @@ Query an Azure AI Search index and materialize results as a DataFrame. Supports 
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `endpoint` | `str` | Azure AI Search endpoint URL |
 | `index_name` | `str` | Index to query |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Azure AI Search login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, api_key_env_var. |
+| `endpoint` | `str` | — | Azure AI Search endpoint URL |
 | `api_key_env_var` | `str` | — | Env var holding the query API key. Omit to use DefaultAzureCredential. |
 
 ### Catalog metadata
@@ -60,7 +61,7 @@ Query an Azure AI Search index and materialize results as a DataFrame. Supports 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

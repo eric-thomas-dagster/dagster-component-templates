@@ -19,6 +19,18 @@
       "description": "Simulate the REST API on stdout (no external calls).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an UiPath login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, uipath_client_id_env, uipath_client_secret_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "UiPath"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

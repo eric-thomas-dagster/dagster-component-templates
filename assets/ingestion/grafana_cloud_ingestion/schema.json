@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Grafana Cloud login in this project (a service_login_resource component). It fills in whichever of these are left empty: stack_url, service_account_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Grafana Cloud"
+    },
     "stack_url": {
       "type": "string",
       "label": "Stack Url",
       "description": "Your Grafana Cloud stack URL (stack-specific -- no single fixed domain).",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "service_account_token": {
       "type": "string",

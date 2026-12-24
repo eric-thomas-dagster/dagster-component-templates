@@ -70,12 +70,96 @@ def _msw_runner(name: str, override: _Optional[str] = None) -> str:
 DEFAULT_INSTRUCTIONS = 'Use the Figma tools to read the exact frames, components and variables (colors, type, spacing) the user points at, by file/node link. Reuse their names and tokens rather than inventing styles.'
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
 class FigmaMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers a Figma MCP server so agents can read Figma files -- frames, layout, components, design tokens/variables and images -- to generate on-brand code, reports or slides. desktop mode uses Figma's own Dev Mode server in the Figma desktop app (http://127.0.0.1:3845/mcp); framelink mode runs the community figma-developer-mcp package with a personal access token."""
 
     resource_key: str = Field(default='figma', description="Resource key agents reference via server_resource_key.")
     mode: Literal["desktop", "framelink"] = Field(default="desktop", description="desktop: Figma's Dev Mode server in the desktop app. framelink: community figma-developer-mcp over stdio with a personal access token.")
     desktop_url: str = Field(default="http://127.0.0.1:3845/mcp", description="desktop: the desktop app's MCP endpoint.")
+    connection_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Figma login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     api_key_env_var: str = Field(default="FIGMA_API_KEY", description="framelink: env var holding a Figma personal access token.", json_schema_extra={"ui:widget": "env_var"})
     package_version: str = Field(default="latest", description="framelink: figma-developer-mcp version.")
     npx_command: Optional[str] = Field(default=None, description="framelink: npx to run (default: found on PATH).")
@@ -112,6 +196,7 @@ class FigmaMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
                     env_from={"FIGMA_API_KEY": self.api_key_env_var})
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"api_key_env_var": "secret_env_var"}, service="Figma", key="connection_resource_key")
         spec = self.server_config()
         env = {**(spec.get("env") or {}), **(self.env or {})} or None
         env_from = {**(spec.get("env_from") or {}), **(self.env_from or {})} or None

@@ -41,6 +41,12 @@ where the project is installed).
 | `job_name` | `str` | Dagster job name |
 | `pipeline_id` | `str` | Meltano Cloud pipeline UUID to run (see `meltano cloud pipeline list` or the Cloud UI) |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Meltano Cloud login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env. |
+
 ### Execution
 
 | Field | Type | Default | Description |

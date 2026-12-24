@@ -44,6 +44,18 @@
       "description": "Workflow parameters (key=value). Passed via submitOptions.parameters as `name=value` strings.",
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Argo Workflows login in this project (a service_login_resource component). It fills in whichever of these are left empty: host_env_var, token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Argo Workflows"
+    },
     "host_env_var": {
       "type": "string",
       "label": "Host Env Var",

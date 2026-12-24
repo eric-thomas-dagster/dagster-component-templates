@@ -13,6 +13,12 @@ Fire a Sentry event on a schedule (or trigger manually) — no asset materialize
 | `job_name` | `str` | Dagster job name. |
 | `message` | `str` | Event message text. Supports simple string.format placeholders — '{now}' is replaced with the current UTC ISO timestamp before send. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Sentry DSN login in this project (a service_login_resource component). It fills in whichever of these are left empty: dsn_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -11,6 +11,18 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a StreamSets engine login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, username_env_var, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "StreamSets engine"
+    },
     "base_url_env_var": {
       "type": "string",
       "label": "Engine URL Env Var",
@@ -55,7 +67,11 @@
       "description": "noop = external asset (declare-only); start = start the pipeline and poll status until RUNNING (raises if it instead lands on a *_ERROR/KILLED status); stop = stop the pipeline (or forceStop if force_stop=true) and poll until STOPPED.",
       "required": false,
       "default": "noop",
-      "enum": ["noop", "start", "stop"],
+      "enum": [
+        "noop",
+        "start",
+        "stop"
+      ],
       "ui:widget": "select"
     },
     "force_stop": {
@@ -134,7 +150,9 @@
     },
     "owners": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "description": "Default asset owners for pipelines without their own.",
       "required": false,
@@ -155,6 +173,15 @@
       "required": false
     }
   },
-  "tags": ["streamsets", "data-collector", "sdc", "etl", "cdc", "workspace", "streaming", "engine"],
+  "tags": [
+    "streamsets",
+    "data-collector",
+    "sdc",
+    "etl",
+    "cdc",
+    "workspace",
+    "streaming",
+    "engine"
+  ],
   "name": "StreamSets Engine"
 }

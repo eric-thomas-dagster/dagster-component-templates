@@ -65,6 +65,7 @@ the exact same login flow as the native package's own `PowerBIToken` /
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `token_env_var` | `str` | — | Env var holding a direct Power BI API access token. Mutually exclusive with the service-principal fields below. |
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id_env_var, client_secret_env_var, tenant_id_env_var. |
 | `client_id_env_var` | `str` | — | Env var holding the Entra service-principal client ID. |
 | `client_secret_env_var` | `str` | — | Env var holding the Entra service-principal client secret. |
 

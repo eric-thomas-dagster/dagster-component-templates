@@ -59,6 +59,7 @@ command requires); otherwise the az CLI login. Secrets are read from env vars on
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var. |
 | `client_id_env_var` | `str` | — | Env var with the application (client) ID. |
 | `client_secret_env_var` | `str` | — | Env var with the client secret. |
 

@@ -17,6 +17,12 @@ Generate one in your Dagster+ deployment's Settings → Tokens.
 | `asset_name` | `str` | Dagster asset name |
 | `endpoint_url` | `str` | Dagster+ GraphQL endpoint (e.g. 'https://acme.dagster.cloud/prod/graphql') |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: user_token_env. |
+
 ### Execution
 
 | Field | Type | Default | Description |

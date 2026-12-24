@@ -35,6 +35,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Honeycomb API key. |
+| `resource_key` | `str` | — | Name (resource_key) of a Honeycomb login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the Honeycomb API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata

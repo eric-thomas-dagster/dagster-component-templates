@@ -58,6 +58,18 @@
       "required": false,
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a LlamaParse login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "LlamaParse"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",
@@ -72,7 +84,12 @@
       "description": "LlamaParse parsing tier, cheapest to most capable: 'fast' (default -- cheapest, still far better than Tesseract-style OCR for most scanned documents, but rejects custom_prompt), 'cost_effective', 'agentic', 'agentic_plus' (most capable -- vision-model-assisted parsing for dense tables/complex layouts, highest cost).",
       "required": false,
       "default": "fast",
-      "enum": ["fast", "cost_effective", "agentic", "agentic_plus"],
+      "enum": [
+        "fast",
+        "cost_effective",
+        "agentic",
+        "agentic_plus"
+      ],
       "ui:widget": "select"
     },
     "version": {
@@ -95,7 +112,10 @@
       "description": "'markdown' (default): structure-preserving markdown per page. 'text': plain text per page.",
       "required": false,
       "default": "markdown",
-      "enum": ["markdown", "text"],
+      "enum": [
+        "markdown",
+        "text"
+      ],
       "ui:widget": "select"
     },
     "emit_per_page": {

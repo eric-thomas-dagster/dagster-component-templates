@@ -86,6 +86,18 @@
       "description": "GraphQL endpoint for launch_job (e.g. 'http://localhost:3000/graphql' for a local OSS webserver, or your Dagster+ deployment's GraphQL URL). Required to enable launch_job -- there is no implicit default, since a Dagster+ URL is always org/deployment-specific. Leave unset to skip launch_job entirely (materialize_assets/run_job are unaffected).",
       "required": false
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: graphql_api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Dagster+"
+    },
     "graphql_api_token_env_var": {
       "type": "string",
       "label": "Graphql Api Token Env Var",

@@ -49,6 +49,7 @@ every other no-official-source ingestion (`eclinicalworks_ingestion`,
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a The Trade Desk login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var, login_env_var, password_env_var, base_url. |
 | `api_token_env_var` | `str` | — | Env var holding a pre-issued TTD-Auth token, if your account was given a long-lived API token directly (Token Management in the TTD UI) instead of a login/password pair. Set this OR login_env_var+password_env_var. |
 | `password_env_var` | `str` | — | Env var holding the TTD API password. Required when login_env_var is set. |
 | `base_url` | `str` | `"https://api.thetradedesk.com/v3"` | The Trade Desk Platform API base URL. |
@@ -115,7 +116,7 @@ every other no-official-source ingestion (`eclinicalworks_ingestion`,
 |---|---|---|---|
 | `login_env_var` | `str` | — | Env var holding the TTD API login/username. Set this OR api_token_env_var. |
 | `resources` | `str` | `"advertisers,campaigns"` | Comma-separated resources to extract: 'advertisers', 'campaigns'. |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_a… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

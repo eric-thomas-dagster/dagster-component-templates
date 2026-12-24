@@ -22,6 +22,18 @@
       "description": "Tecton workspace name (e.g. 'production', 'staging').",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Tecton login in this project (a service_login_resource component). It fills in whichever of these are left empty: tecton_api_key_env_var, tecton_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Tecton"
+    },
     "tecton_api_key_env_var": {
       "type": "string",
       "label": "Tecton Api Key Env Var",

@@ -46,13 +46,14 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `base_url` | `str` | Full FHIR R4 base URL including your practice code, e.g. 'https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123'. eClinicalWorks' own documentation is inconsistent about the host (some pages show 'fhir4.', others 'fhir… _(full docs in schema.json + component README)_ |
-| `client_id` | `str` | OAuth 2.0 client ID from your eClinicalWorks backend-services app registration. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a eClinicalWorks login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, client_id, private_key_env_var. |
+| `base_url` | `str` | — | Full FHIR R4 base URL including your practice code, e.g. 'https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123'. eClinicalWorks' own documentation is inconsistent about the host (some pages show 'fhir4.', others 'fhir… _(full docs in schema.json + component README)_ |
+| `client_id` | `str` | — | OAuth 2.0 client ID from your eClinicalWorks backend-services app registration. |
 | `private_key` | `str` | — | RSA private key (PEM format) matching the public key/JWKS registered on the app. |
 | `private_key_env_var` | `str` | — | Env var holding the RSA private key (PEM); read at run time. Alternative to private_key, so the secret never appears in YAML. |
 
@@ -122,7 +123,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `scope` | `str` | `"system/*.read"` | OAuth scope requested for the backend-services token, e.g. 'system/*.read' or a narrower 'system/Patient.read system/Encounter.read'. |
 | `resources` | `str` | `"Patient,Encounter,Observation,Condition,AllergyIntolerance"` | Comma-separated FHIR R4 resource types to extract, e.g. 'Patient,Encounter'. Any real FHIR R4 resource type name works (case-sensitive, PascalCase) -- the default five are the ones eClinicalWorks' own docs call out expli… _(full docs in schema.json + component README)_ |
 | `extra_resource_types` | `List[str]` | — | Additional FHIR R4 resource type names (e.g. 'Practitioner', 'Appointment') to accept in `resources` beyond the built-in validated list above. This component's own validation only checks against that built-in list, not F… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `asset_key_by_resource` | `Dict[str, str]` | — | asset_shape='multi_asset' only. {resource_type: full_asset_key_string} -- overrides the default '{asset_name}_{ResourceType}' asset key for specific resources (e.g. to line up with an existing catalog key). The underlyin… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |

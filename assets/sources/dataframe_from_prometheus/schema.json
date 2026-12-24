@@ -17,11 +17,26 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Prometheus server login in this project (a service_login_resource component). It fills in whichever of these are left empty: server_url, bearer_token_env_var, basic_auth_user_env_var, basic_auth_pass_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Prometheus server"
+    },
     "server_url": {
       "description": "Prometheus base URL (no trailing slash), e.g. 'https://prometheus.demo.do.prometheus.io', 'https://my-managed-prometheus.eastus.prometheus.monitor.azure.com', 'http://localhost:9090'",
       "type": "string",
       "label": "Server Url",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "query": {
       "description": "PromQL query, e.g. 'rate(http_requests_total[5m])' or 'up{job=\"node\"}' On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.",

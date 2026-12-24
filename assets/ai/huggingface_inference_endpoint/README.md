@@ -69,7 +69,12 @@ attributes:
 | `asset_key` | `str` | Dagster asset key (e.g. 'hf/endpoint/sentiment'). |
 | `task` | `str` | Inference task — text-classification, object-detection, image-classification, summarization, etc. |
 | `inputs` | `List[str]` | List of inputs to send to the endpoint. |
-| `hf_token_env_var` | `str` | Env var with HF token. Required to call the endpoint. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
 
 ### Catalog metadata
 
@@ -89,6 +94,7 @@ attributes:
 | `endpoint_name` | `str` | — | Name of a dedicated endpoint in your HF account. Looked up via huggingface_hub.HfApi().get_inference_endpoint(). Mutually exclusive with endpoint_url. |
 | `endpoint_url` | `str` | — | Direct endpoint URL (e.g. https://xxxx.aws.endpoints.huggingface.cloud). Use this if you already know the URL. Mutually exclusive with endpoint_name. |
 | `namespace` | `str` | — | HF namespace (username / org) — required if endpoint_name is in another account. |
+| `hf_token_env_var` | `str` | — | Env var with HF token. Required to call the endpoint. |
 | `call_kwargs` | `Dict[str, Any]` | — | Extra kwargs passed to each inference call (e.g. {'candidate_labels': [...]}). |
 
 [//]: # (FIELDS:END)

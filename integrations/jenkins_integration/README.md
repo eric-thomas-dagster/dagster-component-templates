@@ -168,6 +168,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Jenkins login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, jenkins_user_env, jenkins_token_env. |
 | `endpoint` | `str` | `"http://localhost:8080"` | Jenkins controller base URL (used when demo_mode=false). No trailing slash. |
 
 ### Execution

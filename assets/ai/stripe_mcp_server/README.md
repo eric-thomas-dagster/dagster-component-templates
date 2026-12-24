@@ -72,6 +72,7 @@ resource's `resource_key` name.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Stripe connection in this project (a stripe_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `stripe_account_env_var` | `str` | — | Optional env var holding a connected account id (acct_...) sent as the Stripe-Account header, for acting on behalf of a connected account. |
 | `allow` | `List[str]` | — | Optional hard allow-list of Stripe MCP tool names. Default: every tool Stripe's hosted server exposes. |
 | `max_requests_per_second` | `float` | `5.0` | Shared by every tool call this server process makes. |

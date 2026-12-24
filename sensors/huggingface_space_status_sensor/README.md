@@ -42,6 +42,12 @@ attributes:
 | `space_id` | `str` | HuggingFace Space id (e.g. 'gradio/hello_world' or 'my-org/my-app'). |
 | `job_name` | `str` | Dagster job to trigger when the Space hits a target stage. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

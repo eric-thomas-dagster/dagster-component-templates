@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Amazon Selling Partner login in this project (a service_login_resource component). It fills in whichever of these are left empty: lwa_client_id, lwa_client_secret_env_var, lwa_refresh_token_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Amazon Selling Partner"
+    },
     "lwa_client_id": {
       "type": "string",
       "label": "LWA Client ID",
       "description": "Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "lwa_client_secret": {
       "ui:widget": "password",

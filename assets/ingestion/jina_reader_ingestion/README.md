@@ -46,6 +46,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Jina AI login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"JINA_API_KEY"` | Name of the env var holding your Jina API key, sent as 'Authorization: Bearer <key>'. Jina Reader works anonymously (no key) at a lower rate limit (20 requests/minute per Jina's docs vs. 500+ with a free key) -- leave th… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata

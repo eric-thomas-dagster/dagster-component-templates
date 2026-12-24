@@ -18,7 +18,7 @@ SHARED = ["help_scout_ingestion", "ramp_ingestion", "zoho_crm_ingestion", "okta_
           "okta_system_log_ingestion", "github_audit_log_ingestion"]
 TYPES = {"help_scout_ingestion": "HelpScoutResource", "ramp_ingestion": "RampResource", "zoho_crm_ingestion": "ZohoCrmResource",
          "okta_management_ingestion": "OktaResource", "auth0_logs_ingestion": "Auth0Resource", "okta_system_log_ingestion": "OktaResource",
-         "github_audit_log_ingestion": "GitHubResource", "couchdb_reader": "CouchDBResource", "dataframe_to_s3": "S3Resource",
+         "github_audit_log_ingestion": "GithubResource", "couchdb_reader": "CouchDBResource", "dataframe_to_s3": "S3Resource",
          "docusign_ingestion": "DocuSignResource"}
 
 

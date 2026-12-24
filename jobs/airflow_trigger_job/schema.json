@@ -36,11 +36,26 @@
       "description": "Dagster job tags",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Airflow login in this project (a service_login_resource component). It fills in whichever of these are left empty: airflow_url, username_env, password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Airflow"
+    },
     "airflow_url": {
       "type": "string",
       "label": "Airflow Url",
       "description": "Airflow web URL (e.g. 'https://airflow.acme.com')",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "dag_id": {
       "type": "string",

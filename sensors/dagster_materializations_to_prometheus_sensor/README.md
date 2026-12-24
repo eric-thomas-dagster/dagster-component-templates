@@ -20,7 +20,13 @@ Useful for Grafana dashboards like "which critical assets were last materialized
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Dagster sensor name. |
-| `base_url_env_var` | `str` | Env var with target base URL. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Prometheus push target login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, bearer_token_env_var. |
+| `base_url_env_var` | `str` | — | Env var with target base URL. |
 
 ### Sensor configuration
 

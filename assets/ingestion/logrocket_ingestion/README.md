@@ -44,6 +44,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | LogRocket API key, sent as `Authorization: token <api_key>` (LogRocket's custom 'token' auth scheme, NOT Bearer). Created in the LogRocket dashboard under Settings > API Keys. |
+| `resource_key` | `str` | — | Name (resource_key) of a LogRocket login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the LogRocket API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata
@@ -109,7 +110,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema (new columns, or a column's data type changing). 'allow_all' (default, today's behavior): accept any change. 'allow_new_column… _(full docs in schema.json + component README)_ |
 | `exclude_columns` | `List[str]` | — | Column names to drop from every row before it reaches the destination. Applied before hash_columns (so a column in both ends up excluded, not hashed-then-excluded). A column missing from a given resource's rows is skippe… _(full docs in schema.json + component README)_ |
 | `max_rows_per_resource` | `int` | — | Caps how many rows each resource loads. Unset (default): no cap. This still loads real rows into the real destination -- it is not a dry run or a preview -- meant for a first run to check a connection and the shape of th… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `export_start_date` | `str` | — | Start date (ISO 'YYYY-MM-DD') for the 'session_exports' resource's optional `date` query param on GET .../data-export/ (converted to Unix epoch milliseconds, the format the real API requires). If unset, the API's default… _(full docs in schema.json + component README)_ |
 | `destination` | `str` | — | dlt destination identifier (e.g. 'snowflake', 'bigquery', 'postgres', 'redshift', 'filesystem', 'duckdb', 'databricks', 'athena', 'clickhouse', 'mssql', 'motherduck'). Leave empty for in-memory DuckDB -> DataFrame mode. |
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |

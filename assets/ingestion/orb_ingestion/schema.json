@@ -25,6 +25,18 @@
       "description": "Orb API key, sent as an HTTP bearer token (Authorization: Bearer <api_key>).",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Orb login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Orb"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

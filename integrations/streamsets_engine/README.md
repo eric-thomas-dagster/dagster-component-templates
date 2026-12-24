@@ -85,6 +85,7 @@ Attaches a `pipeline_running` asset_check per pipeline that fails when the pipel
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a StreamSets engine login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, username_env_var, password_env_var. |
 | `base_url_env_var` | `str` | `"STREAMSETS_ENGINE_URL"` | Env var holding the SDC engine's base URL, e.g. http://localhost:18630 (no Control Hub involved). |
 | `username_env_var` | `str` | `"STREAMSETS_USERNAME"` | Env var with the engine login username (HTTP Basic -- confirmed live against this engine's own OpenAPI spec). |
 | `password_env_var` | `str` | `"STREAMSETS_PASSWORD"` | Env var with the engine login password. |

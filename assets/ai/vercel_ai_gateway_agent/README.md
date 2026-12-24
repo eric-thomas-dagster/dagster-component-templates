@@ -116,6 +116,7 @@ doesn't get flagged as a bug.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Vercel AI Gateway login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, api_base_url. |
 | `api_key_env_var` | `str` | `"VERCEL_API_TOKEN"` | Env var with the Vercel API token (create at https://vercel.com/account/tokens). |
 
 ### Catalog metadata

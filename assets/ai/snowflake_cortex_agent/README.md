@@ -106,6 +106,12 @@ doesn't get flagged as a bug.
 | `asset_name` | `str` | Output Dagster asset name. |
 | `prompt` | `str` | User prompt sent to the model on the first turn. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Snowflake API token login in this project (a service_login_resource component). It fills in whichever of these are left empty: auth_token_env_var, account_url_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -143,7 +149,7 @@ doesn't get flagged as a bug.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries. |
 | `retry_policy_delay_seconds` | `int` | — | Delay between retries. |
-| `retry_policy_backoff` | `str` | `"exponential"` | 'linear' \| 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 

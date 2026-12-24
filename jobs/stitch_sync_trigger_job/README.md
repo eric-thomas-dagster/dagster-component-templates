@@ -47,8 +47,14 @@ Triggering itself (the documented, simple part) is solid either way.
 | Field | Type | Description |
 |---|---|---|
 | `job_name` | `str` | Dagster job name |
-| `client_id` | `str` | Stitch client ID (stitch_client_id), used to list extraction history for polling |
 | `source_id` | `str` | Stitch source/integration ID to sync |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Stitch login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, api_token_env. |
+| `client_id` | `str` | — | Stitch client ID (stitch_client_id), used to list extraction history for polling |
 
 ### Execution
 

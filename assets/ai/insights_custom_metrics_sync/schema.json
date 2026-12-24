@@ -17,11 +17,26 @@
       "description": "Dagster asset name",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: deployment_url, token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Dagster+"
+    },
     "deployment_url": {
       "type": "string",
       "label": "Deployment URL",
       "description": "Full Dagster+ deployment URL, e.g. https://acme.dagster.cloud/prod (required). Set `auto` to derive it at run time from DAGSTER_CLOUD_DEPLOYMENT_NAME + the Dagster+ instance's organization; it errors if that is unavailable.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "token_env_var": {
       "type": "string",

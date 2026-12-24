@@ -13,6 +13,18 @@
       "description": "Resource key the toolset is registered under.",
       "required": false
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: deployment_url, token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Dagster+"
+    },
     "deployment_url": {
       "type": "string",
       "default": "auto",

@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a eClinicalWorks login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, client_id, private_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "eClinicalWorks"
+    },
     "base_url": {
       "type": "string",
       "label": "Base Url",
       "description": "Full FHIR R4 base URL including your practice code, e.g. 'https://fhir4.eclinicalworks.com/fhir/r4/MYPRACTICE123'. eClinicalWorks' own documentation is inconsistent about the host (some pages show 'fhir4.', others 'fhir.', with no '4') -- confirm yours against your practice's actual developer-portal app registration rather than guessing.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "practice_code": {
       "type": "string",
@@ -35,7 +50,10 @@
       "type": "string",
       "label": "Client Id",
       "description": "OAuth 2.0 client ID from your eClinicalWorks backend-services app registration.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "private_key": {
       "ui:widget": "password",

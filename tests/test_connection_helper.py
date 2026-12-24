@@ -15,7 +15,7 @@ MANIFEST = {c["path"]: c for c in json.loads((ROOT / "manifest.json").read_text(
 
 
 def _calls():
-    """{component folder: (class name, its settings map, its required fields)} for each component with the helper."""
+    """{component folder: (class name, its settings map, what else the call says)} for each component with the helper."""
     out = {}
     for path in MANIFEST:
         file = ROOT / path / "component.py"
@@ -26,7 +26,7 @@ def _calls():
             build = next((f for f in getattr(cls, "body", []) if isinstance(f, ast.FunctionDef) and f.name == "build_defs"), None)
             if isinstance(cls, ast.ClassDef) and build:
                 call = next(n for n in ast.walk(build) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_use_connection")
-                out[path] = (cls.name, ast.literal_eval(call.args[2]), [ast.literal_eval(k.value) for k in call.keywords] or [[]], build, call)
+                out[path] = (cls.name, ast.literal_eval(call.args[2]), {"required": [], "key": "resource_key", **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}, build, call)
     return out
 
 
@@ -38,21 +38,23 @@ RESOURCES = {c["id"]: json.loads((ROOT / c["path"] / "schema.json").read_text(en
 def test_helper_copies_are_identical():
     blocks = {re.search(rf"{BEGIN}.*?{END}", (ROOT / p / "component.py").read_text(encoding="utf-8"), re.S).group(0) for p in CALLS}
     assert len(blocks) == 1
-    assert len(CALLS) == 132
+    assert len(CALLS) > 370
 
 
 @pytest.mark.parametrize("path", CALLS)
 def test_component_is_wired_up(path):
-    name, settings, (required,), build, call = CALLS[path]
+    name, settings, options, build, call = CALLS[path]
+    required = options["required"]
     first = next(n for n in build.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)))
     assert isinstance(first, ast.Assign) and first.value is call, "the connection has to be used before anything reads a setting"
     schema = json.loads((ROOT / path / "schema.json").read_text(encoding="utf-8"))["attributes"]
-    connection = re.search(r"\(a (\w+) component\)", schema["resource_key"]["description"]).group(1)
+    connection = re.search(r"\(a (\w+) component\)", schema[options["key"]]["description"]).group(1)
     for mine, theirs in settings.items():
         assert mine in schema and theirs.lstrip("$") in RESOURCES[connection], (mine, theirs)
         # A variable's name goes to a setting that wants a name, a value to one that wants a value.
         assert (mine.endswith(("_env_var", "_env")) and mine != "use_demo_env") == (theirs.endswith("_env_var") and not theirs.startswith("$")), (mine, theirs)
     assert not any(schema[r].get("required") for r in required)
+    assert schema[options["key"]].get("x-dagster-resource-service") == options.get("service")
 
 
 @pytest.fixture(scope="module")
@@ -131,7 +133,7 @@ def test_whats_wrong_is_said_plainly(helper, project):
 @pytest.mark.parametrize("path", CALLS)
 def test_each_component_takes_its_connections_settings(path, project, monkeypatch):
     """The real class: made with just its other required settings, it gets every mapped one from the connection."""
-    name, settings, (required,), _build, _call = CALLS[path]
+    name, settings, options, _build, _call = CALLS[path]
     spec = importlib.util.spec_from_file_location("connection_" + Path(path).name, ROOT / path / "component.py")
     module = importlib.util.module_from_spec(spec)
     try:
@@ -140,8 +142,8 @@ def test_each_component_takes_its_connections_settings(path, project, monkeypatc
         pytest.skip(f"needs {e.name}")
     cls = getattr(module, name)
     schema = json.loads((ROOT / path / "schema.json").read_text(encoding="utf-8"))["attributes"]
-    connection = RESOURCES[re.search(r"\(a (\w+) component\)", schema["resource_key"]["description"]).group(1)]
-    attributes, want = {"resource_key": "conn"}, {}
+    connection = RESOURCES[re.search(r"\(a (\w+) component\)", schema[options["key"]]["description"]).group(1)]
+    attributes, want = {"resource_key": "conn", "service": options.get("service")}, {}
     for mine, theirs in settings.items():
         there = theirs.lstrip("$")
         value = {"integer": 4321, "boolean": True}.get(connection[there].get("type"), f"V_{there}".upper())
@@ -152,5 +154,29 @@ def test_each_component_takes_its_connections_settings(path, project, monkeypatc
             want[mine] = {"a": 1} if is_dict else "the value"
     project("conn", "AnyResourceComponent", **attributes)
     here = project("step", name)
-    got = module._use_connection(cls.model_construct(resource_key="conn"), here, settings, required)
+    got = module._use_connection(cls.model_construct(**{options["key"]: "conn"}), here, settings, **options)
     assert {m: getattr(got, m) for m in settings} == want
+
+
+def test_a_login_for_another_service_is_refused(helper, project):
+    project("pay", "ServiceLoginResourceComponent", resource_key="pay", service="PayPal", secret_env_var="KEY")
+    here = project("step", "ZoomIngestionComponent", resource_key="pay")
+    names = {"api_key_env_var": "secret_env_var"}
+    assert helper(_step(resource_key="pay"), here, names, service="PayPal").api_key_env_var == "KEY"
+    with pytest.raises(ValueError, match="'pay' is for PayPal. This step needs one for Zoom"):
+        helper(_step(resource_key="pay"), here, names, service="Zoom")
+
+
+def test_a_practising_step_goes_live_with_a_connection(helper, project):
+    from typing import Optional
+
+    from pydantic import BaseModel
+
+    class Step(BaseModel):
+        resource_key: Optional[str] = None
+        demo_mode: bool = True
+    project("ci", "ServiceLoginResourceComponent", resource_key="ci", service="Jenkins")
+    here = project("step", "JenkinsIntegrationComponent", resource_key="ci")
+    assert helper(Step(resource_key="ci"), here, {}).demo_mode is False
+    assert helper(Step(resource_key="ci", demo_mode=True), here, {}).demo_mode is True
+    assert helper(Step(), here, {}).demo_mode is True

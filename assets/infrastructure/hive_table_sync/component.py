@@ -237,6 +237,85 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
 class HiveTableSyncComponent(dg.Component, dg.Model, dg.Resolvable):
     """Create a Hive external table, add the frame's new columns and register its new partitions.
 
@@ -256,7 +335,12 @@ class HiveTableSyncComponent(dg.Component, dg.Model, dg.Resolvable):
 
     asset_name: str = Field(description="Dagster asset key. The asset returns the upstream DataFrame unchanged.")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset providing the DataFrame whose columns and partition values the table must hold.")
-    host: str = Field(description="HiveServer2 host name.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of an Apache Hive login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username, password_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
+    host: Optional[str] = Field(default=None, description="HiveServer2 host name.")
     port: int = Field(default=10000, description="HiveServer2 Thrift port.")
     database: str = Field(default="default", description="Database of the table (also the session's database).")
     table: str = Field(description="Table name.")
@@ -410,6 +494,7 @@ class HiveTableSyncComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"statements": statements, "created": created, "added_columns": added_columns, "added_partitions": added_partitions}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"host": "base_url", "username": "$username_env_var", "password_env_var": "password_env_var"}, required=["host"], service="Apache Hive")
         component = self
         if component.auth not in _AUTH_MODES:
             raise ValueError(f"hive_table_sync: auth must be one of {_AUTH_MODES}, got {component.auth!r}")

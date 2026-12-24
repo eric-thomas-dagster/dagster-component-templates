@@ -19,6 +19,17 @@
       "required": false,
       "default": "stripe_mcp"
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Stripe connection in this project (a stripe_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "StripeResource"
+      ]
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

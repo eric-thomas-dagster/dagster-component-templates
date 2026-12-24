@@ -18,11 +18,26 @@
       "description": "Name of the asset to create",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Matomo login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_url, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Matomo"
+    },
     "api_url": {
       "type": "string",
       "label": "Api Url",
       "description": "Matomo instance URL (e.g., https://analytics.example.com)",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_token": {
       "type": "string",

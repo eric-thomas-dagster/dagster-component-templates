@@ -17,19 +17,37 @@
       "description": "Asset key to attach this check to",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Acceldata login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_url_env_var, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Acceldata"
+    },
     "api_url_env_var": {
       "type": "string",
       "label": "Api Url Env Var",
       "description": "Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io)",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
       "description": "Env var with Acceldata API token",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "rule_id": {
       "type": "string",

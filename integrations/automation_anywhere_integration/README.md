@@ -158,6 +158,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Automation Anywhere login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, automation_anywhere_user_env, automation_anywhere_password_env. |
 | `endpoint` | `str` | `"https://control-room.internal"` | Automation Anywhere Control Room REST API base URL (used when demo_mode=false). |
 
 ### Execution

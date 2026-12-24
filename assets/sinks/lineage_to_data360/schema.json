@@ -29,6 +29,18 @@
       "description": "Upstream asset emitting the canonical lineage payload (lineage_graph_extractor).",
       "default": "lineage_graph"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Precisely Data360 login in this project (a service_login_resource component). It fills in whichever of these are left empty: catalog_url, client_id_env, client_secret_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Precisely Data360"
+    },
     "catalog_url": {
       "type": "string",
       "label": "Catalog URL",

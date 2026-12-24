@@ -65,6 +65,12 @@ attributes:
 | `model` | `str` | Text-to-image HF Hub model id (e.g. 'black-forest-labs/FLUX.1-dev', 'stabilityai/stable-diffusion-xl-base-1.0'). Aliased to `model:` in YAML. |
 | `prompts` | `List[str]` | List of text prompts. One PNG per prompt. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -191,6 +191,12 @@ See `example.yaml`.
 | `teams_channel_id` | `str` | Teams channel id inside the team (e.g. `19:xxx@thread.tacv2`). |
 | `approver_allowlist` | `List[str]` | Azure AD object IDs (GUIDs) of users allowed to vote. Reactions/replies from anyone else are ignored. Find via Azure Portal → Azure AD → Users → {user} → Object ID. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
+
 ### Execution
 
 | Field | Type | Default | Description |

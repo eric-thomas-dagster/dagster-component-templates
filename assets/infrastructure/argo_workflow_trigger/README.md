@@ -20,6 +20,7 @@ Use this for **Case B** — Dagster owns the schedule, fires the workflow, optio
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Argo Workflows login in this project (a service_login_resource component). It fills in whichever of these are left empty: host_env_var, token_env_var. |
 | `host_env_var` | `str` | `"ARGO_SERVER_URL"` | Env var with the Argo Server URL (used when demo_mode=false). |
 | `token_env_var` | `str` | `"ARGO_TOKEN"` | Env var with the bearer token. Leave empty for anonymous-read clusters. |
 

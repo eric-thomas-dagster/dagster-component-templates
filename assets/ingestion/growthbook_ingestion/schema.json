@@ -33,6 +33,18 @@
       "default": null,
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GrowthBook login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var, base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "GrowthBook"
+    },
     "base_url": {
       "type": "string",
       "label": "Base Url",

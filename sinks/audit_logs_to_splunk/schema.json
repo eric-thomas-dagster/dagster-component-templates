@@ -27,11 +27,26 @@
       "description": "Upstream DataFrame asset key \u2014 events to ship",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Splunk HEC login in this project (a service_login_resource component). It fills in whichever of these are left empty: hec_url, hec_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Splunk HEC"
+    },
     "hec_url": {
       "type": "string",
       "label": "Hec Url",
       "description": "Splunk HEC endpoint (e.g. 'https://splunk.acme.com:8088/services/collector')",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "hec_token_env": {
       "type": "string",

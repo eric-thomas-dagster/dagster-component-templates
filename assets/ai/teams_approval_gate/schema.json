@@ -33,6 +33,18 @@
       "label": "Approval Dir",
       "description": "Required for target: human_approval_gate / agentic_pipeline; unused (and may be left unset) for target: run_request, which writes no file at all. Matches HumanApprovalGateComponent's `approval_dir` so the existing downstream gate + sensor pipeline just works. Also holds `.teams_oauth_state.json` (a rotated refresh token, if Microsoft ever issues one) -- written regardless of target/correlation_mode, so set approval_dir even for target: run_request if your Azure AD app is expected to rotate refresh tokens."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Microsoft Teams app"
+    },
     "teams_tenant_id_env_var": {
       "description": "Env var holding the Azure AD tenant id.",
       "type": "string",

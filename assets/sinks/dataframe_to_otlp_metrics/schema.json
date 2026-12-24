@@ -27,11 +27,26 @@
       "required": true,
       "description": "Asset key of upstream DataFrame"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an OpenTelemetry collector login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, bearer_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "OpenTelemetry collector"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",
-      "required": true,
-      "description": "OTLP/HTTP endpoint base URL, e.g. 'http://localhost:4318' (OTel collector default), 'https://api.honeycomb.io', 'https://otlp.eu01.nr-data.net'."
+      "required": false,
+      "description": "OTLP/HTTP endpoint base URL, e.g. 'http://localhost:4318' (OTel collector default), 'https://api.honeycomb.io', 'https://otlp.eu01.nr-data.net'.",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "metric_name": {
       "type": "string",

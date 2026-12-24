@@ -25,6 +25,18 @@
       "description": "Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Reclaim.ai login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Reclaim.ai"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",

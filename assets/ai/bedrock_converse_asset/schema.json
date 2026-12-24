@@ -39,7 +39,10 @@
       "label": "Input Type",
       "required": false,
       "default": "text",
-      "enum": ["text", "image"],
+      "enum": [
+        "text",
+        "image"
+      ],
       "ui:widget": "select",
       "description": "'text': input_column is sent as the prompt's text content. 'image': input_column is a path to an image file, read and sent as a raw-bytes image content block."
     },
@@ -48,7 +51,12 @@
       "label": "Image Format",
       "required": false,
       "default": null,
-      "enum": ["png", "jpeg", "gif", "webp"],
+      "enum": [
+        "png",
+        "jpeg",
+        "gif",
+        "webp"
+      ],
       "ui:widget": "select",
       "description": "Override the image format Bedrock is told to expect. Unset = inferred from the file extension."
     },
@@ -113,7 +121,10 @@
       "label": "Min Valid Rate Severity",
       "required": false,
       "default": "WARN",
-      "enum": ["ERROR", "WARN"],
+      "enum": [
+        "ERROR",
+        "WARN"
+      ],
       "ui:widget": "select",
       "description": "Severity of the output_schema_valid_rate check when min_valid_rate is set."
     },
@@ -124,6 +135,18 @@
       "default": true,
       "ui:widget": "checkbox",
       "description": "Return deterministic synthetic Converse responses instead of calling AWS Bedrock. Set false for a real account."
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id, aws_secret_access_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "AWS access key"
     },
     "aws_access_key_id": {
       "type": "string",

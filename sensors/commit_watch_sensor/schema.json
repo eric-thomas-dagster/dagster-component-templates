@@ -39,6 +39,17 @@
       "default": "main",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: github_token_env_var, api_base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "GithubResource"
+      ]
+    },
     "github_token_env_var": {
       "description": "Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access).",
       "type": "string",

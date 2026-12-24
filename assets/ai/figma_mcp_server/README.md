@@ -81,6 +81,7 @@ Secrets never go in YAML. Fields ending in `_env_var`, and `env_from` (`{VAR_THE
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `desktop_url` | `str` | `"http://127.0.0.1:3845/mcp"` | desktop: the desktop app's MCP endpoint. |
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Figma login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `package_version` | `str` | `"latest"` | framelink: figma-developer-mcp version. |
 | `npx_command` | `str` | — | framelink: npx to run (default: found on PATH). |
 | `extra_args` | `List[str]` | — | Any other server flags, passed through as-is. |

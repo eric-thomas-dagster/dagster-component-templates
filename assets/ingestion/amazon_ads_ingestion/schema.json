@@ -18,25 +18,46 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Amazon Ads login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Amazon Ads"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Login with Amazon (LWA) client ID from your Amazon Advertising API app registration. Also sent as the Amazon-Advertising-API-ClientId header on every call.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var containing the LWA client secret.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "profile_id": {
       "type": "string",

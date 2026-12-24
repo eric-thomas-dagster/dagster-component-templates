@@ -30,10 +30,15 @@ To persist into a destination instead of returning a DataFrame, set `destination
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `api_key_env_var` | `str` | Env var holding the Etsy app's keystring -- sent as the x-api-key header on EVERY request (Etsy requires this in addition to the bearer token). This is the same value as client_id below for a standard Etsy app. |
-| `client_id_env_var` | `str` | Env var holding the Etsy OAuth client_id (the app's keystring). |
-| `refresh_token_env_var` | `str` | Env var holding a previously-issued Etsy OAuth refresh_token. Getting the FIRST refresh_token requires one manual, interactive PKCE authorization in a browser (Etsy's apps are 'public' OAuth clients, no client_secret) --… _(full docs in schema.json + component README)_ |
 | `shop_id` | `str` | Numeric Etsy shop ID to read from (not the shop's name/slug). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Etsy login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, client_id_env_var, refresh_token_env_var. |
+| `api_key_env_var` | `str` | — | Env var holding the Etsy app's keystring -- sent as the x-api-key header on EVERY request (Etsy requires this in addition to the bearer token). This is the same value as client_id below for a standard Etsy app. |
+| `client_id_env_var` | `str` | — | Env var holding the Etsy OAuth client_id (the app's keystring). |
 
 ### Catalog metadata
 
@@ -91,10 +96,11 @@ To persist into a destination instead of returning a DataFrame, set `destination
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `refresh_token_env_var` | `str` | — | Env var holding a previously-issued Etsy OAuth refresh_token. Getting the FIRST refresh_token requires one manual, interactive PKCE authorization in a browser (Etsy's apps are 'public' OAuth clients, no client_secret) --… _(full docs in schema.json + component README)_ |
 | `resources` | `List[str]` | `['shop', 'listings', 'receipts']` | Etsy resources to extract: shop, listings, receipts (orders), reviews. |
 | `listings_state` | `str` | `"active"` | Listing state filter for the listings resource: active, inactive, sold_out, draft, expired. |
 | `page_limit` | `int` | `100` | Etsy API 'limit' query param -- max rows per page (Etsy caps this at 100). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

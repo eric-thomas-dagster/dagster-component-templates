@@ -19,16 +19,17 @@ Cursor: tracks the mailbox's UID (stable for the life of the mailbox per RFC 350
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor. |
-| `host` | `str` | IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.). |
-| `username_env_var` | `str` | Env var containing the mailbox username (typically the email address). |
-| `password_env_var` | `str` | Env var containing the password (for Gmail use an app password). Never a literal password field. |
 | `job_name` | `str` | Name of the job to trigger when a matching message is detected. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Email inbox (IMAP) login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username_env_var, password_env_var. |
+| `host` | `str` | — | IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.). |
 | `port` | `int` | `993` | IMAP port (default 993, the IMAPS port). |
+| `username_env_var` | `str` | — | Env var containing the mailbox username (typically the email address). |
+| `password_env_var` | `str` | — | Env var containing the password (for Gmail use an app password). Never a literal password field. |
 
 ### Sensor configuration
 

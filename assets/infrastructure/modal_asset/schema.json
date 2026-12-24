@@ -52,6 +52,18 @@
       "default": null,
       "ui:widget": "key-value"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Modal login in this project (a service_login_resource component). It fills in whichever of these are left empty: modal_token_id_env_var, modal_token_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Modal"
+    },
     "modal_token_id_env_var": {
       "type": "string",
       "label": "Modal Token Id Env Var",

@@ -21,7 +21,13 @@ This is the **operational telemetry plumbing**, distinct from the data-plane `da
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Dagster sensor name. |
-| `base_url_env_var` | `str` | Env var with the target base URL (push gateway / VM / Mimir endpoint). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Prometheus push target login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url_env_var, bearer_token_env_var. |
+| `base_url_env_var` | `str` | — | Env var with the target base URL (push gateway / VM / Mimir endpoint). |
 
 ### Sensor configuration
 

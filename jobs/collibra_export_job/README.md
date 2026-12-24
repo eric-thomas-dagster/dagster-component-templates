@@ -58,6 +58,12 @@ DAGSTER_DEPLOYMENT=prod
 |---|---|---|
 | `job_name` | `str` | Dagster job name |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Collibra login in this project (a service_login_resource component). It fills in whichever of these are left empty: catalog_url, api_token_env. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -22,8 +22,13 @@ Works against any Prometheus-compatible HTTP API:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `server_url` | `str` | Prometheus base URL (no trailing slash), e.g. 'https://prometheus.demo.do.prometheus.io', 'https://my-managed-prometheus.eastus.prometheus.monitor.azure.com', 'http://localhost:9090' |
 | `query` | `str` | PromQL query, e.g. 'rate(http_requests_total[5m])' or 'up{job="node"}' On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Prometheus server login in this project (a service_login_resource component). It fills in whichever of these are left empty: server_url, bearer_token_env_var, basic_auth_user_env_var, basic_auth_pass_env_var. |
 
 ### Catalog metadata
 
@@ -58,12 +63,13 @@ Works against any Prometheus-compatible HTTP API:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `server_url` | `str` | — | Prometheus base URL (no trailing slash), e.g. 'https://prometheus.demo.do.prometheus.io', 'https://my-managed-prometheus.eastus.prometheus.monitor.azure.com', 'http://localhost:9090' |
 | `range_query` | `bool` | `false` | False (default): instant query at time 'now' (single value per series). True: range query (returns a time series per matching series). |
 | `range_seconds` | `int` | `3600` | Range duration in seconds (only used when range_query=true). Default: last hour. |
 | `step_seconds` | `int` | `60` | Step (sample interval) in seconds for range queries. Default: 60s. |

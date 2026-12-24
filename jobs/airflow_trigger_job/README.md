@@ -14,8 +14,13 @@ Trigger an Airflow DAG run via the Airflow REST API as a Dagster job.
 | Field | Type | Description |
 |---|---|---|
 | `job_name` | `str` | Dagster job name |
-| `airflow_url` | `str` | Airflow web URL (e.g. 'https://airflow.acme.com') |
 | `dag_id` | `str` | DAG to trigger |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Airflow login in this project (a service_login_resource component). It fills in whichever of these are left empty: airflow_url, username_env, password_env. |
 
 ### Execution
 
@@ -42,6 +47,7 @@ Trigger an Airflow DAG run via the Airflow REST API as a Dagster job.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `airflow_url` | `str` | — | Airflow web URL (e.g. 'https://airflow.acme.com') |
 | `username_env` | `str` | `"AIRFLOW_USER"` | — |
 | `password_env` | `str` | `"AIRFLOW_PASSWORD"` | — |
 | `conf` | `dict` | — | DAG run conf payload |

@@ -200,6 +200,18 @@
       "default": null,
       "description": "Script demo mode launches locally (via sys.executable) in place of the real ECS task. Required when demo_mode=true."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id, aws_secret_access_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "AWS access key"
+    },
     "aws_access_key_id": {
       "type": "string",
       "label": "AWS Access Key Id",

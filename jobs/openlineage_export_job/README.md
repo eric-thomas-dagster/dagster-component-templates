@@ -44,6 +44,7 @@ asset overhead and a single dial to schedule.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an OpenLineage login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint_env_var, api_key_env_var. |
 | `endpoint_env_var` | `str` | `"OPENLINEAGE_URL"` | Env var holding the collector base URL (e.g. http://marquez:5000). The job appends /api/v1/lineage if no path is set. |
 | `api_key_env_var` | `str` | — | Env var with a bearer token, if the collector requires auth. |
 

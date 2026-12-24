@@ -14,6 +14,12 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 | `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when the HEAD SHA moves. |
 | `github_repo` | `str` | GitHub repo in 'owner/name' form. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: github_token_env_var, api_base_url. |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |
@@ -28,7 +34,7 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 | `github_ref` | `str` | `"main"` | Branch, tag, or commit SHA to watch. |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access). |
 | `path_filter` | `str` | — | Optional glob, or comma-separated globs (e.g. 'docs/**,*.md'), matched against the changed file paths between the previous and new HEAD SHA (via GitHub's Compare API). When set, a HEAD move whose changed files all miss e… _(full docs in schema.json + component README)_ |
-| `wait_for_check` | `str` | — | Name of a GitHub check run (e.g. `Dagster Serverless Deploy`) that must succeed on the new HEAD before firing. Set it when the same commit also redeploys this code, so the run doesn't use the previous build. Waits while the check is missing or running; skips the commit if it fails. Uses the Checks API, or the Actions API when the token can't read checks (a fine-grained token can't get Checks: give it **Actions: Read-only**). |
+| `wait_for_check` | `str` | — | Optional name of a GitHub check run (e.g. your deploy job's name, 'Dagster Serverless Deploy') that must succeed on the new HEAD before the sensor fires. Use it when the commit that moves HEAD is also what redeploys this… _(full docs in schema.json + component README)_ |
 | `api_base_url` | `str` | `"https://api.github.com"` | API base URL. Change for GitHub Enterprise Server. |
 | `request_timeout_seconds` | `int` | `30` | HTTP timeout for each GitHub API call. |
 

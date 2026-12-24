@@ -47,6 +47,18 @@
       "required": false,
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a LinkedIn login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "LinkedIn"
+    },
     "access_token_env_var": {
       "type": "string",
       "label": "Access Token Env Var",

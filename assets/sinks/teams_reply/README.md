@@ -155,6 +155,12 @@ attributes:
 | `upstream_asset_key` | `Union[str, List[str]]` | The chat agent asset to depend on and read the answer from (slash-delimited). Exactly one -- a list of more than one is a validation error. |
 | `oauth_state_dir` | `str` | Local path or fsspec URI dedicated to this asset's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

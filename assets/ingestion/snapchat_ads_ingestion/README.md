@@ -42,9 +42,14 @@ options the async Measurement API offers, that's a documented gap, not a silent 
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the Snapchat Ads data |
-| `client_id_env_var` | `str` | Env var holding the Snapchat Marketing API OAuth2 client_id (registered at business.snapchat.com). |
-| `client_secret_env_var` | `str` | Env var holding the Snapchat Marketing API OAuth2 client_secret. |
-| `refresh_token_env_var` | `str` | Env var holding a long-lived OAuth2 refresh token (obtained once via the authorization-code flow). Access tokens expire after ~3600 seconds, so this component exchanges the refresh token for a fresh access token on every… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Snapchat Ads login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id_env_var, client_secret_env_var, refresh_token_env_var. |
+| `client_id_env_var` | `str` | — | Env var holding the Snapchat Marketing API OAuth2 client_id (registered at business.snapchat.com). |
+| `client_secret_env_var` | `str` | — | Env var holding the Snapchat Marketing API OAuth2 client_secret. |
 
 ### Catalog metadata
 
@@ -102,10 +107,11 @@ options the async Measurement API offers, that's a documented gap, not a silent 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `refresh_token_env_var` | `str` | — | Env var holding a long-lived OAuth2 refresh token (obtained once via the authorization-code flow). Access tokens expire after ~3600 seconds, so this component exchanges the refresh token for a fresh access token on every… _(full docs in schema.json + component README)_ |
 | `organization_id` | `str` | — | Snapchat organization ID to scope ad_accounts/campaigns/etc. under. If unset, the component calls GET /v1/me/organizations?with_ad_accounts=true at run time and uses every organization/ad account visible to the token. |
 | `ad_account_ids` | `str` | — | Comma-separated list of Snapchat Ad Account IDs to scope campaigns/ad_squads/ads/stats to. If unset, every ad account under organization_id (or every organization visible to the token) is used. |
 | `resources` | `str` | `"campaigns,stats"` | Comma-separated list of resources to extract: organizations, ad_accounts, campaigns, ad_squads, ads, stats |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `start_date` | `str` | — | Start date for the stats resource (YYYY-MM-DD). Defaults to 30 days ago. |
 | `end_date` | `str` | — | End date for the stats resource (YYYY-MM-DD). Defaults to today. |
 | `granularity` | `str` | `"DAY"` | Stats granularity: TOTAL, DAY, HOUR, or LIFETIME (per Snapchat's Measurement API). |

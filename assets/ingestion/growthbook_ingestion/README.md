@@ -25,6 +25,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | GrowthBook Secret Key (Settings > API Keys, needs at least readonly role). Sent as a Bearer token -- confirmed against docs.growthbook.io/api/introduction. Required. |
+| `resource_key` | `str` | — | Name (resource_key) of a GrowthBook login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var, base_url. |
 | `base_url` | `str` | `"https://api.growthbook.io/api"` | Base URL of the API (e.g. a self-hosted instance root, or the cloud default). |
 | `api_token_env_var` | `str` | — | Env var holding the GrowthBook API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
@@ -85,7 +86,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resources` | `str` | `"features"` | Comma-separated list of resources to extract: features (GET /v2/features), experiments (GET /v1/experiments). No project-scoping gate -- GrowthBook's REST API lists these at the account level directly. |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

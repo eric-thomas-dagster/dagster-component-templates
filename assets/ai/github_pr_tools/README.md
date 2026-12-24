@@ -160,6 +160,7 @@ Every GitHub call is pinned to the configured `repo` -- a prompt cannot point th
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var, api_base_url. |
 | `reviewer_token_env_var` | `str` | — | Env var holding a SECOND GitHub token (a distinct bot/user identity with write access) -- required for an APPROVE review. GitHub blocks a PR's own author (or a single bot identity that opened it) from approving it, so AP… _(full docs in schema.json + component README)_ |
 | `api_base_url` | `str` | `"https://api.github.com"` | API base URL. Change for GitHub Enterprise Server. |
 | `base_branch` | `str` | `"main"` | Base branch for propose_fix's pull requests. |

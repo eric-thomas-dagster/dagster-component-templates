@@ -25,6 +25,18 @@
       "description": "Statsig Console API key.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Statsig login in this project (a service_login_resource component). It fills in whichever of these are left empty: console_api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Statsig"
+    },
     "console_api_key_env_var": {
       "type": "string",
       "label": "Console Api Key Env Var",

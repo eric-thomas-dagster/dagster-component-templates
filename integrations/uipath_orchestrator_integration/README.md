@@ -164,6 +164,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an UiPath login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, uipath_client_id_env, uipath_client_secret_env. |
 | `endpoint` | `str` | `"https://cloud.uipath.com/organization/tenant/orchestrator_"` | UiPath Orchestrator base URL (used when demo_mode=false). Cloud: https://cloud.uipath.com/{org}/{tenant}/orchestrator_ — on-prem: https://<host> |
 
 ### Execution

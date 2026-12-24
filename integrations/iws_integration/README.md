@@ -164,6 +164,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an IBM Workload Scheduler login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, iws_user_env, iws_password_env. |
 | `endpoint` | `str` | `"https://iws.internal:31116/twsd/v1"` | IWS REST API base URL (used when demo_mode=false). Distributed engine uses /twsd/v1; z/OS engine uses /twsz/v1. |
 
 ### Execution

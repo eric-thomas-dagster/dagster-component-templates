@@ -456,6 +456,85 @@ class _McpServerShapeResource(dg.ConfigurableResource):
         return dumped
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
 class LinearTicketToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers team-scoped Linear ticket tools as a resource (default key `linear_ticket_tools`).
     For an agent (MCP only) or Claude Code (`claude mcp add`), run THIS FILE as the stdio MCP
@@ -474,6 +553,11 @@ class LinearTicketToolsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="linear_ticket_tools", description="Resource key the toolset is registered under.")
     team_id: str = Field(description="Linear team ID every query/mutation is scoped to -- a prompt cannot point the tools at another team.")
+    connection_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Linear connection in this project (a linear_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     api_key_env_var: str = Field(default="LINEAR_API_KEY", description="Env var holding a Linear personal API key or OAuth2 access token (sent RAW, no 'Bearer ' prefix -- Linear's own convention).", json_schema_extra={"ui:widget": "env_var"})
     api_base_url: str = Field(default="https://api.linear.app/graphql", description="Linear GraphQL endpoint.")
     practice_mode_env_var: Optional[str] = Field(
@@ -537,6 +621,7 @@ class LinearTicketToolsComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Linear Ticket Tools", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"api_key_env_var": "api_key_env_var"}, key="connection_resource_key")
         team_id = self.team_id
         api_key_env_var = self.api_key_env_var
         api_base_url = self.api_base_url

@@ -37,6 +37,12 @@ As a safety net independent of `write_disposition`, each table's returned DataFr
 | `owner` | `str` | Repository owner (user or organization), e.g. 'platform-team'. |
 | `repo` | `str` | Repository name, e.g. 'service'. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Forgejo login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var, api_base_url. |
+
 ### Execution
 
 | Field | Type | Default | Description |
@@ -101,7 +107,7 @@ As a safety net independent of `write_disposition`, each table's returned DataFr
 | `api_base_url` | `str` | `"https://codeberg.org/api/v1"` | Forgejo/Gitea REST API base URL. Defaults to Codeberg.org, the largest public Forgejo instance. For a self-hosted instance (the common case), set this to '<https://your-host>/api/v1'. |
 | `ref` | `str` | — | Branch, tag, or commit SHA the file tree and file contents are read from. Unset (default): the repo's default branch (confirmed default for 'contents/{path}?ref=...'). Does not affect 'issues'/'pulls' -- Forgejo's issue/… _(full docs in schema.json + component README)_ |
 | `resources` | `str` | `"files,issues,pulls"` | Comma-separated list of resources to extract: 'files' (repo tree walk + content fetch), 'issues' (issue text bodies, fetched with 'type=issues' so pull requests are never included), 'pulls' (pull request text bodies -- F… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource` column. 'multi_asset'… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data, whi… _(full docs in schema.json + component README)_ |
 | `file_extensions` | `str` | `".md,.txt,.rst"` | Comma-separated file-extension allowlist for the 'files' resource -- a repo's full tree can include thousands of irrelevant entries (source code, binaries, node_modules, lockfiles, ...); only paths ending in one of these… _(full docs in schema.json + component README)_ |
 | `path_prefix` | `str` | — | Scope the 'files' resource to paths starting with this prefix, e.g. 'docs/' to only fetch files under a docs directory. Unset (default): the whole tree. |
 | `issue_state` | `Literal['open', 'closed', 'all']` | `"all"` | Filter 'issues'/'pulls' by state (Forgejo's 'state' param -- confirmed identical open/closed/all enum on both the issues and pulls endpoints, unlike GitLab, where merge_requests also has 'merged'/'locked' states issues doesn't). |

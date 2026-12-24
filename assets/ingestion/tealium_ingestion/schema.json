@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Tealium login in this project (a service_login_resource component). It fills in whichever of these are left empty: account, username, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Tealium"
+    },
     "account": {
       "type": "string",
       "label": "Account",
       "description": "Tealium account name.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "profile": {
       "type": "string",
@@ -34,7 +49,10 @@
       "type": "string",
       "label": "Username",
       "description": "Tealium API username (email), used with api_key to mint a 30-minute bearer token via the v3 auth endpoint.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_key": {
       "ui:widget": "password",

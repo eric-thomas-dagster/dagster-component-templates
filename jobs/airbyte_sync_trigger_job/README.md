@@ -13,8 +13,13 @@ Trigger an Airbyte connection sync via REST API — fire-and-forget or wait for 
 
 | Field | Type | Description |
 |---|---|---|
-| `airbyte_url` | `str` | Airbyte server URL (e.g. 'https://airbyte.acme.com') |
 | `connection_id` | `str` | Connection UUID to sync |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Airbyte (self-hosted) login in this project (a service_login_resource component). It fills in whichever of these are left empty: airbyte_url, username_env, password_env. |
 
 ### Execution
 
@@ -45,6 +50,7 @@ Trigger an Airbyte connection sync via REST API — fire-and-forget or wait for 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule). Ignored when `asset_name` is set. |
+| `airbyte_url` | `str` | — | Airbyte server URL (e.g. 'https://airbyte.acme.com') |
 | `username_env` | `str` | `"AIRBYTE_USER"` | — |
 | `password_env` | `str` | `"AIRBYTE_PASSWORD"` | — |
 

@@ -18,6 +18,7 @@ Polls the GitLab Events API for a project. Triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitLab login in this project (a service_login_resource component). It fills in whichever of these are left empty: token_env_var. |
 | `token_env_var` | `str` | `"GITLAB_TOKEN"` | Env var with a GitLab PAT or project token. |
 | `base_url` | `str` | `"https://gitlab.com"` | GitLab instance base URL (override for self-hosted). |
 

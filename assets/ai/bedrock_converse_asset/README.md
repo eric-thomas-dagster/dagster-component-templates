@@ -45,6 +45,12 @@ Set `demo_mode: false` to call a real Bedrock endpoint via the default boto3 cre
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with one row per item to send to Bedrock. |
 | `aws_region` | `str` | AWS region for the bedrock-runtime client. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id, aws_secret_access_key. |
+
 ### Execution
 
 | Field | Type | Default | Description |

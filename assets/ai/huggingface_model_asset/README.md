@@ -15,6 +15,12 @@ Use it to track the version of a model that downstream inference assets depend o
 | `asset_key` | `str` | Dagster asset key (e.g. 'hf/models/bert-large'). |
 | `model_id` | `str` | HuggingFace Hub model id (e.g. 'facebook/detr-resnet-50', 'cardiffnlp/twitter-roberta-base-sentiment-latest'). |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -1495,6 +1495,7 @@ _CLASS_PATHS: dict[str, str] = {
     "ServiceBusResource": "resources/servicebus_resource/component.py",
     "ServiceBusResourceComponent": "resources/servicebus_resource/component.py",
     "ServiceBusToDatabaseAssetComponent": "assets/ingestion/servicebus_to_database_asset/component.py",
+    "ServiceLoginResourceComponent": "resources/service_login_resource/component.py",
     "ServiceNowIngestionComponent": "assets/ingestion/servicenow_ingestion/component.py",
     "ServiceNowRecordUpsertComponent": "assets/reverse_etl/servicenow_record_upsert/component.py",
     "ServiceNowResource": "resources/servicenow_resource/component.py",

@@ -5,19 +5,22 @@
   "category": "jobs",
   "icon": "AlertCircle",
   "attributes": {
-    "job_name": {"label": "Job Name", 
+    "job_name": {
+      "label": "Job Name",
       "description": "Dagster job name.",
       "type": "string",
       "required": true
     },
-    "schedule": {"label": "Schedule", 
+    "schedule": {
+      "label": "Schedule",
       "type": "string",
       "required": false,
       "description": "Cron expression (None = no schedule).",
       "x-dagster-widget": "cron"
     },
-    "default_status": {"label": "Default Status", 
-      "description": "'STOPPED' or 'RUNNING' — controls the schedule's default status on load.",
+    "default_status": {
+      "label": "Default Status",
+      "description": "'STOPPED' or 'RUNNING' \u2014 controls the schedule's default status on load.",
       "type": "string",
       "required": false,
       "default": "stopped",
@@ -27,24 +30,40 @@
       ],
       "ui:widget": "select"
     },
-    "tags": {"label": "Tags", 
+    "tags": {
+      "label": "Tags",
       "type": "object",
       "required": false,
       "description": "Dagster job tags (not Sentry tags)."
     },
-    "dsn_env_var": {"label": "Dsn Env Var", 
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Sentry DSN login in this project (a service_login_resource component). It fills in whichever of these are left empty: dsn_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Sentry DSN"
+    },
+    "dsn_env_var": {
+      "label": "Dsn Env Var",
       "description": "Env var holding the Sentry DSN.",
       "type": "string",
       "required": false,
       "default": "SENTRY_DSN",
       "ui:widget": "env_var"
     },
-    "message": {"label": "Message", 
+    "message": {
+      "label": "Message",
       "type": "string",
       "required": true,
       "description": "Event message text ({now} \u2192 UTC ISO timestamp)."
     },
-    "level": {"label": "Level", 
+    "level": {
+      "label": "Level",
       "type": "string",
       "required": false,
       "default": "info",
@@ -58,32 +77,38 @@
       ],
       "ui:widget": "select"
     },
-    "environment": {"label": "Environment", 
+    "environment": {
+      "label": "Environment",
       "description": "Sentry environment tag (e.g. 'prod').",
       "type": "string",
       "required": false
     },
-    "release": {"label": "Release", 
+    "release": {
+      "label": "Release",
       "description": "Sentry release tag (e.g. app version or git SHA).",
       "type": "string",
       "required": false
     },
-    "sentry_tags": {"label": "Sentry Tags", 
+    "sentry_tags": {
+      "label": "Sentry Tags",
       "type": "object",
       "required": false,
       "description": "Searchable Sentry tags applied to the event."
     },
-    "sentry_extras": {"label": "Sentry Extras", 
+    "sentry_extras": {
+      "label": "Sentry Extras",
       "type": "object",
       "required": false,
       "description": "Extra (non-indexed) context on the event."
     },
-    "fingerprint": {"label": "Fingerprint", 
+    "fingerprint": {
+      "label": "Fingerprint",
       "description": "Sentry fingerprint (grouping key). Default is Sentry's auto-grouping.",
       "type": "array",
       "required": false
     },
-    "fail_on_error": {"label": "Fail On Error", 
+    "fail_on_error": {
+      "label": "Fail On Error",
       "description": "If True (default) the job step fails when sentry-sdk raises. Set False for fire-and-forget heartbeats that must not break the schedule if Sentry is down.",
       "type": "boolean",
       "required": false,

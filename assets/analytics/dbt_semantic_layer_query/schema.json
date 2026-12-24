@@ -106,6 +106,18 @@
       "default": "DBT_CLOUD_ENVIRONMENT_ID",
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a dbt Semantic Layer login in this project (a service_login_resource component). It fills in whichever of these are left empty: service_token_env_var, host.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "dbt Semantic Layer"
+    },
     "service_token_env_var": {
       "type": "string",
       "label": "Service Token Env Var",

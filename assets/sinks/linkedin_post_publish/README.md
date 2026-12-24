@@ -62,7 +62,13 @@ To publish one post a day from a batch an agent wrote, schedule this asset daily
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset this component creates (one row per post: status, urn, url). |
-| `upstream_asset_key` | `str` | Asset holding the posts: a DataFrame, a string (e.g. an agentic_pipeline step), a list of strings, or a dict. |
+| `upstream_asset_key` | `Union[str, List[str]]` | Asset holding the posts: a DataFrame, a string (e.g. an agentic_pipeline step), a list of strings, or a dict. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a LinkedIn login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 
 ### Catalog metadata
 

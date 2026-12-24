@@ -1,0 +1,6 @@
+type: dagster_community_components.ServiceLoginResourceComponent
+attributes:
+  resource_key: paypal
+  service: PayPal
+  client_id_env_var: PAYPAL_CLIENT_ID
+  secret_env_var: PAYPAL_CLIENT_SECRET

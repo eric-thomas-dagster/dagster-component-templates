@@ -113,7 +113,9 @@ def test_checkpoint_keeps_its_ledger_in_the_connection(tmp_path, monkeypatch):
         assert calls[0]["judge_verifiers"][0]["login"] == {"api_key": "k", "api_base": "http://proxy"} and "ledger.db" in calls[0]["ledger"]
         sensor = next(iter(defs.sensors))
         with dg.build_sensor_context(instance=instance, resources={"db": db}, definitions=dg.Definitions(assets=defs.assets, resources=resources)) as context:
-            sensor(context)
+            context._instance_ref = instance.get_ref()  # as the scheduler does: lets it ask for partitions it adds in the same tick
+            tick = sensor.evaluate_tick(context)
+        assert [r.run_key for r in tick.run_requests] == store.list_ids()
 
 
 def test_the_judge_signs_in_with_the_connection(monkeypatch):

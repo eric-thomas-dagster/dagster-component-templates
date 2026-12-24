@@ -11,11 +11,26 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Airflow login in this project (a service_login_resource component). It fills in whichever of these are left empty: airflow_url, auth_user_env_var, auth_pass_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Airflow"
+    },
     "airflow_url": {
       "description": "Airflow webserver URL.",
       "type": "string",
       "label": "Airflow Url",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "auth_user_env_var": {
       "description": "Env var with Airflow username.",

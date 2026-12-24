@@ -19,6 +19,18 @@
       "description": "Simulate the REST API on stdout (no external calls).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Power Automate login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, power_automate_tenant_env, power_automate_client_id_env, power_automate_client_secret_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Power Automate"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

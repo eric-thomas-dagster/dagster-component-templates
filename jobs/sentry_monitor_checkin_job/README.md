@@ -23,6 +23,12 @@ Sentry Cron Monitoring catches both. Configure once, get paged when the cadence 
 | `job_name` | `str` | Dagster job name. |
 | `monitor_slug` | `str` | The monitor slug (as configured in Sentry or auto-registered via monitor_config on first check-in). Keep it stable across runs. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Sentry DSN login in this project (a service_login_resource component). It fills in whichever of these are left empty: dsn_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

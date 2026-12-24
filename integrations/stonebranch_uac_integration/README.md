@@ -163,6 +163,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Stonebranch login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, stonebranch_user_env, stonebranch_password_env. |
 | `endpoint` | `str` | `"http://localhost:8080/uc"` | Stonebranch UAC REST API base URL (used when demo_mode=false). |
 
 ### Execution

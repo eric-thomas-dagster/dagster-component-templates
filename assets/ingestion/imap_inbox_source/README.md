@@ -39,15 +39,16 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output asset name. |
-| `host` | `str` | IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.). |
-| `username_env_var` | `str` | Env var containing the mailbox username (typically the email address). |
-| `password_env_var` | `str` | Env var containing the password (for Gmail use an app password). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Email inbox (IMAP) login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username_env_var, password_env_var. |
+| `host` | `str` | — | IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.). |
 | `port` | `int` | `993` | IMAP SSL port (default 993). |
+| `username_env_var` | `str` | — | Env var containing the mailbox username (typically the email address). |
+| `password_env_var` | `str` | — | Env var containing the password (for Gmail use an app password). |
 
 ### Execution
 
@@ -85,7 +86,7 @@ attributes:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

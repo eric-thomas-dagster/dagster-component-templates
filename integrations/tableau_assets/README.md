@@ -10,13 +10,19 @@ Wraps `dagster-tableau`'s workspace clients to materialize Tableau workbooks, da
 
 | Field | Type | Description |
 |---|---|---|
-| `server_url` | `str` | Tableau server URL (e.g. 'https://10ay.online.tableau.com'). |
 | `site_name` | `str` | Tableau site name. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Tableau login in this project (a service_login_resource component). It fills in whichever of these are left empty: server_url, token_name_env_var, token_value_env_var. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `server_url` | `str` | — | Tableau server URL (e.g. 'https://10ay.online.tableau.com'). |
 | `token_name_env_var` | `str` | `"TABLEAU_TOKEN_NAME"` | Env var with PAT name. |
 | `token_value_env_var` | `str` | `"TABLEAU_TOKEN_VALUE"` | Env var with PAT value. |
 | `online` | `bool` | `true` | Tableau Online (vs Server). |

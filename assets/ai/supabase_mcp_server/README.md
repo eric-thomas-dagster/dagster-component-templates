@@ -76,6 +76,7 @@ Secrets never go in YAML. Fields ending in `_env_var`, and `env_from` (`{VAR_THE
 |---|---|---|---|
 | `project_ref` | `str` | — | Scope the server to this project (Project ID in project settings). Strongly recommended. |
 | `features` | `List[str]` | — | Tool groups to enable: account, docs, database, debugging, development, functions, storage, branching. Default: the server's own default set. |
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Supabase account login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 | `access_token_env_var` | `str` | `"SUPABASE_ACCESS_TOKEN"` | Env var holding a Supabase personal access token. |
 | `package_version` | `str` | `"latest"` | @supabase/mcp-server-supabase version. |
 | `npx_command` | `str` | — | npx to run (default: found on PATH). |

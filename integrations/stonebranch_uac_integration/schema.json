@@ -19,6 +19,18 @@
       "description": "Simulate the REST API on stdout (no external calls).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Stonebranch login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, stonebranch_user_env, stonebranch_password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Stonebranch"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

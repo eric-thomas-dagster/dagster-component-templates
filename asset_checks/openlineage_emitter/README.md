@@ -16,7 +16,12 @@ Asset check that emits OpenLineage START/COMPLETE events to OL-compatible backen
 |---|---|---|
 | `check_name` | `str` | Asset check name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset whose materialization triggers an OL event |
-| `openlineage_url` | `str` | OL backend endpoint (e.g. 'https://marquez.acme.com/api/v1/lineage') |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an OpenLineage login in this project (a service_login_resource component). It fills in whichever of these are left empty: openlineage_url, auth_token_env. |
 
 ### Execution
 
@@ -41,6 +46,7 @@ Asset check that emits OpenLineage START/COMPLETE events to OL-compatible backen
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `openlineage_url` | `str` | — | OL backend endpoint (e.g. 'https://marquez.acme.com/api/v1/lineage') |
 | `auth_token_env` | `str` | — | Env var with bearer token (omit for unauthenticated) |
 | `namespace` | `str` | `"dagster"` | OL namespace for the asset |
 | `producer_url` | `str` | `"https://github.com/eric-thomas-dagster/dagster-component-templates"` | `producer` URL field on the event (identifies the emitter) |

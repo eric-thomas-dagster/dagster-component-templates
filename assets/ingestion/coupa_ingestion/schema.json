@@ -24,11 +24,26 @@
       "description": "Coupa instance subdomain (for mycompany.coupahost.com).",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Coupa login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Coupa"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Coupa OAuth2 client_credentials client ID (integration user).",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret": {
       "ui:widget": "password",

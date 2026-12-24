@@ -19,9 +19,13 @@ pycarlo
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach this check to |
-| `mcd_id_env_var` | `str` | Env var with Monte Carlo API key ID |
-| `mcd_token_env_var` | `str` | Env var with Monte Carlo API token |
 | `rule_uuid` | `str` | UUID of the Monte Carlo Custom SQL Rule to execute. Find in Monte Carlo UI: Monitors → Custom SQL Rule → Settings. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Monte Carlo login in this project (a service_login_resource component). It fills in whichever of these are left empty: mcd_id_env_var, mcd_token_env_var. |
 
 ### Execution
 
@@ -34,6 +38,8 @@ pycarlo
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `mcd_id_env_var` | `str` | — | Env var with Monte Carlo API key ID |
+| `mcd_token_env_var` | `str` | — | Env var with Monte Carlo API token |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'monte_carlo_check'). Set it to put two of these checks on one asset. |
 

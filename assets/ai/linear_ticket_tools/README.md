@@ -75,6 +75,7 @@ the real bug this design avoids).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Linear connection in this project (a linear_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_base_url` | `str` | `"https://api.linear.app/graphql"` | Linear GraphQL endpoint. |
 | `practice_mode_env_var` | `str` | — | Env var NAME (not a value templated into this field) whose value, read fresh at call time, switches create_issue into practice mode: returns {'practice_mode': True, 'would_open': 'linear_ticket', ...} instead of actually… _(full docs in schema.json + component README)_ |
 | `ledger_path` | `str` | — | Directory this tool writes one JSON-lines file per Dagster run_id into, recording every create_issue call as it happens -- filed, would_file (practice mode), or refused. Same shape/rationale as github_pr_tools' own ledge… _(full docs in schema.json + component README)_ |

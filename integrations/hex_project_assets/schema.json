@@ -11,6 +11,18 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Hex login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, hex_instance_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Hex"
+    },
     "api_key_env_var": {
       "description": "Env var with the Hex API key.",
       "type": "string",
@@ -45,7 +57,9 @@
     },
     "deps": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "Deps",
       "description": "Upstream Dagster asset keys.",
       "required": false,

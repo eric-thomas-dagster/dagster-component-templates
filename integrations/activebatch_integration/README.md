@@ -157,6 +157,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an ActiveBatch login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, activebatch_user_env, activebatch_password_env. |
 | `endpoint` | `str` | `"http://activebatch.internal/absvc/api/v1"` | ActiveBatch REST API base URL (used when demo_mode=false). |
 
 ### Execution

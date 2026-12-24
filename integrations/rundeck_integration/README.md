@@ -156,6 +156,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Rundeck login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, rundeck_token_env. |
 | `endpoint` | `str` | `"http://localhost:4440"` | Rundeck base URL (used when demo_mode=false). |
 
 ### Execution

@@ -102,6 +102,7 @@ resource's `resource_key` name.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `auth_mode` | `Literal['personal_api_token', 'service_account']` | `"personal_api_token"` | 'personal_api_token': Authorization: Basic base64(email:api_token), acting as that person. 'service_account': Authorization: Bearer <key>, acting as a service account. Both require an org admin to have enabled token-based MCP auth. |
+| `connection_resource_key` | `str` | — | Name (resource_key) of an Atlassian login in this project (a service_login_resource component). It fills in whichever of these are left empty: atlassian_email_env_var, atlassian_api_token_env_var. |
 | `atlassian_email_env_var` | `str` | `"ATLASSIAN_EMAIL"` | auth_mode='personal_api_token': env var holding the token owner's Atlassian account email. |
 | `atlassian_api_token_env_var` | `str` | `"ATLASSIAN_API_TOKEN"` | auth_mode='personal_api_token': env var holding the personal API token (id.atlassian.com/manage-profile/security/api-tokens). |
 | `atlassian_service_account_key_env_var` | `str` | `"ATLASSIAN_SERVICE_ACCOUNT_KEY"` | auth_mode='service_account': env var holding the service-account API key. |

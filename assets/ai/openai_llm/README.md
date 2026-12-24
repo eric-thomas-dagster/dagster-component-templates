@@ -269,6 +269,7 @@ Process LLM outputs with:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the enriched data |
+| `resource_key` | — | Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key. |
 | `api_key` | `str` | OpenAI API key. Use ${OPENAI_API_KEY} for environment variables. |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with text to process |
 

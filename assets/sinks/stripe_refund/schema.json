@@ -36,6 +36,14 @@
       "description": "Upstream asset providing the DataFrame of refunds to issue, one row per refund.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Stripe connection in this project (a stripe_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

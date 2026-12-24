@@ -18,6 +18,7 @@ Polls the GitHub Events API for a repo and triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var. |
 | `token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access). |
 
 ### Sensor configuration

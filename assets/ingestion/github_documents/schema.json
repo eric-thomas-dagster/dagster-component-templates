@@ -30,6 +30,14 @@
       "description": "Repository name, e.g. 'dagster'.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: access_token_env_var, api_base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "access_token_env_var": {
       "type": "string",
       "label": "Access Token Env Var",

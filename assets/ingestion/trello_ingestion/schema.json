@@ -25,6 +25,14 @@
       "description": "Trello API key. Use ${TRELLO_API_KEY} for env vars.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Trello connection in this project (a trello_resource component). It fills in whichever of these are left empty: api_key_env_var, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

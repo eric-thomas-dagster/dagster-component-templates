@@ -181,6 +181,7 @@ See `example.yaml` (also shows a `job_name` trigger with an explicit `owners:` l
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history) + chat:write + users:read.email scopes -- see this file's module docstring, 'Auth'. |
 | `require_owner_authorization` | `bool` | `true` | Require the message sender to be a listed owner of the matched target before launching it. THIS IS THE SAFETY CHECK THIS COMPONENT EXISTS TO ENFORCE -- setting it to false means ANY channel member can launch ANY configur… _(full docs in schema.json + component README)_ |
 | `resolve_requester_email` | `bool` | `true` | Resolve the message sender's Slack user id to an email address via users.info (needs users:read.email) before checking owners -- most owners: lists use emails, not Slack user ids. When false, only a literal Slack user id… _(full docs in schema.json + component README)_ |

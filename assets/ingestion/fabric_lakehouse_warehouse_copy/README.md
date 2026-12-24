@@ -79,6 +79,7 @@ DataWarehouseSink's `preCopyScript`. `dry_run: true` reads and writes nothing.
 | `sql_schema` | `str` | — | SQL schema of sql_table (e.g. dbo). |
 | `sql_query` | `str` | — | sql_to_lakehouse only: a query read instead of sql_table (Fabric sqlReaderQuery). |
 | `pre_copy_script` | `str` | — | lakehouse_to_sql only: SQL run on the sink before the rows are written, in the same transaction (Fabric DataWarehouseSink preCopyScript). |
+| `resource_key` | `str` | — | Name (resource_key) of a Fabric Lakehouse connection in this project (a fabric_lakehouse_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var. |
 | `tenant_id_env_var` | `str` | — | Env var with the Entra ID tenant id (service principal for OneLake), with the two below. |
 | `use_azure_cli` | `bool` | `false` | No service principal: use the az CLI login for OneLake. |
 | `use_azure_identity` | `bool` | `false` | No service principal: take a storage token from azure-identity's DefaultAzureCredential (managed identity, workload identity, ...). With neither flag, delta-rs's own default credential chain runs. |

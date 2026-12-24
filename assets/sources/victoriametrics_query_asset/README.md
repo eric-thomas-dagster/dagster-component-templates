@@ -51,6 +51,7 @@ Run a PromQL query against VictoriaMetrics's Prometheus-compatible API; emit the
 | `query_range` | `bool` | `true` | If true (default), use /api/v1/query_range; else /api/v1/query (instant). |
 | `range_lookback_minutes` | `int` | `60` | For query_range: lookback window from now (in minutes). |
 | `step_seconds` | `int` | `60` | For query_range: PromQL step (seconds between samples). |
+| `resource_key` | `str` | — | Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var. |
 | `bearer_token_env_var` | `str` | — | Env var with bearer token. |
 | `request_timeout_seconds` | `int` | `60` | — |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |

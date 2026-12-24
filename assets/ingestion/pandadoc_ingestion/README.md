@@ -33,6 +33,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a PandaDoc connection in this project (a pandadoc_resource component). It fills in whichever of these are left empty: api_key. |
 | `api_key` | `str` | — | PandaDoc API key. |
 | `api_key_env_var` | `str` | — | Env var holding the PandaDoc API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 

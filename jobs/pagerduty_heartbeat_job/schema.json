@@ -36,6 +36,14 @@
       "description": "Dagster job tags",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PagerDuty connection in this project (a pagerduty_resource component). It fills in whichever of these are left empty: routing_key_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "routing_key_env": {
       "type": "string",
       "label": "Routing Key Env",

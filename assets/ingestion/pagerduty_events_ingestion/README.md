@@ -29,6 +29,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | PagerDuty REST API token. Use ${PAGERDUTY_API_TOKEN} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a PagerDuty connection in this project (a pagerduty_resource component). It fills in whichever of these are left empty: api_token_env_var. |
 | `api_token_env_var` | `str` | — | Env var holding the PagerDuty REST API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata

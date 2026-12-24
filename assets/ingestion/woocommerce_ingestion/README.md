@@ -14,8 +14,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `store_url` | required | Base URL of your WooCommerce store (the /wp-json/wc/v3 path is appended automatically). |
-| `consumer_key` | required | WooCommerce REST API consumer key, used as the HTTP Basic auth username. |
+| `store_url` | required, or from `resource_key` | Base URL of your WooCommerce store (the /wp-json/wc/v3 path is appended automatically). |
+| `consumer_key` | required, or from `resource_key` | WooCommerce REST API consumer key, used as the HTTP Basic auth username. |
 | `consumer_secret` | required | WooCommerce REST API consumer secret, used as the HTTP Basic auth password. |
 | `consumer_secret_env_var` | `str` | — | Env var holding the WooCommerce REST API consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
 | `resources` | optional | Comma-separated list of resources to extract: products, orders, customers, coupons. Default: `products,orders` |
@@ -89,6 +89,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `consumer_secret` | `str` | — | WooCommerce REST API consumer secret, used as the HTTP Basic auth password. |
+| `resource_key` | `str` | — | Name (resource_key) of a WooCommerce connection in this project (a woocommerce_resource component). It fills in whichever of these are left empty: store_url, consumer_key, consumer_secret_env_var. |
 | `consumer_secret_env_var` | `str` | — | Env var holding the WooCommerce REST API consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
 | `resources` | `str` | `"products,orders"` | Comma-separated list of resources to extract: products, orders, customers, coupons |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |

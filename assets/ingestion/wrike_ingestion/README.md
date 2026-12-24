@@ -87,6 +87,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | Wrike permanent access token (Apps & Integrations > API). |
+| `resource_key` | `str` | — | Name (resource_key) of a Wrike connection in this project (a wrike_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the Wrike permanent access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `resources` | `str` | `"tasks,folders"` | Comma-separated list of resources to extract: tasks, folders, contacts |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |

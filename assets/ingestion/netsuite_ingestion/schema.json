@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Account Id",
       "description": "NetSuite account ID (used in the tenant-specific SuiteTalk hostname).",
-      "required": true
+      "required": false
     },
     "consumer_key": {
       "type": "string",
       "label": "Consumer Key",
       "description": "OAuth1.0a consumer key from a NetSuite Integration record.",
-      "required": true
+      "required": false
     },
     "consumer_secret": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Consumer Secret",
       "description": "OAuth1.0a consumer secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a NetSuite connection in this project (a netsuite_resource component). It fills in whichever of these are left empty: account_id, consumer_key, consumer_secret_env_var, token_id, token_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "consumer_secret_env_var": {
       "type": "string",
@@ -48,7 +56,7 @@
       "type": "string",
       "label": "Token Id",
       "description": "OAuth1.0a access token ID.",
-      "required": true
+      "required": false
     },
     "token_secret": {
       "ui:widget": "password",

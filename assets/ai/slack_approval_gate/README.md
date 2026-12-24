@@ -182,6 +182,7 @@ Three options make it fit "one run per item" flows, such as an agent that propos
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | target: human_approval_gate / run_request only (required there, ignored for target: agentic_pipeline). Upstream asset whose text is posted to Slack for approval. String (not AssetKey object); multi-part keys use slash notation. |
 | `approval_dir` | `str` | — | Required for target: human_approval_gate / agentic_pipeline; unused (and may be left unset) for target: run_request, which writes no file at all. target: human_approval_gate -- when quorum is reached, writes `<safe_parti… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's `xoxb-...` token. Bot needs the `chat:write` + `reactions:read` + `reactions:write` scopes. |
 | `approve_emoji` | `str` | `"white_check_mark"` | Emoji name (no colons) approvers react with. Default `white_check_mark` (✅). |
 | `reject_emoji` | `str` | `"x"` | Emoji name (no colons) for explicit rejection. Default `x` (❌). |

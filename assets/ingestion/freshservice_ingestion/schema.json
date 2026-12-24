@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Domain",
       "description": "Freshservice domain.",
-      "required": true
+      "required": false
     },
     "api_key": {
       "ui:widget": "password",
@@ -30,6 +30,14 @@
       "label": "Api Key",
       "description": "Freshservice API key, used as the HTTP Basic auth username (password is the literal string 'X').",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Freshservice connection in this project (a freshservice_resource component). It fills in whichever of these are left empty: domain, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_key_env_var": {
       "type": "string",

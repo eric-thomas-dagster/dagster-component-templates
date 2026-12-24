@@ -27,6 +27,14 @@
       "description": "Upstream DataFrame asset key \u2014 events to ship",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Datadog connection in this project (a datadog_resource component). It fills in whichever of these are left empty: api_key_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env": {
       "type": "string",
       "label": "Api Key Env",

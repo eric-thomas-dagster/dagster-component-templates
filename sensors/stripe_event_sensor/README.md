@@ -17,6 +17,7 @@ Polls Stripe's Events API and triggers a RunRequest for each new event of the sp
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Stripe connection in this project (a stripe_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"STRIPE_API_KEY"` | Env var with the Stripe secret key. |
 
 ### Sensor configuration

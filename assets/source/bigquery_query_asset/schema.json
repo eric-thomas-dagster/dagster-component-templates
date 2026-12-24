@@ -17,6 +17,14 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "credentials": {
       "type": "object",
       "label": "Credentials (dict)",
@@ -88,7 +96,11 @@
     },
     "write_disposition": {
       "type": "string",
-      "enum": ["WRITE_TRUNCATE", "WRITE_APPEND", "WRITE_EMPTY"],
+      "enum": [
+        "WRITE_TRUNCATE",
+        "WRITE_APPEND",
+        "WRITE_EMPTY"
+      ],
       "label": "Write Disposition",
       "required": false,
       "default": "WRITE_EMPTY",

@@ -22,13 +22,21 @@
       "type": "string",
       "label": "Instance Url",
       "description": "Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain).",
-      "required": true
+      "required": false
     },
     "admin_token": {
       "type": "string",
       "label": "Admin Token",
       "description": "Required unless admin_token_env_var is set. Pre-generated Magento admin/integration access token (Admin > System > Integrations, or POST /V1/integration/admin/token).",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Magento connection in this project (a magento_resource component). It fills in whichever of these are left empty: instance_url, admin_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "admin_token_env_var": {
       "type": "string",

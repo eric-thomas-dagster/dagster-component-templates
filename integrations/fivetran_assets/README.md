@@ -16,6 +16,7 @@ Wraps `dagster-fivetran`'s `FivetranWorkspace` to materialize one Dagster asset 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: account_id, api_key_env_var, api_secret_env_var. |
 | `api_key_env_var` | `str` | `"FIVETRAN_API_KEY"` | Env var with the Fivetran API key. |
 
 ### Catalog metadata

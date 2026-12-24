@@ -21,6 +21,7 @@ Each asset is an `@observable_source_asset` that polls `information_schema.table
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `password` | `str` | — | Password (literal). Set this OR password_env_var. |
+| `resource_key` | `str` | — | Name (resource_key) of a Doris connection in this project (a doris_resource component). It fills in whichever of these are left empty: host, database, username, password_env_var. |
 | `password_env_var` | `str` | `"DORIS_PASSWORD"` | Env var with password. Defaults to DORIS_PASSWORD. |
 
 ### Catalog metadata

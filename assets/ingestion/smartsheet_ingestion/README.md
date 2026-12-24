@@ -87,6 +87,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | Smartsheet API access token (personal or from an OAuth2 app). |
+| `resource_key` | `str` | — | Name (resource_key) of a Smartsheet connection in this project (a smartsheet_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the Smartsheet access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `sheet_id` | `str` | — | Specific sheet ID to pull row data from (enables the sheet_rows resource). Find it via the sheets resource or the sheet's own URL. |
 | `resources` | `str` | `"sheets,users"` | Comma-separated list of resources to extract: sheets (metadata list), users, reports, sheet_rows (requires sheet_id) |

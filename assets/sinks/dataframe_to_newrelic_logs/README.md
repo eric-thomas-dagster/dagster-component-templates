@@ -17,6 +17,7 @@ Push DataFrame rows as log events to New Relic. Each row becomes one log entry; 
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
+| `resource_key` | — | Name (resource_key) of a Newrelic connection in this project (a newrelic_resource component). It fills in whichever of these are left empty: api_key_env_var, region. |
 | `api_key_env_var` | `str` | Env var holding the License Key or User API Key |
 
 ### Execution

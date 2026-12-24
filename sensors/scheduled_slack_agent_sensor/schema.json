@@ -43,6 +43,14 @@
       "description": "Hours after the first tick before the first run. Unset = one full period, so the period starts at 'now' and a deploy never fires a run right away. 0 = fire on the first tick.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "slack_bot_token_env_var": {
       "type": "string",
       "label": "Slack Bot Token Env Var",

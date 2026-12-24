@@ -44,6 +44,7 @@ Trigger a Fivetran connector sync via REST API.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule). Ignored when `asset_name` is set. |
+| `resource_key` | `str` | — | Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: api_key_env, api_secret_env. |
 | `api_key_env` | `str` | `"FIVETRAN_API_KEY"` | — |
 | `api_secret_env` | `str` | `"FIVETRAN_API_SECRET"` | — |
 | `force` | `bool` | `false` | Sync even if no changes detected |

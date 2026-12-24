@@ -21,7 +21,7 @@
       "type": "string",
       "label": "Host",
       "description": "Oracle host",
-      "required": true
+      "required": false
     },
     "port": {
       "type": "integer",
@@ -48,7 +48,15 @@
       "type": "string",
       "label": "Username",
       "description": "Oracle username. Needs SELECT_CATALOG_ROLE (or explicit SELECT on V$LOGMNR_CONTENTS/V$ARCHIVED_LOG/V$DATABASE) and EXECUTE on DBMS_LOGMNR, plus LogMiner access to the tracked schema's supplementally-logged columns.",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Oracle connection in this project (a oracle_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "password_env_var": {
       "type": "string",

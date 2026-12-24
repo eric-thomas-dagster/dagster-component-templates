@@ -16,8 +16,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `tenant_domain` | required | Your Auth0 tenant domain. |
-| `client_id` | required | Auth0 Machine-to-Machine application client ID (authorized for the Management API). |
+| `tenant_domain` | required, or from `resource_key` | Your Auth0 tenant domain. |
+| `client_id` | required, or from `resource_key` | Auth0 Machine-to-Machine application client ID (authorized for the Management API). |
 | `client_secret` | required (or `client_secret_env_var`) | Auth0 M2M application client secret. |
 | `resources` | optional | Comma-separated list of resources to extract: users, roles, organizations. Default: `users,roles` |
 
@@ -38,6 +38,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `client_secret` | `str` | — | Auth0 M2M application client secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a Auth0 connection in this project (a auth0_resource component). It fills in whichever of these are left empty: tenant_domain, client_id, client_secret_env_var. |
 | `client_secret_env_var` | `str` | — | Env var holding the Auth0 M2M application client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata

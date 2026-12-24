@@ -23,6 +23,14 @@
       "required": true,
       "description": "Upstream DataFrame asset — one row per Gemini call"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Google Gemini connection in this project (a gemini_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",

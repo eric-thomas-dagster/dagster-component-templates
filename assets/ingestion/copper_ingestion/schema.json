@@ -29,7 +29,7 @@
       "type": "string",
       "label": "User Email",
       "description": "Email of the Copper user the API key belongs to (required by Copper as X-PW-UserEmail).",
-      "required": true
+      "required": false
     },
     "resources": {
       "type": "string",
@@ -695,6 +695,14 @@
       "label": "Asset Shape",
       "description": "'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each resource in `resources` is instead its own independently-materializable asset, keyed `{asset_name}_{resource}` -- select just the resource(s) you want; materializing several together still batches them through one shared dlt pipeline call (one Dagster step), not parallel per-resource execution. Opt into 'multi_asset' when you want to select/retry/schedule individual resources separately.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Copper connection in this project (a copper_resource component). It fills in whichever of these are left empty: user_email, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_key_env_var": {
       "type": "string",

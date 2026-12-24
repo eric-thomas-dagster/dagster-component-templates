@@ -22,6 +22,7 @@ Bulk-write a Pandas DataFrame to InfluxDB 2.x / 3.x as line-protocol points. Aut
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `url_env_var` | `str` | `"INFLUXDB_URL"` | Env var with InfluxDB base URL. |
+| `resource_key` | `str` | — | Name (resource_key) of a InfluxDB connection in this project (a influxdb_resource component). It fills in whichever of these are left empty: token_env_var. |
 | `token_env_var` | `str` | `"INFLUXDB_TOKEN"` | Env var with API token. |
 
 ### Execution

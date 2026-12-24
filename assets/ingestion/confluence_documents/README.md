@@ -18,8 +18,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
 | `base_url` | required | Confluence Cloud site URL, e.g. `https://yoursite.atlassian.net`. |
-| `email_env_var` | required | Env var holding the Atlassian account email for Basic auth. |
-| `api_token_env_var` | required | Env var holding the Confluence Cloud API token. |
+| `email_env_var` | required, or from `resource_key` | Env var holding the Atlassian account email for Basic auth. |
+| `api_token_env_var` | required, or from `resource_key` | Env var holding the Confluence Cloud API token. |
 | `space_key` | one of | List every page in this space. |
 | `ancestor_page_id` | one of | List every descendant of this page (via CQL `ancestor` search). |
 | `body_format` | optional (default `storage`) | `storage` (Confluence's own XHTML-like markup) or `view` (server-rendered HTML, often cleaner to extract). |
@@ -44,6 +44,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `base_url` | `str` | Confluence Cloud site URL, e.g. 'https://yoursite.atlassian.net' (no trailing path). |
+| `resource_key` | — | Name (resource_key) of a Confluence connection in this project (a confluence_resource component). It fills in whichever of these are left empty: email_env_var, api_token_env_var. |
 | `email_env_var` | `str` | Env var holding the Atlassian account email for Basic auth (Confluence Cloud: base64(email:api_token), NOT a bearer token). |
 | `api_token_env_var` | `str` | Env var holding the Confluence Cloud API token (paired with email_env_var for Basic auth). |
 

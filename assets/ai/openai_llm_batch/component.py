@@ -405,6 +405,78 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=()):
+    """Fill the settings a step leaves empty from the connection its `resource_key` names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {component.resource_key!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if component.resource_key:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                key = attributes.get("resource_key")
+                if not key:  # left out: the connection goes by its component's default name
+                    module, _, name = doc["type"].rpartition(".")
+                    try:
+                        key = getattr(importlib.import_module(module), name).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(key))
+                if key == component.resource_key:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"resource_key={component.resource_key!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        updates = {}
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or resource_key to a connection that has it.")
+    return component
+# END connection helper
+
+
 class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
     """Submit a DataFrame of prompts to OpenAI's async Batch API, with the
     submit->poll->parse lifecycle bundled into one component.
@@ -498,6 +570,11 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between the auto-created status sensor's evaluations. Only used when wait_for_completion=False.")
     sensor_default_status: str = Field(default="running", description="'running' or 'stopped' -- initial status of the auto-created sensor. Only used when wait_for_completion=False.")
 
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Env var holding the OpenAI API key.", json_schema_extra={"ui:widget": "env_var"})
 
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
@@ -600,6 +677,7 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Openai Llm Batch', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"api_key_env_var": "api_key_env_var"})
         if not self.prompt_column and not self.prompt_template:
             raise ValueError("OpenaiLlmBatchComponent: set prompt_column or prompt_template.")
         if self.prompt_column and self.prompt_template:

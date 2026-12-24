@@ -303,6 +303,7 @@ Process Claude outputs with:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the enriched data |
+| `resource_key` | — | Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key. |
 | `api_key` | `str` | Anthropic API key. Use ${ANTHROPIC_API_KEY} for environment variables. |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with text to process |
 

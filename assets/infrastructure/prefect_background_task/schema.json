@@ -57,6 +57,14 @@
       "description": "Prefect API URL.",
       "default": "http://127.0.0.1:4200/api"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Prefect connection in this project (a prefect_resource component). It fills in whichever of these are left empty: api_url, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",

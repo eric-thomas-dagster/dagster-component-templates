@@ -31,7 +31,7 @@
       "description": "Fabric workspace ID (GUID)",
       "type": "string",
       "label": "Workspace ID",
-      "required": true
+      "required": false
     },
     "lakehouse_name": {
       "description": "Lakehouse name (the .Lakehouse item in the workspace)",
@@ -49,6 +49,14 @@
         "overwrite",
         "append"
       ]
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Fabric Lakehouse connection in this project (a fabric_lakehouse_resource component). It fills in whichever of these are left empty: workspace_id, tenant_id_env_var, client_id_env_var, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "tenant_id_env_var": {
       "type": "string",

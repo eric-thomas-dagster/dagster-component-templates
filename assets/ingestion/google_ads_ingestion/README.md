@@ -159,6 +159,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `resource_key` | `str` | — | Name (resource_key) of a Google Ads connection in this project (a google_ads_resource component). It fills in whichever of these are left empty: customer_id, developer_token_env_var, client_id, client_secret_env_var, refresh_token_env_var. |
 | `developer_token_env_var` | `str` | — | Env var holding the Google Ads developer token; read at run time. Alternative to developer_token, so the secret never appears in YAML. |
 | `refresh_token_env_var` | `str` | — | Env var holding the Google Ads OAuth refresh token; read at run time. Alternative to refresh_token, so the secret never appears in YAML. |
 

@@ -25,6 +25,14 @@
       "description": "monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix).",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Monday.com connection in this project (a monday_resource component). It fills in whichever of these are left empty: api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",

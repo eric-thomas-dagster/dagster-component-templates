@@ -61,6 +61,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | Workable API token for authentication |
+| `resource_key` | `str` | — | Name (resource_key) of a Workable connection in this project (a workable_resource component). It fills in whichever of these are left empty: api_token_env_var, subdomain. |
 | `api_token_env_var` | `str` | — | Env var holding the Workable API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata

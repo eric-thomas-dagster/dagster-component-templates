@@ -35,6 +35,7 @@ The run key is the issue key plus its `updated` time, so a ticket that is update
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Jira connection in this project (a jira_resource component). It fills in whichever of these are left empty: base_url, email, api_token_env_var. |
 | `api_token_env_var` | `str` | `"JIRA_API_TOKEN"` | Env var with the Atlassian API token. |
 
 ### Sensor configuration

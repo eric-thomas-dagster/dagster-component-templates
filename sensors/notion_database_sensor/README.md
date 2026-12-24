@@ -18,6 +18,7 @@ Polls a Notion database via the official API. Triggers a RunRequest for each row
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Notion connection in this project (a notion_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"NOTION_API_KEY"` | Env var with the Notion integration token. |
 
 ### Execution

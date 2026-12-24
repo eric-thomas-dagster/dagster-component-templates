@@ -16,6 +16,7 @@ Wraps `dagster-airbyte`'s `load_assets_from_airbyte_instance` (or `AirbyteCloudW
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Airbyte connection in this project (a airbyte_resource component). It fills in whichever of these are left empty: workspace_id, client_id_env_var, client_secret_env_var. |
 | `client_id_env_var` | `str` | `"AIRBYTE_CLIENT_ID"` | Env var with the Airbyte client_id. |
 | `client_secret_env_var` | `str` | `"AIRBYTE_CLIENT_SECRET"` | Env var with the Airbyte client_secret. |
 

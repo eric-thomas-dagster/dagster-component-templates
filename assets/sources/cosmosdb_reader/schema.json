@@ -25,6 +25,14 @@
       "default": "COSMOS_ENDPOINT",
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Azure Cosmos DB connection in this project (a cosmosdb_resource component). It fills in whichever of these are left empty: key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "key_env_var": {
       "type": "string",
       "label": "Key Env Var",

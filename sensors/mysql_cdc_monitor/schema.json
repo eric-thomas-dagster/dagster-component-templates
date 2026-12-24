@@ -21,7 +21,7 @@
       "type": "string",
       "label": "Host",
       "description": "MySQL host",
-      "required": true
+      "required": false
     },
     "port": {
       "type": "integer",
@@ -34,7 +34,15 @@
       "type": "string",
       "label": "Username",
       "description": "MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a MySQL connection in this project (a mysql_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "password_env_var": {
       "type": "string",

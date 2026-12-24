@@ -20,6 +20,7 @@ Right for: data scientist finishes a training run → downstream evaluation / fe
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a MLflow connection in this project (a mlflow_resource component). It fills in whichever of these are left empty: username_env_var, password_env_var. |
 | `username_env_var` | `str` | — | Env var for HTTP-basic MLflow auth username (optional). |
 | `password_env_var` | `str` | — | Env var for HTTP-basic MLflow auth password (optional). |
 

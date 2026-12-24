@@ -14,7 +14,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `domain` | required | Freshservice domain. |
+| `domain` | required, or from `resource_key` | Freshservice domain. |
 | `api_key` | required | Freshservice API key, used as the HTTP Basic auth username (password is the literal string 'X'). |
 | `resources` | optional | Comma-separated list of resources to extract: tickets, requesters, agents, assets. Default: `tickets,requesters` |
 
@@ -34,6 +34,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Freshservice API key, used as the HTTP Basic auth username (password is the literal string 'X'). |
+| `resource_key` | `str` | — | Name (resource_key) of a Freshservice connection in this project (a freshservice_resource component). It fills in whichever of these are left empty: domain, api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the Freshservice API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata

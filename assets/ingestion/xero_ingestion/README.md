@@ -16,7 +16,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `client_id` | required | Xero app client ID (used for the OAuth2 refresh-token exchange). |
+| `client_id` | required, or from `resource_key` | Xero app client ID (used for the OAuth2 refresh-token exchange). |
 | `client_secret` | required | Xero app client secret. |
 | `client_secret_env_var` | `str` | — | Env var holding the Xero app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `refresh_token` | required | OAuth2 refresh token obtained once via Xero's OAuth consent flow (PKCE). |
@@ -39,6 +39,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `client_secret` | `str` | — | Xero app client secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a Xero connection in this project (a xero_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var. |
 | `client_secret_env_var` | `str` | — | Env var holding the Xero app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata

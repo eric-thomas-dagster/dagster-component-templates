@@ -21,7 +21,7 @@
       "type": "string",
       "label": "Project",
       "description": "W&B project name",
-      "required": true
+      "required": false
     },
     "entity": {
       "type": "string",
@@ -29,6 +29,14 @@
       "description": "W&B entity/username (None = use default from API key)",
       "required": false,
       "default": null
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Weights & Biases connection in this project (a wandb_resource component). It fills in whichever of these are left empty: project, entity, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_key_env_var": {
       "type": "string",

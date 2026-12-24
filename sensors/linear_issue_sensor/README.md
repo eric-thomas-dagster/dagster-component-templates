@@ -17,6 +17,7 @@ Polls Linear's GraphQL API for issues updated since the cursor. Triggers a RunRe
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Linear connection in this project (a linear_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"LINEAR_API_KEY"` | Env var with the Linear API key. |
 
 ### Sensor configuration

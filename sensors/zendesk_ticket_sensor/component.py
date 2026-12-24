@@ -112,6 +112,78 @@ def event_run_parts(targets, *, event_id, payload, pointer, payload_tag, op_name
 # END event payload helpers
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=()):
+    """Fill the settings a step leaves empty from the connection its `resource_key` names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {component.resource_key!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if component.resource_key:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                key = attributes.get("resource_key")
+                if not key:  # left out: the connection goes by its component's default name
+                    module, _, name = doc["type"].rpartition(".")
+                    try:
+                        key = getattr(importlib.import_module(module), name).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(key))
+                if key == component.resource_key:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"resource_key={component.resource_key!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        updates = {}
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or resource_key to a connection that has it.")
+    return component
+# END connection helper
+
+
 class ZendeskTicketSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """Trigger a run when Zendesk has new or updated tickets matching a query. With per_event_runs, each run is tagged zendesk/ticket_id, zendesk/url, zendesk/subject, zendesk/status, zendesk/priority and carries the ticket itself (event_payload_target)."""
 
@@ -119,8 +191,13 @@ class ZendeskTicketSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
-    subdomain: str = Field(description="Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).")
-    email: str = Field(description="Zendesk user email used with the API token.")
+    subdomain: Optional[str] = Field(default=None, description="Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).")
+    email: Optional[str] = Field(default=None, description="Zendesk user email used with the API token.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Zendesk connection in this project (a zendesk_resource component). It fills in whichever of these are left empty: subdomain, email, api_token_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     api_token_env_var: str = Field(default="ZENDESK_API_TOKEN", description="Env var with the Zendesk API token.", json_schema_extra={"ui:widget": "env_var"})
     statuses: Optional[List[str]] = Field(default=None, description="Optional ticket statuses to filter on (e.g. ['new', 'open']).")
     retrigger_on_update: Optional[bool] = Field(
@@ -176,6 +253,7 @@ class ZendeskTicketSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Zendesk Ticket Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"subdomain": "subdomain", "email": "email", "api_token_env_var": "api_token_env_var"}, required=["subdomain", "email"])
         _self = self
         targets = [AssetKey.from_user_string(k) for k in self.asset_keys]
         payload_targets = check_event_options(

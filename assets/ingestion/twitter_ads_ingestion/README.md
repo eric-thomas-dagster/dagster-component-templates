@@ -121,6 +121,7 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `consumer_secret` | `str` | — | Twitter API Consumer Secret (API Secret). Use ${TWITTER_CONSUMER_SECRET} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a Twitter/X Ads connection in this project (a twitter_ads_resource component). It fills in whichever of these are left empty: consumer_key, consumer_secret_env_var, access_token_env_var, access_token_secret_env_var. |
 | `consumer_secret_env_var` | `str` | — | Env var holding the X (Twitter) Ads consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
 | `access_token` | `str` | — | Twitter Access Token. Use ${TWITTER_ACCESS_TOKEN} for env vars. |
 | `access_token_env_var` | `str` | — | Env var holding the X (Twitter) Ads access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |

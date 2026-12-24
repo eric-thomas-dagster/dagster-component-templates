@@ -6,7 +6,13 @@
   "vertical": "data-platform",
   "icon": "FileText",
   "name": "Confluence Documents",
-  "tags": ["ingestion", "confluence", "documents", "rag", "dlt"],
+  "tags": [
+    "ingestion",
+    "confluence",
+    "documents",
+    "rag",
+    "dlt"
+  ],
   "x-dagster-io": {
     "outputs": {
       "type": "dataframe",
@@ -26,17 +32,25 @@
       "required": true,
       "description": "Confluence Cloud site URL, e.g. 'https://yoursite.atlassian.net' (no trailing path)."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Confluence connection in this project (a confluence_resource component). It fills in whichever of these are left empty: email_env_var, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "email_env_var": {
       "type": "string",
       "label": "Email Env Var",
-      "required": true,
+      "required": false,
       "description": "Env var holding the Atlassian account email for Basic auth (Confluence Cloud: base64(email:api_token), NOT a bearer token).",
       "ui:widget": "env_var"
     },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true,
+      "required": false,
       "description": "Env var holding the Confluence Cloud API token (paired with email_env_var for Basic auth).",
       "ui:widget": "env_var"
     },
@@ -54,7 +68,10 @@
     },
     "body_format": {
       "type": "string",
-      "enum": ["storage", "view"],
+      "enum": [
+        "storage",
+        "view"
+      ],
       "label": "Body Format",
       "description": "Which body representation to fetch and expand (Confluence's `body.storage` vs `body.view`). 'storage' (default): Confluence's own XHTML-like markup -- Atlassian's documented default representation, but may contain <ac:structured-macro> macro tags that extract as noise. 'view': server-rendered HTML -- usually cleaner plain-text extraction for RAG, at the cost of being a step removed from the authored source.",
       "default": "storage",
@@ -474,7 +491,7 @@
       "required": false
     },
     "owners": {
-      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "description": "Asset owners \u2014 team names (team:analytics) or email addresses.",
       "items": {
         "type": "string"
       },
@@ -538,7 +555,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date \u00d7 static (e.g. day \u00d7 customer). Leave empty for unpartitioned.",
       "enum": [
         "daily",
         "weekly",

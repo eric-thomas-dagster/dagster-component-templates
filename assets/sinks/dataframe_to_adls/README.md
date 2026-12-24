@@ -78,6 +78,7 @@ This component receives a DataFrame from an upstream Dagster asset and writes it
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `account_name_env_var` | `str` | `"AZURE_STORAGE_ACCOUNT"` | Env var containing the Azure storage account name |
+| `resource_key` | `str` | — | Name (resource_key) of a ADLS connection in this project (a adls_resource component). It fills in whichever of these are left empty: account_key_env_var, connection_string_env_var. |
 | `account_key_env_var` | `str` | — | Env var with storage account key (None = use Azure AD / managed identity) |
 | `compression` | `str` | — | Compression codec. For parquet: 'snappy', 'gzip'. For csv: 'gzip'. None = default. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |

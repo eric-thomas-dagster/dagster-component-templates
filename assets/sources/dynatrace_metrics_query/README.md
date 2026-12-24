@@ -22,6 +22,7 @@ See Dynatrace Metric Selector docs for the full grammar.
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `environment_url` | `str` | Dynatrace environment URL |
+| `resource_key` | — | Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var. |
 | `api_token_env_var` | `str` | Env var holding the API token (metrics.read scope) |
 | `metric_selector` | `str` | Dynatrace metric selector. Example: 'builtin:host.cpu.usage:splitBy(dt.entity.host):avg' or 'builtin:tech.generic.cpu.usage:filter(eq(dt.entity.host,HOST-XXXX))' |
 

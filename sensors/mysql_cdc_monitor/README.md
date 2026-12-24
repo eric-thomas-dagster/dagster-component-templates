@@ -32,6 +32,7 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB â€” not a l
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `port` | `int` | `3306` | MySQL port |
+| `resource_key` | `str` | â€” | Name (resource_key) of a MySQL connection in this project (a mysql_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
 | `password_env_var` | `str` | — | Environment variable holding the MySQL password |
 | `database` | `str` | — | Which MySQL schema/database to track. Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-schema YAML config and its persisted binlog/… _(full docs in schema.json + component README)_ |
 

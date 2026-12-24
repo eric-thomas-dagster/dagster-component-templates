@@ -18,6 +18,14 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PandaDoc connection in this project (a pandadoc_resource component). It fills in whichever of these are left empty: api_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key": {
       "ui:widget": "password",
       "type": "string",

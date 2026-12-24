@@ -56,6 +56,14 @@
       "required": false,
       "default": "PG_USER"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: pg_password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "pg_password_env": {
       "type": "string",
       "label": "Pg Password Env",

@@ -79,6 +79,7 @@ In a RAG or semantic-search pipeline:
 |---|---|---|---|
 | `chroma_host` | `str` | `"localhost"` | Hostname of the ChromaDB server. Set to the Chroma Cloud endpoint when using Chroma Cloud. |
 | `chroma_port` | `int` | `8000` | Port of the ChromaDB HTTP server. |
+| `resource_key` | `str` | — | Name (resource_key) of a Chroma connection in this project (a chroma_resource component). It fills in whichever of these are left empty: chroma_api_key_env_var. |
 | `chroma_api_key_env_var` | `str` | — | Env var containing the Chroma Cloud API key. When set, an authenticated ``chromadb.HttpClient`` is used; otherwise the client connects unauthenticated. |
 | `chroma_resource_key` | `str` | — | Optional key of a registered ChromaResourceComponent (resources/chroma_resource). When set, the client comes from that resource's get_client() instead of building a fresh chromadb.HttpClient from chroma_host/chroma_port/… _(full docs in schema.json + component README)_ |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |

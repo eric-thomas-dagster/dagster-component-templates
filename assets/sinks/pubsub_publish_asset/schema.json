@@ -23,6 +23,14 @@
       "label": "Upstream Asset Key",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Pub/Sub connection in this project (a pubsub_resource component). It fills in whichever of these are left empty: credentials.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "credentials": {
       "type": "object",
       "label": "Credentials (dict)",

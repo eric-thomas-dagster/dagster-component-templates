@@ -25,6 +25,14 @@
       "required": false,
       "ui:widget": "password"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Workable connection in this project (a workable_resource component). It fills in whichever of these are left empty: api_token_env_var, subdomain.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",
@@ -37,7 +45,7 @@
       "type": "string",
       "label": "Subdomain",
       "description": "Workable subdomain (e.g., 'your-company' from your-company.workable.com)",
-      "required": true
+      "required": false
     },
     "resources": {
       "type": "array",

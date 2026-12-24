@@ -35,6 +35,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Trello API key. Use ${TRELLO_API_KEY} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a Trello connection in this project (a trello_resource component). It fills in whichever of these are left empty: api_key_env_var, api_token_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the Trello API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 | `api_token` | `str` | — | Trello API token. Use ${TRELLO_API_TOKEN} for env vars. |
 | `api_token_env_var` | `str` | — | Env var holding the Trello API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |

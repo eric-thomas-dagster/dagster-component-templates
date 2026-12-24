@@ -57,6 +57,7 @@ Pull Salesforce EventLogFile records (login, API access, report exports) via SOQ
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `username_env` | `str` | `"SF_USERNAME"` | — |
+| `resource_key` | `str` | — | Name (resource_key) of a Salesforce connection in this project (a salesforce_resource component). It fills in whichever of these are left empty: password_env, security_token_env. |
 | `password_env` | `str` | `"SF_PASSWORD"` | — |
 | `security_token_env` | `str` | `"SF_SECURITY_TOKEN"` | — |
 | `event_type` | `str` | `"Login"` | EventLogFile EventType (Login \| API \| ReportExport \| etc.) |

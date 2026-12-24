@@ -38,6 +38,7 @@ VM (like Prometheus) performs poorly past ~10M active series. Runaway cardinalit
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `interval_seconds` | `int` | `300` | Sensor poll interval in seconds. |
+| `resource_key` | `str` | — | Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var. |
 | `bearer_token_env_var` | `str` | — | Env var with bearer token (for vmauth-fronted clusters). |
 | `threshold_series` | `int` | `1000000` | Series-count threshold. When totalSeries crosses this, fire RunRequest (or warning SkipReason). |
 | `top_n_metrics` | `int` | `10` | topN metrics by cardinality to surface in the sensor evaluation. Surfaced via SkipReason/RunRequest tags. |

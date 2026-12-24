@@ -17,6 +17,7 @@ Polls PagerDuty's REST API for incidents. Triggers a RunRequest per new incident
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a PagerDuty connection in this project (a pagerduty_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"PAGERDUTY_API_KEY"` | Env var with the PagerDuty REST API key. |
 
 ### Sensor configuration

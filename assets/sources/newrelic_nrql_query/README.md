@@ -19,6 +19,7 @@ SELECT count(*) FROM Log WHERE level='ERROR' SINCE 1 hour ago FACET service
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
+| `resource_key` | — | Name (resource_key) of a Newrelic connection in this project (a newrelic_resource component). It fills in whichever of these are left empty: api_key_env_var, account_id, region. |
 | `api_key_env_var` | `str` | Env var holding the User API Key |
 | `account_id` | `str` | New Relic Account ID |
 | `query` | `str` | NRQL query, e.g. 'SELECT count(*) FROM Transaction SINCE 1 hour ago FACET appName' On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-part… _(full docs in schema.json + component README)_ |

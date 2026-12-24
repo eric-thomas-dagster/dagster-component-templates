@@ -15,9 +15,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `tenant_id_env_var` | required | Env var holding the Azure AD (Entra ID) tenant ID. |
-| `client_id_env_var` | required | Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented. |
-| `client_secret_env_var` | required | Env var holding the Azure AD app registration client secret. |
+| `tenant_id_env_var` | required, or from `resource_key` | Env var holding the Azure AD (Entra ID) tenant ID. |
+| `client_id_env_var` | required, or from `resource_key` | Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented. |
+| `client_secret_env_var` | required, or from `resource_key` | Env var holding the Azure AD app registration client secret. |
 | `site_hostname` | required | SharePoint site collection hostname, e.g. 'contoso.sharepoint.com'. |
 | `site_path` | required | Server-relative path to the SharePoint site, e.g. '/sites/TeamSite'. |
 | `resources` | optional | Comma-separated list of resources to extract: 'files' and/or 'lists'. Default: `files` |
@@ -32,6 +32,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
+| `resource_key` | — | Name (resource_key) of a SharePoint connection in this project (a sharepoint_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var. |
 | `tenant_id_env_var` | `str` | Env var holding the Azure AD (Entra ID) tenant ID. |
 | `client_id_env_var` | `str` | Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented. |
 | `client_secret_env_var` | `str` | Env var holding the Azure AD app registration client secret. |

@@ -16,8 +16,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `tenant_id` | required | Azure AD (Entra ID) tenant ID. |
-| `client_id` | required | Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented). |
+| `tenant_id` | required, or from `resource_key` | Azure AD (Entra ID) tenant ID. |
+| `client_id` | required, or from `resource_key` | Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented). |
 | `client_secret` | required | Azure AD app registration client secret. |
 | `drive_id` | required | Target drive ID (a user's OneDrive or a SharePoint document library's drive ID). |
 | `resources` | optional | Comma-separated list of resources to extract: files (root children of the configured drive). Default: `files` |
@@ -40,6 +40,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `client_secret` | `str` | — | Azure AD app registration client secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a SharePoint connection in this project (a sharepoint_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env_var. |
 | `client_secret_env_var` | `str` | — | Env var holding the Azure AD app client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata

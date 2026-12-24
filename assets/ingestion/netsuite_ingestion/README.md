@@ -16,10 +16,10 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `account_id` | required | NetSuite account ID (used in the tenant-specific SuiteTalk hostname). |
-| `consumer_key` | required | OAuth1.0a consumer key from a NetSuite Integration record. |
+| `account_id` | required, or from `resource_key` | NetSuite account ID (used in the tenant-specific SuiteTalk hostname). |
+| `consumer_key` | required, or from `resource_key` | OAuth1.0a consumer key from a NetSuite Integration record. |
 | `consumer_secret` | required | OAuth1.0a consumer secret. |
-| `token_id` | required | OAuth1.0a access token ID. |
+| `token_id` | required, or from `resource_key` | OAuth1.0a access token ID. |
 | `token_secret` | required | OAuth1.0a access token secret. |
 | `resources` | optional | Comma-separated list of resources to extract: customer, salesorder, invoice, vendor. Default: `customer,invoice` |
 
@@ -94,6 +94,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `consumer_secret` | `str` | — | OAuth1.0a consumer secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a NetSuite connection in this project (a netsuite_resource component). It fills in whichever of these are left empty: account_id, consumer_key, consumer_secret_env_var, token_id, token_secret_env_var. |
 | `consumer_secret_env_var` | `str` | — | Env var holding the NetSuite integration consumer secret; read at run time. Alternative to consumer_secret, so the secret never appears in YAML. |
 | `token_secret` | `str` | — | OAuth1.0a access token secret. |
 | `token_secret_env_var` | `str` | — | Env var holding the NetSuite access token secret; read at run time. Alternative to token_secret, so the secret never appears in YAML. |

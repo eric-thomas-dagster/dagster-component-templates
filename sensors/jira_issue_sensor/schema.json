@@ -48,13 +48,21 @@
       "description": "Jira base URL (e.g. https://mycompany.atlassian.net).",
       "type": "string",
       "label": "Base Url",
-      "required": true
+      "required": false
     },
     "email": {
       "description": "Atlassian email.",
       "type": "string",
       "label": "Email",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Jira connection in this project (a jira_resource component). It fills in whichever of these are left empty: base_url, email, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_token_env_var": {
       "description": "Env var with the Atlassian API token.",

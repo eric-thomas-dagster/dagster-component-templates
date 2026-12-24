@@ -24,6 +24,14 @@
       "required": true,
       "description": "The agent asset (and anything downstream, e.g. a slack_reply asset) to materialize when a message matches: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*', or a bare fnmatch glob -- resolved against sibling assets in the same defs folder."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "slack_bot_token_env_var": {
       "type": "string",
       "label": "Slack Bot Token Env Var",

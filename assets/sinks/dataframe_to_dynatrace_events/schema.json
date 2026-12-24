@@ -32,13 +32,21 @@
       "description": "Dynatrace environment URL",
       "type": "string",
       "label": "Environment Url",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_token_env_var": {
       "description": "Env var holding the API token (events.ingest scope)",
       "type": "string",
       "label": "Api Token Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "event_type": {

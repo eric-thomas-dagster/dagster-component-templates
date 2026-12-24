@@ -79,6 +79,7 @@ The `DynamodbReaderComponent` performs a full table scan on an AWS DynamoDB tabl
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `aws_region` | `str` | `"us-east-1"` | AWS region where the DynamoDB table is located |
+| `resource_key` | `str` | — | Name (resource_key) of a Amazon DynamoDB connection in this project (a dynamodb_resource component). It fills in whichever of these are left empty: aws_access_key_env_var, aws_secret_key_env_var. |
 | `aws_access_key_env_var` | `str` | — | Environment variable containing AWS access key ID (uses instance role if None) |
 | `aws_secret_key_env_var` | `str` | — | Environment variable containing AWS secret access key |
 | `endpoint_url` | `str` | — | Override the DynamoDB endpoint, e.g. 'http://localhost:8000' for DynamoDB Local. Passed through to boto3's endpoint_url -- the clean seam for a local/demo DynamoDB instead of a real AWS account. |

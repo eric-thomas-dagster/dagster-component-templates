@@ -306,6 +306,14 @@
       "description": "Request body template for POST/PUT/PATCH, built per-row from the record — `{column_name}` placeholders are substituted with that row's value before sending (same templating style as DataframeToHttpComponent's `url` field, via Python str.format — literal `{`/`}` in a JSON body must be escaped as `{{`/`}}`, e.g. `{{\"thing_id\": {id}}}`). Sent as the raw request body (`Content-Type: application/json` is set automatically when the rendered body starts with `{` or `[`). Ignored when unset.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a HTTP connection in this project (a http_resource component). It fills in whichever of these are left empty: auth_username_env_var, auth_password_env_var, auth_token_env_var, oauth2_client_id_env_var, oauth2_client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "auth_username_env_var": {
       "type": "string",
       "label": "Auth Username Env Var",

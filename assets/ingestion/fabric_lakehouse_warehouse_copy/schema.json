@@ -116,6 +116,14 @@
       "description": "lakehouse_to_sql only: rows per INSERT batch (pandas to_sql chunksize).",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Fabric Lakehouse connection in this project (a fabric_lakehouse_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "tenant_id_env_var": {
       "type": "string",
       "label": "Tenant Id Env Var",
@@ -194,6 +202,15 @@
       "ui:widget": "list"
     }
   },
-  "tags": ["fabric", "lakehouse", "onelake", "delta", "warehouse", "sql", "copy", "azure"],
+  "tags": [
+    "fabric",
+    "lakehouse",
+    "onelake",
+    "delta",
+    "warehouse",
+    "sql",
+    "copy",
+    "azure"
+  ],
   "name": "Fabric Lakehouse <-> Warehouse Copy"
 }

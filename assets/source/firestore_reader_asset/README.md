@@ -86,6 +86,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials, database. |
 | `credentials` | `Dict[str, Any]` | — | — |
 | `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
 | `project_id` | `str` | — | — |

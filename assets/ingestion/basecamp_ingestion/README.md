@@ -14,7 +14,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `account_id` | required | Basecamp account ID (from your Basecamp URL). |
+| `account_id` | required, or from `resource_key` | Basecamp account ID (from your Basecamp URL). |
 | `access_token` | required (or `access_token_env_var`) | Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars. |
 | `resources` | optional | Comma-separated list of resources to extract. Only projects is implemented today; any other name (e.g. todos, which needs project and todolist IDs this component has no fields for) is skipped with a warning. Default: `projects` |
 
@@ -86,6 +86,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | Basecamp OAuth2 access token. Use ${BASECAMP_ACCESS_TOKEN} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a Basecamp connection in this project (a basecamp_resource component). It fills in whichever of these are left empty: account_id, access_token_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the Basecamp OAuth2 access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `resources` | `str` | `"projects"` | Comma-separated list of resources to extract. Only projects is implemented today; any other name (e.g. todos, which needs project and todolist IDs this component has no fields for) is skipped with a warning |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |

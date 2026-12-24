@@ -16,10 +16,10 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `client_id` | required | QuickBooks app client ID (used for the OAuth2 refresh-token exchange). |
+| `client_id` | required, or from `resource_key` | QuickBooks app client ID (used for the OAuth2 refresh-token exchange). |
 | `client_secret` | required (or `client_secret_env_var`) | QuickBooks app client secret. |
 | `refresh_token` | required (or `refresh_token_env_var`) | OAuth2 refresh token obtained once via QuickBooks' OAuth consent flow. Expires after ~100 days of inactivity. |
-| `realm_id` | required | QuickBooks company (realm) ID. |
+| `realm_id` | required, or from `resource_key` | QuickBooks company (realm) ID. |
 | `resources` | optional | Comma-separated list of resources to extract: Customer, Invoice, Item, Account. Default: `Customer,Invoice` |
 | `asset_shape` | optional | `"single"` (default) = one asset covering every resource, unioned with a `_resource_type` column; `"multi_asset"` = one independently-materializable asset per resource |
 | `table_name_map` | optional | Override the destination table name for specific resources, e.g. `{Customer: raw_customers}`. Unlisted resources keep their QuickBooks name |
@@ -41,6 +41,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `client_secret` | `str` | — | QuickBooks app client secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a QuickBooks connection in this project (a quickbooks_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, realm_id. |
 | `client_secret_env_var` | `str` | — | Env var holding the QuickBooks OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata

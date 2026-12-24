@@ -79,6 +79,7 @@ The `FirestoreReaderComponent` connects to Google Cloud Firestore and reads docu
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `project_id_env_var` | `str` | — | Environment variable containing the GCP project ID |
+| `resource_key` | `str` | — | Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials_env_var. |
 | `credentials_env_var` | `str` | — | Environment variable containing path to service account JSON file |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

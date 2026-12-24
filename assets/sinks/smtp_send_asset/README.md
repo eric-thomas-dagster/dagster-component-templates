@@ -40,6 +40,7 @@ attributes:
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key. |
 | `host` | `str` | SMTP server hostname. |
 | `username_env_var` | `str` | Env var with SMTP username. |
+| `resource_key` | — | Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var. |
 | `password_env_var` | `str` | Env var with SMTP password (Gmail: app password). |
 | `sender` | `str` | From address. Either bare 'alerts@me.com' or display form 'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user. |
 | `to_template` | `str` | Recipient template — `{column}` placeholders against upstream row. Example: '{user_email}' or 'alerts@me.com,team@me.com' (literal list). |

@@ -217,6 +217,78 @@ def _humanize(seconds: float) -> str:
     return " ".join(p for p in parts if p)
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=()):
+    """Fill the settings a step leaves empty from the connection its `resource_key` names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {component.resource_key!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if component.resource_key:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                key = attributes.get("resource_key")
+                if not key:  # left out: the connection goes by its component's default name
+                    module, _, name = doc["type"].rpartition(".")
+                    try:
+                        key = getattr(importlib.import_module(module), name).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(key))
+                if key == component.resource_key:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"resource_key={component.resource_key!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        updates = {}
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or resource_key to a connection that has it.")
+    return component
+# END connection helper
+
+
 class ScheduledSlackAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name.")
     platform: Literal["slack", "teams"] = Field(
@@ -253,6 +325,11 @@ class ScheduledSlackAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "'now' and a deploy never fires a run right away. 0 = fire on the first tick."
         ),
     )
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's 'xoxb-...' token (needs chat:write; invite the bot to the channel).", json_schema_extra={"ui:widget": "env_var"})
     extra_tags: Optional[Dict[str, str]] = Field(default=None, description="Additional run tags, e.g. {'team': 'data-eng'}. slack/* tags are set by the sensor and win on a clash.")
     set_isolation_disabled_tag: bool = Field(default=False, description="Tag each run dagster/isolation: disabled (run in-process on the code server). Off by default: a scheduled run is not latency-sensitive.")
@@ -278,6 +355,7 @@ class ScheduledSlackAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Scheduled Slack Agent Sensor", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"slack_bot_token_env_var": "token_env_var"})
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
             raise ValueError(f"ScheduledSlackAgentSensorComponent {self.sensor_name!r}: default_status must be 'RUNNING' or 'STOPPED'.")
         if self.period_hours <= 0:

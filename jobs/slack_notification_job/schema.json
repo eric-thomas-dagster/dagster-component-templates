@@ -36,6 +36,14 @@
       "description": "Dagster job tags",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "webhook_url_env": {
       "type": "string",
       "label": "Webhook Url Env",

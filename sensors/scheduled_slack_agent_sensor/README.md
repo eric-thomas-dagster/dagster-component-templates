@@ -42,6 +42,7 @@ person's message should start the run.
 | `announce_text` | `str` | `":bar_chart: Scheduled agent run started"` | Text of the top-level Slack message posted when a run starts. The agent's reply lands in this message's thread. |
 | `period_hours` | `float` | `168.0` | Hours between runs (168 = weekly). |
 | `first_run_delay_hours` | `float` | — | Hours after the first tick before the first run. Unset = one full period, so the period starts at 'now' and a deploy never fires a run right away. 0 = fire on the first tick. |
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token (needs chat:write; invite the bot to the channel). |
 | `extra_tags` | `Dict[str, str]` | — | Additional run tags, e.g. {'team': 'data-eng'}. slack/* tags are set by the sensor and win on a clash. |
 | `set_isolation_disabled_tag` | `bool` | `false` | Tag each run dagster/isolation: disabled (run in-process on the code server). Off by default: a scheduled run is not latency-sensitive. |

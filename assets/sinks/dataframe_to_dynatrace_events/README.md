@@ -20,6 +20,7 @@ Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
 | `environment_url` | `str` | Dynatrace environment URL |
+| `resource_key` | — | Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var. |
 | `api_token_env_var` | `str` | Env var holding the API token (events.ingest scope) |
 
 ### Catalog metadata

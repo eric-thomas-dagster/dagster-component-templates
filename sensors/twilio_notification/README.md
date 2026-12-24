@@ -24,6 +24,7 @@ The sensor calls the **Twilio Messaging REST API directly** via `requests` — t
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor. |
+| `resource_key` | — | Name (resource_key) of a Twilio connection in this project (a twilio_resource component). It fills in whichever of these are left empty: account_sid_env_var, auth_token_env_var. |
 | `account_sid_env_var` | `str` | Name of the environment variable that holds the Twilio Account SID (e.g., TWILIO_ACCOUNT_SID). |
 | `auth_token_env_var` | `str` | Name of the environment variable that holds the Twilio Auth Token (e.g., TWILIO_AUTH_TOKEN). |
 | `from_number` | `str` | The Twilio phone number to send from (e.g., '+15551234567'). For WhatsApp use the plain E.164 number — the 'whatsapp:' prefix is added automatically when channel='whatsapp'. |

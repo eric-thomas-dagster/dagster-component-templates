@@ -34,6 +34,7 @@ Natural-language → SQL → result via Databricks AI/BI Genie spaces. The compo
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `host_env_var` | `str` | `"DATABRICKS_HOST"` | Env var with the workspace URL (`https://<workspace>.cloud.databricks.com`). |
+| `resource_key` | `str` | — | Name (resource_key) of a Databricks connection in this project (a databricks_resource component). It fills in whichever of these are left empty: token_env_var. |
 | `token_env_var` | `str` | `"DATABRICKS_TOKEN"` | Env var with a Databricks PAT or OAuth bearer token. |
 
 ### Execution

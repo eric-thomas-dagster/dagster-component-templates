@@ -301,6 +301,7 @@ Dagster will refuse to materialize `prepare_etl_server` until `server_inventory`
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `asset_name` | `str` | required | Dagster asset key |
+| `resource_key` | `str` | — | Name (resource_key) of a SSH connection in this project (a ssh_resource component). It fills in whichever of these are left empty: host_env_var, username_env_var, private_key_env_var, private_key_path_env_var, password_env_var, port. |
 | `host_env_var` | `str` | required | Env var with hostname or IP |
 | `username_env_var` | `str` | required | Env var with SSH username |
 | `commands` | `list[str]` | required | Shell commands to run in order |

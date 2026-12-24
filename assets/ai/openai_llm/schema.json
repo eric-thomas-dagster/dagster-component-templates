@@ -22,11 +22,19 @@
       "description": "Name of the asset that will hold the enriched data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key": {
       "type": "string",
       "label": "Api Key",
       "description": "OpenAI API key. Use ${OPENAI_API_KEY} for environment variables.",
-      "required": true
+      "required": false
     },
     "system_prompt": {
       "type": "string",

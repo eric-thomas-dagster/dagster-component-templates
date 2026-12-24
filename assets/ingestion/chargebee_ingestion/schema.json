@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Site",
       "description": "Chargebee site name (for mysite.chargebee.com).",
-      "required": true
+      "required": false
     },
     "api_key": {
       "ui:widget": "password",
@@ -30,6 +30,14 @@
       "label": "Api Key",
       "description": "Chargebee API key, used as the HTTP Basic auth username (password is blank).",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Chargebee connection in this project (a chargebee_resource component). It fills in whichever of these are left empty: site, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_key_env_var": {
       "type": "string",

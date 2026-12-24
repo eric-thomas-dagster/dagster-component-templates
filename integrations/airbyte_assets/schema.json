@@ -15,7 +15,15 @@
       "description": "Airbyte Cloud workspace ID.",
       "type": "string",
       "label": "Workspace Id",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Airbyte connection in this project (a airbyte_resource component). It fills in whichever of these are left empty: workspace_id, client_id_env_var, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_id_env_var": {
       "description": "Env var with the Airbyte client_id.",

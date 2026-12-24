@@ -71,6 +71,7 @@ together (same names as `elasticsearch_reader`); the client gets `basic_auth=(us
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Elasticsearch connection in this project (a elasticsearch_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Name of the environment variable containing the Elastic Cloud API key. Leave unset for unauthenticated or username/password-based clusters. |
 | `username_env_var` | `str` | — | Env var holding the username for HTTP basic auth (set with password_env_var). |
 | `password_env_var` | `str` | — | Env var holding the password for HTTP basic auth (set with username_env_var). |

@@ -85,8 +85,7 @@ def _parse_s3_url(url: str) -> "tuple[str, str]":
 
 
 class S3CopyObjectAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Copy an S3 object to another location as a Dagster asset -- mirrors Airflow's
-    `S3CopyObjectOperator`."""
+    """Deprecated: use object_store_copy_asset. Copy an S3 object to another location as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
 
@@ -156,6 +155,13 @@ class S3CopyObjectAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="S3 Copy Object Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            's3_copy_object_asset is deprecated: use object_store_copy_asset (source_url / dest_url as s3:// URLs; acl and other S3 settings go in dest_write_options).',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         component = self
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         required_resource_keys = {component.resource_key} if component.resource_key else set()

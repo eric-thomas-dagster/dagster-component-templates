@@ -1,6 +1,9 @@
-"""GcsBucketResourceComponent -- Airflow-equivalent bucket lifecycle management (the
-`GCSCreateBucketOperator`/`GCSDeleteBucketOperator` pair) as a reusable resource other
-components' ops/assets can call, rather than a dedicated asset.
+"""GcsBucketResourceComponent -- DEPRECATED: use gcs_object_resource
+(GcsObjectResourceComponent), whose resource has the same create_bucket/ensure_bucket/
+delete_bucket/get_client methods. Kept so existing defs.yaml files still load; build_defs
+emits a DeprecationWarning.
+
+GCS bucket lifecycle management as a reusable resource other components' ops/assets can call.
 
 ensure_bucket() creates the bucket if missing and is a no-op if it already exists and is
 owned by the caller. create_bucket() expects the bucket NOT to already exist and raises
@@ -8,6 +11,7 @@ owned by the caller. create_bucket() expects the bucket NOT to already exist and
 an already-absent bucket succeeds; deleting a non-empty bucket requires force=True
 (destructive, off by default).
 """
+import warnings
 from typing import Optional
 
 import dagster as dg
@@ -134,5 +138,10 @@ class GcsBucketResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="GCS Bucket Resource", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        warnings.warn(
+            'gcs_bucket_resource is deprecated: use gcs_object_resource (GcsObjectResourceComponent), whose resource has the same create_bucket/ensure_bucket/delete_bucket/get_client methods',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         resource = GcsBucketResource(credentials_env_var=self.credentials_env_var)
         return dg.Definitions(resources={self.resource_key: resource})

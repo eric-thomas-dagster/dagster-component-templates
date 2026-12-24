@@ -1,10 +1,10 @@
 # SQL Check
 
-Runs a SQL query and fails the check if the first returned row has any falsy value — the same contract as Apache Airflow's `SQLCheckOperator` (confirmed against its real source, `apache-airflow-providers-common-sql` 3.2.0): the query's first row is evaluated with Python `bool()` casting on each value; if ANY value is falsy (`False`, `0`, `""`, `[]`, `{}`, `None`), the check fails. Zero rows returned is also a failure ("the following query returned zero rows"), never a silent pass.
+Runs a SQL query and fails the check if the first returned row has any falsy value: the query's first row is evaluated with Python `bool()` casting on each value; if ANY value is falsy (`False`, `0`, `""`, `[]`, `{}`, `None`), the check fails. Zero rows returned is also a failure ("the following query returned zero rows"), never a silent pass.
 
-This is a distinct, narrower contract than [`enhanced_data_quality_checks`](../enhanced_data_quality_checks)'s `custom_sql_check`, which requires an explicit `expected_result`/`comparison` pair rather than evaluating first-row truthiness natively — `SELECT COUNT(*) = 0 FROM errors` just works here with no extra config, the way it does in Airflow.
+This is a distinct, narrower contract than [`enhanced_data_quality_checks`](../enhanced_data_quality_checks)'s `custom_sql_check`, which requires an explicit `expected_result`/`comparison` pair rather than evaluating first-row truthiness natively — `SELECT COUNT(*) = 0 FROM errors` just works here with no extra config. It also connects with a plain SQLAlchemy URL (`connection_string_env_var`), with no Dagster resource, and substitutes `{partition_*}` tokens on a partitioned run.
 
-Airflow's `SQLCheckOperator` itself has no tolerance/threshold parameter (that's a different operator, `SQLValueCheckOperator`, with different semantics) — none is exposed here either, to stay in parity rather than invent scope Airflow's own operator doesn't have.
+There is no tolerance/threshold parameter: put the threshold in the SQL (`SELECT COUNT(*) < 10 FROM errors`), or use `custom_sql_check` with `expected_result` / `comparison`.
 
 ## Required packages
 

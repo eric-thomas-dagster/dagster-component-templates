@@ -1,21 +1,18 @@
 """SqlCheckComponent.
 
-Runs a SQL query and fails the check if the first returned row has any falsy value —
-the same contract as Apache Airflow's `SQLCheckOperator` (confirmed against its real
-source, apache-airflow-providers-common-sql 3.2.0): the query's first row is evaluated
-with Python `bool()` casting on each value; if ANY value is falsy (`False`, `0`, `""`,
+Runs a SQL query and fails the check if the first returned row has any falsy value:
+the query's first row is evaluated with Python `bool()` casting on each value; if ANY value is falsy (`False`, `0`, `""`,
 `[]`, `{}`, `None`), the check fails. Zero rows returned is also a failure ("the
 following query returned zero rows"), not a pass-by-default or a skip.
 
 This is a distinct, narrower contract than `enhanced_data_quality_checks`'s
 `custom_sql_check`, which requires an explicit `expected_result`/`comparison` pair
 rather than evaluating first-row truthiness natively — `SELECT COUNT(*) = 0 FROM
-errors` just works here with no extra config, the way it does in Airflow.
+errors` just works here with no extra config.
 
-Airflow's `SQLCheckOperator` itself has no tolerance/threshold parameter (that's a
-different operator, `SQLValueCheckOperator`, with different semantics) — none is
-exposed here either, to stay in parity rather than invent scope Airflow's own
-operator doesn't have.
+There is no tolerance/threshold parameter: compare against a threshold in the SQL itself
+(`SELECT COUNT(*) < 10 FROM errors`), or use `custom_sql_check` with `expected_result` /
+`comparison`.
 """
 import re
 import contextlib
@@ -163,7 +160,7 @@ def _sql_engine(resource):
 
 
 class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).
+    """Run a SQL query; fail if the first row's values aren't all truthy.
 
     `SELECT COUNT(*) FROM foo` fails only if the count is 0. `SELECT a, b FROM foo LIMIT 1`
     fails if either `a` or `b` is falsy (0, '', NULL, false). Zero rows returned is always

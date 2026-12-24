@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3ListKeysAssetComponent",
-  "description": "List the files in an S3 bucket or folder.",
-  "summary": "List S3 object keys under a bucket and prefix into a DataFrame.",
+  "description": "Deprecated: use `file_lister`. List the files in an S3 bucket or folder.",
+  "summary": "Deprecated: use `file_lister`. List S3 object keys under a bucket and prefix.",
   "category": "source",
   "icon": "si:amazons3",
   "x-dagster-io": {

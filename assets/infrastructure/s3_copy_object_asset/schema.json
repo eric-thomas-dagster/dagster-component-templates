@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3CopyObjectAssetComponent",
-  "description": "Copy an S3 object to another location as a Dagster asset -- mirrors Airflow's S3CopyObjectOperator.",
-  "summary": "Copy an S3 object to another location as a Dagster asset.",
+  "description": "Deprecated: use `object_store_copy_asset`. Copy an S3 object to another location as a Dagster asset.",
+  "summary": "Deprecated: use `object_store_copy_asset`. Copy an S3 object to another location.",
   "category": "infrastructure",
   "icon": "si:amazons3",
   "x-dagster-io": {

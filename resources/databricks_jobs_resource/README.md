@@ -1,7 +1,22 @@
 # Databricks Jobs Resource
 
+## Deprecated
+
+Use [`databricks_resource`](../databricks_resource/README.md) instead. Its resource has the same `run_now_and_wait`, `submit_run_and_wait` and `repair_run_and_wait` methods (same arguments and result shape) and the same databricks-sdk unified auth, and it is also a dagster-databricks `DatabricksClientResource` that other Databricks components accept. This component still loads, but `build_defs` emits a `DeprecationWarning`.
+
+Equivalent `defs.yaml` (keep `resource_key: databricks_jobs_resource` so code that already uses that key keeps working):
+
+```yaml
+type: dagster_community_components.DatabricksResourceComponent
+attributes:
+  resource_key: databricks_jobs_resource
+  host: https://dbc-abc123.cloud.databricks.com   # was workspace_host
+  token_env_var: DATABRICKS_TOKEN                  # was workspace_token_env_var
+  # auth_profile, client_id_env_var and client_secret_env_var keep their names.
+```
+
 Register a `DatabricksJobsResource` for use by any op/asset in this code location -- reusable
-Airflow-operator-equivalent actions against the real Databricks Jobs API. This component only
+actions against the real Databricks Jobs API. This component only
 registers the resource; it does not materialize anything on its own.
 
 - `run_now_and_wait(job_id=..., ...)` -- trigger an existing job and wait for completion (the

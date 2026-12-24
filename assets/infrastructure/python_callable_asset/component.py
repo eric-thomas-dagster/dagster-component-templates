@@ -350,12 +350,13 @@ def _xcom_metadata(pushed: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # --- XComs across runs (same format as task_graph_job) -----------------------------------------
-# Each materialization records `airflow/task_id` and `airflow/xcom` ({key: value}, `return_value`
+# Each materialization records `task/id` and `task/outputs` ({key: value}, `return_value`
 # included, JSON values only) -- the metadata task_graph_job writes per step -- so a later run of
-# this component, or a task_graph_job step, can `xcom_pull(dag_id=..., task_ids=...)` it.
+# this component, or a task_graph_job step, can `xcom_pull(dag_id=..., task_ids=...)` it. Both are
+# also written under their older names `airflow/task_id` / `airflow/xcom`; readers accept either.
 
 XCOM_RUNS_LIMIT = 50          # runs a cross-run xcom_pull looks back through
-XCOM_METADATA_LIMIT = 65536   # bytes of JSON kept as `airflow/xcom` metadata
+XCOM_METADATA_LIMIT = 65536   # bytes of JSON kept as `task/outputs` metadata
 
 
 def _md_python(md) -> dict:
@@ -364,7 +365,7 @@ def _md_python(md) -> dict:
 
 
 def _xcom_record(value: Any, pushed: Optional[Dict[str, Any]]) -> Optional[dict]:
-    """This task's XComs as JSON for its `airflow/xcom` metadata ({key: value}, `return_value`
+    """This task's XComs as JSON for its `task/outputs` metadata ({key: value}, `return_value`
     included). Values that aren't JSON are left out; None if the whole record is over the limit."""
     data = {}
     for k, v in [*(pushed or {}).items(), ("return_value", value)]:
@@ -378,7 +379,7 @@ def _xcom_record(value: Any, pushed: Optional[Dict[str, Any]]) -> Optional[dict]
 
 def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Optional[str] = None) -> Any:
     """An XCom of another run: `run_id`'s, else the newest earlier run (of the last
-    XCOM_RUNS_LIMIT) of job `dag_id` where task `task_id` recorded `key` as `airflow/xcom` step
+    XCOM_RUNS_LIMIT) of job `dag_id` where task `task_id` recorded `key` as `task/outputs` step
     output metadata. None when there is none."""
     inst = context.instance
     if run_id:
@@ -389,9 +390,9 @@ def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Option
     for rid in run_ids:
         for rec in inst.get_records_for_run(rid, of_type=dg.DagsterEventType.STEP_OUTPUT).records:
             md = _md_python(getattr(rec.event_log_entry.dagster_event.event_specific_data, "metadata", None))
-            if md.get("airflow/task_id") != task_id:
+            if md.get("task/id", md.get("airflow/task_id")) != task_id:
                 continue
-            data = md.get("airflow/xcom")
+            data = md.get("task/outputs", md.get("airflow/xcom"))
             if isinstance(data, dict) and key in data:
                 return data[key]
     return None
@@ -399,7 +400,7 @@ def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Option
 
 def _xcom_from_asset(context, asset_key_str: str, key: str) -> Any:
     """An XCom read off the latest materialization of asset `asset_key_str` (any run, this one
-    included): its `airflow/xcom` record, else its `xcom/<key>` metadata, else -- for
+    included): its `task/outputs` record, else its `xcom/<key>` metadata, else -- for
     `return_value` -- the asset's value loaded through its IO manager. None when there is none."""
     try:
         akey = dg.AssetKey.from_user_string(asset_key_str)
@@ -410,7 +411,7 @@ def _xcom_from_asset(context, asset_key_str: str, key: str) -> Any:
         return None
     mat = record.asset_materialization
     md = _md_python(mat.metadata if mat else {})
-    data = md.get("airflow/xcom")
+    data = md.get("task/outputs", md.get("airflow/xcom"))
     if isinstance(data, dict) and key in data:
         return data[key]
     if f"xcom/{key}" in md:
@@ -425,7 +426,7 @@ def _xcom_from_asset(context, asset_key_str: str, key: str) -> Any:
 
 def _xcom_lookup(context, dag_id: Optional[str], task_id: str, key: str, run_id: Optional[str]) -> Any:
     """`ti.xcom_pull(dag_id=..., task_ids=task_id, key=...)` across runs. First the newest run of
-    job `dag_id` (default: this run's job) whose step recorded `airflow/task_id == task_id`
+    job `dag_id` (default: this run's job) whose step recorded `task/id == task_id`
     (task_graph_job steps, and python_callable_asset materializations, record that); then -- the
     usual shape of a converted Airflow 3 `@asset` DAG, whose asset key is its dag_id / task_id --
     the latest materialization of asset `<dag_id>/<task_id>`, then of asset `<task_id>`."""
@@ -1295,10 +1296,10 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 extra.update(_xcom_metadata(airflow_ti.pushed_xcoms))
             # The XCom record task_graph_job writes per step, so a later run (this component's
             # `xcom_pull(dag_id=..., include_prior_dates=True)`, or a task_graph_job step) can read it.
-            extra["airflow/task_id"] = context.asset_key.path[-1]
+            extra["task/id"] = extra["airflow/task_id"] = context.asset_key.path[-1]
             xcom = _xcom_record(_result_value(result), airflow_ti.pushed_xcoms if airflow_ti is not None else None)
             if xcom is not None:
-                extra["airflow/xcom"] = dg.MetadataValue.json(xcom)
+                extra["task/outputs"] = extra["airflow/xcom"] = dg.MetadataValue.json(xcom)
             return _with_extra_metadata(result, extra)
 
         return dg.Definitions(assets=[_the_asset])

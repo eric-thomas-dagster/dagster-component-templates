@@ -1,8 +1,11 @@
-"""DatabricksJobsResource component.
+"""DatabricksJobsResource component -- DEPRECATED: use databricks_resource
+(DatabricksResourceComponent; workspace_host -> host, workspace_token_env_var ->
+token_env_var, auth_profile/client_id_env_var/client_secret_env_var unchanged), whose
+resource has the same run_now_and_wait/submit_run_and_wait/repair_run_and_wait methods.
+Kept so existing defs.yaml files still load; build_defs emits a DeprecationWarning.
 
-Reusable Databricks job run_now-and-wait logic -- an Airflow Operator is
-reusable action code, closer to a Dagster `ConfigurableResource` than an
-asset. Call `.run_now_and_wait(...)` from your own `@dg.asset`/`@dg.op` body
+Reusable Databricks job run_now-and-wait logic as a `ConfigurableResource`.
+Call `.run_now_and_wait(...)` from your own `@dg.asset`/`@dg.op` body
 when you want this wired into your pipeline; this component only registers
 the resource, it does not materialize anything on its own. See
 `resources/http_resource` for the same pattern.
@@ -17,8 +20,7 @@ poll cadence with no way to control it -- our own loop is what makes
 `RunState(life_cycle_state, result_state, state_message)`; success is
 `result_state == RunResultState.SUCCESS`; terminal `life_cycle_state` values
 are `TERMINATED`, `SKIPPED`, `INTERNAL_ERROR` (confirmed against the real
-`RunLifeCycleState` enum). `JobsAPI.submit(**run_json) -> Wait[Run]` (the
-Airflow `DatabricksSubmitRunOperator` equivalent -- an ad-hoc run with no
+`RunLifeCycleState` enum). `JobsAPI.submit(**run_json) -> Wait[Run]` (an ad-hoc run with no
 pre-existing job, `tasks` entries converted to `SubmitTask` via
 `SubmitTask.from_dict`; `idempotency_token` IS a real `submit` parameter,
 confirmed against the installed SDK), `JobsAPI.list(name=...) ->
@@ -28,6 +30,7 @@ run; its real signature has NO `idempotency_token` parameter, confirmed
 directly -- `submit`/`run_now` support it, `repair_run` does not) are all
 confirmed directly against the installed SDK's real signatures, not guessed.
 """
+import warnings
 import time
 from typing import Any, Dict, List, Optional
 
@@ -254,8 +257,8 @@ class DatabricksJobsResource(dg.ConfigurableResource):
         fail_on_non_success: bool = True,
         fetch_output: bool = True,
     ) -> Dict[str, Any]:
-        """Submit a one-time, ad-hoc run from a JSON body (the Airflow
-        `DatabricksSubmitRunOperator` equivalent -- no pre-existing job required),
+        """Submit a one-time, ad-hoc run from a JSON body (no pre-existing job
+        required),
         wait for a terminal state, return the same result shape as `run_now_and_wait`.
         `run_json` matches the Databricks Jobs API's "submit a one-time run" request
         body (e.g. {"run_name": ..., "tasks": [{...}], "timeout_seconds": ...});
@@ -323,8 +326,7 @@ class DatabricksJobsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a `DatabricksJobsResource` for use by any op/asset in this code location.
 
     Call `context.resources.<resource_key>.run_now_and_wait(job_id=...)` from your own
-    asset/op body -- this is the reusable Airflow-`DatabricksRunNowOperator`-equivalent
-    action. Wrap it in your own `@dg.asset` only when you want the trigger itself to
+    asset/op body. Wrap it in your own `@dg.asset` only when you want the trigger itself to
     participate in the Dagster asset graph (deps, freshness, automation conditions).
     Distinct from `integrations/databricks_asset_bundle` (submits ad-hoc tasks defined
     inline from a `databricks.yml` bundle) and `integrations/databricks_clean_room_notebook_run`
@@ -345,6 +347,11 @@ class DatabricksJobsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Databricks Jobs Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        warnings.warn(
+            'databricks_jobs_resource is deprecated: use databricks_resource (DatabricksResourceComponent: workspace_host -> host, workspace_token_env_var -> token_env_var), whose resource has the same run_now_and_wait/submit_run_and_wait/repair_run_and_wait methods',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         resource = DatabricksJobsResource(
             workspace_host=self.workspace_host,
             workspace_token_env_var=self.workspace_token_env_var,

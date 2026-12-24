@@ -1,6 +1,6 @@
 # GCS Object Resource
 
-Register a GcsObjectResource (upload/download/list/delete/exists for objects within a bucket) for use by other components -- fills the gap left by `gcs_resource` (raw client only) and `gcs_bucket_resource` (bucket lifecycle only).
+Register a GcsObjectResource for use by other components: object operations (upload/download/list/delete/exists/copy) and bucket lifecycle (create_bucket/ensure_bucket/delete_bucket). `gcs_resource` only registers a raw client.
 
 ## Installation
 
@@ -20,7 +20,7 @@ Register a GcsObjectResource (upload/download/list/delete/exists for objects wit
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `credentials_env_var` | `str` | — | Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource's credentials_env_var). |
+| `credentials_env_var` | `str` | — | Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_to_database_asset's credentials_env_var). |
 
 [//]: # (FIELDS:END)
 
@@ -54,6 +54,7 @@ def my_asset(gcs_object_resource: GcsObjectResource):
     gcs_object_resource.upload("my-bucket", "path/to/obj.json", b'{"a": 1}', content_type="application/json")
     data = gcs_object_resource.download("my-bucket", "path/to/obj.json")
     names = gcs_object_resource.list_objects("my-bucket", prefix="path/")
+    gcs_object_resource.ensure_bucket("my-other-bucket", location="US")
 ```
 
 ## Methods
@@ -65,6 +66,10 @@ def my_asset(gcs_object_resource: GcsObjectResource):
 - `list_objects(bucket_name, prefix=None) -> list[str]` -- list object names in a bucket, optionally filtered by prefix.
 - `delete(bucket_name, blob_name, missing_ok=True) -> bool` -- delete an object. Idempotent by default (returns `False` if it didn't exist rather than raising); set `missing_ok=False` to raise `google.api_core.exceptions.NotFound` instead.
 - `exists(bucket_name, blob_name) -> bool` -- whether an object exists.
+- `copy(source_bucket, source_blob_name, dest_bucket, dest_blob_name)` -- server-side copy of one object.
+- `create_bucket(bucket_name, location="US", storage_class="STANDARD", project=None)` -- create a bucket; raises `google.api_core.exceptions.Conflict` if it already exists. `project` picks the GCP project that owns and bills the bucket (default: the credentials' project).
+- `ensure_bucket(bucket_name, location="US", storage_class="STANDARD", project=None) -> dict` -- idempotent create; a no-op if the bucket already exists and is yours. Returns `{"already_existed": bool}`.
+- `delete_bucket(bucket_name, force=False) -> dict` -- idempotent delete (an absent bucket succeeds). `force=True` deletes every object first (destructive; Google advises against it above about 256 objects). Returns `{"existed": bool, "objects_deleted": int}`.
 
 ## Authentication
 

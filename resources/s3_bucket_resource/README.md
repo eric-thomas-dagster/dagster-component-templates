@@ -1,6 +1,21 @@
 # S3 Bucket Resource
 
-Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow S3CreateBucketOperator/S3DeleteBucketOperator equivalent as reusable, injectable logic.
+## Deprecated
+
+Use [`aws_s3_resource`](../aws_s3_resource/README.md) instead. Its resource is a dagster-aws `S3Resource` with the same `create_bucket`, `ensure_bucket`, `delete_bucket` and `get_client` methods (same arguments and return values), plus assume-role and S3-compatible addressing options. This component still loads, but `build_defs` emits a `DeprecationWarning`.
+
+Equivalent `defs.yaml` (keep `resource_key: s3_bucket_resource` so code and components that already use that key keep working):
+
+```yaml
+type: dagster_community_components.S3ResourceComponent
+attributes:
+  resource_key: s3_bucket_resource
+  region_name: us-west-2
+  # profile_name, aws_access_key_id_env_var, aws_secret_access_key_env_var,
+  # aws_session_token_env_var and endpoint_url carry over unchanged.
+```
+
+Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components.
 
 ## Installation
 
@@ -15,17 +30,17 @@ Register an S3BucketResource (bucket create/delete/ensure-exists) for use by oth
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"s3_bucket_resource"` | Key used to register this resource. Other components reference it via resource_key. |
-| `region_name` | `str` | — | AWS region, e.g. 'us-east-1'. Can be overridden per-call. |
-| `profile_name` | `str` | — | Named AWS CLI/SDK profile (from ~/.aws/credentials) to source credentials from. |
-| `endpoint_url` | `str` | — | Custom endpoint URL for MinIO or LocalStack, e.g. 'http://localhost:9000' |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `region_name` | `str` | — | AWS region, e.g. 'us-east-1'. Can be overridden per-call. |
+| `profile_name` | `str` | — | Named AWS CLI/SDK profile (from ~/.aws/credentials) to source credentials from. |
 | `aws_access_key_id_env_var` | `str` | — | Environment variable holding the AWS access key ID |
 | `aws_secret_access_key_env_var` | `str` | — | Environment variable holding the AWS secret access key |
 | `aws_session_token_env_var` | `str` | — | Environment variable holding a temporary AWS session token |
+| `endpoint_url` | `str` | — | Custom endpoint URL for MinIO or LocalStack, e.g. 'http://localhost:9000' |
 
 [//]: # (FIELDS:END)
 

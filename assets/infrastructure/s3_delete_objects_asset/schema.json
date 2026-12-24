@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3DeleteObjectsAssetComponent",
-  "description": "Delete a list of S3 objects as a Dagster asset -- mirrors Airflow's S3DeleteObjectsOperator.",
-  "summary": "Delete a list of S3 objects as a Dagster asset.",
+  "description": "Deprecated: use `fsspec_delete_asset`. Delete a list of S3 objects as a Dagster asset.",
+  "summary": "Deprecated: use `fsspec_delete_asset`. Delete a list of S3 objects.",
   "category": "infrastructure",
   "icon": "si:amazons3",
   "x-dagster-io": {

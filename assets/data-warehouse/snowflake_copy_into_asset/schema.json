@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SnowflakeCopyIntoAssetComponent",
-  "description": "Bulk-load files from a Snowflake stage into a table via COPY INTO -- mirrors Airflow's CopyFromExternalStageToSnowflakeOperator. One component instance, N COPY INTO assets: set loads: (a list of per-table overrides) instead of the single-instance asset_key/database/schema/table/stage fields. Supports partitions_def with {partition_key} substitution in stage_path, and replace_partition_column to DELETE the partition before COPY INTO so a re-run is idempotent.",
+  "description": "Bulk-load files from a Snowflake stage into a table via COPY INTO. One component instance, N COPY INTO assets: set loads: (a list of per-table overrides) instead of the single-instance asset_key/database/schema/table/stage fields. Supports partitions_def with {partition_key} substitution in stage_path, and replace_partition_column to DELETE the partition before COPY INTO so a re-run is idempotent.",
   "summary": "Bulk-load files from a Snowflake stage into a table via COPY INTO, idempotent per partition.",
   "category": "integration",
   "icon": "si:snowflake",

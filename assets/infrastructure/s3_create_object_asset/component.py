@@ -96,8 +96,7 @@ def _object_exists(s3, bucket: str, key: str) -> bool:
 
 
 class S3CreateObjectAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Write a literal string/bytes value to an S3 object as a Dagster asset -- mirrors
-    Airflow's `S3CreateObjectOperator`."""
+    """Write a literal string/bytes value to an S3 object as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
     data: Optional[str] = Field(default=None, description="Literal string data to write. Set this or data_asset_key (not both). Encoded as UTF-8 bytes before upload.")
@@ -107,7 +106,7 @@ class S3CreateObjectAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     bucket: Optional[str] = Field(default=None, description="Destination bucket name. Set with key, or use dest_s3_url instead.")
     key: Optional[str] = Field(default=None, description="Destination object key. Set with bucket, or use dest_s3_url instead.")
 
-    replace: bool = Field(default=False, description="False (default, matches S3CreateObjectOperator): fail clearly if the destination key already exists, checked via head_object before writing. True: always write, overwriting any existing object.")
+    replace: bool = Field(default=False, description="False (default): fail clearly if the destination key already exists, checked via head_object before writing. True: always write, overwriting any existing object.")
     content_type: Optional[str] = Field(default=None, description="Passed as put_object(ContentType=...).")
     region_name: Optional[str] = Field(default=None, description="AWS region.")
     resource_key: Optional[str] = Field(default=None, description="Optional key of a registered aws_s3_resource. When set, credentials/session come from that resource instead of a bare boto3.client('s3', region_name=...).")

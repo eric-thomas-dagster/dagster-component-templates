@@ -1,6 +1,19 @@
 # GCS Bucket Resource
 
-Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow GCSCreateBucketOperator/GCSDeleteBucketOperator equivalent as reusable, injectable logic.
+## Deprecated
+
+Use [`gcs_object_resource`](../gcs_object_resource/README.md) instead. Its resource has the same `create_bucket`, `ensure_bucket`, `delete_bucket` and `get_client` methods (same arguments and return values), plus object upload/download/list/delete/copy. This component still loads, but `build_defs` emits a `DeprecationWarning`.
+
+Equivalent `defs.yaml` (keep `resource_key: gcs_bucket_resource` so code and components that already use that key keep working):
+
+```yaml
+type: dagster_community_components.GcsObjectResourceComponent
+attributes:
+  resource_key: gcs_bucket_resource
+  credentials_env_var: GCP_SERVICE_ACCOUNT_JSON_PATH
+```
+
+Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components.
 
 ## Installation
 

@@ -1,6 +1,26 @@
 # S3ListKeysAsset
 
-List S3 object keys under a bucket/prefix as a Dagster asset — mirrors Airflow's `S3ListOperator`.
+## Deprecated
+
+Use `file_lister`, which lists any store (S3, GCS, Azure, SFTP, local) into a DataFrame. Existing
+`s3_list_keys_asset` definitions keep working and log a `DeprecationWarning`. The equivalent:
+
+```yaml
+type: dagster_community_components.FileListerComponent
+attributes:
+  asset_name: listed_keys
+  path: "s3://my-bucket"
+  prefix: "logs/2024-"
+  include_folders: true     # delimiter: "/" (subfolders become rows with is_folder true)
+  # recursive: true         # no delimiter: every key under the prefix
+  download: false
+```
+
+The output is a DataFrame with a `path` column of full `s3://` URLs (plus `filename`, `size`, `modified_at`),
+not a list of keys; `fsspec_delete_asset`'s `paths_asset_key` reads it directly. `resource_key` (an
+`aws_s3_resource`) has no equivalent; `file_lister` uses the ambient AWS credential chain.
+
+List S3 object keys under a bucket/prefix as a Dagster asset.
 
 ```yaml
 type: dagster_community_components.S3ListKeysAssetComponent
@@ -11,7 +31,7 @@ attributes:
   delimiter: "/"
 ```
 
-Metadata: `keys` (every key under `prefix`), `count`, and — only meaningful with `delimiter` set — `common_prefixes` (one level of "subfolder" names, matching boto3's real `list_objects_v2(Delimiter=...)` semantics, which Airflow's `S3ListOperator` exposes the same way).
+Metadata: `keys` (every key under `prefix`), `count`, and — only meaningful with `delimiter` set — `common_prefixes` (one level of "subfolder" names, matching boto3's real `list_objects_v2(Delimiter=...)` semantics).
 
 Set `resource_key` to source credentials from a registered `aws_s3_resource` component instead of a bare `boto3.client("s3", region_name=...)`.
 

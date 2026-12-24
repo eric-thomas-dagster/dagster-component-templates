@@ -1,7 +1,35 @@
 # Snowflake SQL Asset
 
-Runs one or more SQL statements against Snowflake as a Dagster asset — mirrors Airflow's
-`SnowflakeOperator` / `SQLExecuteQueryOperator`.
+## Deprecated
+
+Use [`sql_asset`](../sql_asset/README.md) with a [`snowflake_resource`](../../../resources/snowflake_resource/README.md).
+It runs the same SQL the same way: `num_statements: 0` is the Snowflake connector's multi-statement
+switch, the `session_*` fields become `pre_sql` `USE` statements, and `parameters`, retries, `pool` and
+`timeout_seconds` carry over unchanged. Existing `snowflake_sql_asset` YAML still loads (with a
+deprecation warning) and now builds its asset through `sql_asset`.
+
+The example below, written for `sql_asset`:
+
+```yaml
+type: dagster_community_components.SqlAssetComponent
+attributes:
+  asset_key: snowflake/transforms/customer_rollup
+  resource_key: snowflake            # a snowflake_resource (holds account/user/password/warehouse/role)
+  pre_sql:                           # was session_warehouse / session_database / session_schema / session_role
+    - USE WAREHOUSE TRANSFORM_WH
+    - USE DATABASE ANALYTICS
+  sql_statements:
+    - "CREATE OR REPLACE TEMP TABLE _staging AS SELECT * FROM RAW.CUSTOMERS WHERE updated_at > CURRENT_DATE - 1"
+    - "MERGE INTO ANALYTICS.CUSTOMER_ROLLUP t USING _staging s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.name = s.name WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name)"
+  kinds: [snowflake]
+  group_name: snowflake
+```
+
+For a single `sql:` / `sql_file:` text with several statements, add `num_statements: 0`.
+
+---
+
+Runs one or more SQL statements against Snowflake as a Dagster asset.
 
 ## Relationship to `dagster.TemplatedSqlComponent`
 
@@ -33,7 +61,7 @@ def connect_and_execute(self, sql: str) -> None:
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`, e.g. warehouse concurrency limits), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool (e.g. warehouse concurrency limits), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient connection failures, warehouse resume delays, etc.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying Snowflake call may continue running past the deadline (Python threads can't be forcibly killed, and this does NOT cancel the query server-side); this bounds the step's wait, not the query itself.
 

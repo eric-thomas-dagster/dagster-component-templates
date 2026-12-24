@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsObjectResourceComponent",
-  "description": "Register a GcsObjectResource (upload/download/list/delete/exists for objects within a bucket) for use by other components -- fills the gap left by gcs_resource (raw client only) and gcs_bucket_resource (bucket lifecycle only).",
-  "summary": "Upload, download, list, and delete objects in a GCS bucket.",
+  "description": "Register a GcsObjectResource for use by other components: object operations (upload/download/list/delete/exists/copy) and bucket lifecycle (create_bucket/ensure_bucket/delete_bucket).",
+  "summary": "Upload, download, list, and delete GCS objects, and create or delete buckets.",
   "category": "resource",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {},
@@ -19,7 +19,7 @@
     "credentials_env_var": {
       "type": "string",
       "label": "Credentials Env Var",
-      "description": "Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource's credentials_env_var).",
+      "description": "Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_to_database_asset's credentials_env_var).",
       "required": false,
       "default": null,
       "ui:widget": "env_var"

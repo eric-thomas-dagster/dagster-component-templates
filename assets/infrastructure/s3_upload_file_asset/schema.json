@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3UploadFileAssetComponent",
-  "description": "Upload a local file to S3 as a Dagster asset -- mirrors Airflow's LocalFilesystemToS3Operator / S3Hook.load_file.",
-  "summary": "Upload a local file to S3 as a Dagster asset.",
+  "description": "Deprecated: use `object_store_copy_asset`. Upload a local file to S3 as a Dagster asset.",
+  "summary": "Deprecated: use `object_store_copy_asset`. Upload a local file to S3.",
   "category": "infrastructure",
   "icon": "si:amazons3",
   "x-dagster-io": {
@@ -44,7 +44,7 @@
     "replace": {
       "type": "boolean",
       "label": "Replace",
-      "description": "False (default, matches S3Hook.load_file): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object.",
+      "description": "False (default): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object.",
       "required": false,
       "default": false
     },

@@ -94,7 +94,7 @@ A command that exits with `skip_exit_code` (default 99, Airflow's) yields no val
 skips by raising `SkipStep` (exported by this module; any exception class named `SkipStep` or
 `AirflowSkipException` works, so the callable doesn't need to import the component). Downstream
 `all_success` steps are then skipped, `none_failed` steps run. Dagster can't show a step that ran
-as skipped, so the skipping step succeeds and logs `airflow/state: skipped` metadata on its output.
+as skipped, so the skipping step succeeds and logs `task/state: skipped` metadata on its output.
 
 ## Trigger rules
 
@@ -115,7 +115,7 @@ nothing). Each step evaluates its rule from its upstreams' states:
 | `one_success` | at least one upstream succeeded (after all have finished) | `upstream_failed` / `skipped` |
 
 A step that doesn't run that way does none of its work and records the state in
-`airflow/state` metadata. Upstreams without a value pass `None` to a callable and leave the
+`task/state` metadata. Upstreams without a value pass `None` to a callable and leave the
 `UPSTREAM_*` env var unset. A failed step still fails the run.
 
 Only some rules ever run a step after an upstream **failed**: `all_done`, and `one_success` with
@@ -128,7 +128,7 @@ their upstreams' outcomes exist; states then keep flowing, so `a` fails -> `b` (
 Every other job keeps Dagster's default executor rule: a step with a failed upstream is never
 started, which is Airflow's `upstream_failed` for `all_success`, `none_failed` and
 `none_failed_min_one_success` (and for `one_success` with a single upstream). Such a step shows as
-not executed in Dagster rather than recording `airflow/state: upstream_failed`.
+not executed in Dagster rather than recording `task/state: upstream_failed`.
 
 ## Branching
 
@@ -160,7 +160,7 @@ steps:
   output (`skip_<step>`) from each branch above them, so they always run, as in Airflow.
 - Returning an id that isn't a direct downstream step fails the branch step, naming the valid ids.
 - The branch step's value is what the callable returned (Airflow's `return_value` XCom: a task id,
-  a list of them, or None); the resolved ids it followed are recorded as `airflow/followed`
+  a list of them, or None); the resolved ids it followed are recorded as `task/branch_followed`
   metadata. Each followed step receives that value as its upstream value.
 - If the branch step itself skips (`SkipStep`) or, in a trigger-rule job, fails or doesn't run, its
   downstream steps are handled as for any other step with that state.
@@ -223,7 +223,7 @@ A python callable that takes `ti` (or `task_instance`) gets the task instance, a
 others, as Airflow's keyed XComs: `return "tomato"` plus `ti.xcom_push("message", "apple")` with
 `outputs: [message]` gives `result` "tomato" and `message` "apple". A key in a returned dict wins
 over a pushed one (Airflow pushes the return value last). Pushed keys with no matching output are
-recorded as `airflow/xcom_pushed` metadata only.
+recorded as `task/outputs_pushed` metadata only.
 
 ```yaml
   - id: stats
@@ -335,7 +335,7 @@ A step can update assets and read their events, as Airflow tasks do with dataset
   (`outlets: {"s3://dataset1/or.csv": dataset1_or}`; a URI usually isn't a usable asset key). In
   the callable, `outlet_events[asset].extra = {...}` (or `.extra["k"] = v`) becomes that
   materialization's metadata; `asset` can be the Airflow `Asset` / `Dataset` object, its URI or
-  name, or the asset key. Each materialization also has `airflow/task_id` (and `airflow/uri` when
+  name, or the asset key. Each materialization also has `task/id` (and `task/outlet_uri` when
   mapped). A step that fails or skips records nothing. To show the asset in the asset graph, also
   declare it (an `AssetSpec` / external asset of that key).
 - **`inlets`**: the same shapes. `inlet_events[asset]` is the list of the asset's materializations,
@@ -360,7 +360,7 @@ steps:
 ## XComs of other runs
 
 Every step records its XComs (its value as `return_value`, its output / pushed keys) as JSON
-metadata `airflow/xcom` on its output (when they are JSON and under 64 KB). So `ti.xcom_pull`
+metadata `task/outputs` on its output (when they are JSON and under 64 KB). So `ti.xcom_pull`
 reaches other runs like Airflow's:
 
 - `xcom_pull(dag_id="other_job", task_ids="t", key=...)`: the newest run of job `other_job` (the
@@ -385,7 +385,7 @@ skips. `ti.map_index` is the instance's index. A mapped step can't be a branch o
 
 `teardown: true` marks a teardown task. It runs whatever happened upstream (`trigger_rule`
 defaults to `all_done`), and when it fails on its last attempt the run doesn't fail for it, as in
-Airflow: the step records `airflow/state: failed` and the error, and logs the error.
+Airflow: the step records `task/state: failed` and the error, and logs the error.
 
 The run's outcome follows Airflow's rule for a DAG run: its leaf tasks, not counting teardowns
 (a task with only teardowns after it counts as a leaf). So when a task after a failed teardown ends
@@ -412,10 +412,10 @@ resource named `params` for it.
 Dotted ids become nested graphs, so the Dagster step keys equal the Airflow task ids
 (`group1.task1`, `group2.sub.task1`); edges across groups are mapped through graph inputs and
 outputs automatically. Each id segment must be letters, digits or `_` for the key to match exactly
-(other characters become `_`, and the original id is in the op tag `airflow/task_id`). Airflow
+(other characters become `_`, and the original id is in the op tag `task/id`). Airflow
 allows group edges that loop between two groups (`g1.a >> g2.b >> g1.c`), which nested graphs
 can't express; such a job is built flat instead, with step keys `g1__a`, `g2__b`, `g1__c` and the
-original ids in `airflow/task_id`.
+original ids in `task/id`.
 
 ## Validated at load
 
@@ -425,9 +425,29 @@ on python steps, no id that is also another id's group, `inputs` naming existing
 keys, valid `outputs` names, `branch` only on python steps without outputs, `expand` lists or
 upstream refs (not with `branch` / `outputs`), and dotted callback paths.
 
+## Run tags and metadata keys
+
+The job records what each step did under these names. Every one is also written under its older
+`airflow/...` name (second column), so tools that read the old names keep working; where the
+library reads one of these keys (this component, `python_callable_asset`'s cross-run `xcom_pull`)
+it accepts either name.
+
+| Key | Also written as | Where | Value |
+|---|---|---|---|
+| `task/id` | `airflow/task_id` | step output metadata, outlet materializations, op tag | the step id (dotted for task groups) |
+| `task/state` | `airflow/state` | step output metadata | `success`, `skipped`, `failed`, `upstream_failed`, ... |
+| `task/outputs` | `airflow/xcom` | step output metadata | `{key: value}` of the step's JSON outputs, `return_value` included (up to 64 KB) |
+| `task/outputs_pushed` | `airflow/xcom_pushed` | step output metadata | previews of values pushed with `ti.xcom_push` |
+| `task/branch_followed` | `airflow/followed` | branch step output metadata | the step ids the branch followed |
+| `task/branch` | `airflow/branch` | op tag | `"true"` on a branch step |
+| `task/trigger_rule` | `airflow/trigger_rule` | op tag | the step's `trigger_rule` |
+| `task/outlet_uri` | `airflow/uri` | outlet materialization metadata | the outlet's name, when it isn't the asset key |
+| `task/leaf_states` | `airflow/leaf_states` | run failure metadata | `{leaf step id: state}` of the leaves that ended failed |
+| `trigger/asset_events` | `airflow/triggering_asset_events` | run tag (set by `asset_to_job_trigger_sensor`) | `{asset key: [storage id]}` of the materializations that triggered the run |
+
 ## What it can't do
 
-- Airflow-only states: `upstream_failed`, `skipped` and so on exist only as `airflow/state`
+- Airflow-only states: `upstream_failed`, `skipped` and so on exist only as `task/state`
   metadata; in Dagster such a step shows as succeeded (or, in an all-`all_success` job, as skipped
   / not run).
 - A step that ran can't show as `skipped` in Dagster.

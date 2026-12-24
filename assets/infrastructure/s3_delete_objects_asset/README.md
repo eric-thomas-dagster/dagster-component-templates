@@ -1,6 +1,36 @@
 # S3DeleteObjectsAsset
 
-Delete a list of S3 objects as a Dagster asset — mirrors Airflow's `S3DeleteObjectsOperator`.
+## Deprecated
+
+Use `fsspec_delete_asset`, which deletes from any store (S3, GCS, Azure, SFTP, local). Existing
+`s3_delete_objects_asset` definitions keep working and log a `DeprecationWarning`. The equivalents:
+
+```yaml
+# keys / keys_asset_key
+type: dagster_community_components.FsspecDeleteAssetComponent
+attributes:
+  asset_name: delete_old_logs
+  path: "s3://my-bucket"
+  paths: ["logs/a.json", "logs/b.json"]      # keys
+  # paths_asset_key: listed_keys             # keys_asset_key (a list, or a file_lister DataFrame)
+```
+
+```yaml
+# prefix + from_datetime / to_datetime
+type: dagster_community_components.FsspecDeleteAssetComponent
+attributes:
+  asset_name: delete_old_logs
+  path: "s3://my-bucket/logs"                # the folder the prefix points into
+  wildcard: "2024-*"                         # the rest of the prefix ("*" for a whole folder)
+  recursive: true                            # a prefix also matches keys in deeper folders
+  modified_after: "2024-01-01"               # from_datetime
+  modified_before: "2024-02-01"              # to_datetime (exclusive here, inclusive there)
+```
+
+`fsspec_delete_asset` skips listed keys that don't exist (or fails with `fail_if_missing: true`). `resource_key`
+(an `aws_s3_resource`) has no equivalent; pass credentials in `storage_options` or the `s3_*_env_var` fields.
+
+Delete a list of S3 objects as a Dagster asset.
 
 ```yaml
 type: dagster_community_components.S3DeleteObjectsAssetComponent
@@ -15,7 +45,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient S3/network errors.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying boto3 call(s) may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
@@ -76,7 +106,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 | `from_datetime` | `str` | — | Only with prefix: delete objects whose LastModified is >= this ISO-8601 datetime (naive values are treated as UTC). |
 | `to_datetime` | `str` | — | Only with prefix: delete objects whose LastModified is <= this ISO-8601 datetime (naive values are treated as UTC). |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

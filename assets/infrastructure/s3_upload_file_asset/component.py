@@ -107,8 +107,7 @@ def _object_exists(s3, bucket: str, key: str) -> bool:
 
 
 class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Upload a local file to S3 as a Dagster asset -- mirrors Airflow's
-    `LocalFilesystemToS3Operator` / `S3Hook.load_file`."""
+    """Deprecated: use object_store_copy_asset. Upload a local file to S3 as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
     local_path: str = Field(description="Path (relative to the Dagster process working directory) to the local file to upload.")
@@ -117,7 +116,7 @@ class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     bucket: Optional[str] = Field(default=None, description="Destination bucket name. Set with key, or use dest_s3_url instead.")
     key: Optional[str] = Field(default=None, description="Destination object key. Set with bucket, or use dest_s3_url instead.")
 
-    replace: bool = Field(default=False, description="False (default, matches S3Hook.load_file): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object.")
+    replace: bool = Field(default=False, description="False (default): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object.")
     gzip: bool = Field(
         default=False,
         description="Gzip-compress the file before uploading (a temp copy, local_path itself is never modified) and set ContentEncoding: gzip on the object so a gzip-aware downstream reader (or a browser) decompresses it transparently.",
@@ -192,6 +191,13 @@ class S3UploadFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="S3 Upload File Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            's3_upload_file_asset is deprecated: use object_store_copy_asset (source_url: the local path, dest_url: the s3:// URL, overwrite: false for replace: false, compression: gzip, and S3 settings such as ServerSideEncryption or acl in dest_write_options).',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         component = self
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         required_resource_keys = {component.resource_key} if component.resource_key else set()

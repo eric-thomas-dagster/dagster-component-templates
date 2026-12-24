@@ -96,8 +96,8 @@ def _parse_gs_url(url: str) -> "tuple[str, str]":
 
 
 class GcsCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Copy GCS object(s) as a Dagster asset -- mirrors Airflow's `GCSToGCSOperator` (single
-    object, `mode: object`) and `GCSSynchronizeBucketsOperator` (prefix sync, `mode: prefix`)."""
+    """Deprecated: use object_store_copy_asset. Copy GCS object(s) as a Dagster asset: one object
+    (`mode: object`) or a prefix sync (`mode: prefix`)."""
 
     asset_name: str = Field(description="Dagster asset key.")
     mode: str = Field(default="object", description="'object' (default) -- copy exactly one object. 'prefix' -- sync every object under source_prefix to dest_prefix.")
@@ -113,7 +113,7 @@ class GcsCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     # mode: prefix
     source_prefix: Optional[str] = Field(default=None, description="Source prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.")
     dest_prefix: Optional[str] = Field(default=None, description="Destination prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.")
-    allow_overwrite: bool = Field(default=False, description="mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.")
+    allow_overwrite: bool = Field(default=False, description="mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites the destination.")
     delete_extra_files: bool = Field(default=False, description="mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.")
     skip_if_identical: bool = Field(default=True, description="mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Avoids needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True (otherwise an existing destination object is already skipped unconditionally).")
 
@@ -185,6 +185,13 @@ class GcsCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="GCS Copy Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            "gcs_copy_asset is deprecated: use object_store_copy_asset (gs:// source_url / dest_url; for a prefix sync add wildcard: '*', recursive: true, mode: sync, overwrite: <allow_overwrite>, delete_extra: <delete_extra_files>).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         component = self
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         required_resource_keys = {component.resource_key} if component.resource_key else set()

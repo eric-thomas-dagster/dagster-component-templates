@@ -128,16 +128,51 @@ def _build_partitions_def(
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
 
-def _list_files(path: str, max_files: Optional[int], recursive: bool = False) -> List[Dict[str, Any]]:
+def _list_prefix(fs, root: str, prefix: str, recursive: bool):
+    """Files (and, one level down, folders) under folder `root` whose path relative to it starts with
+    `prefix` -- an object-store key-prefix listing. Not recursive: only names directly in the folder the
+    prefix points into (prefix 'logs/2024-' lists logs/2024-01.json but not logs/2024-01/x.json, which
+    shows up as the folder logs/2024-01), the same split as an S3 listing with Delimiter='/'."""
+    root = root.rstrip("/")
+    head, _, name_part = prefix.rpartition("/")
+    base = f"{root}/{head}" if head else (root or "/")
+    if recursive:
+        try:
+            found = fs.find(base)
+        except FileNotFoundError:
+            found = []
+        start = f"{root}/{prefix}"
+        return sorted(p for p in found if p.startswith(start)), []
+    try:
+        entries = fs.ls(base, detail=True)
+    except FileNotFoundError:
+        return [], []
+    files, folders = [], []
+    for entry in entries:
+        name = entry["name"].rstrip("/")
+        if not name.rsplit("/", 1)[-1].startswith(name_part):
+            continue
+        (folders if entry.get("type") == "directory" else files).append(name)
+    return sorted(files), sorted(folders)
+
+
+def _list_files(path: str, max_files: Optional[int], recursive: bool = False, prefix: Optional[str] = None, include_folders: bool = False) -> List[Dict[str, Any]]:
     """List every file matching `path` (a glob pattern or fsspec URI —
     s3://, gs://, abfss:// / abfs:// / az://, or a local path) via
     fsspec's protocol-agnostic filesystem interface. Returns one dict per
     match with whatever `info()` fields that backend actually provides
     (size/mtime keys vary by backend; both are pulled defensively).
+    With include_folders, the immediate subfolders follow the files, flagged `_is_folder`.
     """
     import fsspec
 
     fs, _, paths = fsspec.get_fs_token_paths(path)
+    folders: List[str] = []
+    if prefix is not None:
+        paths, folders = _list_prefix(fs, paths[0] if paths else fs._strip_protocol(path), prefix, recursive)
+        paths_done = True
+    else:
+        paths_done = False
     # A path with no glob pattern (no `*`/`?`/`[`) that happens to be a
     # directory resolves to the directory itself, not its contents --
     # confirmed live: 'a/b/c/' with no `*.png` suffix returns
@@ -145,10 +180,16 @@ def _list_files(path: str, max_files: Optional[int], recursive: bool = False) ->
     # The natural thing a user types is "point me at this folder", not
     # a glob -- auto-expand a lone directory result into its immediate
     # children rather than making every caller remember to append `/*`.
-    if recursive:
+    if paths_done:
+        pass
+    elif recursive:
         paths = _list_recursive(fs, path, paths)
     elif len(paths) == 1 and fs.isdir(paths[0]):
-        paths = [p for p in fs.ls(paths[0], detail=False) if not fs.isdir(p)]
+        entries = fs.ls(paths[0], detail=False)
+        folders = sorted(p.rstrip("/") for p in entries if fs.isdir(p))
+        paths = [p for p in entries if not fs.isdir(p)]
+    if not include_folders:
+        folders = []
     if max_files is not None:
         paths = paths[:max_files]
     out = []
@@ -168,6 +209,17 @@ def _list_files(path: str, max_files: Optional[int], recursive: bool = False) ->
             "filename": p.rsplit("/", 1)[-1],
             "size": size,
             "modified_at": str(modified) if modified is not None else None,
+        })
+    protocol = fs.protocol if isinstance(fs.protocol, str) else (fs.protocol[0] if fs.protocol else "file")
+    for d in folders:
+        out.append({
+            "_protocol": protocol,
+            "path": d if protocol == "file" else f"{protocol}://{d}",
+            "_fs_path": d,
+            "filename": d.rsplit("/", 1)[-1],
+            "size": None,
+            "modified_at": None,
+            "_is_folder": True,
         })
     return out, fs
 
@@ -346,6 +398,25 @@ class FileListerComponent(Component, Model, Resolvable):
             "LastWriteTime only. local_path is added when download is true."
         ),
     )
+    prefix: Optional[str] = Field(
+        default=None,
+        description=(
+            "Object-store key prefix: path is then a folder (no glob characters) and only entries whose path "
+            "relative to it starts with this text are listed, e.g. path 's3://bucket' with prefix "
+            "'logs/2024-'. Not recursive (default): only names directly in the folder the prefix points into -- "
+            "deeper files show up as their folder when include_folders is true (an S3 listing with "
+            "Delimiter='/'). With recursive: every file below whose path starts with the prefix. Unset: path is "
+            "listed as before."
+        ),
+    )
+    include_folders: bool = Field(
+        default=False,
+        description=(
+            "Also list the immediate subfolders (one level; for a prefix, the next level under it) as rows "
+            "after the files, and add an is_folder column (true for those rows). Folders are never "
+            "downloaded. Not with recursive. Default false: files only, as before."
+        ),
+    )
     max_files: Optional[int] = Field(
         default=None,
         description=(
@@ -444,6 +515,14 @@ class FileListerComponent(Component, Model, Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
 
+    @model_validator(mode="after")
+    def _validate_prefix_and_folders(self):
+        if self.prefix is not None and any(c in self.path for c in "*?["):
+            raise ValueError("FileListerComponent: with prefix, path must be a folder without glob characters (put the pattern in prefix).")
+        if self.include_folders and self.recursive:
+            raise ValueError("FileListerComponent: include_folders lists one level of subfolders; it can't be combined with recursive.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -523,7 +602,11 @@ class FileListerComponent(Component, Model, Resolvable):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             context.log.info(f"Listing files matching {_substitute_partition(path_pattern, _partition_vars(context))!r}")
-            matches, fs = _list_files(_substitute_partition(path_pattern, _partition_vars(context)), max_files, self.recursive)
+            matches, fs = _list_files(
+                _substitute_partition(path_pattern, _partition_vars(context)), max_files, self.recursive,
+                prefix=_substitute_partition(self.prefix, _partition_vars(context)) if self.prefix is not None else None,
+                include_folders=self.include_folders,
+            )
             context.log.info(f"Found {len(matches)} file(s)")
 
             if download and matches:
@@ -533,6 +616,9 @@ class FileListerComponent(Component, Model, Resolvable):
                 cache_dir = _Path(download_dir) if download_dir else _Path(tempfile.gettempdir()) / "dagster_file_lister" / asset_name
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 for m in matches:
+                    if m.get("_is_folder"):
+                        m["local_path"] = None
+                        continue
                     local_target = cache_dir / m["filename"]
                     try:
                         fs.get(m["_fs_path"], str(local_target))
@@ -548,20 +634,21 @@ class FileListerComponent(Component, Model, Resolvable):
                     m["local_path"] = m["path"] if download is False else None
 
             if self.column_set == "extended":
-                _cols = EXTENDED_COLUMNS + (["local_path"] if download else [])
+                _cols = EXTENDED_COLUMNS + (["local_path"] if download else []) + (["is_folder"] if self.include_folders else [])
                 df = pd.DataFrame(
-                    [{**_extended_row(m, m["_protocol"]), "local_path": m.get("local_path")} for m in matches],
+                    [{**_extended_row(m, m["_protocol"]), "local_path": m.get("local_path"), "is_folder": bool(m.get("_is_folder"))} for m in matches],
                     columns=_cols,
                 )
             else:
                 df = pd.DataFrame(
-                    [{k: v for k, v in m.items() if not k.startswith("_")} for m in matches],
-                    columns=["path", "local_path", "filename", "size", "modified_at"],
+                    [{**{k: v for k, v in m.items() if not k.startswith("_")}, "is_folder": bool(m.get("_is_folder"))} for m in matches],
+                    columns=["path", "local_path", "filename", "size", "modified_at"] + (["is_folder"] if self.include_folders else []),
                 )
             context.add_output_metadata({
                 "file_count": len(df),
                 "path_pattern": _substitute_partition(path_pattern, _partition_vars(context)),
                 "downloaded": download,
+                **({"folder_count": sum(1 for m in matches if m.get("_is_folder"))} if self.include_folders else {}),
             })
             if include_preview and len(df) > 0:
                 try:

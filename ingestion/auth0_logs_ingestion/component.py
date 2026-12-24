@@ -67,12 +67,25 @@ def _require_env(name: str) -> str:
     return value
 
 
+# BEGIN shared sign-in (inlined per component; keep copies identical, see tests/test_signed_in_connections.py)
+def _sign_in(context, resource_key):
+    """The connection chosen in resource_key, and the Authorization header it signs its own calls with."""
+    connection = getattr(context.resources, resource_key)
+    client = connection.get_client()
+    try:
+        return connection, client.headers["Authorization"]
+    finally:
+        client.close()
+# END shared sign-in
+
+
 class Auth0LogsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     """Pull Auth0 tenant logs via the Management API /api/v2/logs endpoint."""
 
     asset_name: str = Field(description="Dagster asset name")
 
-    auth0_domain: str = Field(description="Auth0 tenant domain (e.g. 'acme.us.auth0.com')")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Auth0 connection to use, set up once in this project. Its login is used instead of auth0_domain and mgmt_token_env. Its application needs the read:logs permission.")
+    auth0_domain: Optional[str] = Field(default=None, description="Auth0 tenant domain (e.g. 'acme.us.auth0.com')")
     mgmt_token_env: str = Field(default="AUTH0_MGMT_TOKEN", description="Env var with Mgmt API access token")
     lookback_hours: int = Field(default=24, description="How far back")
     log_type_filter: Optional[str] = Field(default=None, description="Filter by log type code (e.g. 's' for success login)")
@@ -120,6 +133,8 @@ class Auth0LogsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Auth0 Logs Ingestion', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.auth0_domain):
+            raise ValueError("Choose a connection in resource_key, or set auth0_domain.")
         partitions_def = None
         if self.partition_type:
             from dagster import (
@@ -171,11 +186,16 @@ class Auth0LogsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             freshness_policy=freshness,
             retry_policy=retry,
             partitions_def=partitions_def,
+            required_resource_keys={self.resource_key} if self.resource_key else None,
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             df: pd.DataFrame
             import requests, datetime as dt
-            token = _require_env(_self.mgmt_token_env)
+            if _self.resource_key:
+                connection, authorization = _sign_in(context, _self.resource_key)
+                domain = connection.tenant_domain
+            else:
+                domain, authorization = _self.auth0_domain, f"Bearer {_require_env(_self.mgmt_token_env)}"
             end = dt.datetime.utcnow()
             start = end - dt.timedelta(hours=_self.lookback_hours)
             if context.has_partition_key:
@@ -189,11 +209,11 @@ class Auth0LogsIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             q = f"date:[{start.isoformat()}Z TO {end.isoformat()}Z]"
             if _self.log_type_filter:
                 q += f' AND type:"{_self.log_type_filter}"'
-            url = f"https://{_self.auth0_domain}/api/v2/logs"
+            url = f"https://{domain}/api/v2/logs"
             all_logs, page = [], 0
             while True:
                 r = requests.get(url, params={"q": q, "page": page, "per_page": _self.page_size, "include_totals": "false"},
-                                 headers={"Authorization": f"Bearer {token}"}, timeout=60)
+                                 headers={"Authorization": authorization}, timeout=60)
                 r.raise_for_status()
                 batch = r.json()
                 if not batch:

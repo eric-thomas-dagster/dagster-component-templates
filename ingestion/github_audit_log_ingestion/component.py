@@ -67,12 +67,25 @@ def _require_env(name: str) -> str:
     return value
 
 
+# BEGIN shared sign-in (inlined per component; keep copies identical, see tests/test_signed_in_connections.py)
+def _sign_in(context, resource_key):
+    """The connection chosen in resource_key, and the Authorization header it signs its own calls with."""
+    connection = getattr(context.resources, resource_key)
+    client = connection.get_client()
+    try:
+        return connection, client.headers["Authorization"]
+    finally:
+        client.close()
+# END shared sign-in
+
+
 class GithubAuditLogIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
     """Pull GitHub Enterprise / Org audit log via /orgs/:org/audit-log."""
 
     asset_name: str = Field(description="Dagster asset name")
 
     org: str = Field(description="GitHub organization slug")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the GitHub connection to use, set up once in this project. Its login is used instead of token_env. Its token needs the audit_log:read scope.")
     token_env: str = Field(default="GITHUB_TOKEN", description="Env var holding GitHub PAT (audit_log:read scope)")
     lookback_hours: int = Field(default=24, description="How far back")
     phrase_filter: Optional[str] = Field(default=None, description="Optional phrase filter (e.g. 'action:repo.create')")
@@ -171,11 +184,16 @@ class GithubAuditLogIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             freshness_policy=freshness,
             retry_policy=retry,
             partitions_def=partitions_def,
+            required_resource_keys={self.resource_key} if self.resource_key else None,
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             df: pd.DataFrame
             import requests, datetime as dt
-            token = _require_env(_self.token_env)
+            if _self.resource_key:
+                connection, authorization = _sign_in(context, _self.resource_key)
+                api_url, verify = connection.api_base_url.rstrip("/"), connection.verify_ssl
+            else:
+                api_url, verify, authorization = "https://api.github.com", True, f"Bearer {_require_env(_self.token_env)}"
             end = dt.datetime.utcnow()
             start = end - dt.timedelta(hours=_self.lookback_hours)
             if context.has_partition_key:
@@ -189,12 +207,13 @@ class GithubAuditLogIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             phrase = f"created:>{start.isoformat()}Z"
             if _self.phrase_filter:
                 phrase = f"{_self.phrase_filter} {phrase}"
-            url = f"https://api.github.com/orgs/{_self.org}/audit-log"
+            url = f"{api_url}/orgs/{_self.org}/audit-log"
             all_events, next_url = [], url
             params = {"phrase": phrase, "per_page": _self.per_page}
             while next_url:
                 r = requests.get(next_url, params=params if next_url == url else None,
-                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}, timeout=60)
+                                 headers={"Authorization": authorization, "Accept": "application/vnd.github+json"},
+                                 verify=verify, timeout=60)
                 r.raise_for_status()
                 all_events.extend(r.json())
                 link = r.headers.get("Link", "")

@@ -189,6 +189,18 @@ class ZohoCrmResource(dg.ConfigurableResource):
         }
         return {"access_token": data["access_token"], "api_domain": api_domain}
 
+    def get_client(self):
+        """An authenticated `requests.Session`, for calls the methods below don't cover (see `get_api_domain()`)."""
+        import requests
+
+        session = requests.Session()
+        session.headers["Authorization"] = f"Zoho-oauthtoken {self._get_access()['access_token']}"
+        return session
+
+    def get_api_domain(self) -> str:
+        """The address of this account's region, such as https://www.zohoapis.eu."""
+        return self._get_access()["api_domain"]
+
     def _force_refresh(self) -> None:
         """Invalidate the cached access token (call after a 401)."""
         self._token_cache.pop(self.client_id_env_var, None)

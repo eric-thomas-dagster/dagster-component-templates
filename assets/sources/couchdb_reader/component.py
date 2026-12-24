@@ -271,6 +271,7 @@ class CouchdbReaderComponent(Component, Model, Resolvable):
     """
 
     asset_name: str = Field(description="Name of the asset to create")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the CouchDB connection to use, set up once in this project. Its address and login are used instead of url_env_var.")
     url_env_var: str = Field(
         default="COUCHDB_URL",
         description="Environment variable containing the CouchDB URL (e.g. http://admin:password@localhost:5984)",
@@ -468,6 +469,7 @@ class CouchdbReaderComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         url_env_var = self.url_env_var
+        resource_key = self.resource_key
         database = self.database
         selector = self.selector
         fields = self.fields
@@ -567,7 +569,8 @@ class CouchdbReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
+            required_resource_keys={resource_key} if resource_key else None,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"CouchDB reader for database {database}"),
             partitions_def=partitions_def,
@@ -589,7 +592,14 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("requests required: pip install requests")
 
-            url = _require_env(url_env_var)
+            auth = None
+            if resource_key:
+                connection = getattr(context.resources, resource_key)
+                url = connection.url
+                if connection.username:
+                    auth = (connection.username, connection.password)
+            else:
+                url = _require_env(url_env_var)
             find_url = f"{url.rstrip('/')}/{database}/_find"
             body = {"selector": selector or {}, "limit": limit}
             if fields:
@@ -600,6 +610,7 @@ group_name=group_name,
                 find_url,
                 json=body,
                 headers={"Content-Type": "application/json"},
+                **({"auth": auth} if auth else {}),
                 timeout=60,
             )
             resp.raise_for_status()

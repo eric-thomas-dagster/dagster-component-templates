@@ -18,17 +18,36 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a DocuSign connection in this project (a docusign_resource component). It fills in whichever of these are left empty: integration_key, user_id, private_key, account_id, use_demo_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "DocuSignResource"
+      ]
+    },
     "integration_key": {
       "type": "string",
       "label": "Integration Key",
       "description": "DocuSign Integration Key (client ID) with an RSA keypair registered for JWT grant.",
-      "required": true
+      "required": false,
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "user_id": {
       "type": "string",
       "label": "User Id",
       "description": "GUID of the DocuSign user being impersonated (must have granted one-time JWT consent).",
-      "required": true
+      "required": false,
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "private_key": {
       "ui:widget": "password",

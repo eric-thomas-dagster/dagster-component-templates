@@ -17,11 +17,26 @@
       "description": "Dagster asset name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Okta connection to use, set up once in this project. Its login is used instead of okta_domain and api_token_env. Its scope has to include okta.logs.read.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "OktaResource"
+      ]
+    },
     "okta_domain": {
       "type": "string",
       "label": "Okta Domain",
       "description": "Okta domain (e.g. 'acme.okta.com')",
-      "required": true
+      "required": false,
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_token_env": {
       "type": "string",

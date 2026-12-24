@@ -335,6 +335,18 @@ def _resolve_secret(value, env_var, field):
     return value
 
 
+# BEGIN shared sign-in (inlined per component; keep copies identical, see tests/test_signed_in_connections.py)
+def _sign_in(context, resource_key):
+    """The connection chosen in resource_key, and the Authorization header it signs its own calls with."""
+    connection = getattr(context.resources, resource_key)
+    client = connection.get_client()
+    try:
+        return connection, client.headers["Authorization"]
+    finally:
+        client.close()
+# END shared sign-in
+
+
 class RampIngestionComponent(Component, Model, Resolvable):
     """Ingest Ramp corporate card/spend data using dlt's generic REST API source.
 
@@ -350,6 +362,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Ramp connection to use, set up once in this project. Its login is used instead of access_token.")
     access_token: Optional[str] = Field(default=None, description='Ramp OAuth2 access token (client-credentials grant). Use ${RAMP_ACCESS_TOKEN} for env vars.')
     access_token_env_var: Optional[str] = Field(
         default=None,
@@ -811,7 +824,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
             )
 
         if self.asset_shape == "single":
-            @asset(pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(required_resource_keys={self.resource_key} if self.resource_key else None, pool=component.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -827,7 +840,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
 
                 context.log.info(f"Starting Ramp ingestion, destination={destination or 'duckdb (in-memory)'}")
 
-                if _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
+                if not self.resource_key and _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
                     raise ValueError(
                         f"{self.asset_name}: access_token is not set. If it's templated from "
                         "an environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -837,8 +850,8 @@ class RampIngestionComponent(Component, Model, Resolvable):
                 resources_list_inner = [r.strip() for r in resources.split(",")]
                 config = {
                     "client": {
-                        "base_url": "https://api.ramp.com/developer/v1",
-                        "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
+                        "base_url": getattr(context.resources, self.resource_key).base_url.rstrip("/") + "/developer/v1" if self.resource_key else "https://api.ramp.com/developer/v1",
+                        "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
                     },
                     "resources": [],
                 }
@@ -951,7 +964,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
-            pool=component.pool,
+            required_resource_keys={self.resource_key} if self.resource_key else None, pool=component.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -977,7 +990,7 @@ class RampIngestionComponent(Component, Model, Resolvable):
                 f"destination={destination or 'duckdb (in-memory)'}"
             )
 
-            if _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
+            if not self.resource_key and _resolve_secret(self.access_token, self.access_token_env_var, "access_token") is None:
                 raise ValueError(
                     f"{self.asset_name}: access_token is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -986,8 +999,8 @@ class RampIngestionComponent(Component, Model, Resolvable):
 
             config = {
                 "client": {
-                    "base_url": "https://api.ramp.com/developer/v1",
-                    "auth": {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
+                    "base_url": getattr(context.resources, self.resource_key).base_url.rstrip("/") + "/developer/v1" if self.resource_key else "https://api.ramp.com/developer/v1",
+                    "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "bearer", "token": _resolve_secret(self.access_token, self.access_token_env_var, "access_token")},
                 },
                 "resources": [
                     {"name": r, "endpoint": {"path": r, "data_selector": "data"}} for r in selected_names

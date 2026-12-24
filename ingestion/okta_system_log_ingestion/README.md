@@ -15,7 +15,12 @@ Pull Okta System Log events (every authentication, MFA challenge, admin action) 
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `okta_domain` | `str` | Okta domain (e.g. 'acme.okta.com') |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Okta connection to use, set up once in this project. Its login is used instead of okta_domain and api_token_env. Its scope has to include okta.logs.read. |
 
 ### Execution
 
@@ -61,6 +66,7 @@ Pull Okta System Log events (every authentication, MFA challenge, admin action) 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `okta_domain` | `str` | — | Okta domain (e.g. 'acme.okta.com') |
 | `api_token_env` | `str` | `"OKTA_API_TOKEN"` | Env var holding the SSWS API token |
 | `lookback_hours` | `int` | `24` | How far back to fetch |
 | `event_filter` | `str` | — | Okta filter expression (e.g. 'eventType eq "user.session.start"') |

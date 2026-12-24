@@ -23,6 +23,17 @@
       "description": "GitHub organization slug",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the GitHub connection to use, set up once in this project. Its login is used instead of token_env. Its token needs the audit_log:read scope.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "GitHubResource"
+      ]
+    },
     "token_env": {
       "type": "string",
       "label": "Token Env",

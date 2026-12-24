@@ -21,6 +21,7 @@ The `CouchdbReaderComponent` uses the CouchDB `_find` (Mango) endpoint to query 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the CouchDB connection to use, set up once in this project. Its address and login are used instead of url_env_var. |
 | `url_env_var` | `str` | `"COUCHDB_URL"` | Environment variable containing the CouchDB URL (e.g. http://admin:password@localhost:5984) |
 
 ### Execution

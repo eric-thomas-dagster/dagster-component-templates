@@ -321,6 +321,18 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN shared sign-in (inlined per component; keep copies identical, see tests/test_signed_in_connections.py)
+def _sign_in(context, resource_key):
+    """The connection chosen in resource_key, and the Authorization header it signs its own calls with."""
+    connection = getattr(context.resources, resource_key)
+    client = connection.get_client()
+    try:
+        return connection, client.headers["Authorization"]
+    finally:
+        client.close()
+# END shared sign-in
+
+
 class HelpScoutIngestionComponent(Component, Model, Resolvable):
     """Ingest Help Scout support data using dlt's generic REST API source.
 
@@ -336,6 +348,7 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Name of the asset that will hold the data")
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Help Scout connection to use, set up once in this project. Its login is used instead of access_token.")
     access_token: Optional[str] = Field(default=None, description='Help Scout OAuth2 access token. Use ${HELPSCOUT_ACCESS_TOKEN} for env vars.')
 
     resources: str = Field(
@@ -800,7 +813,7 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
         output_names = {r: f"{asset_name}_{r}" for r in _resources_list_outer}
 
         if self.asset_shape == "single":
-            @asset(pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
+            @asset(required_resource_keys={self.resource_key} if self.resource_key else None, pool=self.pool, retry_policy=_retry_policy, partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 key=AssetKey.from_user_string(asset_name),
                 description=description,
                 owners=owners,
@@ -818,7 +831,7 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
 
 
                 resources_list = [r.strip() for r in resources.split(",")]
-                if self._read_secret("access_token", self.access_token_env_var) is None:
+                if not self.resource_key and self._read_secret("access_token", self.access_token_env_var) is None:
                     raise ValueError(
                         f"{self.asset_name}: access_token is not set. If it's templated from an "
                         "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -826,8 +839,8 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
                     )
                 config = {
                     "client": {
-                        "base_url": "https://api.helpscout.net/v2",
-                        "auth": {"type": "bearer", "token": self._read_secret("access_token", self.access_token_env_var)},
+                        "base_url": getattr(context.resources, self.resource_key).base_url if self.resource_key else "https://api.helpscout.net/v2",
+                        "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "bearer", "token": self._read_secret("access_token", self.access_token_env_var)},
                     },
                     "resources": [],
                 }
@@ -941,7 +954,7 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
         }
 
         @multi_asset(
-            pool=self.pool,
+            required_resource_keys={self.resource_key} if self.resource_key else None, pool=self.pool,
             outs=outs,
             name=asset_name,
             can_subset=True,
@@ -968,7 +981,7 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
             )
 
 
-            if self._read_secret("access_token", self.access_token_env_var) is None:
+            if not self.resource_key and self._read_secret("access_token", self.access_token_env_var) is None:
                 raise ValueError(
                     f"{self.asset_name}: access_token is not set. If it's templated from an "
                     "environment variable (e.g. \"{{ env.YOUR_VAR }}\"), make sure that "
@@ -976,8 +989,8 @@ class HelpScoutIngestionComponent(Component, Model, Resolvable):
                 )
             config = {
                 "client": {
-                    "base_url": "https://api.helpscout.net/v2",
-                    "auth": {"type": "bearer", "token": self._read_secret("access_token", self.access_token_env_var)},
+                    "base_url": getattr(context.resources, self.resource_key).base_url if self.resource_key else "https://api.helpscout.net/v2",
+                    "auth": {"type": "api_key", "api_key": _sign_in(context, self.resource_key)[1], "name": "Authorization", "location": "header"} if self.resource_key else {"type": "bearer", "token": self._read_secret("access_token", self.access_token_env_var)},
                 },
                 "resources": [],
             }

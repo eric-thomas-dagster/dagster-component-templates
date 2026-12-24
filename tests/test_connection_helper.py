@@ -38,7 +38,7 @@ RESOURCES = {c["id"]: json.loads((ROOT / c["path"] / "schema.json").read_text(en
 def test_helper_copies_are_identical():
     blocks = {re.search(rf"{BEGIN}.*?{END}", (ROOT / p / "component.py").read_text(encoding="utf-8"), re.S).group(0) for p in CALLS}
     assert len(blocks) == 1
-    assert len(CALLS) == 131
+    assert len(CALLS) == 132
 
 
 @pytest.mark.parametrize("path", CALLS)
@@ -51,7 +51,7 @@ def test_component_is_wired_up(path):
     for mine, theirs in settings.items():
         assert mine in schema and theirs.lstrip("$") in RESOURCES[connection], (mine, theirs)
         # A variable's name goes to a setting that wants a name, a value to one that wants a value.
-        assert mine.endswith(("_env_var", "_env")) == (theirs.endswith("_env_var") and not theirs.startswith("$")), (mine, theirs)
+        assert (mine.endswith(("_env_var", "_env")) and mine != "use_demo_env") == (theirs.endswith("_env_var") and not theirs.startswith("$")), (mine, theirs)
     assert not any(schema[r].get("required") for r in required)
 
 

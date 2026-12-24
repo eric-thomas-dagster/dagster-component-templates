@@ -1,7 +1,112 @@
-"""AWS S3 Resource component."""
+"""AWS S3 Resource component.
+
+Registers dagster-aws's S3Resource (get_client() returns a boto3 S3 client), plus bucket
+lifecycle helpers on the same resource: create_bucket(), ensure_bucket() and delete_bucket().
+"""
 from typing import Literal, Optional
 import dagster as dg
 from pydantic import Field
+
+
+class _S3BucketHelpers:
+    """Bucket lifecycle methods shared by every S3 resource class this component registers.
+
+    ensure_bucket() creates the bucket if missing and is a no-op if it already exists and is
+    owned by the caller. create_bucket() expects the bucket NOT to already exist and raises
+    (botocore.exceptions.ClientError) if it does. delete_bucket() is idempotent: deleting an
+    already-absent bucket succeeds; deleting a non-empty bucket requires force=True
+    (destructive, off by default). Every method takes an optional region that overrides the
+    resource's region_name for that call.
+    """
+
+    def _bucket_client(self, region: Optional[str] = None):
+        if not region or region == getattr(self, "region_name", None):
+            return self.get_client()
+        return self.model_copy(update={"region_name": region}).get_client()
+
+    @staticmethod
+    def _bucket_exists(client, bucket_name: str) -> bool:
+        from botocore.exceptions import ClientError
+        try:
+            client.head_bucket(Bucket=bucket_name)
+            return True
+        except ClientError as e:
+            code = e.response.get("Error", {}).get("Code", "")
+            if code in ("404", "NoSuchBucket"):
+                return False
+            raise
+
+    @staticmethod
+    def _create_bucket_call(client, bucket_name: str, region: Optional[str]) -> None:
+        """us-east-1 must not get a LocationConstraint (IllegalLocationConstraintException)."""
+        if region and region != "us-east-1":
+            client.create_bucket(Bucket=bucket_name, CreateBucketConfiguration={"LocationConstraint": region})
+        else:
+            client.create_bucket(Bucket=bucket_name)
+
+    @staticmethod
+    def _empty_bucket(client, bucket_name: str) -> int:
+        """Delete every object version and delete marker so delete_bucket won't fail with BucketNotEmpty."""
+        deleted = 0
+        paginator = client.get_paginator("list_object_versions")
+        for page in paginator.paginate(Bucket=bucket_name):
+            to_delete = [{"Key": v["Key"], "VersionId": v["VersionId"]} for v in page.get("Versions", [])]
+            to_delete += [{"Key": v["Key"], "VersionId": v["VersionId"]} for v in page.get("DeleteMarkers", [])]
+            if to_delete:
+                client.delete_objects(Bucket=bucket_name, Delete={"Objects": to_delete})
+                deleted += len(to_delete)
+        return deleted
+
+    def create_bucket(self, bucket_name: str, region: Optional[str] = None) -> None:
+        """Create a bucket. Raises botocore.exceptions.ClientError if it already exists."""
+        client = self._bucket_client(region)
+        self._create_bucket_call(client, bucket_name, region or getattr(self, "region_name", None))
+
+    def ensure_bucket(self, bucket_name: str, region: Optional[str] = None) -> dict:
+        """Idempotent create: a no-op if the bucket already exists and is owned by the caller.
+
+        Returns {"already_existed": bool}.
+        """
+        from botocore.exceptions import ClientError
+
+        client = self._bucket_client(region)
+        try:
+            self._create_bucket_call(client, bucket_name, region or getattr(self, "region_name", None))
+            return {"already_existed": False}
+        except ClientError as e:
+            code = e.response.get("Error", {}).get("Code", "")
+            if code == "BucketAlreadyOwnedByYou":
+                return {"already_existed": True}
+            if code == "BucketAlreadyExists" and self._bucket_exists(client, bucket_name):
+                # us-east-1 can answer BucketAlreadyExists for a bucket you own; head_bucket confirms it.
+                return {"already_existed": True}
+            raise
+
+    def delete_bucket(self, bucket_name: str, force: bool = False, region: Optional[str] = None) -> dict:
+        """Idempotent delete: deleting an already-absent bucket succeeds.
+
+        force=True empties every object/version/delete-marker first (destructive, irreversible).
+
+        Returns {"existed": bool, "objects_deleted": int}.
+        """
+        client = self._bucket_client(region)
+        existed = self._bucket_exists(client, bucket_name)
+        deleted_objects = 0
+        if existed:
+            if force:
+                deleted_objects = self._empty_bucket(client, bucket_name)
+            client.delete_bucket(Bucket=bucket_name)
+        return {"existed": existed, "objects_deleted": deleted_objects}
+
+
+def _bucket_s3_resource_class():
+    """dagster-aws's S3Resource plus the bucket helpers (same class name, same get_client())."""
+    from dagster_aws.s3 import S3Resource as _AwsS3Resource
+
+    class S3Resource(_S3BucketHelpers, _AwsS3Resource):
+        pass
+
+    return S3Resource
 
 
 def _addressed_s3_resource_class():
@@ -11,7 +116,7 @@ def _addressed_s3_resource_class():
     from dagster_aws.s3 import S3Resource
     from dagster_aws.s3.utils import disable_signing
 
-    class AddressedS3Resource(S3Resource):
+    class AddressedS3Resource(_S3BucketHelpers, S3Resource):
         addressing_style: str = "auto"
 
         def get_client(self):
@@ -32,7 +137,7 @@ def _addressed_s3_resource_class():
 _MISSING_DAGSTER_AWS = "S3ResourceComponent needs the 'dagster-aws' package: pip install dagster-aws"
 
 
-class _DeferredS3Resource(dg.ConfigurableResource):
+class _DeferredS3Resource(_S3BucketHelpers, dg.ConfigurableResource):
     """Stands in for dagster-aws's S3Resource when dagster_aws can't be imported at load time, so
     the code location still loads (a project that declares the resource but never uses it keeps
     working). The first get_client() imports dagster_aws again and builds the real resource, or
@@ -56,15 +161,24 @@ class _DeferredS3Resource(dg.ConfigurableResource):
                   if getattr(self, k) is not None}
         if self.addressing_style != "auto":
             return _addressed_s3_resource_class()(addressing_style=self.addressing_style, **kwargs)
-        from dagster_aws.s3 import S3Resource
-        return S3Resource(**kwargs)
+        return _bucket_s3_resource_class()(**kwargs)
 
     def get_client(self):
         return self._real().get_client()
 
 
 class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Register a dagster-aws S3Resource for use by other components."""
+    """Register a dagster-aws S3Resource for use by other components.
+
+    The registered resource is a dagster-aws S3Resource (get_client() returns a boto3 S3
+    client) that also offers create_bucket(), ensure_bucket() and delete_bucket():
+
+    ```python
+    @dg.asset
+    def my_asset(s3_resource):
+        s3_resource.ensure_bucket("my-bucket", region="us-west-2")
+    ```
+    """
 
     resource_key: str = Field(default="s3_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     region_name: Optional[str] = Field(default=None, description="AWS region, e.g. 'us-east-1'")
@@ -138,5 +252,5 @@ class S3ResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         elif self.addressing_style != "auto":
             resource = _addressed_s3_resource_class()(addressing_style=self.addressing_style, **kwargs)
         else:
-            resource = S3Resource(**kwargs)
+            resource = _bucket_s3_resource_class()(**kwargs)
         return dg.Definitions(resources={self.resource_key: resource})

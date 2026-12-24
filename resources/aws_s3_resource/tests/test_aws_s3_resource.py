@@ -115,4 +115,6 @@ def test_deferred_resource_builds_the_real_one_once_dagster_aws_is_back(mod):
     deferred = mod._DeferredS3Resource(region_name="us-east-1", addressing_style="path")
     real = deferred._real()
     assert isinstance(real, S3Resource) and real.addressing_style == "path" and real.region_name == "us-east-1"
-    assert type(mod._DeferredS3Resource(region_name="us-east-1")._real()) is S3Resource
+    plain = mod._DeferredS3Resource(region_name="us-east-1")._real()
+    assert isinstance(plain, S3Resource) and type(plain).__name__ == "S3Resource"
+    assert type(plain).get_client is S3Resource.get_client  # dagster-aws's own client, untouched

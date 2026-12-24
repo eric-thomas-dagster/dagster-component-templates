@@ -1,6 +1,8 @@
-"""S3BucketResourceComponent -- Airflow-equivalent bucket lifecycle management (the
-`S3CreateBucketOperator`/`S3DeleteBucketOperator` pair) as a reusable resource other
-components' ops/assets can call, rather than a dedicated asset.
+"""S3BucketResourceComponent -- DEPRECATED: use aws_s3_resource (S3ResourceComponent), whose
+resource has the same create_bucket/ensure_bucket/delete_bucket/get_client methods. Kept so
+existing defs.yaml files still load; build_defs emits a DeprecationWarning.
+
+S3 bucket lifecycle management as a reusable resource other components' ops/assets can call.
 
 ensure_bucket() creates the bucket if missing and is a no-op if it already exists and is
 owned by the caller. create_bucket() expects the bucket NOT to already exist and raises
@@ -8,6 +10,7 @@ owned by the caller. create_bucket() expects the bucket NOT to already exist and
 already-absent bucket succeeds; deleting a non-empty bucket requires force=True
 (destructive, off by default).
 """
+import warnings
 from typing import Optional
 
 import dagster as dg
@@ -157,6 +160,11 @@ class S3BucketResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="S3 Bucket Resource", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        warnings.warn(
+            's3_bucket_resource is deprecated: use aws_s3_resource (S3ResourceComponent), whose resource has the same create_bucket/ensure_bucket/delete_bucket/get_client methods',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         resource = S3BucketResource(
             region_name=self.region_name,
             profile_name=self.profile_name,

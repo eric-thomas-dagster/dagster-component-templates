@@ -1,6 +1,6 @@
 # Aws S3 Resource
 
-Register a dagster-aws S3Resource for use by other components
+Register a dagster-aws S3Resource for use by other components. Besides `get_client()`, it offers bucket lifecycle helpers (`create_bucket`, `ensure_bucket`, `delete_bucket`).
 
 ## Installation
 
@@ -50,6 +50,22 @@ Once placed on the canvas, other components can reference this resource:
 ```yaml
 attributes:
   resource_key: s3_resource
+```
+
+## Bucket helpers
+
+The registered resource is a dagster-aws `S3Resource` (`get_client()` returns a boto3 S3 client) with three extra methods. Each takes an optional `region` that overrides `region_name` for that call.
+
+- `create_bucket(bucket_name, region=None)` -- create a bucket; raises `botocore.exceptions.ClientError` if it already exists. us-east-1 is sent without a `LocationConstraint`, as S3 requires.
+- `ensure_bucket(bucket_name, region=None) -> dict` -- idempotent create; a no-op if the bucket already exists and is yours. Returns `{"already_existed": bool}`.
+- `delete_bucket(bucket_name, force=False, region=None) -> dict` -- idempotent delete (an absent bucket succeeds). `force=True` first deletes every object version and delete marker (destructive, irreversible). Returns `{"existed": bool, "objects_deleted": int}`.
+
+```python
+import dagster as dg
+
+@dg.asset(required_resource_keys={"s3_resource"})
+def landing_bucket(context):
+    context.resources.s3_resource.ensure_bucket("my-landing-bucket", region="us-west-2")
 ```
 
 ## Authentication

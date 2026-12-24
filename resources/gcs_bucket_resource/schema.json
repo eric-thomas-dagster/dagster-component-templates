@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsBucketResourceComponent",
-  "description": "Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow GCSCreateBucketOperator/GCSDeleteBucketOperator equivalent as reusable, injectable logic.",
-  "summary": "Create, delete, and check Google Cloud Storage buckets.",
+  "description": "Deprecated: use `gcs_object_resource`. Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components.",
+  "summary": "Deprecated: use `gcs_object_resource`. Create, delete, and check Google Cloud Storage buckets.",
   "category": "resource",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {},

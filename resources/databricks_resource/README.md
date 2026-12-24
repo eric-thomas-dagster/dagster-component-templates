@@ -1,6 +1,6 @@
 # Databricks Resource
 
-Register a Databricks workspace resource for use by other components
+Register a Databricks workspace resource for use by other components. The resource is a dagster-databricks `DatabricksClientResource` that also runs Databricks jobs and waits for them (`run_now_and_wait`, `submit_run_and_wait`, `repair_run_and_wait`).
 
 ## Installation
 
@@ -10,23 +10,21 @@ Register a Databricks workspace resource for use by other components
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `host` | `str` | Databricks workspace URL. Examples: 'https://adb-1234567890.azuredatabricks.net' (Azure Databricks), 'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS). |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"databricks_resource"` | Key used to register this resource. |
-| `token_env_var` | `str` | — | Env var holding a Databricks PAT. Leave empty to use Entra OAuth (Azure Databricks only) — set ARM_TENANT_ID/CLIENT_ID/CLIENT_SECRET in the runtime, or rely on managed identity in Azure compute. |
+| `host` | `str` | — | Databricks workspace URL. Examples: 'https://adb-1234567890.azuredatabricks.net' (Azure Databricks), 'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS). Unset: databricks-sdk unified auth resolves it (D… _(full docs in schema.json + component README)_ |
+| `token_env_var` | `str` | — | Env var holding a Databricks personal access token. Leave empty to use databricks-sdk unified auth: auth_profile, client_id_env_var/client_secret_env_var, DATABRICKS_* env vars, Azure CLI, Microsoft Entra (ARM_TENANT_ID/… _(full docs in schema.json + component README)_ |
+| `client_id_env_var` | `str` | — | OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when token_env_var is set. |
+| `client_secret_env_var` | `str` | — | OAuth M2M (service principal) auth: env var holding the client secret. Ignored when token_env_var is set. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `auth_profile` | `str` | — | databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when token_env_var is set. |
 | `cluster_id` | `str` | — | Default cluster ID for job submissions |
 
 [//]: # (FIELDS:END)
@@ -37,10 +35,12 @@ Register a Databricks workspace resource for use by other components
 type: dagster_community_components.DatabricksResourceComponent
 attributes:
   resource_key: databricks_resource  # key other components use
-  # Required
   host: <host>
-  token_env_var: MY_TOKEN_ENV_VAR  # env var name
-  # Optional
+  token_env_var: MY_TOKEN_ENV_VAR  # env var name; leave out for unified auth
+  # Optional (unified auth, used when token_env_var is unset)
+  # auth_profile: prod
+  # client_id_env_var: DATABRICKS_CLIENT_ID
+  # client_secret_env_var: DATABRICKS_CLIENT_SECRET
 ```
 
 ## Usage in other components
@@ -50,6 +50,27 @@ Once placed on the canvas, other components can reference this resource:
 ```yaml
 attributes:
   resource_key: databricks_resource
+```
+
+## Running jobs
+
+Call these from your own asset or op. Each waits for a terminal state and returns `{run_id, run_page_url, life_cycle_state, result_state, state_message, notebook_output, task_outputs}`, raising `dagster.Failure` on a non-SUCCESS `result_state` unless `fail_on_non_success=False`. All take `poll_timeout_seconds` (default 3600), `poll_interval_seconds` (default 5.0) and `fetch_output` (default true).
+
+- `run_now_and_wait(job_id=... | job_name=..., job_parameters=..., notebook_params=..., python_params=..., jar_params=..., spark_submit_params=..., python_named_params=..., sql_params=..., dbt_commands=..., only=..., idempotency_token=...)` -- trigger an existing job. `job_name` is resolved with `jobs.list(name=...)` and must match exactly one job.
+- `submit_run_and_wait(run_json, idempotency_token=None)` -- a one-time run with no pre-existing job; `run_json` is the Jobs API "submit a one-time run" body, and each `tasks` entry becomes a `SubmitTask`.
+- `repair_run_and_wait(run_id, rerun_tasks=None, rerun_all_failed_tasks=None, job_parameters=None)` -- re-run failed tasks of a prior run.
+
+`notebook_output` is the `dbutils.notebook.exit()` value of a single-task run; `task_outputs` maps each task key to its own output, error and logs. A missing output never fails the call (it lands in `output_error`).
+
+```python
+import dagster as dg
+
+@dg.asset(required_resource_keys={"databricks_resource"})
+def nightly_etl(context):
+    result = context.resources.databricks_resource.run_now_and_wait(
+        job_name="nightly-etl", job_parameters={"run_date": context.partition_key},
+    )
+    return result["notebook_output"]
 ```
 
 ## Authentication

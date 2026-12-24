@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.S3BucketResourceComponent",
-  "description": "Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow S3CreateBucketOperator/S3DeleteBucketOperator equivalent as reusable, injectable logic.",
-  "summary": "Create, delete, or ensure an S3 bucket exists for other components.",
+  "description": "Deprecated: use `aws_s3_resource`. Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components.",
+  "summary": "Deprecated: use `aws_s3_resource`. Create, delete, or ensure an S3 bucket exists for other components.",
   "category": "resource",
   "icon": "si:amazons3",
   "x-dagster-io": {},

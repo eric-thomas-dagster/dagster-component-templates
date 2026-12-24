@@ -241,6 +241,7 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
+    mqtt_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an MQTT connection in this project. Its login is used instead of the connection settings here.")
     broker_host: Optional[str] = Field(default=None, description="MQTT broker hostname. Set this OR broker_host_env_var.")
     broker_host_env_var: Optional[str] = Field(default=None, description="Env var with MQTT broker hostname. Set this OR broker_host.", json_schema_extra={"ui:widget": "env_var"})
     broker_port: int = Field(default=1883, description="MQTT broker port (1883 or 8883 for TLS)")
@@ -406,6 +407,8 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='MQTT To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.mqtt_resource_key or self.broker_host or self.broker_host_env_var):
+            raise ValueError("mqtt_to_database_asset: choose a connection (mqtt_resource_key) or fill in broker_host or broker_host_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -454,7 +457,7 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"mqtt", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.mqtt_resource_key) if k},
         )
         def mqtt_to_database_asset(context: AssetExecutionContext, config: MQTTRunConfig):
             if _column_lineage_md:
@@ -472,20 +475,23 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise KeyError(f"Env var '{env_var}' (for {name}) is not set")
                     return _require_env(env_var)
                 raise ValueError(f"Set either '{name}' or '{name}_env_var'")
-            broker_host = _resolve(_self.broker_host, _self.broker_host_env_var, "broker_host")
+            connection = getattr(context.resources, _self.mqtt_resource_key) if _self.mqtt_resource_key else None
+            broker_host = (
+                _resolve(_self.broker_host, _self.broker_host_env_var, "broker_host") if connection is None else connection.broker_host
+            )
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             collect_secs = config.collect_seconds or _self.collect_seconds
             max_msgs = config.max_messages or _self.max_messages
 
             records = []
-            done = False
+            refused = []
 
             def on_connect(client, userdata, flags, rc):
                 if rc == 0:
                     client.subscribe(_self.topic, qos=_self.qos)
                     context.log.info(f"Connected to {broker_host}, subscribed to {_self.topic}")
                 else:
-                    raise Exception(f"MQTT connect failed with code {rc}")
+                    refused.append(rc)  # paho runs this in its own thread, where an exception would go unseen
 
             def on_message(client, userdata, msg):
                 if len(records) >= max_msgs:
@@ -498,23 +504,28 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 except Exception as e:
                     context.log.warning(f"Skipping unparseable message on {msg.topic}: {e}")
 
-            client = mqtt.Client()
+            client = mqtt.Client() if connection is None else connection.get_client()
             client.on_connect = on_connect
             client.on_message = on_message
 
-            if _self.use_tls:
+            if connection is None and _self.use_tls:
                 client.tls_set()
-            if _self.username_env_var:
+            if connection is None and _self.username_env_var:
                 username = _require_env(_self.username_env_var)
                 password = os.environ.get(_self.password_env_var or "", "") if _self.password_env_var else None
                 client.username_pw_set(username, password)
 
             context.log.info(f"Collecting messages for {collect_secs}s from {broker_host} (max {max_msgs})")
-            client.connect(broker_host, _self.broker_port, keepalive=60)
+            if connection is None:
+                client.connect(broker_host, _self.broker_port, keepalive=60)
+            else:
+                connection.connect(client)
             client.loop_start()
             time.sleep(collect_secs)
             client.loop_stop()
             client.disconnect()
+            if refused:
+                raise Exception(f"The MQTT broker {broker_host} refused the login (code {refused[0]})")
 
             if not records:
                 context.log.info("No messages received.")

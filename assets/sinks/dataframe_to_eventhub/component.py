@@ -154,7 +154,9 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
-    connection_string_env_var: str = Field(
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of the connection settings here.")
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
         description="Env var holding the Event Hubs namespace or hub-scoped connection string",
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -280,6 +282,8 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Dataframe To Event Hub', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.connection_string_env_var):
+            raise ValueError("dataframe_to_eventhub: choose a connection (resource_key) or fill in connection_string_env_var.")
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -346,6 +350,7 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
         asset_name = self.asset_name
         upstream_asset_key = self.upstream_asset_key
         conn_env_var = self.connection_string_env_var
+        resource_key = self.resource_key
         eventhub_name = self.eventhub_name
         partition_key_column = self.partition_key_column
         batch_size = self.batch_size
@@ -371,6 +376,7 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
             backfill_policy=backfill_policy,
             freshness_policy=freshness_policy,
             partitions_def=partitions_def,
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def producer_asset(
             context: AssetExecutionContext, upstream: pd.DataFrame
@@ -409,10 +415,12 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
                     "azure-eventhub required: pip install azure-eventhub"
                 ) from e
 
-            conn = _require_env(conn_env_var)
-            client = EventHubProducerClient.from_connection_string(
-                conn, eventhub_name=eventhub_name
-            )
+            if resource_key:
+                client = getattr(context.resources, resource_key).get_producer_client(eventhub_name)
+            else:
+                client = EventHubProducerClient.from_connection_string(
+                    _require_env(conn_env_var), eventhub_name=eventhub_name
+                )
 
             records = upstream.to_dict(orient="records")
             context.log.info(

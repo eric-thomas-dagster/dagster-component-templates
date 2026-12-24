@@ -25,8 +25,14 @@ Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
-| `connection_string_env_var` | `str` | Env var holding the SB namespace or queue/topic-scoped connection string |
 | `destination_name` | `str` | Queue or topic name (the SB entity to send to) |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here. |
+| `connection_string_env_var` | `str` | — | Env var holding the SB namespace or queue/topic-scoped connection string |
 
 ### Execution
 
@@ -70,7 +76,7 @@ Send each DataFrame row to an Azure Service Bus queue or topic as a JSON message
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

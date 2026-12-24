@@ -1,0 +1,40 @@
+{
+  "component_type": "dagster_community_components.RiveryResourceComponent",
+  "name": "Rivery Resource",
+  "description": "Set up one Rivery login and use it in every component that talks to Rivery, through its resource_key.",
+  "summary": "Share one Rivery login with other components.",
+  "category": "resource",
+  "icon": "Server",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "rivery_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "rivery_resource"
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "API Token Env Var",
+      "description": "Environment variable holding the Rivery API token.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "Rivery region, e.g. us2, eu1 or ap1.",
+      "required": false,
+      "default": "us2"
+    }
+  },
+  "tags": [
+    "resource",
+    "rivery",
+    "elt"
+  ]
+}

@@ -359,7 +359,7 @@ class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None,description="Upstream asset key providing a DataFrame")
     ollama_host_env_var: Optional[str] = Field(default=None, description="Env var with Ollama server URL (default: http://localhost:11434)", json_schema_extra={"ui:widget": "env_var"})
-    ollama_resource_key: Optional[str] = Field(default=None, description="Key of an OllamaResource in resources dict")
+    ollama_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an Ollama connection in this project. Its login is used instead of the connection settings here.")
     model: str = Field(default="llama3.2", description="Ollama model name (e.g. llama3.2, mistral, gemma2, phi3)")
     prompt_template: str = Field(description="Python format string using column names: 'Classify: {text_column}'")
     system_prompt: Optional[str] = Field(default=None, description="System prompt for the model")
@@ -579,7 +579,7 @@ class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=_self.group_name,
             kinds={"ai", "ollama"},
             ins=({"upstream": AssetIn(key=AssetKey.from_user_string(_self.upstream_asset_key))} if _self.upstream_asset_key else None),
-            required_resource_keys=({_self.source["resource_key"]} if (_self.source and _self.source.get("resource_key")) else None),
+            required_resource_keys={k for k in ((_self.source or {}).get("resource_key"), _self.ollama_resource_key) if k},
             deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
         def ollama_inference_asset(context: AssetExecutionContext, **kwargs) -> pd.DataFrame:
@@ -624,6 +624,13 @@ class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 else "http://localhost:11434"
             )
 
+            ollama_headers = {}
+            if _self.ollama_resource_key:
+                connection = getattr(context.resources, _self.ollama_resource_key)
+                ollama_host = connection.host.rstrip("/")
+                if hasattr(connection, "headers"):  # an OllamaResource written in Python may have no key
+                    ollama_headers = connection.headers()
+
             df = upstream.copy()
 
             if _self.max_rows:
@@ -651,6 +658,7 @@ class OllamaInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 resp = requests.post(
                     f"{ollama_host}/api/generate",
                     json=payload,
+                    headers=ollama_headers,
                     timeout=_self.timeout_seconds,
                 )
                 resp.raise_for_status()

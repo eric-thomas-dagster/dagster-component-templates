@@ -32,6 +32,7 @@ observation mode to record terminal status on the same asset.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Precisely Connect connection in this project. Its login is used instead of the connection settings here. |
 | `host_env_var` | `str` | `"PRECISELY_HOST"` | Env var with Precisely Connect ETL host URL. |
 | `api_token_env_var` | `str` | `"PRECISELY_API_TOKEN"` | Env var with Precisely API bearer token. |
 

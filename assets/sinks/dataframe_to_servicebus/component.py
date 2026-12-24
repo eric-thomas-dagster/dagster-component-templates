@@ -146,7 +146,9 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Asset key of upstream DataFrame")
 
-    connection_string_env_var: str = Field(
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here.")
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
         description="Env var holding the SB namespace or queue/topic-scoped connection string",
         json_schema_extra={"ui:widget": "env_var"},
     )
@@ -283,6 +285,8 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Dataframe To Service Bus', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.connection_string_env_var):
+            raise ValueError("dataframe_to_servicebus: choose a connection (resource_key) or fill in connection_string_env_var.")
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -349,6 +353,7 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
         asset_name = self.asset_name
         upstream = self.upstream_asset_key
         conn_env = self.connection_string_env_var
+        resource_key = self.resource_key
         destination = self.destination_name
         is_topic = (self.destination_type or "queue").lower() == "topic"
         session_col = self.session_id_column
@@ -375,6 +380,7 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
             backfill_policy=backfill_policy,
             freshness_policy=freshness_policy,
             partitions_def=partitions_def,
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def producer_asset(context: AssetExecutionContext, upstream: pd.DataFrame) -> MaterializeResult:
             # Filter to current partition if partitioned
@@ -409,8 +415,10 @@ class DataframeToServiceBusComponent(Component, Model, Resolvable):
             except ImportError as e:
                 raise ImportError("azure-servicebus required: pip install azure-servicebus") from e
 
-            conn = _require_env(conn_env)
-            client = ServiceBusClient.from_connection_string(conn)
+            if resource_key:
+                client = getattr(context.resources, resource_key).get_client()
+            else:
+                client = ServiceBusClient.from_connection_string(_require_env(conn_env))
 
             records = upstream.to_dict(orient="records")
             context.log.info(

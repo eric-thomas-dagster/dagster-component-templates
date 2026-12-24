@@ -240,7 +240,8 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    queue_url_env_var: str = Field(description="Env var with SQS queue URL", json_schema_extra={"ui:widget": "env_var"})
+    queue_url: Optional[str] = Field(default=None, description="SQS queue URL. Set this OR queue_url_env_var.")
+    queue_url_env_var: Optional[str] = Field(default=None, description="Env var with SQS queue URL", json_schema_extra={"ui:widget": "env_var"})
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
     database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(
@@ -253,6 +254,7 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     max_messages: int = Field(default=10000, description="Max messages to consume per run")
     batch_size: int = Field(default=10, description="SQS ReceiveMessage batch size (1-10)")
     visibility_timeout: int = Field(default=60, description="SQS visibility timeout in seconds")
+    sqs_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an SQS connection in this project. Its login is used instead of the connection settings here.")
     region_name: str = Field(default="us-east-1", description="AWS region")
     aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS access key ID", json_schema_extra={"ui:widget": "env_var"})
     aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS secret access key", json_schema_extra={"ui:widget": "env_var"})
@@ -402,6 +404,8 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='SQS To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.queue_url or self.queue_url_env_var):
+            raise ValueError("sqs_to_database_asset: fill in queue_url or queue_url_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -449,7 +453,7 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"sqs", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.sqs_resource_key) if k},
         )
         def sqs_to_database_asset(context: AssetExecutionContext, config: SQSRunConfig):
             if _column_lineage_md:
@@ -459,7 +463,8 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import pandas as pd
             from sqlalchemy import create_engine
 
-            queue_url = _require_env(_self.queue_url_env_var)
+            queue_url = _self.queue_url or _require_env(_self.queue_url_env_var)
+            connection = getattr(context.resources, _self.sqs_resource_key) if _self.sqs_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
@@ -468,7 +473,7 @@ class SQSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 boto_kwargs["aws_access_key_id"] = _require_env(_self.aws_access_key_env_var)
             if _self.aws_secret_key_env_var:
                 boto_kwargs["aws_secret_access_key"] = _require_env(_self.aws_secret_key_env_var)
-            sqs = boto3.client("sqs", **boto_kwargs)
+            sqs = boto3.client("sqs", **boto_kwargs) if connection is None else connection.get_client()
 
             context.log.info(f"Draining up to {max_msgs} messages from SQS")
 

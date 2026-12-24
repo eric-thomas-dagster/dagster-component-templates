@@ -292,7 +292,8 @@ class PulsarTopicStatsQueryComponent(dg.Component, dg.Model, dg.Resolvable):
     """Fetch an Apache Pulsar topic's live stats (via the broker's real Admin REST API) and materialize one row per subscription as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
-    admin_url: str = Field(description="Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'.")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here.")
+    admin_url: Optional[str] = Field(default=None, description="Base URL of the Pulsar broker's admin REST API, e.g. 'http://pulsar-broker:8080'.")
     tenant: str = Field(description="Pulsar tenant. {partition_key}/{partition_date}/{partition_start}/{partition_end} tokens are substituted on a partitioned run.")
     namespace: str = Field(description="Pulsar namespace within the tenant.")
     topic: str = Field(description="Topic name (without the persistent://tenant/namespace/ prefix).")
@@ -360,6 +361,8 @@ class PulsarTopicStatsQueryComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Pulsar Topic Stats Query', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.admin_url):
+            raise ValueError("pulsar_topic_stats_query: choose a connection (resource_key) or fill in admin_url.")
         kinds = self.kinds or ["pulsar"]
         tags = dict(self.asset_tags or {})
         for k in kinds:
@@ -403,13 +406,23 @@ class PulsarTopicStatsQueryComponent(dg.Component, dg.Model, dg.Resolvable):
             partitions_def=partitions_def,
             freshness_policy=freshness_policy,
             retry_policy=retry_policy,
+            required_resource_keys={self.resource_key} if self.resource_key else None,
         )
         def pulsar_topic_stats_query_asset(context: dg.AssetExecutionContext) -> pd.DataFrame:
             self = _self
             import os
 
             headers = dict(self.request_headers or {})
-            if self.auth_token_env_var:
+            admin_url = self.admin_url
+            if self.resource_key:
+                connection = getattr(context.resources, self.resource_key)
+                # A connection without an admin address: same server, on the usual admin port.
+                admin_url = connection.admin_url or (
+                    connection.service_url.replace("pulsar://", "http://").replace("pulsar+ssl://", "https://")
+                    .replace(":6650", ":8080").replace(":6651", ":8443"))
+                if connection.jwt_token:
+                    headers.setdefault("Authorization", f"Bearer {connection.jwt_token}")
+            elif self.auth_token_env_var:
                 token = os.environ.get(self.auth_token_env_var)
                 if not token:
                     raise ValueError(f"auth_token_env_var={self.auth_token_env_var!r} is unset.")
@@ -421,7 +434,7 @@ class PulsarTopicStatsQueryComponent(dg.Component, dg.Model, dg.Resolvable):
             topic = _substitute_partition(self.topic, tokens)
 
             context.log.info(f"pulsar_topic_stats_query: fetching stats for {tenant}/{namespace}/{topic}")
-            df = _run_pulsar_topic_stats(self.admin_url, self.persistent, tenant, namespace, topic, headers, self.request_timeout_seconds)
+            df = _run_pulsar_topic_stats(admin_url, self.persistent, tenant, namespace, topic, headers, self.request_timeout_seconds)
             context.log.info(f"pulsar_topic_stats_query: returned {len(df)} rows")
 
             metadata: Dict[str, Any] = {"dagster/row_count": dg.MetadataValue.int(len(df))}

@@ -1,0 +1,46 @@
+{
+  "component_type": "dagster_community_components.AbInitioResourceComponent",
+  "name": "Ab Initio Resource",
+  "description": "Set up one Ab Initio login and use it in every component that talks to Ab Initio, through its resource_key.",
+  "summary": "Share one Ab Initio login with other components.",
+  "category": "resource",
+  "icon": "Server",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "abinitio_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "abinitio_resource"
+    },
+    "eme_url": {
+      "type": "string",
+      "label": "EME URL",
+      "description": "Address of the Ab Initio EME, e.g. 'https://eme.mycompany.com'.",
+      "required": true
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the Ab Initio username.",
+      "required": true,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the Ab Initio password.",
+      "required": true,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "abinitio",
+    "etl"
+  ]
+}

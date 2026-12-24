@@ -30,13 +30,27 @@
       "required": true,
       "default": null
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "ServiceBusResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "connection_string_env_var": {
       "description": "Env var holding the SB namespace or queue/topic-scoped connection string",
       "type": "string",
       "label": "Connection String Env Var",
-      "required": true,
+      "required": false,
       "default": null,
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "destination_name": {
       "description": "Queue or topic name (the SB entity to send to)",

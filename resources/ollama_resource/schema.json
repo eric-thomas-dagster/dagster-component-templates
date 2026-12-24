@@ -1,0 +1,41 @@
+{
+  "component_type": "dagster_community_components.OllamaResourceComponent",
+  "name": "Ollama Resource",
+  "description": "Set up one Ollama login and use it in every component that talks to Ollama, through its resource_key.",
+  "summary": "Share one Ollama login with other components.",
+  "category": "resource",
+  "icon": "si:ollama",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "ollama_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "ollama_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Address of the Ollama server, e.g. 'http://localhost:11434'.",
+      "required": true
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "API Key Env Var",
+      "description": "Environment variable holding an API key, for Ollama Cloud or a server behind a login. A local Ollama needs none.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "ollama",
+    "llm",
+    "ai"
+  ]
+}

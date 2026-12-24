@@ -124,7 +124,7 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `api_key_env_var` | `str` | — | Env var with provider API key — overrides resource if set |
+| `api_key_env_var` | `str` | — | Env var with provider API key |
 
 ### Execution
 
@@ -159,6 +159,8 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -172,13 +174,13 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | — | LiteLLM model string — overrides resource if set |
+| `model` | `str` | — | LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5' |
 
 ### Other
 
@@ -187,7 +189,7 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame (e.g. 'raw_orders' or 'schema/table') |
 | `api_base_env_var` | `str` | — | Env var with custom API base URL |
-| `litellm_resource_key` | `str` | — | Key of a LiteLLMResource in resources dict |
+| `litellm_resource_key` | `str` | — | Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here. |
 | `system_prompt` | `str` | — | System prompt for chat completions |
 | `response_column` | `Union[str, int]` | `"llm_response"` | Column name to store LLM responses |
 | `temperature` | `float` | `0.0` | Sampling temperature |

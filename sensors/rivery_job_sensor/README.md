@@ -27,7 +27,7 @@ On each tick, the sensor:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token_env_var` | `str` | — | Env var with Rivery API token |
-| `resource_key` | `str` | — | Key of a RiveryResource |
+| `resource_key` | `str` | — | Name (resource_key) of a Rivery connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 

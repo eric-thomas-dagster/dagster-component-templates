@@ -27,12 +27,26 @@
       "description": "Asset key of the upstream DataFrame asset",
       "required": true
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "EventHubsResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "connection_string_env_var": {
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var holding the Event Hubs namespace or hub-scoped connection string",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "eventhub_name": {
       "type": "string",

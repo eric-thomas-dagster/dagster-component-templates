@@ -37,7 +37,7 @@ Supports two auth modes — env vars (simpler) or a shared `AbInitioResource` (r
 |---|---|---|---|
 | `username_env_var` | `str` | — | Env var with Ab Initio EME username |
 | `password_env_var` | `str` | — | Env var with Ab Initio EME password |
-| `resource_key` | `str` | — | Key of an AbInitioResource. When set, env var fields are ignored. |
+| `resource_key` | `str` | — | Name (resource_key) of an Ab Initio connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 

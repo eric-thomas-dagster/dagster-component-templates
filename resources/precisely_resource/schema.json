@@ -1,0 +1,39 @@
+{
+  "component_type": "dagster_community_components.PreciselyResourceComponent",
+  "name": "Precisely Connect Resource",
+  "description": "Set up one Precisely Connect login and use it in every component that talks to Precisely Connect, through its resource_key.",
+  "summary": "Share one Precisely Connect login with other components.",
+  "category": "resource",
+  "icon": "Radar",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "precisely_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "precisely_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Address of Precisely Connect ETL, e.g. 'https://precisely.mycompany.com'.",
+      "required": true
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "API Token Env Var",
+      "description": "Environment variable holding the Precisely Connect API token.",
+      "required": true,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "precisely",
+    "etl"
+  ]
+}

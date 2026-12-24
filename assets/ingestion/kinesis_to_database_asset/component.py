@@ -252,6 +252,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     if_exists: str = Field(default="append", description="fail, replace, or append")
     max_records: int = Field(default=10000, description="Max records to consume per run")
     shard_iterator_type: str = Field(default="TRIM_HORIZON", description="TRIM_HORIZON, LATEST, AT_SEQUENCE_NUMBER, AFTER_SEQUENCE_NUMBER")
+    kinesis_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the connection settings here.")
     region_name: str = Field(default="us-east-1", description="AWS region")
     aws_access_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS access key ID", json_schema_extra={"ui:widget": "env_var"})
     aws_secret_key_env_var: Optional[str] = Field(default=None, description="Env var with AWS secret access key", json_schema_extra={"ui:widget": "env_var"})
@@ -455,7 +456,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"kinesis", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.kinesis_resource_key) if k},
         )
         def kinesis_to_database_asset(context: AssetExecutionContext, config: KinesisRunConfig):
             if _column_lineage_md:
@@ -465,6 +466,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import pandas as pd
             from sqlalchemy import create_engine
 
+            connection = getattr(context.resources, _self.kinesis_resource_key) if _self.kinesis_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_recs = config.max_records or _self.max_records
 
@@ -473,7 +475,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 boto_kwargs["aws_access_key_id"] = _require_env(_self.aws_access_key_env_var)
             if _self.aws_secret_key_env_var:
                 boto_kwargs["aws_secret_access_key"] = _require_env(_self.aws_secret_key_env_var)
-            kinesis = boto3.client("kinesis", **boto_kwargs)
+            kinesis = boto3.client("kinesis", **boto_kwargs) if connection is None else connection.get_client()
 
             # Determine shards to read
             if config.shard_id:

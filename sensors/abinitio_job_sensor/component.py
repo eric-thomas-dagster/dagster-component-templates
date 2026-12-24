@@ -118,7 +118,7 @@ class AbInitioJobSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     # Connection via resource
     resource_key: Optional[str] = Field(
         default=None,
-        description="Key of an AbInitioResource. When set, env var fields are ignored.",
+        description="Name (resource_key) of an Ab Initio connection in this project. Its login is used instead of the connection settings here.",
     )
     minimum_interval_seconds: int = Field(default=120, description="Seconds between polls")
     default_status: str = Field(default="running", description="running or stopped")

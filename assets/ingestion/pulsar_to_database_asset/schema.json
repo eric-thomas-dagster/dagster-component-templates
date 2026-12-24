@@ -325,6 +325,17 @@
       "required": false,
       "default": null
     },
+    "pulsar_resource_key": {
+      "x-dagster-resource-type": [
+        "PulsarResource"
+      ],
+      "type": "string",
+      "label": "Pulsar Resource Key",
+      "description": "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "service_url": {
       "type": "string",
       "label": "Service Url",

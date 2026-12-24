@@ -1,0 +1,6 @@
+type: dagster_community_components.MatillionResourceComponent
+attributes:
+  resource_key: matillion_resource
+  instance_url: https://matillion.mycompany.com
+  username_env_var: MATILLION_USERNAME
+  password_env_var: MATILLION_PASSWORD

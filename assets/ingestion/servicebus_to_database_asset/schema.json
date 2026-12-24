@@ -18,12 +18,26 @@
       "description": "Dagster asset name",
       "required": true
     },
+    "servicebus_resource_key": {
+      "x-dagster-resource-type": [
+        "ServiceBusResource"
+      ],
+      "type": "string",
+      "label": "Service Bus Resource Key",
+      "description": "Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "connection_string_env_var": {
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var with Service Bus connection string",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "servicebus_resource_key"
+      ]
     },
     "queue_name": {
       "type": "string",

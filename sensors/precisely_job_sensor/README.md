@@ -56,7 +56,7 @@ attributes:
 |---|---|---|---|
 | `host_env_var` | `str` | — | Env var with Precisely Connect ETL host URL |
 | `api_token_env_var` | `str` | — | Env var with Precisely API token |
-| `resource_key` | `str` | — | Key of a PreciselyResource |
+| `resource_key` | `str` | — | Name (resource_key) of a Precisely Connect connection in this project. Its login is used instead of the connection settings here. |
 
 ### Catalog metadata
 

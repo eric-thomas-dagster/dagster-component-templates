@@ -240,7 +240,8 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    connection_string_env_var: str = Field(description="Env var with Event Hubs connection string", json_schema_extra={"ui:widget": "env_var"})
+    eventhubs_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of the connection settings here.")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with Event Hubs connection string", json_schema_extra={"ui:widget": "env_var"})
     eventhub_name: str = Field(description="Event Hub name")
     consumer_group: str = Field(default="$Default", description="Consumer group")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
@@ -400,6 +401,8 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Event Hubs To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.eventhubs_resource_key or self.connection_string_env_var):
+            raise ValueError("eventhubs_to_database_asset: choose a connection (eventhubs_resource_key) or fill in connection_string_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -454,7 +457,7 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"eventhubs", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.eventhubs_resource_key) if k},
         )
         def eventhubs_to_database_asset(context: AssetExecutionContext, config: EventHubsRunConfig):
             if _column_lineage_md:
@@ -464,55 +467,67 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             from azure.eventhub import EventHubConsumerClient
             from sqlalchemy import create_engine
 
-            conn_str = _require_env(_self.connection_string_env_var)
+            connection = getattr(context.resources, _self.eventhubs_resource_key) if _self.eventhubs_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_evts = config.max_events or _self.max_events
 
+            def open_client():
+                if connection is not None:
+                    return connection.get_consumer_client(_self.eventhub_name, consumer_group=_self.consumer_group)
+                return EventHubConsumerClient.from_connection_string(
+                    _require_env(_self.connection_string_env_var),
+                    consumer_group=_self.consumer_group,
+                    eventhub_name=_self.eventhub_name,
+                )
+
             records = []
-            done_flag = {"stop": False}
-
-            client = EventHubConsumerClient.from_connection_string(
-                conn_str,
-                consumer_group=_self.consumer_group,
-                eventhub_name=_self.eventhub_name,
-            )
-
-            def on_event_batch(partition_context, events):
-                if done_flag["stop"]:
-                    return
-                for event in events:
-                    if len(records) >= max_evts:
-                        done_flag["stop"] = True
-                        break
-                    try:
-                        body = json.loads(event.body_as_str())
-                        if isinstance(body, dict):
-                            records.append(body)
-                        elif isinstance(body, list):
-                            records.extend(body)
-                    except Exception as e:
-                        context.log.warning(f"Skipping unparseable event: {e}")
-                partition_context.update_checkpoint()
-                if done_flag["stop"] or len(records) >= max_evts:
-                    # receive_batch loops forever otherwise — close from callback to break out
-                    client.close()
-
             context.log.info(f"Consuming up to {max_evts} events from {_self.eventhub_name}")
 
-            try:
-                with client:
-                    client.receive_batch(
+            if config.partition_id is not None:
+                partition_ids = [config.partition_id]
+            else:
+                with open_client() as client:
+                    partition_ids = client.get_partition_ids()
+
+            for partition_id in partition_ids:
+                if len(records) >= max_evts:
+                    break
+                failures = []
+                # receive_batch() only returns once its client is closed, so each partition gets its own.
+                reader = open_client()
+
+                def on_event_batch(partition_context, events):
+                    for event in events:
+                        try:
+                            body = json.loads(event.body_as_str())
+                            if isinstance(body, dict):
+                                records.append(body)
+                            elif isinstance(body, list):
+                                records.extend(body)
+                        except Exception as e:
+                            context.log.warning(f"Skipping unparseable event: {e}")
+                        if len(records) >= max_evts:
+                            break
+                    if not events or len(records) >= max_evts:  # no events: nothing new within max_wait_time
+                        reader.close()
+
+                def on_error(partition_context, error):
+                    failures.append(error)
+                    reader.close()
+
+                try:
+                    reader.receive_batch(
                         on_event_batch=on_event_batch,
+                        on_error=on_error,
                         max_batch_size=min(300, max_evts),
                         max_wait_time=_self.max_wait_seconds,
-                        partition_id=config.partition_id,
+                        partition_id=partition_id,
                         starting_position=config.sequence_number if config.sequence_number is not None else "-1",
                     )
-            except Exception as e:
-                # Closing the client mid-receive can raise; treat as clean shutdown if we got events
-                if not records:
-                    raise
-                context.log.info(f"Receiver shut down after collecting {len(records)} events: {e}")
+                finally:
+                    reader.close()
+                if failures:
+                    raise failures[0]
 
             if not records:
                 context.log.info("No events consumed.")

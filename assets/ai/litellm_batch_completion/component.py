@@ -501,6 +501,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the output column; when true it is also written to an extra '<output_column>_reasoning' column.")
     prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for system_prompt/prompt_template (e.g. 'v3' or a git sha). Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd, and part of the cache_uri key -- bump it to force fresh completions.")
     cache_uri: Optional[str] = Field(default=None, description="Opt-in content-hash cache: an fsspec path/prefix (local dir, s3://bucket/prefix, ...). When set, each row's completion is stored under sha256(model + prompt_version + rendered system/user prompt + max_tokens/temperature/fallbacks) and reused on later runs and retries instead of calling the LLM again (resume without paying twice). Emits llm/cache_hits and llm/calls_made. Cache read/write failures never fail the run. Unset (default): no caching.")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -687,6 +688,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
         fallback_models = self.fallback_models
         max_workers = self.max_workers
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         prompt_version = self.prompt_version
         cache_uri = self.cache_uri
         group_name = self.group_name
@@ -794,6 +796,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
             freshness_policy=_freshness_policy,
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
@@ -847,7 +850,9 @@ group_name=group_name,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
             }
-            if api_key_env_var:
+            if resource_key:
+                kwargs.update(getattr(context.resources, resource_key).login())
+            elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
             if fallback_models:
                 kwargs["fallbacks"] = fallback_models

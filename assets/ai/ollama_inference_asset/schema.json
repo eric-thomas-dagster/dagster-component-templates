@@ -63,10 +63,12 @@
       "ui:widget": "env_var"
     },
     "ollama_resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": [
+        "OllamaResource"
+      ],
       "type": "string",
       "label": "Ollama Resource Key",
-      "description": "Key of an OllamaResource in resources dict",
+      "description": "Name (resource_key) of an Ollama connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

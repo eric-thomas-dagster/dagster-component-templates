@@ -1,0 +1,49 @@
+{
+  "component_type": "dagster_community_components.LiteLLMResourceComponent",
+  "name": "LiteLLM Resource",
+  "description": "Set up one LiteLLM login and use it in every component that talks to LiteLLM, through its resource_key.",
+  "summary": "Share one LiteLLM login with other components.",
+  "category": "resource",
+  "icon": "favicon:litellm.ai",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "litellm_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "litellm_resource"
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "API Key Env Var",
+      "description": "Environment variable holding the key of the AI provider, or of your LiteLLM proxy.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "api_base": {
+      "type": "string",
+      "label": "API Base URL",
+      "description": "Address to send requests to, for a LiteLLM proxy, a self-hosted model or Azure OpenAI, e.g. 'http://localhost:4000'. Leave empty for the provider's own.",
+      "required": false,
+      "default": null
+    },
+    "api_version": {
+      "type": "string",
+      "label": "API Version",
+      "description": "API version. Only Azure OpenAI needs one, e.g. '2024-10-21'.",
+      "required": false,
+      "default": null
+    }
+  },
+  "tags": [
+    "resource",
+    "litellm",
+    "llm",
+    "ai"
+  ]
+}

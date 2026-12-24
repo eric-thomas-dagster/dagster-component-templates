@@ -96,6 +96,15 @@ class LiteLLMResource(dg.ConfigurableResource):
     timeout_seconds: int = Field(default=60, description="Request timeout in seconds")
     max_retries: int = Field(default=3, description="Max retries on failure")
 
+    def login(self) -> dict:
+        """What to pass to any LiteLLM call to sign in."""
+        login = {}
+        if self.api_key_env_var:
+            login["api_key"] = dg.EnvVar(self.api_key_env_var).get_value()
+        if self.api_base_env_var:
+            login["api_base"] = dg.EnvVar(self.api_base_env_var).get_value()
+        return login
+
     def complete(self, messages: list[dict]) -> str:
         """Run a chat completion and return the response content."""
         import litellm
@@ -108,10 +117,7 @@ class LiteLLMResource(dg.ConfigurableResource):
             "timeout": self.timeout_seconds,
             "num_retries": self.max_retries,
         }
-        if self.api_key_env_var:
-            kwargs["api_key"] = dg.EnvVar(self.api_key_env_var).get_value()
-        if self.api_base_env_var:
-            kwargs["api_base"] = dg.EnvVar(self.api_base_env_var).get_value()
+        kwargs.update(self.login())
 
         response = litellm.completion(**kwargs)
         # Reasoning models inline <think>...</think>; hand back only the answer.
@@ -418,11 +424,11 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,description="Upstream asset key providing a DataFrame (e.g. 'raw_orders' or 'schema/table')")
     model_id: Optional[str] = Field(
         alias="model",
-        default=None, description="LiteLLM model string — overrides resource if set",
+        default=None, description="LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5'",
     )
-    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key — overrides resource if set", json_schema_extra={"ui:widget": "env_var"})
+    api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL", json_schema_extra={"ui:widget": "env_var"})
-    litellm_resource_key: Optional[str] = Field(default=None, description="Key of a LiteLLMResource in resources dict")
+    litellm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     prompt_template: str = Field(description="Python format string using column names: 'Classify: {text_column}'")
     system_prompt: Optional[str] = Field(default=None, description="System prompt for chat completions")
     response_column: Union[str, int] = Field(default="llm_response", description="Column name to store LLM responses")
@@ -642,7 +648,7 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=_self.group_name,
             kinds={"ai", "llm"},
             ins=({"upstream": AssetIn(key=AssetKey.from_user_string(_self.upstream_asset_key))} if _self.upstream_asset_key else None),
-            required_resource_keys=({_self.source["resource_key"]} if (_self.source and _self.source.get("resource_key")) else None),
+            required_resource_keys={k for k in ((_self.source or {}).get("resource_key"), _self.litellm_resource_key) if k},
             deps=[dg.AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
         def litellm_inference_asset(context: AssetExecutionContext, **kwargs) -> pd.DataFrame:
@@ -692,14 +698,16 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "temperature": _self.temperature,
                 "max_tokens": _self.max_tokens,
             }
-            if _self.api_key_env_var:
+            if _self.litellm_resource_key:
+                litellm_kwargs.update(getattr(context.resources, _self.litellm_resource_key).login())
+            elif _self.api_key_env_var:
                 litellm_kwargs["api_key"] = dg.EnvVar(_self.api_key_env_var).get_value()
-            if _self.api_base_env_var:
+            if _self.api_base_env_var and not _self.litellm_resource_key:
                 litellm_kwargs["api_base"] = dg.EnvVar(_self.api_base_env_var).get_value()
 
             model = _self.model_id
             if not model:
-                raise ValueError("model must be set on the component or via litellm_resource_key")
+                raise ValueError("litellm_inference_asset: fill in model.")
 
             responses = []
             reasonings = []

@@ -240,7 +240,8 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    connection_string_env_var: str = Field(description="Env var with Service Bus connection string", json_schema_extra={"ui:widget": "env_var"})
+    servicebus_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here.")
+    connection_string_env_var: Optional[str] = Field(default=None, description="Env var with Service Bus connection string", json_schema_extra={"ui:widget": "env_var"})
     queue_name: Optional[str] = Field(default=None, description="Queue name (set queue_name OR topic_name+subscription_name)")
     topic_name: Optional[str] = Field(default=None, description="Topic name")
     subscription_name: Optional[str] = Field(default=None, description="Subscription name (required with topic_name)")
@@ -401,6 +402,8 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Service Bus To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.servicebus_resource_key or self.connection_string_env_var):
+            raise ValueError("servicebus_to_database_asset: choose a connection (servicebus_resource_key) or fill in connection_string_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -450,7 +453,7 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"servicebus", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.servicebus_resource_key) if k},
         )
         def servicebus_to_database_asset(context: AssetExecutionContext, config: ServiceBusRunConfig):
             if _column_lineage_md:
@@ -460,14 +463,17 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             from azure.servicebus import ServiceBusClient
             from sqlalchemy import create_engine
 
-            conn_str = _require_env(_self.connection_string_env_var)
+            connection = getattr(context.resources, _self.servicebus_resource_key) if _self.servicebus_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
             records = []
             received_msgs = []
 
-            sb_client = ServiceBusClient.from_connection_string(conn_str)
+            if connection is not None:
+                sb_client = connection.get_client()
+            else:
+                sb_client = ServiceBusClient.from_connection_string(_require_env(_self.connection_string_env_var))
             with sb_client:
                 if _self.queue_name:
                     receiver = sb_client.get_queue_receiver(queue_name=_self.queue_name)

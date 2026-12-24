@@ -54,10 +54,12 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": [
+        "AbInitioResource"
+      ],
       "type": "string",
       "label": "Resource Key",
-      "description": "Key of an AbInitioResource. When set, env var fields are ignored.",
+      "description": "Name (resource_key) of an Ab Initio connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

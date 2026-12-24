@@ -243,6 +243,7 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_name: str = Field(description="Dagster asset name")
+    nats_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a NATS connection in this project. Its login is used instead of the connection settings here.")
     nats_url: Optional[str] = Field(default=None, description="NATS server URL (nats://host:4222). Set this OR nats_url_env_var.")
     nats_url_env_var: Optional[str] = Field(default=None, description="Env var with NATS server URL. Set this OR nats_url.", json_schema_extra={"ui:widget": "env_var"})
     subject: str = Field(description="NATS subject to subscribe to (supports wildcards)")
@@ -407,6 +408,8 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='NATS To Database Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.nats_resource_key or self.nats_url or self.nats_url_env_var):
+            raise ValueError("nats_to_database_asset: choose a connection (nats_resource_key) or fill in nats_url or nats_url_env_var.")
         # freshness_max_lag_minutes / freshness_cron -> FreshnessPolicy (applied to the asset(s) below)
         _column_lineage_md = _column_lineage_metadata(self)
         _freshness_policy_obj = (
@@ -454,7 +457,7 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"nats", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.nats_resource_key) if k},
         )
         def nats_to_database_asset(context: AssetExecutionContext, config: NATSRunConfig):
             if _column_lineage_md:
@@ -472,14 +475,17 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise KeyError(f"Env var '{env_var}' (for {name}) is not set")
                     return _require_env(env_var)
                 raise ValueError(f"Set either '{name}' or '{name}_env_var'")
-            nats_url = _resolve(_self.nats_url, _self.nats_url_env_var, "nats_url")
+            connection = getattr(context.resources, _self.nats_resource_key) if _self.nats_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
             async def fetch_messages():
-                connect_kwargs: dict = {"servers": nats_url}
-                if _self.credentials_env_var:
-                    connect_kwargs["user_credentials"] = _require_env(_self.credentials_env_var)
+                if connection is not None:
+                    connect_kwargs = connection.connect_options()
+                else:
+                    connect_kwargs = {"servers": _resolve(_self.nats_url, _self.nats_url_env_var, "nats_url")}
+                    if _self.credentials_env_var:
+                        connect_kwargs["user_credentials"] = _require_env(_self.credentials_env_var)
 
                 nc = await nats.connect(**connect_kwargs)
                 records = []

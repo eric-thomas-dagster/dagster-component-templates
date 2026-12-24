@@ -185,6 +185,7 @@ class PreciselyAddressVerifyComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Prefix for added columns (default 'av_': av_status, av_standardized, ...).",
     )
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Precisely APIs connection in this project. Its login is used instead of the connection settings here.")
     client_id_env_var: str = Field(
         default="PRECISELY_CLIENT_ID",
         description="Env var with Precisely OAuth2 client_id.",
@@ -342,6 +343,7 @@ class PreciselyAddressVerifyComponent(dg.Component, dg.Model, dg.Resolvable):
         kinds.add("precisely")
 
         @dg.asset(partitions_def=partitions_def,
+            required_resource_keys={_self.resource_key} if _self.resource_key else None,
             backfill_policy=backfill_policy,
             key=dg.AssetKey.from_user_string(_self.asset_name),
             ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(_self.upstream_asset_key))},
@@ -394,23 +396,26 @@ class PreciselyAddressVerifyComponent(dg.Component, dg.Model, dg.Resolvable):
             except ImportError:
                 raise ImportError("precisely_address_verify requires `requests`: pip install requests")
 
-            client_id = os.environ.get(_self.client_id_env_var, "")
-            client_secret = os.environ.get(_self.client_secret_env_var, "")
-            if not client_id or not client_secret:
-                raise RuntimeError(
-                    f"Precisely creds missing: set {_self.client_id_env_var} "
-                    f"and {_self.client_secret_env_var}."
-                )
+            if _self.resource_key:
+                token = getattr(context.resources, _self.resource_key).get_token(_self.token_url, timeout=_self.request_timeout_seconds)
+            else:
+                client_id = os.environ.get(_self.client_id_env_var, "")
+                client_secret = os.environ.get(_self.client_secret_env_var, "")
+                if not client_id or not client_secret:
+                    raise RuntimeError(
+                        f"Precisely creds missing: set {_self.client_id_env_var} "
+                        f"and {_self.client_secret_env_var}."
+                    )
 
-            # OAuth2 client-credentials. Single token reused across batches.
-            token_resp = requests.post(
-                _self.token_url,
-                data={"grant_type": "client_credentials"},
-                auth=(client_id, client_secret),
-                timeout=_self.request_timeout_seconds,
-            )
-            token_resp.raise_for_status()
-            token = token_resp.json()["access_token"]
+                # OAuth2 client-credentials. Single token reused across batches.
+                token_resp = requests.post(
+                    _self.token_url,
+                    data={"grant_type": "client_credentials"},
+                    auth=(client_id, client_secret),
+                    timeout=_self.request_timeout_seconds,
+                )
+                token_resp.raise_for_status()
+                token = token_resp.json()["access_token"]
             headers = {
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/json",

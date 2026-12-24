@@ -1,0 +1,4 @@
+type: dagster_community_components.OllamaResourceComponent
+attributes:
+  resource_key: ollama_resource
+  host: http://localhost:11434

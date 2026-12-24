@@ -278,6 +278,7 @@ class LitellmEmbeddingBatchComponent(Component, Model, Resolvable):
     batch_size: int = Field(default=100, description="Rows per API call")
     dimensions: Optional[int] = Field(default=None, description="Embedding dimensions (for models that support it)")
     fallback_models: Optional[List[str]] = Field(default=None, description="Models to try if primary fails")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(
         default=None,
@@ -469,6 +470,7 @@ class LitellmEmbeddingBatchComponent(Component, Model, Resolvable):
         dimensions = self.dimensions
         fallback_models = self.fallback_models
         api_key_env_var = self.api_key_env_var
+        resource_key = self.resource_key
         api_base_env_var = self.api_base_env_var
         group_name = self.group_name
 
@@ -575,6 +577,7 @@ class LitellmEmbeddingBatchComponent(Component, Model, Resolvable):
             freshness_policy=_freshness_policy,
 group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
+            required_resource_keys={resource_key} if resource_key else None,
         )
         def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
             # Defensive Output/MaterializeResult unwrap — see summarize for the rationale.
@@ -626,9 +629,11 @@ group_name=group_name,
                 kwargs["dimensions"] = dimensions
             if fallback_models:
                 kwargs["fallbacks"] = fallback_models
-            if api_key_env_var:
+            if resource_key:
+                kwargs.update(getattr(context.resources, resource_key).login())
+            elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
-            if api_base_env_var:
+            if api_base_env_var and not resource_key:
                 kwargs["api_base"] = _require_env(api_base_env_var)
 
             texts = df[text_column].astype(str).tolist()

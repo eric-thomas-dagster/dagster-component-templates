@@ -24,12 +24,27 @@
       "description": "The workspace UUID (e.g. 'f7f33107-5fb9-4ee1-8922-3eae76b5b5a0') or organization id (e.g. 'org-p13k3klgno5cqxbf0q8hpgrk') this compliance key is scoped to. The URL scope segment ('workspaces' vs 'organizations') is derived automatically: an id starting with 'org-' uses 'organizations', anything else uses 'workspaces'.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a ChatGPT Enterprise compliance login in this project (a service_login_resource component). It fills in whichever of these are left empty: compliance_api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "ChatGPT Enterprise compliance"
+    },
     "compliance_api_key_env_var": {
       "type": "string",
       "label": "Compliance Api Key Env Var",
       "description": "Env var holding the Enterprise Compliance API key -- a distinct credential from the general workspace Admin key used for other ChatGPT Admin API endpoints. Created by a workspace owner/admin; requires ChatGPT Enterprise or Edu (not available on Team, Plus or Free).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "event_type": {
       "type": "string",

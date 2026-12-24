@@ -4,7 +4,11 @@
   "summary": "Trigger a Meltano Cloud pipeline run and optionally wait for it to finish.",
   "category": "jobs",
   "icon": "Cog",
-  "tags": ["meltano", "elt", "orchestration"],
+  "tags": [
+    "meltano",
+    "elt",
+    "orchestration"
+  ],
   "attributes": {
     "job_name": {
       "type": "string",
@@ -49,6 +53,18 @@
       "label": "Pipeline ID",
       "description": "Meltano Cloud pipeline UUID to run (see `meltano cloud pipeline list` or the Cloud UI)",
       "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Meltano Cloud login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Meltano Cloud"
     },
     "api_token_env": {
       "type": "string",

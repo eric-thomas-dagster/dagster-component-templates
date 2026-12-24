@@ -66,6 +66,7 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Tavily login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"TAVILY_API_KEY"` | Name of the environment variable holding the Tavily API key. Resolved at run-time via dagster.EnvVar. |
 
 ### Catalog metadata

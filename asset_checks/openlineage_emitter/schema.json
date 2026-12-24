@@ -17,11 +17,26 @@
       "description": "Asset whose materialization triggers an OL event",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an OpenLineage login in this project (a service_login_resource component). It fills in whichever of these are left empty: openlineage_url, auth_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "OpenLineage"
+    },
     "openlineage_url": {
       "type": "string",
       "label": "Openlineage Url",
       "description": "OL backend endpoint (e.g. 'https://marquez.acme.com/api/v1/lineage')",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "auth_token_env": {
       "type": "string",

@@ -18,6 +18,18 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Advertising login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env_var, refresh_token_env_var, account_id.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Microsoft Advertising"
+    },
     "tenant_id": {
       "type": "string",
       "label": "Tenant Id",
@@ -28,21 +40,30 @@
       "type": "string",
       "label": "Client Id",
       "description": "OAuth 2.0 client (application) ID from your Microsoft Entra ID (Azure AD) app registration.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the OAuth 2.0 client secret from your app registration.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var holding a user-consented OAuth refresh token (obtained once via the Microsoft identity platform's authorization-code flow with scope 'https://ads.microsoft.com/msads.manage offline_access' -- this one-time interactive consent step is not performed by this component). Refresh tokens expire after 90 days of inactivity (confirmed against Microsoft's own token-refresh docs) -- re-run the consent flow if calls start failing with AADSTS700082/invalid_grant.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "oauth_scope": {
       "type": "string",
@@ -67,7 +88,10 @@
       "type": "string",
       "label": "Account Id",
       "description": "Microsoft Advertising AccountId to extract campaign data from.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "campaign_type": {
       "type": "string",

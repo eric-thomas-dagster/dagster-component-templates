@@ -70,6 +70,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitLab login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var, base_url. |
 | `base_url` | `str` | `"https://gitlab.com/api/v4"` | GitLab REST API v4 base URL. Defaults to GitLab.com SaaS. For a self-managed GitLab instance, set this to '<https://your-gitlab-host>/api/v4' -- the path must still end in '/api/v4'. |
 
 ### Execution
@@ -139,7 +140,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `access_token_env_var` | `str` | — | Env var with a GitLab personal, project, or group access token. Sent in the 'PRIVATE-TOKEN' header on every request (GitLab's recommended auth header -- see docs.gitlab.com/ee/api/rest/authentication.html). Required for… _(full docs in schema.json + component README)_ |
 | `project_id` | `str` | — | GitLab project ID (numeric, e.g. '42') or URL-encoded path (e.g. 'my-group/my-project'). Required when `tables` includes 'issues', 'merge_requests', or 'commits' -- those are all project-scoped endpoints (GET /projects/… _(full docs in schema.json + component README)_ |
 | `group_id` | `str` | — | GitLab group ID (numeric) or URL-encoded path (e.g. 'my-group'). Only affects the 'projects' table: when set, lists every project in that group (GET /groups/:id/projects) instead of every project visible to the token (GE… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-table ingestion component in this repo, e.g. servicenow_ingestion/salesforce_ingestion/zendesk_ingestion): one asset, keyed `asset_name`, covering every table in `tables` as a… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each table gets its own. 'single': one table, with a column (`_table`) saying which table each row is. 'multi_asset': a separate table for each table, which you can run and schedule on its own. |
 | `state` | `str` | — | Filter 'issues'/'merge_requests' by state: 'opened', 'closed', 'merged' (merge_requests only), or 'locked' (merge_requests only). Unset (default) returns every state. Not used by 'projects'/'commits'. |
 | `updated_after` | `str` | — | Filter 'issues'/'merge_requests' to records updated on or after this ISO 8601 timestamp (e.g. '2024-01-01T00:00:00Z'). Not used by 'projects'/'commits'. |
 | `since` | `str` | — | Filter 'commits' to commits on or after this ISO 8601 timestamp (e.g. '2024-01-01T00:00:00Z'). Only used by 'commits'. |

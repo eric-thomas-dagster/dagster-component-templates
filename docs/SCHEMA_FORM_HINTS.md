@@ -28,6 +28,16 @@ Examples: `assets/sinks/static_site_publish/schema.json` (fields per `target`, `
 `assets/sinks/static_site/schema.json` (blocks per `site_type`), the ingestion components (`bucket_url` per
 `destination`).
 
+## `x-dagster-resource-service`: a login for one service
+
+`service_login_resource` holds the login of any service without a connection type of its own. A setting that takes one says which service it has to be for, so a form offers only those logins:
+
+```json
+"resource_key": {"type": "string", "ui:widget": "resource-picker", "x-dagster-resource-type": ["ServiceLoginResource"], "x-dagster-resource-service": "Zoom"}
+```
+
+The component passes the same name to `_use_connection(..., service="Zoom")`, which refuses a login for another service. Run `python tools/gen_service_login_schema.py` after adding a service.
+
 ## Objects and maps
 
 - An object with `properties` renders as nested fields (recursively; `enum`, booleans, numbers and `ui:widget: env_var`

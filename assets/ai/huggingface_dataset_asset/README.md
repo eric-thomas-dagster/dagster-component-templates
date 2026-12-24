@@ -37,6 +37,12 @@ attributes:
 | `asset_key` | `str` | Dagster asset key (e.g. 'hf/datasets/imdb'). |
 | `dataset_id` | `str` | HuggingFace Hub dataset id (e.g. 'imdb', 'glue', or 'mozilla-foundation/common_voice_16_0' for namespaced datasets). |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -18,12 +18,27 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Chameleon login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Chameleon"
+    },
     "api_secret_env_var": {
       "type": "string",
       "label": "Api Secret Env Var",
       "description": "Env var holding the Chameleon account secret (Settings > API in the Chameleon UI). Sent as the 'X-Account-Secret' header.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "resources": {
       "type": "string",

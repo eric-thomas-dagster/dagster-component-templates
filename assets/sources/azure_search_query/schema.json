@@ -17,11 +17,26 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Azure AI Search login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Azure AI Search"
+    },
     "endpoint": {
       "description": "Azure AI Search endpoint URL",
       "type": "string",
       "label": "Endpoint",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "index_name": {
       "description": "Index to query",

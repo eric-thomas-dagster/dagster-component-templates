@@ -14,9 +14,15 @@ See schema.json for full attribute reference.
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
-| `endpoint` | `str` | OTLP/HTTP endpoint base URL, e.g. 'http://localhost:4318' (OTel collector default), 'https://api.honeycomb.io', 'https://otlp.eu01.nr-data.net'. |
 | `metric_name` | `str` | OTel metric name (dot-namespaced, e.g. 'orders.processed.total') |
 | `value_column` | `Union[str, int]` | DataFrame column with numeric metric values |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an OpenTelemetry collector login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, bearer_token_env_var. |
+| `endpoint` | `str` | — | OTLP/HTTP endpoint base URL, e.g. 'http://localhost:4318' (OTel collector default), 'https://api.honeycomb.io', 'https://otlp.eu01.nr-data.net'. |
 
 ### Catalog metadata
 
@@ -54,7 +60,7 @@ See schema.json for full attribute reference.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

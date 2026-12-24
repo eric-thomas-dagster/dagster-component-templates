@@ -39,12 +39,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `domain` | `str` | Freshworks subdomain (for <domain>.myfreshworks.com). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Freshsales (Freshworks CRM) login in this project (a service_login_resource component). It fills in whichever of these are left empty: domain, api_key_env_var. |
 | `api_key` | `str` | — | Freshsales API key, sent as 'Authorization: Token token=<api_key>' (generated under Settings -> API Settings in the Freshsales UI). |
 | `api_key_env_var` | `str` | — | Env var holding the Freshsales API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
@@ -104,8 +104,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `domain` | `str` | — | Freshworks subdomain (for <domain>.myfreshworks.com). |
 | `resources` | `str` | `"contacts,leads,deals,sales_accounts"` | Comma-separated list of resources to extract: contacts, leads, deals, sales_accounts |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

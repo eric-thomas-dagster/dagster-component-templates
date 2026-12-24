@@ -16,6 +16,12 @@ Pull Slack Enterprise Grid audit log via /audit/v1/logs (requires audit_logs:rea
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Slack audit logs login in this project (a service_login_resource component). It fills in whichever of these are left empty: token_env. |
+
 ### Execution
 
 | Field | Type | Default | Description |

@@ -63,6 +63,12 @@ DAGSTER_DEPLOYMENT=prod
 |---|---|---|
 | `job_name` | `str` | Dagster job name |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Precisely Data360 login in this project (a service_login_resource component). It fills in whichever of these are left empty: catalog_url, client_id_env, client_secret_env. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

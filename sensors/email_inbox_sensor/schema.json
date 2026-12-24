@@ -17,11 +17,26 @@
       "label": "Sensor Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Email inbox (IMAP) login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username_env_var, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Email inbox (IMAP)"
+    },
     "host": {
       "description": "IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.).",
       "type": "string",
       "label": "Host",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "port": {
       "description": "IMAP port (default 993, the IMAPS port).",
@@ -41,15 +56,21 @@
       "description": "Env var containing the mailbox username (typically the email address).",
       "type": "string",
       "label": "Username Env Var",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "password_env_var": {
       "description": "Env var containing the password (for Gmail use an app password). Never a literal password field.",
       "type": "string",
       "label": "Password Env Var",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "mailbox": {
       "description": "IMAP folder to monitor. Common: INBOX, '[Gmail]/All Mail', Archive.",

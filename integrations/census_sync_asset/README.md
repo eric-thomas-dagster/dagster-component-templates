@@ -17,6 +17,7 @@ Wraps `dagster-census` to expose a Census sync as a Dagster asset. Materializing
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Census login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"CENSUS_API_KEY"` | Env var with the Census API key. |
 
 ### Catalog metadata

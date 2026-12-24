@@ -85,6 +85,12 @@ Uses the default boto3 credential chain (IAM role, `~/.aws/credentials`, env var
 | `aws_region` | `str` | AWS region for the ecs/logs clients. |
 | `log_group` | `str` | CloudWatch log group the task's awslogs driver writes to. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id, aws_secret_access_key. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

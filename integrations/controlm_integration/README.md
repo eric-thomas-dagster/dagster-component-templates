@@ -145,6 +145,7 @@ Not a Control-M killer. If you're doing a full migration off Control-M, the `she
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Control-M login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, controlm_user_env, controlm_password_env. |
 | `endpoint` | `str` | `"https://controlm.internal:8443/automation-api"` | Control-M Automation API base URL (used when demo_mode=false). |
 
 ### Execution

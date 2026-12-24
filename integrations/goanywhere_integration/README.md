@@ -167,6 +167,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GoAnywhere login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, goanywhere_user_env, goanywhere_password_env. |
 | `endpoint` | `str` | `"https://goanywhere.internal/goanywhere/rest"` | GoAnywhere MFT REST API base URL (used when demo_mode=false). |
 
 ### Execution

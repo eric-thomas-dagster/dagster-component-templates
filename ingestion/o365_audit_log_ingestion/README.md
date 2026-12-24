@@ -15,8 +15,13 @@ Pull Microsoft 365 / Office 365 Unified Audit Log entries via the Management Act
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `tenant_id` | `str` | Azure AD tenant ID |
-| `client_id` | `str` | App registration client ID |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env. |
+| `client_id` | `str` | — | App registration client ID |
 
 ### Catalog metadata
 
@@ -56,6 +61,7 @@ Pull Microsoft 365 / Office 365 Unified Audit Log entries via the Management Act
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `tenant_id` | `str` | — | Azure AD tenant ID |
 | `client_secret_env` | `str` | `"O365_CLIENT_SECRET"` | Env var holding client secret |
 | `content_type` | `str` | `"Audit.General"` | Audit.General \| Audit.AzureActiveDirectory \| Audit.Exchange \| Audit.SharePoint \| DLP.All |
 | `lookback_hours` | `int` | `24` | How far back |

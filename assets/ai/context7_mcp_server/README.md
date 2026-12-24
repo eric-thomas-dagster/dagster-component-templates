@@ -71,6 +71,7 @@ Secrets never go in YAML. Fields ending in `_env_var`, and `env_from` (`{VAR_THE
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `transport` | `Literal['http', 'stdio']` | `"http"` | http: hosted endpoint with the API key header. stdio: npx package (no key, lower rate limits). |
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Context7 login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `package_version` | `str` | `"latest"` | stdio: @upstash/context7-mcp version. |
 | `npx_command` | `str` | — | stdio: npx to run (default: found on PATH). |
 | `extra_args` | `List[str]` | — | Any other server flags, passed through as-is. |

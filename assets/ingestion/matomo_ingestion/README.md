@@ -54,13 +54,13 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset to create |
-| `api_url` | `str` | Matomo instance URL (e.g., https://analytics.example.com) |
 | `site_id` | `str` | Matomo site ID to extract data from |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Matomo login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_url, api_token_env_var. |
 | `api_token` | `str` | — | Matomo API token for authentication |
 | `api_token_env_var` | `str` | — | Env var holding the Matomo token_auth API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
@@ -119,8 +119,9 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `api_url` | `str` | — | Matomo instance URL (e.g., https://analytics.example.com) |
 | `reports` | `List[str]` | `['VisitsSummary', 'Actions']` | List of Matomo report types to extract (e.g., VisitsSummary, Actions, Events, Goals) |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every report in `reports` as a single unit -- rows from every report are unioned into one r… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each report gets its own. 'single': one table, with a column (`_resource_type`) saying which report each row is. 'multi_asset': a separate table for each report, which you can ru… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

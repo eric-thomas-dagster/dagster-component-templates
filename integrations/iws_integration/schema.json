@@ -19,6 +19,18 @@
       "description": "Simulate the REST API on stdout (no external calls).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an IBM Workload Scheduler login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, iws_user_env, iws_password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "IBM Workload Scheduler"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

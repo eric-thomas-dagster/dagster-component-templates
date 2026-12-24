@@ -48,7 +48,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `admin_api_key_env_var` | `str` | Env var holding an OpenAI Admin API key -- a distinct credential from a regular project API key. Created by an organization owner from the organization settings page. Both /organization/costs and /organization/usage/comp… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an OpenAI admin login in this project (a service_login_resource component). It fills in whichever of these are left empty: admin_api_key_env_var. |
 
 ### Catalog metadata
 
@@ -106,6 +111,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `admin_api_key_env_var` | `str` | — | Env var holding an OpenAI Admin API key -- a distinct credential from a regular project API key. Created by an organization owner from the organization settings page. Both /organization/costs and /organization/usage/comp… _(full docs in schema.json + component README)_ |
 | `resources` | `str` | `"costs,completions_usage"` | Comma-separated resources to extract: 'costs' (GET /organization/costs, bucketed spend data) and/or 'completions_usage' (GET /organization/usage/completions, bucketed token/request usage). OpenAI's own docs note the two… _(full docs in schema.json + component README)_ |
 | `start_date` | `str` | — | ISO date (e.g. '2026-11-01') -- the initial 'start_time' value (converted to Unix seconds) for an unpartitioned run. On a partitioned run, the partition's own time window is used instead (start_time=window start, end_tim… _(full docs in schema.json + component README)_ |
 | `end_date` | `str` | — | ISO date for the 'end_time' query param on an unpartitioned run. Leave unset to fetch through the API's own default upper bound. |
@@ -114,7 +120,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `user_ids` | `str` | — | Comma-separated user id filter. Only applied to the completions_usage resource. |
 | `api_key_ids` | `str` | — | Comma-separated API key id filter. Only applied to the completions_usage resource. |
 | `page_limit` | `int` | — | 'limit' query param -- page size per list request. Unset uses the API's own default. |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

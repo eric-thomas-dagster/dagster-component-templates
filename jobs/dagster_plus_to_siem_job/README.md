@@ -23,6 +23,12 @@ All in one YAML — no glue Python.
 | `endpoint_url` | `str` | Dagster+ GraphQL endpoint — US: 'https://<org>.dagster.cloud/<deployment>/graphql', EU: 'https://<org>.eu.dagster.cloud/<deployment>/graphql' |
 | `sink` | `str` | splunk \| sentinel \| datadog_logs \| sumo_logic \| s3 |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: user_token_env. |
+
 ### Execution
 
 | Field | Type | Default | Description |

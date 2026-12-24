@@ -38,6 +38,18 @@
       "required": false,
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an OpenLineage login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint_env_var, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "OpenLineage"
+    },
     "endpoint_env_var": {
       "type": "string",
       "label": "Endpoint Env Var",
@@ -88,7 +100,10 @@
       "description": "'code_location' (current location's asset graph) or 'deployment' (full Dagster+ graph via GraphQL, same mechanism as lineage_graph_extractor). Falls back to 'code_location' automatically if Dagster+ env vars aren't set or the GraphQL query fails.",
       "required": false,
       "default": "code_location",
-      "enum": ["code_location", "deployment"],
+      "enum": [
+        "code_location",
+        "deployment"
+      ],
       "ui:widget": "select"
     },
     "dagster_plus_token_env": {

@@ -17,19 +17,37 @@
       "description": "Asset key to attach this check to",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Monte Carlo login in this project (a service_login_resource component). It fills in whichever of these are left empty: mcd_id_env_var, mcd_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Monte Carlo"
+    },
     "mcd_id_env_var": {
       "type": "string",
       "label": "Mcd Id Env Var",
       "description": "Env var with Monte Carlo API key ID",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "mcd_token_env_var": {
       "type": "string",
       "label": "Mcd Token Env Var",
       "description": "Env var with Monte Carlo API token",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "rule_uuid": {
       "type": "string",

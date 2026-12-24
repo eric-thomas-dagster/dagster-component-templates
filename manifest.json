@@ -75421,6 +75421,35 @@
       "summary": "A step-by-step 'think' tool for agents (Sequential Thinking MCP), as a resource and optional MCP server."
     },
     {
+      "id": "service_login_resource",
+      "name": "Service Login",
+      "category": "resource",
+      "description": "A login for one service, set up once and shared by every step that uses that service. For services without a connection type of their own.",
+      "path": "resources/service_login_resource",
+      "tags": [
+        "resource",
+        "connection",
+        "login",
+        "api-key",
+        "oauth2"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/service_login_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/service_login_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/service_login_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/service_login_resource/example.yaml",
+      "summary": "Set up a login once for services such as PayPal, Zoom, Jenkins or Hugging Face.",
+      "component_type": "dagster_community_components.ServiceLoginResourceComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/service_login_resource/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "first_added": "2026-12-24T06:49:28+00:00"
+    },
+    {
       "id": "servicebus_monitor",
       "component_type": "dagster_community_components.ServiceBusMonitorSensorComponent",
       "name": "Azure Service Bus Monitor",
@@ -94587,5 +94616,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1659
+  "total": 1660
 }

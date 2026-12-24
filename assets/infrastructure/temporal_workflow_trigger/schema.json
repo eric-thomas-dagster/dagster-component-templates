@@ -65,6 +65,18 @@
       "type": "integer",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Temporal login in this project (a service_login_resource component). It fills in whichever of these are left empty: target_host, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Temporal"
+    },
     "target_host": {
       "description": "Temporal frontend host:port (default local dev-server). For Cloud: '<namespace>.tmprl.cloud:7233'.",
       "label": "Target Host",

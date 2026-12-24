@@ -25,6 +25,18 @@
       "required": false,
       "ui:widget": "password"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Unleash login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var, base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Unleash"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",

@@ -21,11 +21,26 @@
     },
     "auth_mode": {
       "type": "string",
-      "enum": ["personal_api_token", "service_account"],
+      "enum": [
+        "personal_api_token",
+        "service_account"
+      ],
       "label": "Auth Mode",
       "description": "'personal_api_token': Authorization: Basic base64(email:api_token), acting as that person. 'service_account': Authorization: Bearer <key>, acting as a service account. Both require an org admin to have enabled token-based MCP auth.",
       "required": false,
       "default": "personal_api_token"
+    },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Atlassian login in this project (a service_login_resource component). It fills in whichever of these are left empty: atlassian_email_env_var, atlassian_api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Atlassian"
     },
     "atlassian_email_env_var": {
       "type": "string",

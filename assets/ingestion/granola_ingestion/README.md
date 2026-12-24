@@ -46,7 +46,13 @@ When `partition_type` is set, set `partition_date_column` (time partitions, e.g.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `api_key_env_var` | `str` | Env var holding the Granola Personal API key (prefixed 'grn_'). Create one under Settings > Connectors > API keys in the Granola app -- a workspace admin must first enable 'Allow personal API keys' org-wide; requires a B… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Granola login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
+| `api_key_env_var` | `str` | — | Env var holding the Granola Personal API key (prefixed 'grn_'). Create one under Settings > Connectors > API keys in the Granola app -- a workspace admin must first enable 'Allow personal API keys' org-wide; requires a B… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -106,7 +112,7 @@ When `partition_type` is set, set `partition_date_column` (time partitions, e.g.
 |---|---|---|---|
 | `folder_id` | `str` | — | Optional Granola folder id to scope the notes resource to that folder + its children (List Notes' own folder_id filter, added in API v1.1.0). Folder ids are case-insensitive. Leave unset to list every note the key can read. |
 | `resources` | `str` | `"notes,transcripts"` | Comma-separated resources to sync: 'notes' (GET /v1/notes) and/or 'transcripts' (GET /v1/notes/{note_id}/transcript, one call per note returned by the notes resource). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

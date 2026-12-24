@@ -35,9 +35,14 @@ In the Acceldata UI: **Rules → Select Rule → Rule Details → ID**
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach this check to |
-| `api_url_env_var` | `str` | Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io) |
-| `api_token_env_var` | `str` | Env var with Acceldata API token |
 | `rule_id` | `str` | ID of the Acceldata DQ rule to execute. Find in Acceldata UI: Rules → Rule Details → ID. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Acceldata login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_url_env_var, api_token_env_var. |
+| `api_token_env_var` | `str` | — | Env var with Acceldata API token |
 
 ### Execution
 
@@ -50,6 +55,7 @@ In the Acceldata UI: **Rules → Select Rule → Rule Details → ID**
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `api_url_env_var` | `str` | — | Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io) |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'acceldata_check'). Set it to put two of these checks on one asset. |
 

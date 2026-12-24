@@ -23,6 +23,18 @@
       "description": "Qlik Cloud app id to reload.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Qlik Cloud login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_url_env_var, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Qlik Cloud"
+    },
     "tenant_url_env_var": {
       "type": "string",
       "label": "Tenant Url Env Var",

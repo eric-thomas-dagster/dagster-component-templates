@@ -69,6 +69,7 @@ resource's `resource_key` name.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Cloudflare login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var. |
 | `allow` | `List[str]` | — | Optional hard allow-list of Cloudflare MCP tool names (e.g. search/execute). Default: every tool Cloudflare's hosted server exposes. |
 | `max_requests_per_second` | `float` | `5.0` | Shared by every tool call this server process makes. |
 | `instructions` | `str` | — | Free-text usage guidance for this server -- read by the litellm/openai/anthropic/gemini agent components and appended to their system prompt under a heading with this resource's name, so every agent referencing it via se… _(full docs in schema.json + component README)_ |

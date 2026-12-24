@@ -21,6 +21,7 @@ For several Hex projects from one component instance, with shared partitioning a
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hex login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, hex_instance_url. |
 | `api_key_env_var` | `str` | `"HEX_API_KEY"` | Env var with the Hex API key. |
 
 ### Catalog metadata

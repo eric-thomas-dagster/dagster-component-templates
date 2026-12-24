@@ -20,11 +20,26 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Apache Livy login in this project (a service_login_resource component). It fills in whichever of these are left empty: livy_url, auth_username_env_var, auth_password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Apache Livy"
+    },
     "livy_url": {
       "description": "Base URL of the Livy server, e.g. 'http://livy-server:8998'.",
       "type": "string",
       "label": "Livy URL",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "file": {
       "description": "Path to the application file (jar or Python script), e.g. 's3://bucket/job.py' or 'hdfs:///jobs/job.jar'. The only field Livy itself requires.",

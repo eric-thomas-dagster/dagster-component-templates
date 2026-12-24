@@ -11,12 +11,27 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a HashiCorp Vault login in this project (a service_login_resource component). It fills in whichever of these are left empty: token_env_var, vault_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "HashiCorp Vault"
+    },
     "vault_url_env_var": {
       "type": "string",
       "label": "Vault Url Env Var",
       "description": "Name of the environment variable that holds the Vault base URL (e.g. https://vault.company.com).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "token_env_var": {
       "type": "string",

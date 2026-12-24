@@ -19,6 +19,18 @@
       "description": "Use the demo client (logs a simulated GACMD lifecycle, no external calls) instead of the real REST client.",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GoAnywhere login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, goanywhere_user_env, goanywhere_password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "GoAnywhere"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

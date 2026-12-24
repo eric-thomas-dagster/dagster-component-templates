@@ -100,6 +100,12 @@ attributes:
 | `model` | `str` | HuggingFace Hub model id (e.g. 'facebook/detr-resnet-50', 'cardiffnlp/twitter-roberta-base-sentiment-latest'). Any public or gated model on the Hub. Aliased to `model:` in YAML. |
 | `inputs` | `List[str]` | List of inputs to run inference on. Each item is passed to the pipeline as-is — strings for NLP tasks, URLs or file paths for image / audio tasks. No DataFrame needed. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

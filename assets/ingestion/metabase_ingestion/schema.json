@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Metabase login in this project (a service_login_resource component). It fills in whichever of these are left empty: instance_url, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Metabase"
+    },
     "instance_url": {
       "type": "string",
       "label": "Instance Url",
       "description": "Base URL of your Metabase instance (self-hosted or Cloud).",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_key": {
       "ui:widget": "password",

@@ -72,6 +72,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Temporal login in this project (a service_login_resource component). It fills in whichever of these are left empty: target_host, api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var with a Temporal Cloud API key. Sets Authorization header via metadata. |
 
 ### Catalog metadata

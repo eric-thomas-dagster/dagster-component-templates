@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Frontegg login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, api_key_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Frontegg"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Frontegg vendor client ID.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_key": {
       "ui:widget": "password",

@@ -63,6 +63,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a SnapLogic login in this project (a service_login_resource component). It fills in whichever of these are left empty: email_env_var, password_env_var, jwt_token_env_var. |
 | `password_env_var` | `str` | — | Env var holding the SnapLogic account password (auth_mode=basic). |
 
 ### Execution

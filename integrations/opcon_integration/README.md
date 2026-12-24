@@ -169,6 +169,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an OpCon login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, opcon_user_env, opcon_password_env. |
 | `endpoint` | `str` | `"https://opcon.internal"` | OpCon REST API base URL (used when demo_mode=false); scheduleactions/dailyjobs/tokens are relative to this. |
 
 ### Execution

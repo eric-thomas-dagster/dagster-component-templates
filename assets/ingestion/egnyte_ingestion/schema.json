@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Egnyte login in this project (a service_login_resource component). It fills in whichever of these are left empty: domain, access_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Egnyte"
+    },
     "domain": {
       "type": "string",
       "label": "Domain",
       "description": "Egnyte domain (for mycompany.egnyte.com).",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "access_token": {
       "ui:widget": "password",

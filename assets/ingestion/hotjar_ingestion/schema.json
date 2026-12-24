@@ -24,11 +24,26 @@
       "description": "Hotjar site ID. Hotjar's API is scoped per-site; find this in the Hotjar app URL when viewing a site's Surveys page (insights.hotjar.com/sites/{site_id}/surveys/list).",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Hotjar login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Hotjar"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Hotjar API client ID (OAuth2 client_credentials flow), generated in the Hotjar app under Organization Settings -> API.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret": {
       "type": "string",

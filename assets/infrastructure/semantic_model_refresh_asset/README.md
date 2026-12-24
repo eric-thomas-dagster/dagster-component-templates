@@ -112,19 +112,11 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 |---|---|---|
 | `asset_key` | `str` | Dagster asset key (e.g. 'fabric/sales_semantic_model'). |
 
-### Model ids (set each as a literal or as an env var name)
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `workspace_id` | `str` | — | Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. |
-| `dataset_id` | `str` | — | Power BI / Fabric semantic model (dataset) ID (GUID). |
-| `workspace_id_env_var` | `str` | — | Env var holding the workspace ID, read at run time. |
-| `dataset_id_env_var` | `str` | — | Env var holding the dataset ID, read at run time. |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var. |
 | `client_id_env_var` | `str` | — | Env var with the Azure AD app (client) ID. |
 | `client_secret_env_var` | `str` | — | Env var with the Azure AD app client secret. |
 
@@ -159,6 +151,10 @@ For calendar days (month-end, last business day, holidays), use `run_window_only
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `workspace_id` | `str` | — | Power BI / Fabric workspace ID (GUID) -- the 'groupId' path segment. Set this or `workspace_id_env_var`; a literal value wins when both are set. |
+| `dataset_id` | `str` | — | Power BI / Fabric semantic model (dataset) ID (GUID). Set this or `dataset_id_env_var`; a literal value wins when both are set. |
+| `workspace_id_env_var` | `str` | — | Env var holding the workspace ID, read at RUN time (not when definitions load), so an unset variable fails only the run that needs it instead of `dg check defs`. |
+| `dataset_id_env_var` | `str` | — | Env var holding the semantic model (dataset) ID, read at run time (see workspace_id_env_var). |
 | `tenant_id_env_var` | `str` | — | Env var with the Azure AD tenant ID (service principal auth). Falls back to DefaultAzureCredential when unset. |
 | `notify_option` | `Literal['NoNotification', 'MailOnFailure', 'MailOnCompletio…` | — | Mail notification option for a BASIC (non-enhanced) refresh. Mutually exclusive with every enhanced-refresh field below -- Power BI's own documented rule requires notifyOption be excluded from an enhanced-refresh request… _(full docs in schema.json + component README)_ |
 | `refresh_type` | `Literal['Full', 'ClearValues', 'Calculate', 'DataOnly', 'Au…` | — | Enhanced refresh only. The type of processing to perform (Power BI's DatasetRefreshType). |

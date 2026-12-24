@@ -79,6 +79,7 @@ The model sees the tools as `web_search_mcp__web_search`, `web_search_mcp__extra
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Tavily login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, api_base_url. |
 | `search_depth` | `Literal['basic', 'advanced', 'fast', 'ultra-fast']` | `"basic"` | Fixed for every search (the model can't raise it): advanced costs 2 credits per search, the others 1. |
 | `max_results` | `int` | `5` | Upper bound on results per web_search call (1-20). |
 | `allowed_topics` | `List[str]` | `lambda: ['general', 'news', 'finance']()` | Topics web_search may use. |

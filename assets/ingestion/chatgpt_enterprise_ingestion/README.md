@@ -50,7 +50,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 | `principal_id` | `str` | The workspace UUID (e.g. 'f7f33107-5fb9-4ee1-8922-3eae76b5b5a0') or organization id (e.g. 'org-p13k3klgno5cqxbf0q8hpgrk') this compliance key is scoped to. The URL scope segment ('workspaces' vs 'organizations') is deriv… _(full docs in schema.json + component README)_ |
-| `compliance_api_key_env_var` | `str` | Env var holding the Enterprise Compliance API key -- a distinct credential from the general workspace Admin key used for other ChatGPT Admin API endpoints. Created by a workspace owner/admin; requires ChatGPT Enterprise… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a ChatGPT Enterprise compliance login in this project (a service_login_resource component). It fills in whichever of these are left empty: compliance_api_key_env_var. |
 
 ### Catalog metadata
 
@@ -106,6 +111,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `compliance_api_key_env_var` | `str` | — | Env var holding the Enterprise Compliance API key -- a distinct credential from the general workspace Admin key used for other ChatGPT Admin API endpoints. Created by a workspace owner/admin; requires ChatGPT Enterprise… _(full docs in schema.json + component README)_ |
 | `event_type` | `str` | — | Filters logs to one event type, e.g. 'AUTH_LOG' (the one example OpenAI's own docs name explicitly). The full set of real event type values is not published anywhere this component's author could verify -- leave unset to… _(full docs in schema.json + component README)_ |
 | `page_limit` | `int` | — | 'limit' query param -- page size per list request. Unset uses the API's own default. |
 | `start_date` | `str` | — | ISO 8601 timestamp (e.g. '2026-11-01T00:00:00Z') -- the initial 'after' value for an unpartitioned run. On a partitioned run, the partition's own time window start is used instead and this field is ignored. Required when… _(full docs in schema.json + component README)_ |

@@ -24,11 +24,26 @@
       "description": "Bitbucket workspace slug.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Bitbucket login in this project (a service_login_resource component). It fills in whichever of these are left empty: email, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Bitbucket"
+    },
     "email": {
       "type": "string",
       "label": "Email",
       "description": "Atlassian account email for HTTP Basic auth.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_token": {
       "ui:widget": "password",

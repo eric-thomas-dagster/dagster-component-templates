@@ -23,6 +23,18 @@
       "description": "Dagster+ GraphQL endpoint (e.g. 'https://acme.dagster.cloud/prod/graphql')",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: user_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Dagster+"
+    },
     "user_token_env": {
       "type": "string",
       "label": "User Token Env",

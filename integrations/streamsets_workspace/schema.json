@@ -11,6 +11,18 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a StreamSets Control Hub login in this project (a service_login_resource component). It fills in whichever of these are left empty: control_hub_url_env_var, component_id_env_var, auth_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "StreamSets Control Hub"
+    },
     "control_hub_url_env_var": {
       "type": "string",
       "label": "Control Hub URL Env Var",
@@ -55,7 +67,10 @@
       "description": "noop = external asset (declare-only); start = start the job and poll currentStatus until ACTIVE (raises if it instead lands on INACTIVE -- start failed). Means 'ensure running', not 'run to completion', since StreamSets jobs are typically continuous streaming pipelines.",
       "required": false,
       "default": "noop",
-      "enum": ["noop", "start"],
+      "enum": [
+        "noop",
+        "start"
+      ],
       "ui:widget": "select"
     },
     "poll_interval_seconds": {
@@ -118,7 +133,9 @@
     },
     "owners": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "description": "Default asset owners for jobs without their own.",
       "required": false,
@@ -133,6 +150,14 @@
       "ui:widget": "checkbox"
     }
   },
-  "tags": ["streamsets", "data-collector", "control-hub", "etl", "cdc", "workspace", "streaming"],
+  "tags": [
+    "streamsets",
+    "data-collector",
+    "control-hub",
+    "etl",
+    "cdc",
+    "workspace",
+    "streaming"
+  ],
   "name": "StreamSets Workspace"
 }

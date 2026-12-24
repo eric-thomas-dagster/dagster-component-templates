@@ -16,12 +16,12 @@ Ship audit-log DataFrame to Splunk via the HTTP Event Collector (HEC).
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key — events to ship |
-| `hec_url` | `str` | Splunk HEC endpoint (e.g. 'https://splunk.acme.com:8088/services/collector') |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Splunk HEC login in this project (a service_login_resource component). It fills in whichever of these are left empty: hec_url, hec_token_env. |
 | `host` | `str` | — | host field |
 
 ### Execution
@@ -67,6 +67,7 @@ Ship audit-log DataFrame to Splunk via the HTTP Event Collector (HEC).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `hec_url` | `str` | — | Splunk HEC endpoint (e.g. 'https://splunk.acme.com:8088/services/collector') |
 | `hec_token_env` | `str` | `"SPLUNK_HEC_TOKEN"` | Env var with HEC token |
 | `index` | `str` | — | Splunk index (overrides token's default) |
 | `sourcetype` | `str` | — | sourcetype |

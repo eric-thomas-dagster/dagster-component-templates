@@ -63,6 +63,7 @@ project loads before the real values are filled in.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: token_env_var. |
 | `token_env_var` | `str` | `"DAGSTER_CLOUD_API_TOKEN"` | Env var holding a Dagster+ user token (the name, not the token). |
 
 ### Catalog metadata

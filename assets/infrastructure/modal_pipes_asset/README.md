@@ -69,6 +69,12 @@ Uses whatever credentials the Modal CLI has. Two options:
 | `app_file` | `str` | Path (relative to the Dagster process working directory) to the Python file defining the Modal app + function. Required for the `modal run` invocation. |
 | `function_name` | `str` | Name of the decorated `@app.function()` inside `app_file`. Used in the CLI invocation: `modal run app_file::function_name`. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Modal login in this project (a service_login_resource component). It fills in whichever of these are left empty: modal_token_id_env_var, modal_token_secret_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

@@ -16,7 +16,12 @@ Ship audit-log DataFrame to Elastic Security via the bulk indexing API.
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key — events to ship |
-| `es_url` | `str` | Elasticsearch URL (e.g. 'https://es.acme.com:9200') |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Elastic Security login in this project (a service_login_resource component). It fills in whichever of these are left empty: es_url, api_key_env, username_env, password_env. |
 
 ### Catalog metadata
 
@@ -55,6 +60,7 @@ Ship audit-log DataFrame to Elastic Security via the bulk indexing API.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `es_url` | `str` | — | Elasticsearch URL (e.g. 'https://es.acme.com:9200') |
 | `api_key_env` | `str` | — | Env var with API key (preferred) |
 | `username_env` | `str` | — | Basic-auth username env var |
 | `password_env` | `str` | — | Basic-auth password env var |

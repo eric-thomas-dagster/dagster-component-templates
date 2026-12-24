@@ -59,7 +59,10 @@
       "required": false,
       "default": "google_cloud_speech",
       "description": "'google_cloud_speech' (default): Cloud Speech-to-Text v2's native diarization, one cloud API call per file, no heavy local install. 'pyannote': local pyannote.audio (diarization) + local Whisper (transcription) -- free after setup, but needs your own HuggingFace token (gated model). See README before choosing this backend.",
-      "enum": ["google_cloud_speech", "pyannote"],
+      "enum": [
+        "google_cloud_speech",
+        "pyannote"
+      ],
       "ui:widget": "select"
     },
     "credentials": {
@@ -94,8 +97,12 @@
       "type": "array",
       "label": "Language Codes",
       "required": false,
-      "items": {"type": "string"},
-      "default": ["en-US"],
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "en-US"
+      ],
       "description": "google_cloud_speech backend: one or more BCP-47 language codes."
     },
     "recognizer_model": {
@@ -140,6 +147,18 @@
       "default": "pyannote/speaker-diarization-3.1",
       "description": "pyannote backend: HuggingFace pipeline id. This is a gated model -- accept its terms on huggingface.co with the account that owns hf_token_env_var before first use."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Hugging Face"
+    },
     "hf_token_env_var": {
       "type": "string",
       "label": "HF Token Env Var",
@@ -154,7 +173,13 @@
       "required": false,
       "default": "base",
       "description": "pyannote backend: local Whisper model size used to transcribe each detected speaker turn.",
-      "enum": ["tiny", "base", "small", "medium", "large"],
+      "enum": [
+        "tiny",
+        "base",
+        "small",
+        "medium",
+        "large"
+      ],
       "ui:widget": "select"
     },
     "whisper_language": {
@@ -218,7 +243,9 @@
       "type": "array",
       "label": "Deps",
       "required": false,
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "description": "Lineage-only upstream asset keys (no data passed at runtime)."
     },
     "tags": {
@@ -231,7 +258,9 @@
       "type": "array",
       "label": "Owners",
       "required": false,
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "description": "Asset owners — list of team names or email addresses."
     },
     "retry_policy_max_retries": {
@@ -254,7 +283,10 @@
       "required": false,
       "default": "exponential",
       "description": "Backoff strategy: 'linear' or 'exponential'.",
-      "enum": ["linear", "exponential"],
+      "enum": [
+        "linear",
+        "exponential"
+      ],
       "ui:widget": "select"
     },
     "freshness_max_lag_minutes": {
@@ -338,5 +370,12 @@
       "description": "Name for DynamicPartitionsDefinition when partition_type='dynamic'."
     }
   },
-  "tags": ["ai", "speech-to-text", "transcription", "diarization", "audio", "speaker-identification"]
+  "tags": [
+    "ai",
+    "speech-to-text",
+    "transcription",
+    "diarization",
+    "audio",
+    "speaker-identification"
+  ]
 }

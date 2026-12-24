@@ -29,6 +29,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Square login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -88,7 +94,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `access_token` | `str` | — | Square access token (Personal Access Token or OAuth2 token). |
 | `access_token_env_var` | `str` | — | Env var holding the Square access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `resources` | `str` | `"customers,payments"` | Comma-separated list of resources to extract: customers, catalog, payments |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

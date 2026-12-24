@@ -17,6 +17,18 @@
       "description": "The chat agent asset to depend on and read the answer from (slash-delimited). Exactly one -- a list of more than one is a validation error.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Microsoft Teams app"
+    },
     "teams_tenant_id_env_var": {
       "type": "string",
       "label": "Teams Tenant Id Env Var",

@@ -27,11 +27,26 @@
       "description": "Upstream DataFrame asset key \u2014 events to ship",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Elastic Security login in this project (a service_login_resource component). It fills in whichever of these are left empty: es_url, api_key_env, username_env, password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Elastic Security"
+    },
     "es_url": {
       "type": "string",
       "label": "Es Url",
       "description": "Elasticsearch URL (e.g. 'https://es.acme.com:9200')",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_key_env": {
       "type": "string",

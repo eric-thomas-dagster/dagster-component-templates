@@ -20,11 +20,26 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a ComfyUI login in this project (a service_login_resource component). It fills in whichever of these are left empty: comfyui_url, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "ComfyUI"
+    },
     "comfyui_url": {
       "description": "Base URL of the ComfyUI server, e.g. 'http://comfyui-server:8188'.",
       "type": "string",
       "label": "ComfyUI URL",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "workflow_path": {
       "type": "string",

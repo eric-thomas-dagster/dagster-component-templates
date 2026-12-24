@@ -23,6 +23,18 @@
       "required": true,
       "description": "Cube JSON query: {measures, dimensions, timeDimensions, filters, order, limit, offset} On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Cube login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_url_env_var, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Cube"
+    },
     "api_url_env_var": {
       "description": "Env var with Cube API base URL (e.g. http://localhost:4000 for local dev).",
       "label": "API URL Env Var",

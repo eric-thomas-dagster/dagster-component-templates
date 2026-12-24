@@ -35,9 +35,14 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `client_id` | `str` | Login with Amazon (LWA) client ID from your Amazon Advertising API app registration. Also sent as the Amazon-Advertising-API-ClientId header on every call. |
-| `client_secret_env_var` | `str` | Env var containing the LWA client secret. |
-| `refresh_token_env_var` | `str` | Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Amazon Ads login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, region. |
+| `client_id` | `str` | — | Login with Amazon (LWA) client ID from your Amazon Advertising API app registration. Also sent as the Amazon-Advertising-API-ClientId header on every call. |
+| `client_secret_env_var` | `str` | — | Env var containing the LWA client secret. |
 
 ### Catalog metadata
 
@@ -93,10 +98,11 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `refresh_token_env_var` | `str` | — | Env var containing the long-lived LWA refresh token obtained from a one-time interactive consent in Amazon's Advertising Console. This component only refreshes it; it does not perform the initial consent flow. |
 | `profile_id` | `str` | — | Target advertising profile id, sent as the Amazon-Advertising-API-Scope header on every call except /v2/profiles itself. Required for 'sp_campaigns'/'sb_campaigns'/'sd_campaigns' resources. Leave unset if only syncing 'p… _(full docs in schema.json + component README)_ |
 | `region` | `Literal['NA', 'EU', 'FE']` | `"NA"` | Amazon Ads API region. A profile created in one region is ONLY reachable via that region's host -- NA/EU/FE do not cross-route. |
 | `resources` | `str` | `"profiles,sp_campaigns,sb_campaigns,sd_campaigns"` | Comma-separated resources to extract: 'profiles' (GET /v2/profiles), 'sp_campaigns' (Sponsored Products, GET /v2/sp/campaigns), 'sb_campaigns' (Sponsored Brands, GET /v2/sb/campaigns), 'sd_campaigns' (Sponsored Display… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

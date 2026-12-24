@@ -12,13 +12,19 @@ Wraps the official `dagster-airlift` package.
 
 | Field | Type | Description |
 |---|---|---|
-| `airflow_url` | `str` | Airflow webserver URL. |
 | `dag_id` | `str` | Airflow DAG ID to mirror. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Airflow login in this project (a service_login_resource component). It fills in whichever of these are left empty: airflow_url, auth_user_env_var, auth_pass_env_var. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `airflow_url` | `str` | — | Airflow webserver URL. |
 | `auth_user_env_var` | `str` | `"AIRFLOW_USERNAME"` | Env var with Airflow username. |
 | `auth_pass_env_var` | `str` | `"AIRFLOW_PASSWORD"` | Env var with Airflow password. |
 

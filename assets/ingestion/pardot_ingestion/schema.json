@@ -24,11 +24,26 @@
       "description": "Pardot/Account Engagement Business Unit ID (18 chars, starts with '0Uv'). Sent as the required Pardot-Business-Unit-Id header.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Pardot (Salesforce Account Engagement) login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Pardot (Salesforce Account Engagement)"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Salesforce Connected App Consumer Key, used for the OAuth2 refresh_token exchange.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret": {
       "ui:widget": "password",

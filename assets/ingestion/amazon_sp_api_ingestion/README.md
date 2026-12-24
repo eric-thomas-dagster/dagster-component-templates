@@ -48,8 +48,13 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `lwa_client_id` | `str` | Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console. |
 | `marketplace_ids` | `str` | Comma-separated Amazon marketplace ID(s) to query, e.g. 'ATVPDKIKX0DER' for amazon.com (US). Required by every SP-API resource this component covers. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Amazon Selling Partner login in this project (a service_login_resource component). It fills in whichever of these are left empty: lwa_client_id, lwa_client_secret_env_var, lwa_refresh_token_env_var, region. |
 
 ### Execution
 
@@ -113,6 +118,7 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `lwa_client_id` | `str` | — | Login With Amazon (LWA) client ID from your SP-API app registration in Seller Central / Developer Console. |
 | `lwa_client_secret` | `str` | — | LWA client secret matching lwa_client_id. |
 | `lwa_client_secret_env_var` | `str` | — | Env var holding the LWA client secret matching lwa_client_id; read at run time. Alternative to lwa_client_secret, so the secret never appears in YAML. |
 | `lwa_refresh_token` | `str` | — | Long-lived LWA refresh token obtained from the seller's authorization (the OAuth consent flow run once per selling partner). |
@@ -121,7 +127,7 @@ Pagination: SP-API returns a `NextToken`/`nextToken` cursor (path differs slight
 | `resources` | `str` | `"orders,catalog_items,fba_inventory"` | Comma-separated SP-API resources to extract. Valid values: 'orders' (Orders API v0 -- GET /orders/v0/orders), 'catalog_items' (Catalog Items API 2022-04-01 -- GET /catalog/2022-04-01/items, requires catalog_keywords), 'f… _(full docs in schema.json + component README)_ |
 | `orders_created_after` | `str` | — | ISO 8601 datetime (e.g. '2024-01-01T00:00:00Z'). Required by the Orders API when 'orders' is in resources -- Amazon rejects a request with no date filter. |
 | `catalog_keywords` | `str` | — | Search keywords for the Catalog Items API (required by that endpoint when 'catalog_items' is in resources -- Amazon's API has no 'list everything' mode, only search). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

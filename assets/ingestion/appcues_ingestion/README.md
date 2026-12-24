@@ -30,9 +30,13 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `account_id` | `str` | Appcues account id (Settings > Installation in the Appcues UI). |
-| `api_key_env_var` | `str` | Env var holding the Appcues API key (used as the HTTP Basic auth username). |
-| `api_secret_env_var` | `str` | Env var holding the Appcues API secret (used as the HTTP Basic auth password). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Appcues login in this project (a service_login_resource component). It fills in whichever of these are left empty: account_id, api_key_env_var, api_secret_env_var, region. |
+| `api_key_env_var` | `str` | — | Env var holding the Appcues API key (used as the HTTP Basic auth username). |
 
 ### Catalog metadata
 
@@ -90,9 +94,11 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `account_id` | `str` | — | Appcues account id (Settings > Installation in the Appcues UI). |
+| `api_secret_env_var` | `str` | — | Env var holding the Appcues API secret (used as the HTTP Basic auth password). |
 | `region` | `Literal['us', 'eu']` | `"us"` | Appcues data region. 'us' -> api.appcues.com, 'eu' -> api.eu.appcues.com. |
 | `resources` | `str` | `"flows"` | Comma-separated list of resources to extract: flows (the only resource with a confirmed bulk-list endpoint today -- see the module docstring for what was scoped out and why). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

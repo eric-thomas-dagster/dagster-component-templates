@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Bill.com login in this project (a service_login_resource component). It fills in whichever of these are left empty: username, password_env_var, dev_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Bill.com"
+    },
     "username": {
       "type": "string",
       "label": "Username",
       "description": "Bill.com login username.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "password": {
       "ui:widget": "password",
@@ -48,7 +63,10 @@
       "type": "string",
       "label": "Dev Key",
       "description": "Bill.com developer key issued to your integration.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "resources": {
       "type": "string",

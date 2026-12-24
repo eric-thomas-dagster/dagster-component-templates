@@ -16,13 +16,14 @@ Use `azure_search_query` to run search queries (text / vector / semantic) and ge
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
-| `endpoint` | `str` | Azure AI Search endpoint URL, e.g. 'https://my-search.search.windows.net' |
 | `index_name` | `str` | Target search index (must already exist) |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Azure AI Search login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, api_key_env_var. |
+| `endpoint` | `str` | — | Azure AI Search endpoint URL, e.g. 'https://my-search.search.windows.net' |
 | `api_key_env_var` | `str` | — | Env var holding an admin API key. Omit to use DefaultAzureCredential (Entra OAuth). |
 | `client_id_env_var` | `str` | — | — |
 | `client_secret_env_var` | `str` | — | — |
@@ -69,7 +70,7 @@ Use `azure_search_query` to run search queries (text / vector / semantic) and ge
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 

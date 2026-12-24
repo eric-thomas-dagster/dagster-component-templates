@@ -75,6 +75,7 @@ Either way, this component prefers `local_path` (a real local filesystem path) o
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a LlamaParse login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"LLAMA_CLOUD_API_KEY"` | Env var holding the LlamaParse (llama-cloud) API key. |
 
 ### Catalog metadata

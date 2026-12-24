@@ -53,14 +53,15 @@ safe regardless of the answer.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `client_id_env_var` | `str` | Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials'). |
-| `client_secret_env_var` | `str` | Env var holding the Criteo app's client secret. |
 | `advertiser_ids` | `str` | Comma-separated Criteo advertiser IDs to scope the 'statistics' resource to (required by the statistics/report endpoint). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Criteo login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id_env_var, client_secret_env_var, base_url. |
+| `client_id_env_var` | `str` | — | Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials'). |
+| `client_secret_env_var` | `str` | — | Env var holding the Criteo app's client secret. |
 | `base_url` | `str` | `"https://api.criteo.com"` | Criteo Marketing Solutions API base URL. |
 
 ### Execution
@@ -129,7 +130,7 @@ safe regardless of the answer.
 | `statistics_dimensions` | `str` | `"Day,CampaignId,AdvertiserId"` | Comma-separated statistics report dimensions, e.g. 'Day,CampaignId,AdvertiserId'. See Criteo's statistics/report docs for the full real list. |
 | `statistics_metrics` | `str` | `"Clicks,Displays,AdvertiserCost,Visits"` | Comma-separated statistics report metrics, e.g. 'Clicks,Displays,AdvertiserCost,Visits'. See Criteo's statistics/report docs for the full real list. |
 | `resources` | `str` | `"advertisers,statistics"` | Comma-separated resources to extract: 'advertisers', 'statistics'. Campaign/ad-set 'search' endpoints are NOT implemented -- their real HTTP method could not be confirmed at build time (see module docstring). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource_type` column. 'multi_a… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

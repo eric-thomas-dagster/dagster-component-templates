@@ -19,6 +19,18 @@
       "description": "Simulate the REST API on stdout (no external calls).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Blue Prism login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, blue_prism_user_env, blue_prism_password_env, blue_prism_api_key_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Blue Prism"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",

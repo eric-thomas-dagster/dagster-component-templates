@@ -26,6 +26,18 @@
       "type": "string",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Sentry DSN login in this project (a service_login_resource component). It fills in whichever of these are left empty: dsn_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Sentry DSN"
+    },
     "dsn_env_var": {
       "label": "Dsn Env Var",
       "description": "Env var holding the Sentry DSN. Format: 'https://<key>@sentry.io/<project_id>'.",

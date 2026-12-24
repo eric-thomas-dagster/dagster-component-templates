@@ -40,6 +40,7 @@ As a safety net independent of `write_disposition`, each table's returned DataFr
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitLab login in this project (a service_login_resource component). It fills in whichever of these are left empty: access_token_env_var, base_url. |
 | `base_url` | `str` | `"https://gitlab.com/api/v4"` | GitLab REST API v4 base URL. Defaults to GitLab.com SaaS. For a self-managed GitLab instance, set this to '<https://your-gitlab-host>/api/v4' -- the path must still end in '/api/v4'. |
 
 ### Execution
@@ -106,7 +107,7 @@ As a safety net independent of `write_disposition`, each table's returned DataFr
 | `access_token_env_var` | `str` | — | Env var with a GitLab personal, project, or group access token. Sent in the 'PRIVATE-TOKEN' header on every request. Required for any private project; a public project's read endpoints can be reached without one, but Git… _(full docs in schema.json + component README)_ |
 | `ref` | `str` | — | Branch, tag, or commit SHA the file tree and file contents are read from. Unset (default): the project's default branch (GitLab's own default for both the tree and raw-file endpoints). Does not affect 'issues'/'merge_requests'. |
 | `resources` | `str` | `"files,issues,merge_requests"` | Comma-separated list of resources to extract: 'files' (repo tree walk + raw content fetch), 'issues' (issue text bodies), 'merge_requests' (merge request text bodies). |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource` column. 'multi_asset'… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data, whi… _(full docs in schema.json + component README)_ |
 | `file_extensions` | `str` | `".md,.txt,.rst"` | Comma-separated file-extension allowlist for the 'files' resource -- a repo's full tree can include thousands of irrelevant entries (source code, binaries, node_modules, lockfiles, ...); only paths ending in one of these… _(full docs in schema.json + component README)_ |
 | `path_prefix` | `str` | — | Scope the 'files' resource to paths starting with this prefix, e.g. 'docs/' to only fetch files under a docs directory. Unset (default): the whole tree. |
 | `issue_state` | `str` | — | Filter 'issues'/'merge_requests' by state: 'opened', 'closed', 'merged' (merge_requests only), or 'locked' (merge_requests only). Unset (default) returns every state. |

@@ -23,10 +23,15 @@ requests
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach these checks to |
-| `instance_host_env_var` | `str` | Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses. |
-| `api_token_env_var` | `str` | Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- the official anomalo Python client's own default auth header (its legacy_auth=True default; it only sends 'Authorization: Bearer' when a caller ex… _(full docs in schema.json + component README)_ |
 | `table_name` | `str` | Fully-qualified table name, 'warehouse.schema.table' (must have at least 2 dots) -- the official anomalo client itself requires this exact shape to resolve a table without also passing a separate warehouse_id. |
 | `check_ids` | `List[str]` | Anomalo check IDs to trigger and report -- one AssetCheckResult is emitted per id. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Anomalo login in this project (a service_login_resource component). It fills in whichever of these are left empty: instance_host_env_var, api_token_env_var. |
+| `api_token_env_var` | `str` | — | Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- the official anomalo Python client's own default auth header (its legacy_auth=True default; it only sends 'Authorization: Bearer' when a caller ex… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -39,6 +44,7 @@ requests
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `instance_host_env_var` | `str` | — | Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses. |
 | `run_date` | `str` | — | ISO date (YYYY-MM-DD) identifying which interval to run checks against (Anomalo's own 'interval_id'). Defaults to yesterday (UTC). |
 | `must_pass` | `bool` | `true` | When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking. |
 

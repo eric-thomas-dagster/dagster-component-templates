@@ -25,6 +25,17 @@
       "description": "GitHub repository the tools are scoped to, 'owner/repo'. Every call is pinned to this repo.",
       "required": true
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var, api_base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "GithubResource"
+      ]
+    },
     "token_env_var": {
       "type": "string",
       "default": "GITHUB_TOKEN",

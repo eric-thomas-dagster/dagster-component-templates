@@ -36,6 +36,18 @@
       "description": "Server timeout for the command (Fabric commandTimeout): 'HH:MM:SS', 'D.HH:MM:SS' or seconds. Unset: the service default.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Entra app login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Microsoft Entra app"
+    },
     "tenant_id_env_var": {
       "type": "string",
       "label": "Tenant Id Env Var",
@@ -78,28 +90,39 @@
     },
     "deps": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "Deps",
       "description": "Upstream asset keys this command runs after (lineage only).",
       "required": false
     },
     "owners": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "description": "Asset owners.",
       "required": false
     },
     "kinds": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "Kinds",
       "description": "Asset kinds (default azure, kusto).",
       "required": false
     },
     "partition_type": {
       "type": "string",
-      "enum": ["daily", "weekly", "monthly", "hourly"],
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly"
+      ],
       "label": "Partition Type",
       "description": "'daily' | 'weekly' | 'monthly' | 'hourly' to partition the asset (substitutes {partition_*} in command).",
       "required": false
@@ -111,6 +134,14 @@
       "required": false
     }
   },
-  "tags": ["azure", "kusto", "adx", "fabric", "eventhouse", "kql", "control-command"],
+  "tags": [
+    "azure",
+    "kusto",
+    "adx",
+    "fabric",
+    "eventhouse",
+    "kql",
+    "control-command"
+  ],
   "name": "Kusto Command"
 }

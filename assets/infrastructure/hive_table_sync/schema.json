@@ -37,11 +37,26 @@
       "required": true,
       "description": "Upstream asset providing the DataFrame whose columns and partition values the table must hold."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Apache Hive login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Apache Hive"
+    },
     "host": {
       "type": "string",
       "label": "Host",
-      "required": true,
-      "description": "HiveServer2 host name."
+      "required": false,
+      "description": "HiveServer2 host name.",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "port": {
       "type": "integer",

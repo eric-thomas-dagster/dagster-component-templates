@@ -18,25 +18,46 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Appcues login in this project (a service_login_resource component). It fills in whichever of these are left empty: account_id, api_key_env_var, api_secret_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Appcues"
+    },
     "account_id": {
       "type": "string",
       "label": "Account Id",
       "description": "Appcues account id (Settings > Installation in the Appcues UI).",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var holding the Appcues API key (used as the HTTP Basic auth username).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "api_secret_env_var": {
       "type": "string",
       "label": "Api Secret Env Var",
       "description": "Env var holding the Appcues API secret (used as the HTTP Basic auth password).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "region": {
       "type": "string",

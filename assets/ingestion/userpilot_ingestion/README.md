@@ -28,7 +28,13 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `api_key_env_var` | `str` | Env var holding the Userpilot API key (Environment Page in the Userpilot UI). Sent as 'Authorization: Token <key>'. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Userpilot login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, region. |
+| `api_key_env_var` | `str` | — | Env var holding the Userpilot API key (Environment Page in the Userpilot UI). Sent as 'Authorization: Token <key>'. |
 
 ### Catalog metadata
 
@@ -88,7 +94,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 |---|---|---|---|
 | `region` | `Literal['us', 'eu']` | `"us"` | Userpilot data region. 'us' -> appex.userpilot.io, 'eu' -> appex-eu.userpilot.io. |
 | `resources` | `str` | `"flows,user_properties,company_properties"` | Comma-separated list of lookup resources to extract: flows, user_properties, company_properties. The real Bulk Data Export API (raw events/users/companies) is an async submit-poll-download job and is NOT covered here --… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

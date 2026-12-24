@@ -71,16 +71,11 @@ execution (`dg.materialize`, `execute_in_process`) it is absent and only the run
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `deployment_url` | `str` | Full Dagster+ deployment URL, e.g. https://acme.dagster.cloud/prod. `auto` derives it at run time from DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's Dagster+ organization, and errors if it cannot (see README); an explic… _(full docs in schema.json + component README)_ |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: deployment_url, token_env_var. |
 | `token_env_var` | `str` | `"DAGSTER_CLOUD_API_TOKEN"` | Env var holding a Dagster+ API token with permission to manage custom metrics. |
 
 ### Execution
@@ -107,6 +102,7 @@ execution (`dg.materialize`, `execute_in_process`) it is absent and only the run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `deployment_url` | `str` | — | Full Dagster+ deployment URL, e.g. https://acme.dagster.cloud/prod. `auto` derives it at run time from DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's Dagster+ organization, and errors if it cannot (see README); an explic… _(full docs in schema.json + component README)_ |
 | `presets` | `List[str]` | `list()` | `f"Preset names: {', '.join(sorted(PRESETS))}. `auto` (alone or in the list) = at run time, register the presets named by the `{INSIGHTS_TAG_KEY}` tag of the assets in the code location."` |
 | `metrics` | `List[Dict[str, Any]]` | `list()` | Explicit entries: {metadata_key, unit_type, display_name?, description?}. |
 | `dry_run` | `bool` | `true` | Plan only: reads current definitions, performs NO mutation. Set false to write. |

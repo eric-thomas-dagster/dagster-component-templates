@@ -11,11 +11,26 @@
     }
   },
   "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Looker login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, client_id_env_var, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Looker"
+    },
     "base_url": {
       "description": "Looker instance base URL (e.g. 'https://mycompany.looker.com').",
       "type": "string",
       "label": "Base Url",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_id_env_var": {
       "description": "Env var with API3 client_id.",

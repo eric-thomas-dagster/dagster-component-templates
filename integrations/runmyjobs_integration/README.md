@@ -159,6 +159,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a RunMyJobs login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, api_key_env, runmyjobs_user_env, runmyjobs_password_env. |
 | `endpoint` | `str` | `"https://runmyjobs.internal:8443/RunMyJobs/api-rest"` | RunMyJobs REST API base URL (used when demo_mode=false). |
 
 ### Execution

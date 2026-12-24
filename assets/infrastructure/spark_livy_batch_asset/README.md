@@ -13,8 +13,13 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. |
-| `livy_url` | `str` | Base URL of the Livy server, e.g. 'http://livy-server:8998'. |
 | `file` | `str` | Path to the application file (jar or Python script), e.g. 's3://bucket/job.py' or 'hdfs:///jobs/job.jar'. The only field Livy itself requires. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Apache Livy login in this project (a service_login_resource component). It fills in whichever of these are left empty: livy_url, auth_username_env_var, auth_password_env_var. |
 
 ### Execution
 
@@ -67,12 +72,12 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `queue` | `str` | — | YARN queue to submit to. |
-| `proxy_user` | `str` | — | User to impersonate (Livy `proxyUser`; needs `livy.impersonation.enabled`). Unset = the Livy server's user. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `livy_url` | `str` | — | Base URL of the Livy server, e.g. 'http://livy-server:8998'. |
 | `class_name` | `str` | — | Application Java/Spark main class. Required for a JVM (jar) job; omit for a PySpark file. |
 | `args` | `List[str]` | — | Command line arguments for the application. |
 | `jars` | `List[str]` | — | Extra jars to include. |
@@ -84,6 +89,7 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | `executor_memory` | `str` | — | Executor process memory, e.g. '4g'. |
 | `executor_cores` | `int` | — | Number of cores per executor. |
 | `num_executors` | `int` | — | Number of executors to launch. |
+| `proxy_user` | `str` | — | User to impersonate when running the batch (Livy `proxyUser`; needs livy.impersonation.enabled on the server). Unset = the batch runs as the Livy server's user. |
 | `batch_name` | `str` | — | A name for the Livy batch. Defaults to the asset name. |
 | `spark_conf` | `Dict[str, str]` | — | Extra Spark configuration, e.g. {'spark.executor.memoryOverhead': '512m'}. |
 | `request_headers` | `Dict[str, str]` | — | Extra HTTP headers for every request, e.g. an Authorization header if Livy sits behind an authenticating proxy. |
@@ -91,7 +97,7 @@ Livy is a REST front door for `spark-submit`: one `POST /batches` creates a batc
 | `auth_password_env_var` | `str` | — | Env var holding the password for HTTP basic auth to Livy. Set together with auth_username_env_var. |
 | `request_timeout_seconds` | `int` | `60` | HTTP request timeout. |
 | `fail_on_batch_failure` | `bool` | `true` | Raise if the batch ends dead/killed/error. False materializes anyway with the state in metadata. |
-| `dry_run` | `bool` | `false` | Build and log the `POST /batches` body (metadata `request_body`) without contacting Livy. An empty string means false, so `dry_run: "{{ env.ADF_DRY_RUN }}"` is safe when the variable is unset. |
+| `dry_run` | `bool` | `false` | Build and log the POST /batches request body (recorded as metadata `request_body`) without contacting Livy: no submission, no polling, no credentials read. Accepts true/false strings; an empty string (an unset env var in… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | — |
 
 [//]: # (FIELDS:END)

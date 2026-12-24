@@ -18,11 +18,26 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Culture Amp login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Culture Amp"
+    },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Culture Amp Partner API OAuth2 client ID, issued when your integration is registered as a Culture Amp Product & Technology Partner.",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret": {
       "ui:widget": "password",

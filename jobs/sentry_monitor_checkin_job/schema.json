@@ -5,18 +5,21 @@
   "category": "jobs",
   "icon": "Clock",
   "attributes": {
-    "job_name": {"label": "Job Name", 
+    "job_name": {
+      "label": "Job Name",
       "description": "Dagster job name.",
       "type": "string",
       "required": true
     },
-    "schedule": {"label": "Schedule", 
+    "schedule": {
+      "label": "Schedule",
       "type": "string",
       "required": false,
       "description": "Cron expression (None = no schedule).",
       "x-dagster-widget": "cron"
     },
-    "default_status": {"label": "Default Status", 
+    "default_status": {
+      "label": "Default Status",
       "description": "'STOPPED' or 'RUNNING' — controls the Dagster schedule's default status.",
       "type": "string",
       "required": false,
@@ -27,39 +30,58 @@
       ],
       "ui:widget": "select"
     },
-    "tags": {"label": "Tags", 
+    "tags": {
+      "label": "Tags",
       "description": "Dagster job tags.",
       "type": "object",
       "required": false
     },
-    "dsn_env_var": {"label": "Dsn Env Var", 
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Sentry DSN login in this project (a service_login_resource component). It fills in whichever of these are left empty: dsn_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Sentry DSN"
+    },
+    "dsn_env_var": {
+      "label": "Dsn Env Var",
       "description": "Env var holding the Sentry DSN.",
       "type": "string",
       "required": false,
       "default": "SENTRY_DSN",
       "ui:widget": "env_var"
     },
-    "monitor_slug": {"label": "Monitor Slug", 
+    "monitor_slug": {
+      "label": "Monitor Slug",
       "type": "string",
       "required": true,
       "description": "Stable slug identifying the Sentry monitor."
     },
-    "environment": {"label": "Environment", 
+    "environment": {
+      "label": "Environment",
       "description": "Sentry environment tag (e.g. 'prod', 'staging').",
       "type": "string",
       "required": false
     },
-    "release": {"label": "Release", 
+    "release": {
+      "label": "Release",
       "description": "Sentry release tag.",
       "type": "string",
       "required": false
     },
-    "monitor_config": {"label": "Monitor Config", 
+    "monitor_config": {
+      "label": "Monitor Config",
       "type": "object",
       "required": false,
       "description": "Sentry monitor_config dict (schedule/checkin_margin/max_runtime/timezone). Auto-creates monitor on first check-in when set."
     },
-    "fail_on_error": {"label": "Fail On Error", 
+    "fail_on_error": {
+      "label": "Fail On Error",
       "description": "If True, the job step fails when the Sentry check-in raises. Default False for cron monitors — you don't want a Sentry outage to make your scheduler flap.",
       "type": "boolean",
       "required": false,

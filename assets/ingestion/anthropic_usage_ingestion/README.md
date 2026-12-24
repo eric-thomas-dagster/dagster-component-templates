@@ -47,7 +47,12 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `admin_api_key_env_var` | `str` | Env var holding an Anthropic Admin API key (sk-ant-admin...) -- organization-admin-only data, not a regular API key. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Anthropic admin login in this project (a service_login_resource component). It fills in whichever of these are left empty: admin_api_key_env_var. |
 
 ### Catalog metadata
 
@@ -105,6 +110,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `admin_api_key_env_var` | `str` | — | Env var holding an Anthropic Admin API key (sk-ant-admin...) -- organization-admin-only data, not a regular API key. |
 | `report_type` | `Literal['usage', 'cost', 'claude_code']` | `"usage"` | 'usage': token usage via GET /v1/organizations/analytics/usage (beta). 'cost': spend via GET /v1/organizations/analytics/cost (beta). 'claude_code': Claude Code activity (commits, lines of code, sessions, tool accept/rej… _(full docs in schema.json + component README)_ |
 | `starting_at` | `str` | — | Required when partition_type is unset. For report_type='usage'/'cost': RFC 3339 timestamp, e.g. '2026-11-01T00:00:00Z' (inclusive). For report_type='claude_code': a single day, 'YYYY-MM-DD' (this endpoint has no range, o… _(full docs in schema.json + component README)_ |
 | `ending_at` | `str` | — | report_type='usage'/'cost' only (ignored for 'claude_code', which has no range). RFC 3339 timestamp, exclusive -- required when time_bucket_width is set. On a partitioned run, the partition window's own end is used instead. |
@@ -115,7 +121,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | `actor_ids` | `List[str]` | — | report_type='usage' only. Filter to specific actor ids. |
 | `page_limit` | `int` | — | Rows (usage: 1-1000, default 20) or buckets (cost: 1-31, default 7; claude_code: default 20, max 1000) per page. Unset uses the API's own default. |
 | `resources` | `str` | — | Comma-separated report types to load in one run: any of usage, cost, claude_code. Unset (default): just report_type. Each report lands in its own table named after it. When claude_code is mixed with usage/cost, give star… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`. With several report types in `resources`, their rows are unioned into one returned DataFrame tagged by a `_resource_type` column (a single report is returned as is). 'mu… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

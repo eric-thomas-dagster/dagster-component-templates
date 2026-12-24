@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ImapInboxSourceComponent",
-  "description": "ImapInboxSourceComponent \u2014 fetch emails from an IMAP server.",
+  "description": "ImapInboxSourceComponent — fetch emails from an IMAP server.",
   "summary": "Fetch emails from an IMAP inbox.",
   "category": "source",
   "vertical": "productivity",
@@ -18,11 +18,26 @@
       "required": false,
       "description": "Output asset name."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Email inbox (IMAP) login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username_env_var, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Email inbox (IMAP)"
+    },
     "host": {
       "type": "string",
       "label": "Host",
       "required": false,
-      "description": "IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.)."
+      "description": "IMAP server hostname (imap.gmail.com / outlook.office365.com / etc.).",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "port": {
       "type": "integer",
@@ -43,14 +58,20 @@
       "label": "Username Env Var",
       "required": false,
       "description": "Env var containing the mailbox username (typically the email address).",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",
       "required": false,
       "description": "Env var containing the password (for Gmail use an app password).",
-      "ui:widget": "env_var"
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "mailbox": {
       "type": "string",
@@ -84,7 +105,7 @@
       "type": "boolean",
       "label": "Include Body Html",
       "required": false,
-      "description": "Emit the raw HTML body too (in addition to text). Off by default \u2014 adds bulk.",
+      "description": "Emit the raw HTML body too (in addition to text). Off by default — adds bulk.",
       "default": false
     },
     "fallback_html_to_text": {

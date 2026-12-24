@@ -18,6 +18,12 @@ Import AWS DMS entities as Dagster assets for orchestrating database migrations 
 |---|---|---|
 | `aws_region` | `str` | AWS region (e.g., us-east-1) |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id, aws_secret_access_key. |
+
 ### Execution
 
 | Field | Type | Default | Description |

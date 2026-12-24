@@ -71,6 +71,12 @@ Also requires `ffmpeg` in PATH, `pip install pyannote.audio` (pulls in `torch`/`
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame of audio file paths -- e.g. video_audio_extract_asset's output, or synthetic_audio_generator for a quick test fixture. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Hugging Face login in this project (a service_login_resource component). It fills in whichever of these are left empty: hf_token_env_var. |
+
 ### Execution
 
 | Field | Type | Default | Description |
@@ -111,7 +117,7 @@ Also requires `ffmpeg` in PATH, `pip install pyannote.audio` (pulls in `torch`/`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 

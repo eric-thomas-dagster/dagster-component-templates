@@ -25,6 +25,18 @@
       "description": "RudderStack workspace-level Service Access Token (Bearer), created under Workspace Settings -> Access Tokens.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a RudderStack login in this project (a service_login_resource component). It fills in whichever of these are left empty: service_access_token_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "RudderStack"
+    },
     "service_access_token_env_var": {
       "type": "string",
       "label": "Service Access Token Env Var",

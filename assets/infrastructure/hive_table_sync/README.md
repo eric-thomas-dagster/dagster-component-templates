@@ -21,8 +21,7 @@ Pair it with `dataframe_to_parquet` writing to `webhdfs://` with `{row.<column>}
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. The asset returns the upstream DataFrame unchanged. |
-| `upstream_asset_key` | `str` | Upstream asset providing the DataFrame whose columns and partition values the table must hold. |
-| `host` | `str` | HiveServer2 host name. |
+| `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset providing the DataFrame whose columns and partition values the table must hold. |
 | `table` | `str` | Table name. |
 | `location` | `str` | Table root directory, e.g. hdfs://namenode:8020/warehouse/sales.db/orders: the created table's LOCATION and the base of each partition's default location. |
 
@@ -30,6 +29,8 @@ Pair it with `dataframe_to_parquet` writing to `webhdfs://` with `{row.<column>}
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Apache Hive login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, username, password_env_var. |
+| `host` | `str` | — | HiveServer2 host name. |
 | `port` | `int` | `10000` | HiveServer2 Thrift port. |
 | `database` | `str` | `"default"` | Database of the table (also the session's database). |
 | `username` | `str` | — | User name (LDAP/CUSTOM login, or the user the session runs as). |

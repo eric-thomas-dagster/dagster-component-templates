@@ -69,12 +69,16 @@ Set `destination` to persist directly to any dlt-supported destination
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `client_id` | `str` | OAuth 2.0 client (application) ID from your Microsoft Entra ID (Azure AD) app registration. |
-| `client_secret_env_var` | `str` | Env var holding the OAuth 2.0 client secret from your app registration. |
-| `refresh_token_env_var` | `str` | Env var holding a user-consented OAuth refresh token (obtained once via the Microsoft identity platform's authorization-code flow with scope 'https://ads.microsoft.com/msads.manage offline_access' -- this one-time intera… _(full docs in schema.json + component README)_ |
 | `developer_token_env_var` | `str` | Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal). |
 | `customer_id` | `str` | Microsoft Advertising CustomerId (the manager/customer account identifier) that owns account_id. |
-| `account_id` | `str` | Microsoft Advertising AccountId to extract campaign data from. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Advertising login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env_var, refresh_token_env_var, account_id. |
+| `client_id` | `str` | — | OAuth 2.0 client (application) ID from your Microsoft Entra ID (Azure AD) app registration. |
+| `client_secret_env_var` | `str` | — | Env var holding the OAuth 2.0 client secret from your app registration. |
 
 ### Catalog metadata
 
@@ -131,10 +135,12 @@ Set `destination` to persist directly to any dlt-supported destination
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `tenant_id` | `str` | `"common"` | Microsoft identity platform (Azure AD) tenant id for your app registration's token endpoint, e.g. a GUID, or 'common'/'organizations'/'consumers' for a multi-tenant app registration. Microsoft Advertising accounts are mo… _(full docs in schema.json + component README)_ |
+| `refresh_token_env_var` | `str` | — | Env var holding a user-consented OAuth refresh token (obtained once via the Microsoft identity platform's authorization-code flow with scope 'https://ads.microsoft.com/msads.manage offline_access' -- this one-time intera… _(full docs in schema.json + component README)_ |
 | `oauth_scope` | `str` | `"https://ads.microsoft.com/msads.manage offline_access"` | OAuth scope requested on refresh. Microsoft's docs are inconsistent about 'msads.manage' vs 'ads.manage' across different guide pages -- confirm the exact scope your app registration was granted before changing this default. |
+| `account_id` | `str` | — | Microsoft Advertising AccountId to extract campaign data from. |
 | `campaign_type` | `str` | `"Search"` | Microsoft Advertising CampaignType filter for GetCampaignsByAccountId (e.g. 'Search', 'Shopping', 'DynamicSearchAds', 'Audience', 'Hotel'). The API defaults to 'Search' if unset, so this is set explicitly rather than rel… _(full docs in schema.json + component README)_ |
 | `resources` | `str` | `"campaigns,ad_groups,ads"` | Comma-separated resources to extract: 'campaigns' (GetCampaignsByAccountId), 'ad_groups' (GetAdGroupsByCampaignId, one call per campaign returned), 'ads' (GetAdsByAdGroupId, one call per ad group returned -- requires 'ad… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |

@@ -138,6 +138,7 @@ repo_notes: |
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Dagster+ login in this project (a service_login_resource component). It fills in whichever of these are left empty: deployment_url, token_env_var. |
 | `deployment_url` | `str` | `_AUTO` | Full Dagster+ deployment URL, e.g. https://acme.dagster.cloud/prod. 'auto' derives it at run time from DAGSTER_CLOUD_DEPLOYMENT_NAME + the instance's Dagster+ organization -- resolvable for the plain resource (it sees th… _(full docs in schema.json + component README)_ |
 | `repo` | `str` | — | GitHub repository 'owner/repo' this deployment's code lives in -- required for deprecation_report and for project_overview's dependency/package-risk scan (pyproject.toml, lock files). Without it, deprecation_report refus… _(full docs in schema.json + component README)_ |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var holding a GitHub token with read access to `repo`. |

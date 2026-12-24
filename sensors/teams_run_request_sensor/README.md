@@ -184,6 +184,12 @@ See `example.yaml` (also shows a `job_name` trigger with an explicit `owners:` l
 | `triggers` | `List[TriggerSpec]` | Phrase-to-target mappings this sensor recognizes. At least one required. |
 | `oauth_state_dir` | `str` | Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's '.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft ever issues one. Without a durable place to persist it, the next… _(full docs in schema.json + component README)_ |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |

@@ -23,6 +23,7 @@ Endpoints verified directly against [qlik.dev's Reloads API reference](https://q
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Qlik Cloud login in this project (a service_login_resource component). It fills in whichever of these are left empty: tenant_url_env_var, api_key_env_var. |
 | `api_key_env_var` | `str` | `"QLIK_CLOUD_API_KEY"` | Env var holding a Qlik Cloud API key (Bearer token -- see qlik.dev's 'generate your first API key'). |
 
 ### Execution

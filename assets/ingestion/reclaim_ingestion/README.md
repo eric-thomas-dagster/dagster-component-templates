@@ -41,6 +41,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | Reclaim.ai API token (Bearer), generated at app.reclaim.ai/settings/developer. |
+| `resource_key` | `str` | — | Name (resource_key) of a Reclaim.ai login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var. |
 | `api_token_env_var` | `str` | — | Env var holding the Reclaim.ai API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata
@@ -100,7 +101,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resources` | `str` | `"tasks,events,habits"` | Comma-separated list of resources to extract: tasks, events, habits. 'events' expands to a single GET /api/events/v2 resource; 'habits' expands to two resources (habits_daily from /api/assist/habits/daily, and habit_temp… _(full docs in schema.json + component README)_ |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `event_start_date` | `str` | — | Start date (ISO 'YYYY-MM-DD') for the 'events' resource's required `start` query param on GET /api/events/v2. Defaults to today (UTC) if unset. |
 | `event_end_date` | `str` | — | End date (ISO 'YYYY-MM-DD') for the 'events' resource's required `end` query param on GET /api/events/v2. Defaults to 30 days from today (UTC) if unset. |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |

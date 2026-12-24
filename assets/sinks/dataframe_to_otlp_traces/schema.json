@@ -27,11 +27,26 @@
       "required": true,
       "description": "Asset key of upstream DataFrame"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an OpenTelemetry collector login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, bearer_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "OpenTelemetry collector"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",
-      "required": true,
-      "description": "OTLP/HTTP endpoint base URL"
+      "required": false,
+      "description": "OTLP/HTTP endpoint base URL",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "service_name": {
       "type": "string",

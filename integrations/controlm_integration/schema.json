@@ -19,6 +19,18 @@
       "description": "Simulate the Automation API on stdout (no external calls; every job reports 'Ended OK'). For demos and tests only. Default false (was true).",
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Control-M login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, controlm_user_env, controlm_password_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Control-M"
+    },
     "endpoint": {
       "type": "string",
       "label": "Endpoint",
@@ -131,7 +143,10 @@
     },
     "partition_type": {
       "type": "string",
-      "enum": ["daily", "none"],
+      "enum": [
+        "daily",
+        "none"
+      ],
       "label": "Partition Type",
       "required": false,
       "default": "daily",

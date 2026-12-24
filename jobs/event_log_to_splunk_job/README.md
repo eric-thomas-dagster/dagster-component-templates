@@ -55,6 +55,12 @@ SPLUNK_HEC_TOKEN=<hec-token>    # from Splunk: Settings → Data Inputs → HTTP
 |---|---|---|
 | `job_name` | `str` | Dagster job name |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Splunk HEC login in this project (a service_login_resource component). It fills in whichever of these are left empty: hec_url, hec_token_env. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

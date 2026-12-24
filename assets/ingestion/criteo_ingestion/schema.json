@@ -18,19 +18,37 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Criteo login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id_env_var, client_secret_env_var, base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Criteo"
+    },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Criteo app's client ID (Criteo Partners Portal, grant type 'Client Credentials').",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_secret_env_var": {
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Criteo app's client secret.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "base_url": {
       "type": "string",

@@ -6,16 +6,12 @@ Wraps `dagster-looker`'s LookerResource to surface Looker explores, dashboards, 
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `base_url` | `str` | Looker instance base URL (e.g. 'https://mycompany.looker.com'). |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Looker login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, client_id_env_var, client_secret_env_var. |
+| `base_url` | `str` | — | Looker instance base URL (e.g. 'https://mycompany.looker.com'). |
 | `client_id_env_var` | `str` | `"LOOKER_CLIENT_ID"` | Env var with API3 client_id. |
 | `client_secret_env_var` | `str` | `"LOOKER_CLIENT_SECRET"` | Env var with API3 client_secret. |
 

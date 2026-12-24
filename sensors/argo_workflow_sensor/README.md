@@ -24,6 +24,7 @@ Two modes — set exactly one:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Argo Workflows login in this project (a service_login_resource component). It fills in whichever of these are left empty: host_env_var, token_env_var. |
 | `host_env_var` | `str` | `"ARGO_SERVER_URL"` | Env var with Argo Server base URL (e.g. https://argo.mycompany.com). |
 | `token_env_var` | `str` | `"ARGO_TOKEN"` | Env var with the bearer token for the Argo Server. Leave empty for clusters with anonymous read enabled. |
 

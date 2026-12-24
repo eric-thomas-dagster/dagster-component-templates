@@ -59,6 +59,85 @@ def _default_run_date() -> str:
     return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
 class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     """Trigger an Anomalo check run for a table and surface each configured check as its own
     Dagster asset check (one AssetCheckResult per check_id, not a single aggregate result).
@@ -78,12 +157,17 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     asset_key: str = Field(description="Asset key to attach these checks to")
-    instance_host_env_var: str = Field(
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of an Anomalo login in this project (a service_login_resource component). It fills in whichever of these are left empty: instance_host_env_var, api_token_env_var.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
+    instance_host_env_var: Optional[str] = Field(default=None, 
         description="Env var with the Anomalo instance URL (e.g. 'https://yourco.anomalo.com'), "
                     "same convention the official anomalo Python client's own ANOMALO_INSTANCE_HOST uses.",
         json_schema_extra={"ui:widget": "env_var"},
     )
-    api_token_env_var: str = Field(
+    api_token_env_var: Optional[str] = Field(default=None, 
         description="Env var with the Anomalo API token, sent as 'X-Anomalo-Token: <token>' -- "
                     "the official anomalo Python client's own default auth header (its "
                     "legacy_auth=True default; it only sends 'Authorization: Bearer' when a "
@@ -111,6 +195,7 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Anomalo Check", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"instance_host_env_var": "base_url_env_var", "api_token_env_var": "secret_env_var"}, required=["instance_host_env_var", "api_token_env_var"], service="Anomalo")
         from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, multi_asset_check
 
         _self = self

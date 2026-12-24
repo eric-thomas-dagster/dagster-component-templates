@@ -29,6 +29,18 @@
       "required": false,
       "default": "lineage_graph"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Collibra login in this project (a service_login_resource component). It fills in whichever of these are left empty: catalog_url, api_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Collibra"
+    },
     "catalog_url": {
       "description": "Catalog endpoint base URL.",
       "type": "string",

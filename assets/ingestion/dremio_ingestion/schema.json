@@ -3,7 +3,6 @@
   "description": "Run a SQL query on a Dremio cluster and get the results as a table.",
   "summary": "Run a SQL query against a Dremio cluster and load the results.",
   "category": "source",
-
   "vertical": "database",
   "icon": "si:dremio",
   "x-dagster-io": {
@@ -19,11 +18,26 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Dremio login in this project (a service_login_resource component). It fills in whichever of these are left empty: host, auth_token_env_var, auth_username_env_var, auth_password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Dremio"
+    },
     "host": {
       "type": "string",
       "label": "Host",
       "description": "Coordinator URL incl. scheme (e.g. 'http://localhost:9047').",
-      "required": true
+      "required": false,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "query": {
       "type": "string",

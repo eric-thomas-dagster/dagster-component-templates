@@ -37,12 +37,13 @@ As a safety net independent of `write_disposition`, the returned DataFrame is al
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `client_id` | `str` | Dropbox app client ID (used for the OAuth2 refresh-token exchange). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dropbox login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var. |
+| `client_id` | `str` | — | Dropbox app client ID (used for the OAuth2 refresh-token exchange). |
 | `client_secret` | `str` | — | Dropbox app client secret. |
 | `client_secret_env_var` | `str` | — | Env var holding the OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 

@@ -34,6 +34,18 @@
       "required": false,
       "description": "Fallback chain on invocation error."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Vercel AI Gateway login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, api_base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Vercel AI Gateway"
+    },
     "api_key_env_var": {
       "description": "Env var with the Vercel API token (create at https://vercel.com/account/tokens).",
       "label": "API Key Env Var",

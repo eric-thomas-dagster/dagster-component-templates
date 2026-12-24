@@ -37,9 +37,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Name of the asset that will hold the data |
-| `account` | `str` | Tealium account name. |
 | `profile` | `str` | Tealium profile name (within the account). |
-| `username` | `str` | Tealium API username (email), used with api_key to mint a 30-minute bearer token via the v3 auth endpoint. |
 | `lookup_attribute_id` | `str` | The visitor attribute ID to look up by (e.g. 'crm_id', 'email_hash') -- passed as the `attributeId` query param on every visitor-profile call. |
 | `lookup_values` | `str` | Comma-separated list of known identifier values (matching lookup_attribute_id) to fetch visitor profiles for. Tealium's real API has no bulk 'list all visitors' endpoint; one dlt resource is created per value. |
 
@@ -47,6 +45,9 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Tealium login in this project (a service_login_resource component). It fills in whichever of these are left empty: account, username, api_key_env_var. |
+| `account` | `str` | — | Tealium account name. |
+| `username` | `str` | — | Tealium API username (email), used with api_key to mint a 30-minute bearer token via the v3 auth endpoint. |
 | `api_key` | `str` | — | Tealium API key, used in place of a password in the v3 auth endpoint's `key` form field. |
 | `api_key_env_var` | `str` | — | Env var holding the Tealium API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
@@ -107,7 +108,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `include_historical` | `bool` | `false` | If True, also fetch each identifier's historical profile (GET .../visitor/historical/...) alongside its live profile. |
-| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every per-identifier visitor-profile resource generated from `lookup_values` (and `include_… _(full docs in schema.json + component README)_ |
+| `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
 | `hash_salt` | `str` | — | Salt for hash_columns. Required (this or hash_salt_env_var) when hash_columns is set -- a hardcoded/shared salt would let the hash be reversed by dictionary attack on common values. Use "{{ env.VAR_NAME }}" for the inlin… _(full docs in schema.json + component README)_ |
 | `hash_salt_env_var` | `str` | — | Alternative to hash_salt: name of an env var holding the salt. Resolved at run-time. |

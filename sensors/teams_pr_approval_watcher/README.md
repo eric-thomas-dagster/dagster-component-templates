@@ -63,6 +63,7 @@ Same delegated OAuth2 refresh-token Azure AD app registration as [`teams_agent_r
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var holding the primary GitHub token (reads, checks CI). |
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 

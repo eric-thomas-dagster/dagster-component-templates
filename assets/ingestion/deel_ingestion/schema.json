@@ -697,6 +697,18 @@
       "description": "Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data, which you can run and schedule on its own.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Deel login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Deel"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",

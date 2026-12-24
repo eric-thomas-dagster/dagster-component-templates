@@ -24,6 +24,18 @@
       "required": true,
       "description": "PostHog project ID (numeric)."
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PostHog login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_host, api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "PostHog"
+    },
     "api_host": {
       "description": "PostHog API host. Use 'https://us.i.posthog.com' (default) for US Cloud, 'https://eu.i.posthog.com' for EU Cloud, or your self-hosted URL.",
       "label": "API Host",

@@ -24,6 +24,18 @@
       "description": "The Trade Desk partner ID that scopes the advertiser/campaign query.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a The Trade Desk login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_token_env_var, login_env_var, password_env_var, base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "The Trade Desk"
+    },
     "api_token_env_var": {
       "type": "string",
       "label": "Api Token Env Var",

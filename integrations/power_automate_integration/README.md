@@ -183,6 +183,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Power Automate login in this project (a service_login_resource component). It fills in whichever of these are left empty: endpoint, power_automate_tenant_env, power_automate_client_id_env, power_… _(full docs in schema.json + component README)_ |
 | `endpoint` | `str` | `"https://api.flow.microsoft.com"` | Power Automate REST API base URL (used when demo_mode=false). |
 
 ### Execution

@@ -18,26 +18,47 @@
       "description": "Name of the asset that will hold the data",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an Etsy login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, client_id_env_var, refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Etsy"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Env var holding the Etsy app's keystring -- sent as the x-api-key header on EVERY request (Etsy requires this in addition to the bearer token). This is the same value as client_id below for a standard Etsy app.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "client_id_env_var": {
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Etsy OAuth client_id (the app's keystring).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "refresh_token_env_var": {
       "type": "string",
       "label": "Refresh Token Env Var",
       "description": "Env var holding a previously-issued Etsy OAuth refresh_token. Getting the FIRST refresh_token requires one manual, interactive PKCE authorization in a browser (Etsy's apps are 'public' OAuth clients, no client_secret) -- this component only performs the ongoing server-to-server refresh, not that initial authorization.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "shop_id": {
       "type": "string",

@@ -143,3 +143,51 @@ def test_job_runs_launched_per_new_upstream_materialization(mod, instance):
     assert [r.partition_key for r in third.run_requests] == ["eu|2026-06-14"]
     assert _added(third) == []
     assert third.run_requests[0].run_key != result.run_requests[0].run_key
+
+
+# --- process_existing ------------------------------------------------------------------------
+
+def test_process_existing_default_requests_runs_for_existing_materializations(mod, instance):
+    component = _build(mod, job_name="aggregate_regional_sales", upstream_asset_key="regional_sales")
+    assert component.process_existing is True
+    _report(instance, "us|2026-06-14T03:00:00")
+    result = _tick(_sensor(component), instance)
+    assert [r.partition_key for r in result.run_requests] == ["us|2026-06-14"]
+
+
+def test_process_existing_false_records_existing_materializations_without_runs(mod, instance):
+    component = _build(mod, job_name="aggregate_regional_sales", upstream_asset_key="regional_sales",
+                       process_existing=False)
+    sensor = _sensor(component)
+    for region in ("us", "eu"):
+        _report(instance, f"{region}|2026-06-14T03:00:00")
+    first = _tick(sensor, instance)
+    assert not first.run_requests
+    newest = instance.fetch_materializations(dg.AssetKey(["regional_sales"]), limit=1).records[0].storage_id
+    assert first.cursor == str(newest)
+
+    # only materializations after the first evaluation launch runs
+    _report(instance, "apac|2026-06-15T01:00:00")
+    second = _tick(sensor, instance, cursor=first.cursor)
+    assert [r.partition_key for r in second.run_requests] == ["apac|2026-06-15"]
+
+
+def test_process_existing_false_with_no_materializations_yet(mod, instance):
+    component = _build(mod, job_name="aggregate_regional_sales", upstream_asset_key="regional_sales",
+                       process_existing=False)
+    sensor = _sensor(component)
+    first = _tick(sensor, instance)
+    assert not first.run_requests and first.cursor == "0"
+    _report(instance, "us|2026-06-14T03:00:00")
+    second = _tick(sensor, instance, cursor=first.cursor)
+    assert [r.partition_key for r in second.run_requests] == ["us|2026-06-14"]
+
+
+def test_process_existing_false_still_adds_dynamic_partition_keys(mod, instance):
+    instance.add_dynamic_partitions("regional_sales", ["us|2026-06-14T03:00:00"])
+    component = _build(mod, job_name="aggregate_regional_sales", upstream_asset_key="regional_sales",
+                       process_existing=False)
+    _report(instance, "us|2026-06-14T03:00:00")
+    first = _tick(_sensor(component), instance)
+    assert not first.run_requests
+    assert _added(first) == ["us|2026-06-14"]

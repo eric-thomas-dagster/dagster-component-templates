@@ -247,6 +247,16 @@ class DynamicPartitionMappingSensorComponent(dg.Component, dg.Model, dg.Resolvab
         ),
     )
     upstream_asset_key: Optional[str] = Field(default=None, description="With `job_name` (required then): slash-delimited key of the upstream asset whose partition materializations trigger runs. Its partition keys go through the same mapping_mode as the dynamic partition keys.")
+    process_existing: bool = Field(
+        default=True,
+        description=(
+            "With `job_name`: True (default): the first evaluation (empty cursor) treats every upstream "
+            "materialization that already exists as new and requests runs for it. False: the first evaluation "
+            "only records the newest existing materialization in the cursor and requests no runs, so runs start "
+            "only for materializations after the sensor first runs. Dynamic partition keys are added (and pruned) "
+            "as usual either way."
+        ),
+    )
 
     minimum_interval_seconds: Optional[int] = Field(default=None, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
@@ -363,7 +373,18 @@ class DynamicPartitionMappingSensorComponent(dg.Component, dg.Model, dg.Resolvab
             # materialization (cursor = last seen event storage id).
             run_requests: List[dg.RunRequest] = []
             new_cursor = context.cursor
-            if self.job_name:
+            if self.job_name and not context.cursor and not self.process_existing:
+                # First evaluation with process_existing=False: record where the upstream's
+                # materializations stand now (cursor "0" when there are none) and request no runs.
+                newest = context.instance.fetch_materializations(
+                    dg.AssetKey.from_user_string(self.upstream_asset_key), limit=1, ascending=False,
+                ).records
+                new_cursor = str(newest[0].storage_id) if newest else "0"
+                context.log.info(
+                    "first evaluation: existing upstream materializations recorded as handled, not "
+                    f"requested (process_existing: false); cursor={new_cursor}"
+                )
+            elif self.job_name:
                 after_id = int(context.cursor) if (context.cursor or "").isdigit() else None
                 records = context.instance.fetch_materializations(
                     dg.AssetRecordsFilter(

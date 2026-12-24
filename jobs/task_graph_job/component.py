@@ -74,6 +74,50 @@ _RETRY_BACKOFFS = {"fixed": None, "linear": dg.Backoff.LINEAR, "exponential": dg
 # config `resources: {params: {config: {...}}}`).
 PARAMS_RESOURCE_KEY = "params"
 
+# Run tag / op tag / metadata key names. Each is also written under its older `airflow/...` name
+# (LEGACY_KEYS) so existing readers keep working; where this module reads a key it accepts either.
+TASK_ID_KEY = "task/id"                          # step output, outlet materialization and op tag: the step id
+TASK_STATE_KEY = "task/state"                    # step output: success / skipped / failed / upstream_failed / ...
+TASK_OUTPUTS_KEY = "task/outputs"                # step output: {key: value} of the step's JSON outputs
+TASK_OUTPUTS_PUSHED_KEY = "task/outputs_pushed"  # step output: previews of values pushed during the step
+TASK_BRANCH_FOLLOWED_KEY = "task/branch_followed"  # branch step output: the step ids it followed
+TASK_BRANCH_TAG = "task/branch"                  # op tag on a branch step
+TASK_TRIGGER_RULE_TAG = "task/trigger_rule"      # op tag: the step's trigger_rule
+TASK_OUTLET_URI_KEY = "task/outlet_uri"          # outlet materialization: the outlet's name when it isn't the key
+TASK_LEAF_STATES_KEY = "task/leaf_states"        # run failure: {leaf step id: state} of the leaves that failed
+TRIGGER_EVENTS_TAG = "trigger/asset_events"      # run tag: {asset key: [storage ids]}, set by asset_to_job_trigger_sensor
+LEGACY_KEYS = {
+    TASK_ID_KEY: "airflow/task_id",
+    TASK_STATE_KEY: "airflow/state",
+    TASK_OUTPUTS_KEY: "airflow/xcom",
+    TASK_OUTPUTS_PUSHED_KEY: "airflow/xcom_pushed",
+    TASK_BRANCH_FOLLOWED_KEY: "airflow/followed",
+    TASK_BRANCH_TAG: "airflow/branch",
+    TASK_TRIGGER_RULE_TAG: "airflow/trigger_rule",
+    TASK_OUTLET_URI_KEY: "airflow/uri",
+    TASK_LEAF_STATES_KEY: "airflow/leaf_states",
+    TRIGGER_EVENTS_TAG: "airflow/triggering_asset_events",
+}
+_ALL_KEYS = frozenset(LEGACY_KEYS) | frozenset(LEGACY_KEYS.values())
+
+
+def _with_legacy(d: dict) -> dict:
+    """`d` plus, for each neutral key in it, the same value under the key's older `airflow/...` name."""
+    out = dict(d)
+    for k, v in d.items():
+        old = LEGACY_KEYS.get(k)
+        if old is not None:
+            out[old] = v
+    return out
+
+
+def _key_get(d, key: str, default=None):
+    """`d[key]`, else the value under the key's older `airflow/...` name, else `default`."""
+    d = d or {}
+    if key in d:
+        return d[key]
+    return d.get(LEGACY_KEYS.get(key, key), default)
+
 # Exceptions a python step raises to skip itself, matched by class NAME so a callable can define
 # its own `class SkipStep(Exception)` (or raise Airflow's AirflowSkipException) without importing
 # this module -- the component file may be loaded under a different module name in a project.
@@ -707,10 +751,9 @@ def _airflow_context(context, step: dict, job_name: str, params: dict,
 # assets: outlets, inlet / triggering events, XComs of other runs
 # ---------------------------------------------------------------------------------------------
 
-TRIGGER_EVENTS_TAG = "airflow/triggering_asset_events"   # {asset key: [storage ids]}, set by asset_to_job_trigger_sensor
 INLET_EVENTS_LIMIT = 100                                 # newest materializations `inlet_events[asset]` returns
 XCOM_RUNS_LIMIT = 50                                     # runs a cross-run xcom_pull looks back through
-XCOM_METADATA_LIMIT = 65536                              # bytes of JSON kept as a step's `airflow/xcom` metadata
+XCOM_METADATA_LIMIT = 65536                              # bytes of JSON kept as a step's `task/outputs` metadata
 
 
 def _asset_map(v, what: str) -> Optional[Dict[str, str]]:
@@ -796,9 +839,9 @@ def _event_obj(instance, record, asset, runs: Dict[str, Optional[str]]) -> "_Obj
         runs[rid] = run.job_name if run is not None else None
     return _Obj(
         f"AssetEvent({asset.uri!r}, run {rid})",
-        extra={k: v for k, v in md.items() if not k.startswith(("airflow/", "dagster/"))},
+        extra={k: v for k, v in md.items() if k not in _ALL_KEYS and not k.startswith(("airflow/", "dagster/"))},
         timestamp=datetime.datetime.fromtimestamp(entry.timestamp, tz=datetime.timezone.utc),
-        source_run_id=rid, source_dag_id=runs[rid], source_task_id=md.get("airflow/task_id") or entry.step_key,
+        source_run_id=rid, source_dag_id=runs[rid], source_task_id=_key_get(md, TASK_ID_KEY) or entry.step_key,
         source_map_index=-1, partition_key=getattr(mat, "partition", None), storage_id=record.storage_id,
         asset=asset, dataset=asset, uri=asset.uri,
     )
@@ -862,7 +905,7 @@ def _triggering_events(context) -> "_AssetEvents":
     for a run started any other way (as Airflow's is for a manual run)."""
     out = _AssetEvents()
     try:
-        raw = (context.run.tags or {}).get(TRIGGER_EVENTS_TAG)
+        raw = _key_get(context.run.tags, TRIGGER_EVENTS_TAG)
         ids = json.loads(raw) if raw else {}
     except Exception:
         return out
@@ -886,15 +929,15 @@ def _outlet_materializations(step: dict, outlet_events: "_OutletEvents") -> List
         seen.add(key)
         ev = outlet_events.events.get(key.to_user_string())
         md = {str(k): _md_value(v) for k, v in dict(getattr(ev, "extra", None) or {}).items()}
-        md["airflow/task_id"] = step["id"]
+        md[TASK_ID_KEY] = step["id"]
         if name != ks:
-            md["airflow/uri"] = name
-        out.append(dg.AssetMaterialization(asset_key=key, metadata=md))
+            md[TASK_OUTLET_URI_KEY] = name
+        out.append(dg.AssetMaterialization(asset_key=key, metadata=_with_legacy(md)))
     return out
 
 
 def _xcom_record(value, pushed: Optional[dict], mapping: Optional[dict]) -> Optional[dict]:
-    """The step's XComs as JSON for its `airflow/xcom` metadata ({key: value}, `return_value` included), so a later run
+    """The step's XComs as JSON for its `task/outputs` metadata ({key: value}, `return_value` included), so a later run
     (`xcom_pull(dag_id=..., include_prior_dates=True)`) can read them. Values that aren't JSON are left out."""
     data = {}
     for k, v in [*(pushed or {}).items(), *(mapping or {}).items(), ("return_value", value)]:
@@ -908,7 +951,8 @@ def _xcom_record(value, pushed: Optional[dict], mapping: Optional[dict]) -> Opti
 
 def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Optional[str] = None) -> Any:
     """An XCom of another run: `run_id`'s, else the newest earlier run of job `dag_id` where task `task_id` recorded
-    `key` (a task_graph_job step records its XComs as `airflow/xcom` metadata). None when there is none."""
+    `key` (a task_graph_job step records its XComs as `task/outputs` metadata, and under the older name
+    `airflow/xcom`). None when there is none."""
     inst = context.instance
     if run_id:
         run_ids = [str(run_id)]
@@ -918,9 +962,9 @@ def _xcom_from_runs(context, dag_id: str, task_id: str, key: str, run_id: Option
     for rid in run_ids:
         for rec in inst.get_records_for_run(rid, of_type=dg.DagsterEventType.STEP_OUTPUT).records:
             md = _md_python(getattr(rec.event_log_entry.dagster_event.event_specific_data, "metadata", None))
-            if md.get("airflow/task_id") != task_id:
+            if _key_get(md, TASK_ID_KEY) != task_id:
                 continue
-            data = md.get("airflow/xcom")
+            data = _key_get(md, TASK_OUTPUTS_KEY)
             if isinstance(data, dict) and key in data:
                 return data[key]
     return None
@@ -1295,9 +1339,9 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             delay=step["retry_delay_seconds"] if step.get("retry_delay_seconds") is not None else 1,
             backoff=_RETRY_BACKOFFS[step["retry_backoff"]],
         )
-    tags = {"airflow/task_id": sid, "airflow/trigger_rule": step["trigger_rule"], **(step.get("op_tags") or {})}
+    tags = {**_with_legacy({TASK_ID_KEY: sid, TASK_TRIGGER_RULE_TAG: step["trigger_rule"]}), **(step.get("op_tags") or {})}
     if is_branch:
-        tags["airflow/branch"] = "true"
+        tags.update(_with_legacy({TASK_BRANCH_TAG: "true"}))
     if plan.get("fan_in_hook") and any(fan for _n, _s, fan in wiring):
         tags[FAN_IN_TAG] = "true"  # only in jobs that use the readiness hook (see _ensure_fan_in_readiness)
 
@@ -1428,15 +1472,15 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         return env
 
     def _success_metadata(value, followed=None, pushed=None, mapping=None):
-        md = {"airflow/state": "success", "value": _preview(value), "airflow/task_id": sid}
+        md = {TASK_STATE_KEY: "success", "value": _preview(value), TASK_ID_KEY: sid}
         xcom = _xcom_record(value, pushed, mapping)
         if xcom is not None:
-            md["airflow/xcom"] = dg.MetadataValue.json(xcom)
+            md[TASK_OUTPUTS_KEY] = dg.MetadataValue.json(xcom)
         if is_branch:
-            md["airflow/followed"] = dg.MetadataValue.json(followed or [])
+            md[TASK_BRANCH_FOLLOWED_KEY] = dg.MetadataValue.json(followed or [])
         if pushed:
-            md["airflow/xcom_pushed"] = dg.MetadataValue.json({k: _preview(v) for k, v in pushed.items()})
-        return md
+            md[TASK_OUTPUTS_PUSHED_KEY] = dg.MetadataValue.json({k: _preview(v) for k, v in pushed.items()})
+        return _with_legacy(md)
 
     @dg.op(
         name=def_name,
@@ -1461,13 +1505,13 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 value, followed, mapping, pushed, mats = _execute(context, values, keyvals)
             except _Skipped as s:
                 context.log.info(f"[{sid}] skipped: {s}")
-                yield dg.Output(None, "state", metadata={"airflow/state": "skipped", "reason": str(s), **s.metadata})
+                yield dg.Output(None, "state", metadata=_with_legacy({TASK_STATE_KEY: "skipped", "reason": str(s), **s.metadata}))
                 return
             except Exception as e:
                 if not (step.get("teardown") and context.retry_number >= step["retries"]):
                     raise
                 context.log.error(f"[{sid}] teardown failed (the run doesn't fail for it, as in Airflow): {type(e).__name__}: {e}")
-                yield dg.Output(None, "state", metadata={"airflow/state": "failed", "error": str(e)[:2000]})
+                yield dg.Output(None, "state", metadata=_with_legacy({TASK_STATE_KEY: "failed", "error": str(e)[:2000]}))
                 return
             yield from mats
             if is_branch:
@@ -1500,12 +1544,12 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 yield dg.Output(_envelope(state, None, **extra), f"to_{_flat_name(c)}")
             for k in keys:
                 yield dg.Output(_envelope(state, None, key=k, **extra), k)
-            yield dg.Output(_envelope(state, None, **extra), "result", metadata={**md, "airflow/task_id": sid})
+            yield dg.Output(_envelope(state, None, **extra), "result", metadata=_with_legacy({**md, TASK_ID_KEY: sid}))
 
         decision = _decide(step["trigger_rule"], states)
         if decision != "run":
             context.log.info(f"[{sid}] not run ({decision}); trigger_rule={step['trigger_rule']}, upstream={states}")
-            yield from _all_outputs(decision, {"airflow/state": decision, "upstream_states": dg.MetadataValue.json(states)})
+            yield from _all_outputs(decision, {TASK_STATE_KEY: decision, "upstream_states": dg.MetadataValue.json(states)})
             return
         # upstreams that produced no value (skipped / failed / not run) pass None
         values = {u: (envs.get((u, None), {}).get("value") if states[u] == "success" else None) for u in deps}
@@ -1517,13 +1561,13 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             value, followed, mapping, pushed, mats = _execute(context, values, keyvals)
         except _Skipped as s:
             context.log.info(f"[{sid}] skipped: {s}")
-            yield from _all_outputs("skipped", {"airflow/state": "skipped", "reason": str(s), **s.metadata})
+            yield from _all_outputs("skipped", {TASK_STATE_KEY: "skipped", "reason": str(s), **s.metadata})
             return
         except Exception as e:
             # Only the final attempt reports `failed` downstream; earlier attempts just retry.
             if context.retry_number >= step["retries"]:
                 err = str(e)[:2000]
-                yield from _all_outputs("failed", {"airflow/state": "failed", "error": err}, error=err)
+                yield from _all_outputs("failed", {TASK_STATE_KEY: "failed", "error": err}, error=err)
                 if step.get("teardown"):              # Airflow doesn't fail the run for a teardown
                     context.log.error(f"[{sid}] teardown failed (the run doesn't fail for it, as in Airflow): {type(e).__name__}: {e}")
                     return
@@ -1689,9 +1733,9 @@ class _LeafRunStateExecutor(dg.Executor):
             if event.is_successful_output:
                 data = event.step_output_data
                 md = getattr(data, "metadata", None) or {}
-                tid = md.get("airflow/task_id")
+                tid = _key_get(md, TASK_ID_KEY)
                 tid = getattr(tid, "value", tid)
-                st = md.get("airflow/state")
+                st = _key_get(md, TASK_STATE_KEY)
                 st = getattr(st, "value", st)
                 if data.output_name == "result" and tid in self._leaves and st in ("failed", "upstream_failed"):
                     bad[tid] = st
@@ -1702,7 +1746,7 @@ class _LeafRunStateExecutor(dg.Executor):
                     f"[{self._job_name}] the run fails as the Airflow DAG run would: leaf task(s) "
                     + ", ".join(f"{t} ended {s}" for t, s in sorted(bad.items()))
                 ),
-                metadata={"airflow/leaf_states": dg.MetadataValue.json(bad)},
+                metadata=_with_legacy({TASK_LEAF_STATES_KEY: dg.MetadataValue.json(bad)}),
             )
 
 

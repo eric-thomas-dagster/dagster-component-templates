@@ -7,6 +7,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "description": "Dagster resource key. Use 'io_manager' to make this the default.",
       "type": "string",
       "label": "Resource Key",

@@ -84,6 +84,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Saved connection",
       "description": "Optional resource key registered elsewhere, exposing a get_client() method returning a DataLakeServiceClient. When set, the connection comes from that resource instead of any of the fields above -- used by BOTH the sensor half and the asset half of this component. Satisfied by AdlsResourceComponent (resources/adls_resource), which exposes the same get_client() contract.",

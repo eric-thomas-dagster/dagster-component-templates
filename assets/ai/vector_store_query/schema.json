@@ -429,12 +429,16 @@
       "required": false
     },
     "chroma_resource_key": {
+      "x-dagster-resource-type": ["ChromaResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Chroma Resource Key",
       "description": "Optional key of a registered ChromaResourceComponent (resources/chroma_resource). Only used when provider='chromadb'. When set, the client comes from that resource's get_client() instead of building a fresh chromadb.PersistentClient from connection_string -- lets one Chroma connection serve this query asset and other components without configuring it twice. Leave unset to use connection_string (existing behavior, unchanged).",
       "required": false
     },
     "qdrant_resource_key": {
+      "x-dagster-resource-type": ["QdrantResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Qdrant Resource Key",
       "description": "Optional key of a registered QdrantResourceComponent (resources/qdrant_resource). Only used when provider='qdrant'. When set, the client comes from that resource's get_client() instead of building a fresh QdrantClient from connection_string/api_key. Leave unset to use connection_string/api_key (existing behavior, unchanged).",

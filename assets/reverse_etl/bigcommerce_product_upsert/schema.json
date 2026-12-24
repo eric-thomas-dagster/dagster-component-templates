@@ -28,6 +28,8 @@
       "description": "Asset providing the DataFrame. Mutually exclusive with `source`."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["BigCommerceResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by BigCommerceResourceComponent.",
       "type": "string",
       "label": "Resource Key",

@@ -307,6 +307,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["HTTPResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a HTTP connection in this project (a http_resource component). It fills in whichever of these are left empty: auth_username_env_var, auth_password_env_var, auth_token_env_var, oauth2_client_id_env_var, oauth2_client_secret_env_var.",

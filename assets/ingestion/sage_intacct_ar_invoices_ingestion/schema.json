@@ -222,6 +222,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SageIntacctResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the SageIntacctResource this asset depends on for authentication",

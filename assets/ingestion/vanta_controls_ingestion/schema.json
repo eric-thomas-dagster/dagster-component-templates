@@ -78,6 +78,7 @@
       "default": 25
     },
     "resource_key": {
+      "x-dagster-resource-type": ["VantaResource"],
       "type": "string",
       "label": "Vanta Resource",
       "description": "Resource key of a registered vanta_resource",

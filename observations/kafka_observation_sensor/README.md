@@ -21,14 +21,14 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalKafkaAsset to observe |
-| `bootstrap_servers` | `str` | Comma-separated Kafka broker addresses (ignored when resource_key is set) |
+| `bootstrap_servers` | `str` | Comma-separated Kafka broker addresses. Not needed with a connection in `resource_key`. |
 | `topic` | `str` | Kafka topic name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(topic) -> dict` that returns `{'data_version': str, **metadata}`. When set, the sensor uses this instead of connecting to bootstrap_servers directly — enables demo-mode and offline testing. |
+| `resource_key` | `str` | — | Name (resource_key) of a Kafka connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 

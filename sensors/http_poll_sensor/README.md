@@ -41,7 +41,7 @@ Pick one (or combine `strip_patterns` with anything):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Dagster resource key to use as the HTTP client. When set, context.resources.<resource_key> is used instead of creating a new requests client from the other fields. The resource must expose a `request(method, url, headers… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of an HTTP connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .request(method, url, headers=..., timeout=...) also works. |
 
 ### Execution
 

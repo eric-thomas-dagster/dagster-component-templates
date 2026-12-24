@@ -66,12 +66,9 @@ class HttpPollSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key to use as the HTTP client. "
-            "When set, context.resources.<resource_key> is used instead of creating "
-            "a new requests client from the other fields. The resource must expose a "
-            "`request(method, url, headers=..., timeout=...)` method returning an object "
-            "with `.status_code`, `.text`, and `.json()`. Use for demo-mode seams (swap in "
-            "a fixture-backed client) or shared auth (retry/backoff wrappers)."
+            "Name (resource_key) of an HTTP connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .request(method, url, headers=..., "
+            "timeout=...) also works."
         ),
     )
 
@@ -85,18 +82,20 @@ class HttpPollSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         targets = [AssetKey.from_user_string(k) for k in self.asset_keys]
 
         def sensor_fn(context: SensorEvaluationContext, **_resources):
-            client = None
+            client, url = None, _self.url
             if _self.resource_key:
                 client = getattr(context.resources, _self.resource_key, None)
                 if client is None:
                     return SkipReason(f"resource '{_self.resource_key}' not found on context")
+                if hasattr(client, "get_session"):  # an HTTP connection: its login, headers and base URL
+                    url, client = client._resolve_url(url), client.get_session()
             else:
                 try:
                     import requests as client  # type: ignore[no-redef]
                 except ImportError:
                     return SkipReason("requests not installed")
             try:
-                resp = client.request(_self.method, _self.url, headers=_self.headers or None, timeout=_self.timeout_seconds)
+                resp = client.request(_self.method, url, headers=_self.headers or None, timeout=_self.timeout_seconds)
             except Exception as e:
                 return SkipReason(f"HTTP error: {e}")
             if resp.status_code != _self.expected_status:

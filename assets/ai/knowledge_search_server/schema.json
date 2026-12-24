@@ -7,6 +7,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Dagster resource key the in-process KnowledgeSearchResource is registered under.",
@@ -14,6 +15,7 @@
       "default": "knowledge_search"
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the KNOWLEDGE_SEARCH_* env vars set from provider/connection_string/collection_name/api_key_env_var/embed_provider/embed_model/embed_api_key_env_var/text_metadata_key. Any mcp_servers-aware component (mcp_tool_call, mcp_tool_picker, the agent components, agentic_pipeline) can then reference it via server_resource_key instead of hand-writing an inline command+env entry. Leave unset to skip this.",

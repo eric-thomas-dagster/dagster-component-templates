@@ -24,10 +24,11 @@
       "required": true
     },
     "account_name": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Account Name",
       "description": "Azure storage account name",
-      "required": true
+      "required": false
     },
     "container_name": {
       "type": "string",
@@ -58,9 +59,10 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AdlsResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key.",
+      "description": "Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

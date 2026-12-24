@@ -45,6 +45,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["LinearResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Linear connection in this project (a linear_resource component). It fills in whichever of these are left empty: api_key_env_var.",

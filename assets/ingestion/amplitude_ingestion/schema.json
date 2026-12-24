@@ -51,6 +51,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AmplitudeResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": ["api_key", "secret_key"],
       "type": "string",
       "label": "Resource Key",

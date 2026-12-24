@@ -35,6 +35,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["WandbResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Weights & Biases connection in this project (a wandb_resource component). It fills in whichever of these are left empty: wandb_api_key_env_var, project, entity.",
@@ -51,6 +52,7 @@
       "ui:widget": "env_var"
     },
     "project": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Project",
       "description": "W&B project name to log runs into.",

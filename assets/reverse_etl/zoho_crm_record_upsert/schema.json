@@ -28,6 +28,8 @@
       "description": "Asset providing the DataFrame."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ZohoCrmResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by ZohoCrmResourceComponent.",
       "type": "string",
       "label": "Resource Key",

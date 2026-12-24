@@ -221,6 +221,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GainsightResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the GainsightResource this asset depends on for authentication",

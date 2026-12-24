@@ -62,6 +62,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AdlsResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a ADLS connection in this project (a adls_resource component). It fills in whichever of these are left empty: account_key_env_var, connection_string_env_var.",

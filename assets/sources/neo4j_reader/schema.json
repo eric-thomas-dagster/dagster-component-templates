@@ -283,6 +283,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["Neo4jResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered Neo4jResourceComponent (resources/neo4j_resource). When set, connection credentials are read from that resource at run time instead of the inline uri/username/password fields -- lets one credential serve this source and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",

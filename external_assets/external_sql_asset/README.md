@@ -19,13 +19,13 @@ This component does not read from or write to Sql. It is a **lineage declaration
 
 | Field | Type | Description |
 |---|---|---|
-| `connection_string_env_var` | `str` | Env var containing the SQLAlchemy connection string |
+| `connection_string_env_var` | `str` | Env var containing the SQLAlchemy connection string. Not needed with a connection in `resource_key`. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(table_name) -> dict` that returns `{'data_version': str, **metadata}`. When set, the sensor uses this instead of managing a SQLAlchemy engine. Only used when create_observation_sensor=True. |
+| `resource_key` | `str` | — | Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Catalog metadata
 

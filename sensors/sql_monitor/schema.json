@@ -81,9 +81,10 @@
       "default": 60
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SQLUrlResource", "SapHanaResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. Set this OR connection_string_env_var, not both.",
+      "description": "Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. Set this or connection_string_env_var, not both. A resource written in Python with .poll(source, cursor) -> [{id, ts, source, payload}] also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

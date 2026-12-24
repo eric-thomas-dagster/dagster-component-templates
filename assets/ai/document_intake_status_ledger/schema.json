@@ -24,6 +24,7 @@
       "required": false
     },
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Dagster resource key the ledger is registered under -- reference it from your own asset/sensor code via required_resource_keys.",

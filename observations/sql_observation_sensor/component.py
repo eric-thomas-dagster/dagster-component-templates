@@ -6,13 +6,11 @@ when the DataVersion changes — i.e. when the table has new activity.
 
 Two operating modes:
 
-- resource_key set (declarative / demo-mode / shared client): sensor calls
-  `context.resources.<resource_key>.observe(table_name)`. The resource returns
-  a dict of the form `{"data_version": "...", **metadata}`. This is the
-  preferred contract — no SQLAlchemy connection managed by the sensor.
+- resource_key is a resource with its own `.observe(table_name)` (demo-mode / shared
+  client): the sensor calls it. It returns `{"data_version": "...", **metadata}`.
 
-- resource_key unset (real database): sensor connects via SQLAlchemy using
-  `connection_string_env_var`, runs `SELECT COUNT(*)` and optional
+- otherwise (real database): the sensor connects with the database connection named by
+  `resource_key`, or `connection_string_env_var`, runs `SELECT COUNT(*)` and optional
   `SELECT MAX({watermark_column})`, and derives a DataVersion from the
   latest watermark value (falling back to row_count when no watermark_column
   is set).
@@ -29,6 +27,8 @@ an unpartitioned, un-cursored re-emit on every tick reads as "new activity"
 forever and re-triggers downstream runs that have nothing new to process.
 `partition_column` is the fix -- it only ever emits a NEW partition value once.
 """
+import re
+import contextlib
 import json
 import os
 from typing import Any, List, Optional, Union
@@ -52,6 +52,89 @@ from pydantic import Field, model_validator
 _MAX_CURSOR_SEEN_VALUES = 3650
 
 
+# BEGIN sql connection helper (inlined per component; keep copies identical, see tests/test_sensor_connections.py)
+class _PlainSqlEngine:
+    """The part of a SQLAlchemy engine this component uses (connect / execute / dispose), over a connection that only has
+    get_connection(): Snowflake, DuckDB, MySQL, Redshift, Databricks, Trino and so on."""
+
+    def __init__(self, resource):
+        self._resource = resource
+
+    @contextlib.contextmanager
+    def connect(self):
+        with contextlib.ExitStack() as stack:
+            opened = self._resource.get_connection()
+            if hasattr(opened, "cursor"):
+                stack.callback(opened.close)
+            else:  # get_connection() is a context manager
+                opened = stack.enter_context(opened)
+            yield _PlainSqlConnection(opened)
+
+    def dispose(self):
+        pass
+
+
+class _PlainSqlConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, statement, params=None):
+        def literal(match):
+            value = (params or {}).get(match.group(1))
+            if match.group(1) not in (params or {}):
+                return match.group(0)
+            if isinstance(value, (int, float)):
+                return str(value)
+            value = str(value)
+            if "\\" in value:  # some databases read a backslash as an escape
+                raise ValueError(f"Can't use {value!r} in a query: it contains a backslash.")
+            return "'" + value.replace("'", "''") + "'"
+
+        cursor = self._connection.cursor()
+        cursor.execute(re.sub(r"(?<!:):([A-Za-z_]\w*)", literal, getattr(statement, "text", statement)))
+        return _PlainSqlResult([c[0] for c in cursor.description or []], cursor.fetchall() if cursor.description else [])
+
+
+class _PlainSqlResult:
+    def __init__(self, columns, rows):
+        self._columns, self._rows = columns, [tuple(row) for row in rows]
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def mappings(self):
+        return _PlainSqlResult(self._columns, [])._with(dict(zip(self._columns, row)) for row in self._rows)
+
+    def _with(self, rows):
+        self._rows = list(rows)
+        return self
+
+    def all(self):
+        return self._rows
+
+
+def _sql_engine(resource):
+    """Something to run SQL with, from a connection set up in this project (or a SQLAlchemy engine)."""
+    if hasattr(resource, "connect"):
+        return resource
+    if hasattr(resource, "get_engine"):
+        return resource.get_engine()
+    if isinstance(getattr(resource, "connection_string", None), str):
+        from sqlalchemy import create_engine
+
+        return create_engine(resource.connection_string)
+    if hasattr(resource, "get_connection"):
+        return _PlainSqlEngine(resource)
+    raise TypeError(f"{type(resource).__name__} isn't a database connection.")
+# END sql connection helper
+
+
 class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalSqlAsset to observe")
@@ -68,7 +151,7 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_column: Optional[str] = Field(
         default=None,
         description=(
-            "Native-SQLAlchemy-mode only (raises if combined with resource_key) -- a column whose "
+            "Asks the database directly -- a column whose "
             "DISTINCT values identify a logical partition (e.g. a business-date column on an EOD "
             "batch log). When set, each tick runs `SELECT DISTINCT {partition_column} FROM "
             "{table_name}`, compares the result against a cursor of every value already reported "
@@ -95,11 +178,9 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(table_name) -> dict` that returns "
-            "`{'data_version': str, **metadata}`. When set, the sensor uses this "
-            "instead of managing a SQLAlchemy engine — enables demo-mode and shared "
-            "connection pooling. Cannot be combined with partition_column (that mode "
-            "needs direct SQL access to find new distinct values)."
+            "Name (resource_key) of a database connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
 
@@ -141,13 +222,6 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_partition_column(self):
-        if self.partition_column and self.resource_key:
-            raise ValueError(
-                "SqlObservationSensorComponent: partition_column cannot be combined with "
-                "resource_key -- the per-new-value partitioned mode needs direct SQL access "
-                "to find new distinct values, which the resource-backed .observe() contract "
-                "doesn't expose."
-            )
         if self.partition_column and not self.dynamic_partition_name:
             raise ValueError(
                 "SqlObservationSensorComponent: partition_column requires dynamic_partition_name "
@@ -161,6 +235,8 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Sql Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.connection_string_env_var):
+            raise ValueError("sql_observation_sensor: choose a connection (resource_key) or fill in connection_string_env_var.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -190,7 +266,8 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         def _sql_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (preferred) ────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or (hasattr(connection, "observe") and not _self.partition_column)):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -213,10 +290,10 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return SensorResult(skip_reason="sqlalchemy not installed")
 
             try:
-                conn_str = os.environ.get(_self.connection_string_env_var, "")
-                if not conn_str:
+                conn_str = os.environ.get(_self.connection_string_env_var, "") if connection is None else ""
+                if connection is None and not conn_str:
                     return SensorResult(skip_reason=f"env var '{_self.connection_string_env_var}' not set")
-                engine = sa.create_engine(conn_str)
+                engine = sa.create_engine(conn_str) if connection is None else _sql_engine(connection)
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect failed: {e}")
 

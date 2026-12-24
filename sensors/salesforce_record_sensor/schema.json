@@ -67,6 +67,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SalesforceResource"],
+      "ui:widget": "resource-picker",
       "description": "Optional resource key registered by a SalesforceResourceComponent. When set, queries run via that resource's own soql(...) method at run time instead of the inline consumer_key/consumer_secret/username/password/security_token below -- lets one Salesforce credential serve the ingestion connector, the salesforce_record_upsert reverse-ETL sink, and this sensor without configuring it three times. Only meaningful when that resource is configured with auth_mode='password' (this sensor's standalone path only supports the password grant, not JWT Bearer, either).",
       "type": "string",
       "label": "Resource Key",

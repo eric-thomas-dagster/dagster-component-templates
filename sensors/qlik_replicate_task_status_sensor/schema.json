@@ -37,6 +37,8 @@
       "description": "Job to trigger on state match."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["QlikReplicateResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "required": false,

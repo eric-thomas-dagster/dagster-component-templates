@@ -18,6 +18,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
+      "ui:widget": "resource-picker",
       "description": "Key of a registered resource that exposes .get_connection() returning a DBAPI connection (directly, or via its own @contextmanager). Matches postgres_resource, mysql_resource, duckdb_resource, databricks_sql_resource, mssql_resource, oracle_resource, db2_resource, doris_resource, starburst_resource, starrocks_resource, timescaledb_resource, trino_resource. For Snowflake, use snowflake_sql_asset instead. Set exactly one of resource_key / connection_env (unless dry_run is True). Using resource_key means this asset's definitions require that resource to be registered to load at all (dg check defs / dg dev fail otherwise) -- a real, unavoidable Dagster constraint. Use connection_env or dry_run instead if you need this asset to load before the resource is wired up.",
       "type": "string",
       "label": "Resource Key",

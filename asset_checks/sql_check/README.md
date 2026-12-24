@@ -28,7 +28,7 @@ sqlalchemy
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both. |
-| `resource_key` | `str` | — | Dagster resource key of an object exposing a SQLAlchemy-compatible `.connect()` (e.g. a registered SQLAlchemy Engine resource). Set this OR connection_string_env_var, not both. |
+| `resource_key` | `str` | — | Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. Set this or connection_string_env_var, not both. A SQLAlchemy engine registered as a resource also works. |
 
 ### Other
 

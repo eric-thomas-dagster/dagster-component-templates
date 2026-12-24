@@ -26,7 +26,7 @@ from pydantic import Field
 class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalAdlsAsset to observe")
-    account_name: str = Field(description="Azure storage account name")
+    account_name: str = Field(default="", description="Azure storage account name")
     container_name: str = Field(description="ADLS container / filesystem name")
     path_prefix: str = Field(default="", description="Path prefix within the container")
     connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string (alternative to DefaultAzureCredential)", json_schema_extra={"ui:widget": "env_var"})
@@ -34,8 +34,9 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'container/path_prefix') that returns `{'data_version': str, **metadata}`."
+            "Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead "
+            "of the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
 
@@ -60,6 +61,8 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Adls Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.account_name):
+            raise ValueError("adls_observation_sensor: choose a connection (resource_key) or fill in account_name.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -75,7 +78,8 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         def _adls_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -99,7 +103,9 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return SensorResult(skip_reason="azure-storage-file-datalake not installed")
 
             try:
-                if _self.connection_string_env_var:
+                if connection is not None:
+                    client = connection.get_client()
+                elif _self.connection_string_env_var:
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
                     client = DataLakeServiceClient.from_connection_string(conn_str)
                 else:
@@ -133,7 +139,7 @@ class AdlsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 "file_count": count,
                 "total_size_bytes": total,
                 "latest_modified_iso": latest_iso,
-                "account_name": _self.account_name,
+                "account_name": _self.account_name or getattr(connection, "storage_account_name", ""),
                 "container_name": _self.container_name,
             }
             return SensorResult(asset_events=[_event_cls(

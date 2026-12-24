@@ -84,9 +84,10 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["S3Resource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True; unset uses boto3 directly.",
+      "description": "Name (resource_key) of an S3 connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

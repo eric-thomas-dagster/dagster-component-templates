@@ -37,6 +37,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["OpenAIResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key_env_var.",
@@ -219,6 +220,7 @@
       "required": false
     },
     "state_store_resource_key": {
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "State Store Resource Key",
       "description": "Optional StateStoreResource resource_key (from StateStoreResourceComponent) to persist the replay journal and HITL RunState checkpoints in, instead of journal_dir / approval_dir's checkpoints/ subfolder. Ignored when unset (falls back to the plain local/fsspec paths). `approval_dir` is STILL required whenever `tools_requiring_approval` is set, resource or not -- the pending-approval record itself always stays a real file there, since slack_approval_gate/teams_approval_gate read and write it as a file; only the RunState checkpoint blob (nothing outside this component ever reads it) moves into the resource.",

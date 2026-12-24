@@ -16,6 +16,8 @@
       "required": true
     },
     "graph_resource_key": {
+      "x-dagster-resource-type": ["KnowledgeGraphSearchServer"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Graph Resource Key",
       "description": "Resource key of an already-registered KnowledgeGraphSearchResource (from a KnowledgeGraphSearchServerComponent in the same code location).",

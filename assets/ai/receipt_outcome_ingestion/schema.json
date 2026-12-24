@@ -13,6 +13,8 @@
       "required": false
     },
     "store_resource_key": {
+      "x-dagster-resource-type": ["ContextReceiptStore"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Store Resource Key",
       "description": "Resource key of the ContextReceiptStore (the context_receipt_store component's resource_key).",

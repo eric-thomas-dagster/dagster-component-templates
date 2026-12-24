@@ -26,6 +26,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GreenhouseResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Greenhouse connection in this project (a greenhouse_resource component). It fills in whichever of these are left empty: api_key_env_var.",

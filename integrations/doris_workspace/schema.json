@@ -12,6 +12,7 @@
   },
   "attributes": {
     "host": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host",
       "description": "Doris FE host.",
@@ -25,12 +26,14 @@
       "default": 9030
     },
     "database": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Database",
       "description": "Database to discover (single DB per workspace).",
       "required": false
     },
     "username": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Username",
       "description": "Doris user with read access to information_schema + target tables.",
@@ -43,6 +46,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DorisResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Doris connection in this project (a doris_resource component). It fills in whichever of these are left empty: host, database, username, password_env_var.",

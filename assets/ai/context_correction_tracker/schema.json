@@ -10,12 +10,14 @@
   },
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "default": "context_correction_tracker",
       "label": "Resource Key",
       "description": "Dagster resource key the ContextCorrectionTracker is registered under."
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource exposing record_correction only (promotion needs a live github_pr_tools resource a standalone subprocess can't resolve -- see module docstring).",
@@ -36,6 +38,8 @@
       "default": null
     },
     "github_pr_tools_resource_key": {
+      "x-dagster-resource-type": ["GithubPrTools"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Github Pr Tools Resource Key",
       "description": "Resource key of an already-configured GithubPrToolsComponent resource. The sensor calls its propose_fix(branch, title, body, files) to open (never merge) a context-correction PR.",

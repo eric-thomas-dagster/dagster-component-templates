@@ -6,6 +6,7 @@
   "icon": "Ticket",
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "default": "linear_ticket_tools",
       "label": "Resource Key",
@@ -57,6 +58,7 @@
       "required": false
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module, with LINEAR_TICKET_TOOLS_* env vars set from this component's own settings, and the real API key passed through via live env passthrough). Any mcp_servers-aware component can then reference it via server_resource_key.",

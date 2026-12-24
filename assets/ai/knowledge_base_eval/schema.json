@@ -25,6 +25,8 @@
       "default": null
     },
     "search_resource_key": {
+      "x-dagster-resource-type": ["KnowledgeSearchServer", "HybridKnowledgeSearchServer"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Search Resource Key",
       "required": true,

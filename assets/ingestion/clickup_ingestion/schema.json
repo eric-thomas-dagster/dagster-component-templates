@@ -697,6 +697,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickUpResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a ClickUp connection in this project (a clickup_resource component). It fills in whichever of these are left empty: api_token_env_var.",

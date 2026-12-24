@@ -19,6 +19,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PandaDocResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a PandaDoc connection in this project (a pandadoc_resource component). It fills in whichever of these are left empty: api_key.",

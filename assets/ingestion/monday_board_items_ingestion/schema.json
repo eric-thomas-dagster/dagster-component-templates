@@ -185,6 +185,7 @@
       "x-dagster-widget": "column"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MondayResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the MondayResource this asset depends on for authentication",

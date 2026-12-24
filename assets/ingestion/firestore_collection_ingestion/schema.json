@@ -165,6 +165,7 @@
       "default": 25
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FirebaseResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Name of the FirebaseResource this asset uses.",

@@ -57,6 +57,7 @@
       "default": "PG_USER"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PostgresResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: pg_password_env.",

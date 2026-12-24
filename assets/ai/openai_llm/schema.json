@@ -23,6 +23,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["OpenAIResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key.",
@@ -31,6 +32,7 @@
       "ui:widget": "resource-picker"
     },
     "api_key": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Api Key",
       "description": "OpenAI API key. Use ${OPENAI_API_KEY} for environment variables.",

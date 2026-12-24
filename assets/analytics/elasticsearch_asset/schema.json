@@ -30,6 +30,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ElasticsearchResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Elasticsearch connection in this project (a elasticsearch_resource component). It fills in whichever of these are left empty: api_key_env_var.",

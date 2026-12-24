@@ -30,6 +30,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CognosResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by CognosResourceComponent.",
       "type": "string",
       "label": "Resource Key",

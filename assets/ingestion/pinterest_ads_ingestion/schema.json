@@ -26,6 +26,7 @@
       "ui:widget": "password"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PinterestAdsResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Pinterest Ads connection in this project (a pinterest_ads_resource component). It fills in whichever of these are left empty: access_token_env_var, app_secret_env_var.",

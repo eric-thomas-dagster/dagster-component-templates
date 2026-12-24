@@ -64,6 +64,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CoalesceResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a CoalesceResourceComponent. When set, polls run via that resource's own get_run_status(...) method instead of the inline api_token_env_var/api_base_url above.",

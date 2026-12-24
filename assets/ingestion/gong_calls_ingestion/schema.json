@@ -191,6 +191,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GongResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the GongResource this asset depends on for authentication",

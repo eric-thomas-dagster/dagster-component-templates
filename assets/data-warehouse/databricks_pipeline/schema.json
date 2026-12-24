@@ -49,6 +49,8 @@
       "label": "Global Parameters"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DatabricksJobsResource"],
+      "ui:widget": "resource-picker",
       "description": "Key of a resource that gives a WorkspaceClient: dagster-databricks' DatabricksClientResource, or this registry's databricks_jobs_resource. When set, the workspace_* / auth fields are ignored.",
       "type": "string",
       "label": "Resource Key"

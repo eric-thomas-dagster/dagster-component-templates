@@ -56,6 +56,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GCSResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a GCS connection in this project (a gcs_resource component). It fills in whichever of these are left empty: credentials_env_var.",

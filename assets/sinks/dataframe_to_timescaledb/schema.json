@@ -28,6 +28,8 @@
       "description": "Upstream asset providing the DataFrame."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TimescaleDBResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "required": true,

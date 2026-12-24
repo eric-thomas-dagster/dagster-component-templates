@@ -89,6 +89,7 @@
       "default": 30
     },
     "resource_key": {
+      "x-dagster-resource-type": ["RedisResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional Dagster resource key providing a pre-configured client. ",

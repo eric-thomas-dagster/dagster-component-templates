@@ -47,6 +47,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PersonioResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "client_id",
         "client_secret"

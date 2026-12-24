@@ -27,6 +27,8 @@
       "description": "Upstream DataFrame asset key."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MSTeamsResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "required": false,

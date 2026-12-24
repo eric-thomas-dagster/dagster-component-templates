@@ -51,6 +51,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["NotionResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Notion connection in this project (a notion_resource component). It fills in whichever of these are left empty: api_key_env_var.",

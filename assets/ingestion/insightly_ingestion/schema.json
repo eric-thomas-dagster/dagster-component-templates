@@ -32,6 +32,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["InsightlyResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Insightly connection in this project (a insightly_resource component). It fills in whichever of these are left empty: api_key_env_var.",

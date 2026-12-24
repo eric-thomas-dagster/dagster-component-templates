@@ -26,6 +26,7 @@
       "required": false
     },
     "user_email": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "User Email",
       "description": "Email of the Copper user the API key belongs to (required by Copper as X-PW-UserEmail).",
@@ -697,6 +698,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CopperResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Copper connection in this project (a copper_resource component). It fills in whichever of these are left empty: user_email, api_key_env_var.",

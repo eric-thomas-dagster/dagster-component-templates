@@ -24,6 +24,7 @@
       "description": "Upstream DataFrame asset — one row per Gemini call"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GeminiResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Google Gemini connection in this project (a gemini_resource component). It fills in whichever of these are left empty: api_key_env_var.",

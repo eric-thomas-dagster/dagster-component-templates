@@ -184,6 +184,7 @@
       "ui:widget": "list"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MetronomeResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the MetronomeResource this asset depends on for authentication",

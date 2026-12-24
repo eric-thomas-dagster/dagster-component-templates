@@ -19,6 +19,7 @@
       "required": true
     },
     "account_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Account Id",
       "description": "Basecamp account ID (from your Basecamp URL).",
@@ -32,6 +33,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["BasecampResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Basecamp connection in this project (a basecamp_resource component). It fills in whichever of these are left empty: account_id, access_token_env_var.",

@@ -49,6 +49,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ShopifyResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "shop_url",
         "private_app_password"

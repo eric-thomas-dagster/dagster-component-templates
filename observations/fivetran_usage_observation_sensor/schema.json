@@ -18,6 +18,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Dagster resource exposing .get_connection() against the warehouse the Fivetran Platform Connector writes to. Not used when demo_mode=True.",

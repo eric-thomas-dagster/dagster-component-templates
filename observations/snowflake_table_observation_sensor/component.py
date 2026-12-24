@@ -8,6 +8,7 @@ changes.
 When resource_key is set, `.observe(source)` is called (source is
 `"database.schema.table"`) and the resource controls DataVersion + metadata.
 """
+import contextlib
 from typing import Any, Optional
 import dagster as dg
 from dagster import AssetKey, AssetMaterialization, AssetObservation, MetadataValue, SensorEvaluationContext, SensorResult, sensor
@@ -18,11 +19,11 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
     """Emit health observations for an external Snowflake table."""
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalSnowflakeTableAsset to observe")
-    account: str = Field(description="Snowflake account identifier")
+    account: str = Field(default="", description="Snowflake account identifier")
     database: str = Field(description="Snowflake database")
     schema_name: str = Field(description="Snowflake schema")
     table_name: str = Field(description="Snowflake table")
-    username_env_var: str = Field(description="Env var with Snowflake username", json_schema_extra={"ui:widget": "env_var"})
+    username_env_var: str = Field(default="", description="Env var with Snowflake username", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="Env var with password", json_schema_extra={"ui:widget": "env_var"})
     # SSO / keypair / PAT alternatives — for accounts where password auth is
     # disabled. Leave password_env_var unset and use one of these.
@@ -47,7 +48,14 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
     )
     warehouse: Optional[str] = Field(default=None, description="Snowflake warehouse to use")
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
-    resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (resource_key) of a Snowflake connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
+    )
     include_preview_metadata: bool = Field(
         default=False,
         description=(
@@ -83,6 +91,8 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
         return ComponentFormConfig(label='Snowflake Table Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.account):
+            raise ValueError("snowflake_table_observation_sensor: choose a connection (resource_key) or fill in account.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -98,7 +108,8 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
         def _sf_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -124,6 +135,7 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
 
             username = os.environ.get(_self.username_env_var, "")
             password = os.environ.get(_self.password_env_var, "") if _self.password_env_var else ""
+            opened = contextlib.ExitStack()  # closes the connection, however it was opened
             try:
                 conn_kwargs = {
                     "account": _self.account,
@@ -149,7 +161,11 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
                             conn_kwargs["token"] = tok
                 elif password:
                     conn_kwargs["password"] = password
-                conn = snowflake.connector.connect(**conn_kwargs)
+                if connection is not None:
+                    conn = opened.enter_context(connection.get_connection())
+                else:
+                    conn = snowflake.connector.connect(**conn_kwargs)
+                    opened.callback(conn.close)
                 cursor = conn.cursor()
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect failed: {e}")
@@ -167,7 +183,7 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
                 info_cols = [c[0].lower() for c in cursor.description] if info else []
                 info_dict = dict(zip(info_cols, info)) if info else {}
             except Exception as e:
-                conn.close()
+                opened.close()
                 return SensorResult(skip_reason=f"Query failed: {e}")
 
             created_on = str(info_dict.get("created_on", "")) if info_dict else ""
@@ -198,7 +214,7 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
                         metadata["preview"] = MetadataValue.md(df.to_markdown(index=False))
                 except Exception as e:
                     context.log.warning(f"Preview query failed: {e}")
-            conn.close()
+            opened.close()
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),
                 metadata=metadata,

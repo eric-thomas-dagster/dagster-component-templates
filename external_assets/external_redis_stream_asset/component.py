@@ -207,7 +207,11 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a Redis connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -326,7 +330,8 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 _rk_client = getattr(context.resources, resource_key, None)
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -351,8 +356,11 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
             password = os.environ.get(_self.password_env_var) if _self.password_env_var else None
 
             try:
-                r = redis_lib.Redis(host=_self.host, port=_self.port, db=_self.db,
-                                     password=password, decode_responses=True)
+                if connection is not None:
+                    r = connection.get_client()
+                else:
+                    r = redis_lib.Redis(host=_self.host, port=_self.port, db=_self.db,
+                                        password=password, decode_responses=True)
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Connect failed: {e}")
 
@@ -369,7 +377,7 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
                 "consumer_groups_count": groups_count,
                 "total_pending_messages": total_pending,
                 "stream_name": _self.stream_name,
-                "host": _self.host,
+                "host": getattr(connection, "host", _self.host),
             }
             return dg.SensorResult(asset_events=[_event_cls(
                 asset_key=dg.AssetKey.from_user_string(_self.asset_key),

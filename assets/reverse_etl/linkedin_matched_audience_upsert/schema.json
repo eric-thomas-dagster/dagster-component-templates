@@ -34,6 +34,8 @@
       "description": "Inline source config (sql / csv / inline). Mutually exclusive with `upstream_asset_key`."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["LinkedInAdsResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by LinkedInAdsResourceComponent.",
       "type": "string",
       "label": "Resource Key",

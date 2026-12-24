@@ -31,6 +31,8 @@
       "description": "Job to trigger."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TM1Resource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "required": false,

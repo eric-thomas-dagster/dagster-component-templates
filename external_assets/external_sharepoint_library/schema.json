@@ -114,9 +114,10 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SharePointResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key exposing `.observe(source) -> dict` (source is 'site_url/library_name') that returns `{'data_version': str, **metadata}`. Only used when create_observation_sensor=True; unset uses Microsoft Graph directly (requires tenant_id_env_var/client_id_env_var/client_secret_env_var).",
+      "description": "Name (resource_key) of a SharePoint connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

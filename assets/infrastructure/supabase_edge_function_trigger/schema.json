@@ -87,6 +87,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SupabaseResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key of the SupabaseResource providing the client.",

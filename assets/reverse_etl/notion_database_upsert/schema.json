@@ -40,6 +40,8 @@
       "description": "Notion database ID (UUID)."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["NotionResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by NotionResourceComponent.",
       "type": "string",
       "label": "Resource Key",

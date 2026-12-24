@@ -14,6 +14,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under.",
@@ -21,6 +22,7 @@
       "default": "sequential_thinking"
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server resource under this key for agents (server_resource_key).",

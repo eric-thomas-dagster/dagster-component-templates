@@ -18,6 +18,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FTPResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the ftp_resource (FTPResource) to connect with -- host, port, credentials, use_tls and passive_mode come from it.",

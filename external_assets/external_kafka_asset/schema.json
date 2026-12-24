@@ -12,10 +12,11 @@
   },
   "attributes": {
     "bootstrap_servers": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Bootstrap Servers",
       "description": "Comma-separated Kafka broker addresses",
-      "required": true
+      "required": false
     },
     "asset_key": {
       "type": "string",
@@ -78,9 +79,11 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KafkaResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key exposing `.observe(topic) -> dict`. Only used when create_observation_sensor=True; unset uses kafka-python directly.",
+      "description": "Name (resource_key) of a Kafka connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null
     },

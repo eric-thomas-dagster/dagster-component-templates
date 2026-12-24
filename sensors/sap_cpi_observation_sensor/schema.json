@@ -30,6 +30,8 @@
       "required": true
     },
     "oauth_token_resource_key": {
+      "x-dagster-resource-type": ["OAuthTokenResource"],
+      "ui:widget": "resource-picker",
       "description": "Key of a registered oauth_token_resource",
       "type": "string",
       "label": "OAuth Token Resource Key",

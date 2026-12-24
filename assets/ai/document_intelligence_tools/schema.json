@@ -6,6 +6,7 @@
   "icon": "FileSearch",
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under.",
@@ -65,6 +66,7 @@
       "default": 12000
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module, with DOCUMENT_INTELLIGENCE_TOOLS_* env vars set from this component's own config). Any mcp_servers-aware component can then reference it via server_resource_key.",

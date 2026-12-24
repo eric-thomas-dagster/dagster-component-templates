@@ -63,6 +63,7 @@
       "ui:widget": "env_var"
     },
     "ollama_resource_key": {
+      "x-dagster-resource-type": [],
       "type": "string",
       "label": "Ollama Resource Key",
       "description": "Key of an OllamaResource in resources dict",

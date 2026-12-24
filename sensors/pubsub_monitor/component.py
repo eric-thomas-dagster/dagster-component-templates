@@ -65,9 +65,10 @@ class PubSubMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a Pub/Sub connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -107,6 +108,9 @@ class PubSubMonitorSensorComponent(Component, Model, Resolvable):
         )
         def pubsub_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that pulls messages from a Pub/Sub subscription."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             try:
                 from google.cloud import pubsub_v1
             except ImportError:
@@ -117,6 +121,8 @@ class PubSubMonitorSensorComponent(Component, Model, Resolvable):
             subscription_path = f"projects/{project}/subscriptions/{subscription}"
 
             try:
+                if connection is not None:
+                    connection._ensure_creds_env()  # the connection's service account
                 subscriber = pubsub_v1.SubscriberClient()
             except Exception as e:
                 context.log.error(f"Failed to create Pub/Sub client: {e}")

@@ -35,6 +35,8 @@
       "default": "context_improvement_report"
     },
     "store_resource_key": {
+      "x-dagster-resource-type": ["ContextReceiptStore"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Store Resource Key",
       "description": "Resource key of the ContextReceiptStore to read (the context_receipt_store component's resource_key). Its backend -- sqlite, sql (Postgres, MySQL, Snowflake, Databricks, DuckDB) or bigquery -- and connection settings are used as-is.",

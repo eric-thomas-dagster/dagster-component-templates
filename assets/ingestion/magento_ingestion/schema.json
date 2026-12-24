@@ -19,6 +19,7 @@
       "required": true
     },
     "instance_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Instance Url",
       "description": "Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain).",
@@ -31,6 +32,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MagentoResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Magento connection in this project (a magento_resource component). It fills in whichever of these are left empty: instance_url, admin_token_env_var.",

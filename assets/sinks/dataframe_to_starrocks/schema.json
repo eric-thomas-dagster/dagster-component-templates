@@ -168,6 +168,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["StarRocksResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered StarRocksResourceComponent (resources/starrocks_resource). When set, connection credentials are read from that resource at run time instead of the inline connection fields above (lets one credential serve several components). Leave empty to use the inline fields. The target database and table stay configured on this component.",

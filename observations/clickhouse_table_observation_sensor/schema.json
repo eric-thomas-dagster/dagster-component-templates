@@ -80,6 +80,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of a ClickHouseResource. When set, env var fields are ignored.",

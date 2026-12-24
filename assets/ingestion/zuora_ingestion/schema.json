@@ -19,12 +19,14 @@
       "required": true
     },
     "base_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Base Url",
       "description": "Your Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host).",
       "required": false
     },
     "client_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id",
       "description": "Zuora OAuth client ID.",
@@ -38,6 +40,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ZuoraResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Zuora connection in this project (a zuora_resource component). It fills in whichever of these are left empty: base_url, client_id, client_secret_env_var.",

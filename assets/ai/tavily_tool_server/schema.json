@@ -14,6 +14,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under.",
@@ -125,6 +126,7 @@
       "default": "https://api.tavily.com"
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server resource under this key, so a tool_use_loop / agent component uses it via server_resource_key.",

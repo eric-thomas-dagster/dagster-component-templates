@@ -18,6 +18,7 @@
       "required": true
     },
     "host": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host",
       "description": "MySQL host",
@@ -31,12 +32,14 @@
       "default": 3306
     },
     "username": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Username",
       "description": "MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MySQLResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a MySQL connection in this project (a mysql_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var.",

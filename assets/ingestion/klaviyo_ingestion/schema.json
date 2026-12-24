@@ -38,6 +38,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KlaviyoResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "api_key"
       ],

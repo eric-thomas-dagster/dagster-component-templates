@@ -197,6 +197,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KustomerResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the KustomerResource this asset depends on for authentication",

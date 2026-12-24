@@ -29,16 +29,15 @@ from pydantic import Field
 class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalKafkaAsset to observe")
-    bootstrap_servers: str = Field(description="Comma-separated Kafka broker addresses (ignored when resource_key is set)")
+    bootstrap_servers: str = Field(default="", description="Comma-separated Kafka broker addresses (ignored when resource_key is set)")
     topic: str = Field(description="Kafka topic name")
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(topic) -> dict` that returns "
-            "`{'data_version': str, **metadata}`. When set, the sensor uses this "
-            "instead of connecting to bootstrap_servers directly — enables demo-mode "
-            "and offline testing."
+            "Name (resource_key) of a Kafka connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
 
@@ -63,6 +62,8 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Kafka Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.bootstrap_servers):
+            raise ValueError("kafka_observation_sensor: choose a connection (resource_key) or fill in bootstrap_servers.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -78,7 +79,8 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         def _kafka_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (preferred) ────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")

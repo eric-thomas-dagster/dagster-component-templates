@@ -19,18 +19,21 @@
       "required": true
     },
     "org_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Org Url",
       "description": "Your Dynamics 365 organization URL.",
       "required": false
     },
     "tenant_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Tenant Id",
       "description": "Azure AD (Entra ID) tenant ID.",
       "required": false
     },
     "client_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id",
       "description": "Azure AD app registration client ID (with API permissions granted for Dataverse).",
@@ -709,6 +712,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DynamicsCrmResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Dynamics CRM connection in this project (a dynamics_crm_resource component). It fills in whichever of these are left empty: org_url, tenant_id, client_id, client_secret_env_var.",

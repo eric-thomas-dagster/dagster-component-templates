@@ -51,6 +51,8 @@
       "default": 1800
     },
     "resource_key": {
+      "x-dagster-resource-type": ["JDEOrchestratorResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by JDEOrchestratorResourceComponent.",
       "type": "string",
       "label": "Resource Key",

@@ -23,6 +23,7 @@
       "description": "Output asset name."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["BigQueryResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location.",

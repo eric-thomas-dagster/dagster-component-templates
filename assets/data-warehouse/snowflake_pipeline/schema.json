@@ -49,6 +49,8 @@
       "label": "Global Parameters"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SnowflakeResource"],
+      "ui:widget": "resource-picker",
       "description": "Key of a dagster-snowflake SnowflakeResource (its get_connection() is used). When set, the *_env_var fields are ignored.",
       "type": "string",
       "label": "Resource Key"

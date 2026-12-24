@@ -58,6 +58,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ZendeskResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "subdomain",
         "email",

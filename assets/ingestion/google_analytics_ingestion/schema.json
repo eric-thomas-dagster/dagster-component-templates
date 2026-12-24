@@ -29,6 +29,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GoogleAnalyticsResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "property_id"
       ],

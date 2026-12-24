@@ -19,6 +19,7 @@
       "required": true
     },
     "customer_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Customer Id",
       "description": "Google Ads Customer ID (10-digit number, format: XXX-XXX-XXXX or XXXXXXXXXX)",
@@ -32,6 +33,7 @@
       "ui:widget": "password"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GoogleAdsResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Google Ads connection in this project (a google_ads_resource component). It fills in whichever of these are left empty: customer_id, developer_token_env_var, client_id, client_secret_env_var, refresh_token_env_var.",
@@ -48,6 +50,7 @@
       "ui:widget": "env_var"
     },
     "client_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id",
       "description": "Google OAuth Client ID. Use ${GOOGLE_ADS_CLIENT_ID} for env vars.",

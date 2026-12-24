@@ -43,6 +43,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["BrazeResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": ["rest_endpoint", "api_key"],
       "type": "string",
       "label": "Resource Key",

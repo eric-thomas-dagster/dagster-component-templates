@@ -190,6 +190,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["OutreachResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the OutreachResource this asset depends on for authentication",

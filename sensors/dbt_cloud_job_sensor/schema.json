@@ -64,6 +64,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DbtCloudResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a DbtCloudResourceComponent. When set, polls run via that resource's own get_runs(...) method instead of the inline account_id/api_token_env_var above.",

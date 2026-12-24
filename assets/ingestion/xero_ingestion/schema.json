@@ -19,6 +19,7 @@
       "required": true
     },
     "client_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id",
       "description": "Xero app client ID (used for the OAuth2 refresh-token exchange).",
@@ -32,6 +33,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["XeroResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Xero connection in this project (a xero_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var.",

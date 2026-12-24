@@ -26,6 +26,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TrelloResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Trello connection in this project (a trello_resource component). It fills in whichever of these are left empty: api_key_env_var, api_token_env_var.",

@@ -14,6 +14,8 @@
       "default": "context_receipt_sync"
     },
     "store_resource_key": {
+      "x-dagster-resource-type": ["ContextReceiptStore"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Store Resource Key",
       "description": "Resource key of the registered ContextReceiptStoreComponent resource (an object with read_since and get_receipt).",
@@ -27,6 +29,8 @@
       "default": "bigquery"
     },
     "bigquery_resource_key": {
+      "x-dagster-resource-type": ["BigQueryResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "BigQuery Resource Key",
       "description": "backend: bigquery (required) -- resource key of a dagster_gcp BigQueryResource (entered through its get_client(); also accepts the generator Dagster injects for required_resource_keys, or a bare client).",

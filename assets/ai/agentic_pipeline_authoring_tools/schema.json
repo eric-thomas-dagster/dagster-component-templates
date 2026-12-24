@@ -7,6 +7,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "default": "agentic_pipeline_authoring_tools",
@@ -27,6 +28,7 @@
       "description": "Upper bound on the serialized size of any tool result (an example's README/pipeline.yaml or a preview can be large)."
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with AGENTIC_PIPELINE_AUTHORING_TOOLS_* env vars set from allow/max_result_chars. Any mcp_servers-aware component (mcp_call, tool_use_loop, the agent components, agentic_pipeline itself) can then reference it via server_resource_key instead of hand-writing an inline command+env entry. Leave unset to skip this -- existing resource_key-only behavior is unchanged."

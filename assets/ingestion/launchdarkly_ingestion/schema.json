@@ -38,6 +38,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["LaunchDarklyResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "api_token"
       ],

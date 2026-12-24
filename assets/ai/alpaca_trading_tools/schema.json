@@ -14,6 +14,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under.",
@@ -141,6 +142,7 @@
       "default": 20000
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server resource under this key (python -m this module), so a tool_use_loop / mcp_call can use it via server_resource_key.",

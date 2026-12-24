@@ -45,6 +45,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["StripeResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Stripe connection in this project (a stripe_resource component). It fills in whichever of these are left empty: api_key_env_var.",

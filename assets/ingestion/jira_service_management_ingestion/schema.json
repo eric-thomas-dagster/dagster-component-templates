@@ -19,12 +19,14 @@
       "required": true
     },
     "site_domain": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Site Domain",
       "description": "Your Atlassian site subdomain (for mysite.atlassian.net).",
       "required": false
     },
     "email": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Email",
       "description": "Atlassian account email for HTTP Basic auth.",
@@ -38,6 +40,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["JiraServiceManagementResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Jira Service Management connection in this project (a jira_service_management_resource component). It fills in whichever of these are left empty: site_domain, email, api_token_env_var.",

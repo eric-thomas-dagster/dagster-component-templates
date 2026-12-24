@@ -93,6 +93,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["HTTPResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of an http_resource (HTTPResource) whose session supplies auth (basic / bearer / OAuth2 / Azure managed identity / client certificate / raw header) and whose base_url resolves a relative `url`. Unset: a plain request with only `headers`.",

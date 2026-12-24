@@ -569,6 +569,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["HazelcastResource"],
+      "ui:widget": "resource-picker",
       "description": "Optional key of a registered HazelcastResourceComponent (resources/hazelcast_resource). When set, connection credentials are read from that resource at run time instead of the inline cluster_members_env_var/cluster_name/username_env_var/password_env_var/ssl fields -- lets one credential serve this source and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",
       "type": "string",
       "label": "Resource Key",

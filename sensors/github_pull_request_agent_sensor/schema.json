@@ -28,6 +28,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GithubResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var, api_base_url.",

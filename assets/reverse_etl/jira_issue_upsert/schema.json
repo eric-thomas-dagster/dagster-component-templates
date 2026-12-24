@@ -40,6 +40,8 @@
       "description": "Target Jira project key (e.g. 'SCRATCH')."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["JiraResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by JiraResourceComponent.",
       "type": "string",
       "label": "Resource Key",

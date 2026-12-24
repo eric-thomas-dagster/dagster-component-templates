@@ -63,6 +63,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SMTPResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var.",

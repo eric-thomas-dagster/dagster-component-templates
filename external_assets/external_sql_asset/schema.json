@@ -12,10 +12,11 @@
   },
   "attributes": {
     "connection_string_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Connection String Env Var",
       "description": "Env var containing the SQLAlchemy connection string",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "asset_key": {
@@ -85,9 +86,10 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SQLUrlResource", "SapHanaResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key exposing `.observe(table_name) -> dict`. Only used when create_observation_sensor=True.",
+      "description": "Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

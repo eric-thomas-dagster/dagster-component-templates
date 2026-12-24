@@ -52,6 +52,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["VictoriaMetricsResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var.",

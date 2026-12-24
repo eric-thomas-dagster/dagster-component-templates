@@ -176,7 +176,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
     """Declare a Databricks Delta table (Unity Catalog or Hive Metastore) as an observable external asset."""
     asset_key: str = Field(description="Dagster asset key")
-    workspace_url: str = Field(description="Databricks workspace URL (e.g. https://myorg.azuredatabricks.net)")
+    workspace_url: str = Field(default="", description="Databricks workspace URL (e.g. https://myorg.azuredatabricks.net)")
     catalog: Optional[str] = Field(default=None, description="Unity Catalog catalog name (leave blank for Hive Metastore)")
     schema_name: str = Field(description="Schema/database name")
     table_name: str = Field(description="Table name")
@@ -203,10 +203,9 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'catalog.schema.table' or 'schema.table') that returns "
-            "`{'data_version': str, **metadata}`. Only used when create_observation_sensor=True; "
-            "unset uses databricks-sql-connector directly."
+            "Name (resource_key) of a Databricks SQL connection in this project. Its login is used instead "
+            "of the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     token_env_var: str = Field(
@@ -290,6 +289,8 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Databricks Table Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.workspace_url):
+            raise ValueError("external_databricks_table: choose a connection (resource_key) or fill in workspace_url.")
         full_name = f"{self.catalog}.{self.schema_name}.{self.table_name}" if self.catalog else f"{self.schema_name}.{self.table_name}"
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -331,7 +332,7 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _dbx_obs(context: dg.SensorEvaluationContext):
+        def _dbx_obs(context: dg.SensorEvaluationContext, **_resources):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             _full_name = (
@@ -339,7 +340,8 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
                 if _self.catalog else f"{_self.schema_name}.{_self.table_name}"
             )
 
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -362,11 +364,14 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
 
             token = os.environ.get(_self.token_env_var, "")
             try:
-                conn = dbsql.connect(
-                    server_hostname=_self.workspace_url.replace("https://", ""),
-                    http_path=_self.http_path,
-                    access_token=token,
-                )
+                if connection is not None:
+                    conn = connection.get_connection()
+                else:
+                    conn = dbsql.connect(
+                        server_hostname=_self.workspace_url.replace("https://", ""),
+                        http_path=_self.http_path,
+                        access_token=token,
+                    )
                 with conn.cursor() as cur:
                     cur.execute(f"DESCRIBE DETAIL {_full_name}")
                     detail = dict(zip([d[0] for d in cur.description], cur.fetchone()))

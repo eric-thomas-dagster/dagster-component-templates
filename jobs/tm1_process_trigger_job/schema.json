@@ -51,6 +51,8 @@
       "description": "HTTP timeout \u2014 TM1 processes can be long. Raises on timeout."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TM1Resource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "required": false,

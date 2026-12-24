@@ -19,6 +19,7 @@
       "required": true
     },
     "site": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Site",
       "description": "Chargebee site name (for mysite.chargebee.com).",
@@ -32,6 +33,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ChargebeeResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Chargebee connection in this project (a chargebee_resource component). It fills in whichever of these are left empty: site, api_key_env_var.",

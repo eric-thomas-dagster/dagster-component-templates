@@ -302,6 +302,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TrinoResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered TrinoResourceComponent (resources/trino_resource). When set, the connection is opened via that resource's get_connection() at run time instead of the inline host/port/user/catalog/schema_name/password_env_var fields -- lets one credential serve this component and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",

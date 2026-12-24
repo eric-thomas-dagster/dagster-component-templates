@@ -37,6 +37,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TwilioResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Twilio connection in this project (a twilio_resource component). It fills in whichever of these are left empty: account_sid_env, auth_token_env.",

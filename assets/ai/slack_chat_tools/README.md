@@ -38,6 +38,9 @@ attributes:
   max_messages: 20
 ```
 
+To sign in with a Slack connection your project already has, set `connection_resource_key` to its name instead of
+`slack_bot_token_env_var`.
+
 Then, in the agent's own `mcp_servers`:
 
 ```yaml
@@ -145,6 +148,7 @@ this component uses.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history). |
 | `channel_template` | `str` | `"{tag.slack/channel}"` | Template string for this spawned server's SLACK_CHAT_TOOLS_CHANNEL env value -- the calling agent's own {tag.<key>} substitution resolves it at run time (see README). Set to a literal channel id instead if every run shou… _(full docs in schema.json + component README)_ |
 | `thread_ts_template` | `str` | `"{tag.slack/thread_ts}"` | Template string for this spawned server's SLACK_CHAT_TOOLS_THREAD_TS env value, same mechanism as channel_template. |

@@ -13,6 +13,17 @@
       "default": "slack_chat_tools",
       "description": "Resource key the toolset is registered under."
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Slack Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ]
+    },
     "slack_bot_token_env_var": {
       "type": "string",
       "label": "Slack Bot Token Env Var",
